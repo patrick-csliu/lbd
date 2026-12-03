@@ -38,6 +38,8 @@ MAX_LENGTH = 500
 class EquationError(ValueError):
     """An equation that can't be used; the message says why (shown at its field)."""
 
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
+
 
 def _reduce(fn) -> Callable[[np.ndarray], np.ndarray]:
     def per_trace(a):

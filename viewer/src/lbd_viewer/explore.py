@@ -47,7 +47,7 @@ from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_
 from lbd.plot.style import Style, from_dict
 from lbd.plot.units import prefix_scale
 
-from . import crange as crange_mod, equations, hearing, kinds, memory, summaries
+from . import crange as crange_mod, equations, hearing, kinds, log, memory, summaries
 from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
@@ -106,10 +106,14 @@ CMAPS = ("viridis", "plasma", "magma", "cividis", "gray", "RdBu", "twilight")
 class ExploreError(ValueError):
     """A request the Explore view can't do; the message says what to do instead."""
 
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
+
 
 class AskFirst(ExploreError):
     """Reading this needs more than the free memory (and no maximum is set): the page asks
     "Try anyway" / "Cancel" first (memory.need, plan 20, 20.7 and 20.9)."""
+
+    cause = lbd.io.THE_COMPUTER      # plan 30 §3d.2
 
     def __init__(self, message: str, need: int, free: int):
         super().__init__(message)
@@ -613,15 +617,17 @@ class ExploreSession:
         if left is not None and need > left and need <= m.free():
             # the user's own maximum is the cause, not the computer (F-606): closing programs won't help
             self._memory_said = True
-            self._notes.append(f"{what[:1].upper()}{what[1:]} shown from a summary: it needs about {memory.size_text(need)}, "
-                               f"more than the maximum set for LBD in Settings → Memory ({memory.size_text(m.maximum or 0)}). "
-                               f"Set a larger maximum there and open the file again to see every {each}.")
+            self._notes.append(log.Said(
+                f"{what[:1].upper()}{what[1:]} shown from a summary: it needs about {memory.size_text(need)}, "
+                f"more than the maximum set for LBD in Settings → Memory ({memory.size_text(m.maximum or 0)}). "
+                f"Set a larger maximum there and open the file again to see every {each}.", lbd.io.YOUR_ACTION))
             return
         if need > total - m.reserve():
             return                                      # larger than the computer: summarised anyway
         self._memory_said = True
-        self._notes.append(f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
-                           f"shown from a summary. Close other programs and open the file again to see every {each}.")
+        self._notes.append(log.Said(
+            f"This computer has little free memory ({available / memory.GB:.1f} GB free): {what} "
+            f"shown from a summary. Close other programs and open the file again to see every {each}.", lbd.io.THE_COMPUTER))
 
     def looks_below(self) -> Dict[str, Any]:
         """The looks this plot type starts with, by rcParam (the values a panel's own go over):

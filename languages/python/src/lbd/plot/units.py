@@ -38,6 +38,11 @@ class UnitWarning(lbd.LBDWarning):
     """A unit prefix could not be applied as asked (e.g. automatic prefix for an unsupported unit).
     """
 
+    cause = lbd.io.YOUR_ACTION
+
+
+lbd.io.with_causes(UnitWarning)
+
 
 def normalize_prefix(to: str) -> str:
     """The canonical spelling of a prefix (`"u"` -> `"µ"`); raises ValueError for unknown ones."""

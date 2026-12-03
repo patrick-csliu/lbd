@@ -700,7 +700,7 @@ def test_the_readers_words_for_unknown_names(tmp_path):
     assert [str(w.message) for w in rec] == [
         f"{p.name}: the saved view has setting(s) this LBD doesn't know: {USERS_CASE}. They are kept in the file but "
         "not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, "
-        "update LBD."]
+        "update LBD. (the file format's rule: §1.5)"]          # a file's message names its rule (plan 30 §3d.2)
     d.save(tmp_path / "out.lbd")                                   # read and written back: kept
     assert _saved_spec(tmp_path / "out.lbd") == _saved_spec(p)
 

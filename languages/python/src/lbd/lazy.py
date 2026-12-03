@@ -30,6 +30,8 @@ import h5py
 import numpy as np
 
 from .io import (
+    YOUR_ACTION,
+    YOUR_FILE,
     WRITING_SUFFIX,
     Dataset,
     LBDError,
@@ -84,7 +86,7 @@ class _Source:
         """`fn(file)` with the file open; refused once closed."""
         with self.lock:
             if self.closed:
-                raise LBDError(f"{self.path.name} is closed: open it again, or use lbd.load")
+                raise LBDError(f"{self.path.name} is closed: open it again, or use lbd.load", cause=YOUR_ACTION)
             if self.file is not None:
                 return fn(self.file)
             with _reading(self.path, self.writing) as f:
@@ -181,7 +183,7 @@ class OnDisk:
     def __setitem__(self, key: Any, value: Any) -> None:
         if self._source.mode != "r+":
             raise LBDError(f"{self._source.path.name} is opened read-only (mode='r'); open it with mode='r+' "
-                           "to write into it, or use lbd.load")
+                           "to write into it, or use lbd.load", cause=YOUR_ACTION)
         idx = _simple(key, self.shape)
         arr = np.asarray(value)
         arr = arr.astype(np.uint8) if self._is_bool else arr.astype(self.dtype, copy=False)   # as the value stores it
@@ -194,7 +196,7 @@ class OnDisk:
                 new = np.broadcast_to(arr, old.shape)
             except ValueError:
                 raise LBDError(f"{source.path.name}: data of shape {arr.shape} doesn't fit {self._where}"
-                               f"[{key!r}] (shape {old.shape})") from None
+                               f"[{key!r}] (shape {old.shape})", cause=YOUR_ACTION) from None
             group, _, name = self._where.partition("/")
             if group == "measured":                  # a mask: 1 → 0 makes a measured point unmeasured
                 changed = bool(np.any((old != 0) & (new == 0)))
@@ -205,7 +207,7 @@ class OnDisk:
                 changed = bool(_protect.changed_points(old, new, mask, None).any())
             if changed:
                 if not source.overwrite:
-                    raise LBDError(_protect.write_refusal(source.path.name, [f"values/{name}"]))
+                    raise LBDError(_protect.write_refusal(source.path.name, [f"values/{name}"]), cause=YOUR_ACTION)
                 source.note(f, f"values/{name}")
             ds[idx] = arr
             source.wrote = True
@@ -344,19 +346,19 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True, overwrite: bool 
     ...     d.write(power=3, S21=fixed)            # over measured points, noted in d.edited
     """
     if mode not in MODES:
-        raise LBDError(f"mode must be 'r' (read) or 'r+' (read and write), not {mode!r}")
+        raise LBDError(f"mode must be 'r' (read) or 'r+' (read and write), not {mode!r}", cause=YOUR_ACTION)
     if not isinstance(overwrite, (bool, np.bool_)):
         raise TypeError(f"overwrite must be True or False, not {overwrite!r}")
     path = Path(path)
     if overwrite and mode != "r+":
         raise LBDError(f"{path.name}: overwrite=True is for writing over measured data, with mode='r+'; "
-                       "mode='r' only reads")
+                       "mode='r' only reads", cause=YOUR_ACTION)
     writing = path.name.lower().endswith(WRITING_SUFFIX)
     if writing and mode != "r":
-        raise LBDError(f"{path.name} is being written by a measurement: open it with mode='r'")
+        raise LBDError(f"{path.name} is being written by a measurement: open it with mode='r'", cause=YOUR_ACTION)
     if writing:
         _warn(f"{path.name} is still being written, or its writer stopped before finishing "
-              "(lbd.writing_status tells which); reading it as it is now")
+              "(lbd.writing_status tells which); reading it as it is now", cause=YOUR_FILE, rule="7")
     source = _Source(path, mode, hold, bool(overwrite))
     try:
         def structure(f: h5py.File) -> Dataset:
@@ -370,7 +372,7 @@ def open(path: PathLike, mode: str = "r", *, hold: bool = True, overwrite: bool 
                         v.measured = OnDisk(source, f"measured/{name}", v.shape, np.uint8, True)
                     else:
                         _warn(f"{path.name}: the measured mask of '{name}' has shape "
-                              f"{getattr(masks[name], 'shape', None)}, not {tuple(v.shape)}; it is ignored")
+                              f"{getattr(masks[name], 'shape', None)}, not {tuple(v.shape)}; it is ignored", cause=YOUR_FILE, rule="1.7")
                 d.values[name] = v
             return d
 
@@ -423,7 +425,7 @@ def check_change(d: Dataset, what: str, path: Optional[PathLike] = None) -> bool
     source = d._source
     if source.mode != "r+":
         raise LBDError(f"{source.path.name} is opened read-only (mode='r'): {what} is refused. Open it with "
-                       "mode='r+' to change it, or use lbd.load")
+                       "mode='r+' to change it, or use lbd.load", cause=YOUR_ACTION)
     if source.closed:
-        raise LBDError(f"{source.path.name} is closed: open it again, or use lbd.load")
+        raise LBDError(f"{source.path.name} is closed: open it again, or use lbd.load", cause=YOUR_ACTION)
     return what == "save" and (path is None or _same_target(Path(path), source.path))

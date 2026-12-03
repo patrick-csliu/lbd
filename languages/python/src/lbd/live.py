@@ -27,7 +27,7 @@ from typing import Any, Deque, Dict, List, Optional, Tuple, Union
 import numpy as np
 
 from . import _durable
-from .io import WRITING_SUFFIX, LBDError, _warn
+from .io import THE_COMPUTER, WRITING_SUFFIX, YOUR_FILE, LBDError, _warn
 
 LIVE_SUFFIX = ".live"        # name.lbd.live
 BEAT_EVERY = 30.0            # seconds: the file is rewritten at least this often
@@ -82,13 +82,13 @@ def writing_progress(path: PathLike) -> Optional[Dict[str, Any]]:
     except FileNotFoundError:
         return None
     except OSError as e:
-        raise LBDError(f"{p.name} can't be read: {e}") from None
+        raise LBDError(f"{p.name} can't be read: {e}", cause=THE_COMPUTER) from None
     try:
         data = json.loads(text)
     except ValueError:
-        raise LBDError(f"{p.name} is incomplete or damaged (a sync tool may be copying it); try again") from None
+        raise LBDError(f"{p.name} is incomplete or damaged (a sync tool may be copying it); try again", cause=THE_COMPUTER) from None
     if not isinstance(data, dict) or data.get("lbd_live") != 1:
-        raise LBDError(f"{p.name} is not an LBD heartbeat file")
+        raise LBDError(f"{p.name} is not an LBD heartbeat file", cause=YOUR_FILE, rule="7")
     return data
 
 
@@ -266,7 +266,7 @@ class Heartbeat:
             if not self.failed:
                 self.failed = True
                 _warn(f"{self.path.name} (how far the measurement is, for other computers) can't be written: {e}; "
-                      "the measurement goes on")
+                      "the measurement goes on", cause=THE_COMPUTER)
             try:
                 tmp.unlink()
             except OSError:
@@ -279,4 +279,4 @@ class Heartbeat:
             except FileNotFoundError:
                 pass
             except OSError as e:
-                _warn(f"{p.name} couldn't be removed ({e}); it can be deleted")
+                _warn(f"{p.name} couldn't be removed ({e}); it can be deleted", cause=THE_COMPUTER)

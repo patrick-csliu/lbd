@@ -54,10 +54,14 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
+import lbd.io
+
 
 class PageError(Exception):
     """A request that breaks a rule (unknown page, file locked by a move, ...). The message says
     what happened, for the user."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
 class UnknownPage(PageError):

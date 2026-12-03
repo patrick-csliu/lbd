@@ -86,13 +86,56 @@ PathLike = Union[str, "os.PathLike[str]"]
 _PACKAGE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
+# The cause of a message (plan 30 §3d.2): whose problem it is, set where the message is raised (the
+# only place that knows). LBD Viewer files each message under its cause (its log, the Output panel).
+YOUR_ACTION = "your action"        # a setting out of range, an argument that doesn't fit
+YOUR_FILE = "your file"            # the file breaks a rule of the format (said with the rule: spec §…)
+THE_COMPUTER = "the computer"      # disk full, a file open in another program, read-only, a folder missing
+LBD_BUG = "a bug in LBD"           # anything not expected
+A_PLUGIN = "a plugin"              # a plugin's failure (LBD Viewer's plugins)
+CAUSES = (YOUR_ACTION, YOUR_FILE, THE_COMPUTER, LBD_BUG, A_PLUGIN)
+
+
+def rule_words(rule: str) -> str:
+    """The words a *your file* message ends with: the rule of the file format it breaks, so it can
+    be checked ("the file format's rule: §1.1", spec/LBD-v1.md)."""
+    return f"(the file format's rule: §{rule})"
+
+
+def _with_rule(args: tuple, rule: Optional[str]) -> tuple:
+    if rule is None or not args:
+        return args
+    return (f"{args[0]} {rule_words(rule)}",) + tuple(args[1:])
+
+
+def cause_of(error: Any) -> str:
+    """The cause of an error or of a warning's category (`CAUSES`): the one set where it was raised;
+    anything that doesn't say is not expected, so *a bug in LBD*."""
+    cause = getattr(error, "cause", None)
+    return cause if cause in CAUSES else LBD_BUG
+
+
 class LBDError(ValueError):
     """The file is not a valid LBD file, or the data can't be stored in one.
 
     Raised for invalid names, shapes or types, files that aren't LBD files or break the format
     rules, and metadata that can't be stored. Catch `LBDError` to handle `LBDVersionError` too.
     It is a `ValueError`, so `except ValueError` catches it as well.
+
+    Its `cause` says whose problem it is: `"your file"` (the file breaks a rule of the format,
+    named at the end of the message: `rule`, a section of the format's description) or
+    `"your action"` (an argument or setting that doesn't fit); see `lbd.io.CAUSES`.
     """
+
+    cause: Optional[str] = None      # every raise says (cause=…); a subclass may fix it
+    rule: Optional[str] = None       # for "your file": the format's section the file breaks
+
+    def __init__(self, *args: Any, cause: Optional[str] = None, rule: Optional[str] = None) -> None:
+        super().__init__(*_with_rule(args, rule))
+        if cause is not None:
+            self.cause = cause
+        if rule is not None:
+            self.rule = rule
 
 
 class LBDVersionError(LBDError):
@@ -101,10 +144,23 @@ class LBDVersionError(LBDError):
     Update `lbd` to read it. (A newer *minor* version is read, with a warning.)
     """
 
+    cause = YOUR_FILE
+
 
 class LBDFileError(OSError, LBDError):
     """The file can't be read as HDF5: it is damaged or incomplete, or HDF5 marks it as open
     for writing. Both an `OSError` and an `LBDError`, so either `except` catches it."""
+
+    # OSError keeps the arguments given to __new__, so the rule is added there too
+    def __new__(cls, *args: Any, cause: Optional[str] = None, rule: Optional[str] = None) -> "LBDFileError":
+        return super().__new__(cls, *_with_rule(args, rule))
+
+    def __init__(self, *args: Any, cause: Optional[str] = None, rule: Optional[str] = None) -> None:
+        OSError.__init__(self, *_with_rule(args, rule))
+        if cause is not None:
+            self.cause = cause
+        if rule is not None:
+            self.rule = rule
 
 
 class LBDWarning(UserWarning):
@@ -116,7 +172,40 @@ class LBDWarning(UserWarning):
 
     >>> import warnings
     >>> warnings.simplefilter("ignore", lbd.LBDWarning)
+
+    A warning's category also says its cause (`lbd.io.CAUSES`): `w.category.cause`.
     """
+
+    cause: Optional[str] = None      # each warning says (lbd.io._warn's cause=…)
+
+
+def with_causes(category: type) -> type:
+    """Give a warning category one subclass per cause (`CAUSES`), as class attributes named after
+    it (`RenderWarning.your_file`): the category a warning is raised with says its cause, and it
+    travels with the warning (a hearing, a worker process). Each keeps its category's name and is
+    a subclass of it, so a filter or `pytest.warns` for the category takes it as before."""
+    kinds = {}
+    for cause in CAUSES:
+        slug = cause.replace(" ", "_").replace("LBD", "lbd")
+        kinds[cause] = type(category.__name__, (category,), {
+            "cause": cause, "_base": category, "__module__": category.__module__,
+            "__qualname__": f"{category.__qualname__}.{slug}",
+            "__doc__": f"{category.__name__} whose cause is {cause}."})
+        setattr(category, slug, kinds[cause])
+    category._caused_kinds = kinds
+    return category
+
+
+def caused(category: type, cause: str) -> type:
+    """The subclass of a warning category (`with_causes`) that says `cause`."""
+    base = category.__dict__.get("_base", category)
+    kinds = base.__dict__.get("_caused_kinds")
+    if kinds is None or cause not in kinds:
+        raise ValueError(f"{category.__name__} has no kind for the cause {cause!r} (lbd.io.with_causes)")
+    return kinds[cause]
+
+
+with_causes(LBDWarning)
 
 
 # Who hears LBD's warnings in this context (this thread, this task) before Python's warnings
@@ -156,9 +245,16 @@ def _quiet(category: type = LBDWarning, message: Optional[str] = None) -> Iterat
         _HEARING.reset(token)
 
 
-def _warn(message: str, category: type = LBDWarning) -> None:
+def _warn(message: str, category: type = LBDWarning, *, cause: Optional[str] = None,
+          rule: Optional[str] = None) -> None:
     """Warn, attributing the warning to the first caller outside the lbd package (or give it to
-    this context's hearing, `_HEARING`, when one is set and takes it)."""
+    this context's hearing, `_HEARING`, when one is set and takes it). `cause` (`CAUSES`) is said
+    by the category the warning gets (`caused`); `rule`, for *your file*, the format's section the
+    file breaks, ends the message."""
+    if cause is not None:
+        category = caused(category, cause)
+    if rule is not None:
+        message = f"{message} {rule_words(rule)}"
     if _heard(message, category):
         return
     level, frame = 2, sys._getframe(1)   # stacklevel 2 = the caller of _warn
@@ -401,14 +497,14 @@ class Value:
         d = self._owner
         if d is None or d.values.get(self.name) is not self:
             raise LBDError(f"value '{self.name}' isn't part of a dataset (any more); use the dataset's form, "
-                           f"e.g. d.to_dense('{self.name}')")
+                           f"e.g. d.to_dense('{self.name}')", cause=YOUR_ACTION)
         return d
 
     def _read(self, selection: Any = ()) -> np.ndarray:
         """Part of the data, the one way LBD reads a value's data (a file opened with lbd.open
         reads only this part)."""
         if self.data is None:
-            raise LBDError(f"value '{self.name}' was not loaded; load the file without `values=`")
+            raise LBDError(f"value '{self.name}' was not loaded; load the file without `values=`", cause=YOUR_ACTION)
         if isinstance(self.data, np.ndarray):
             return self.data[selection]
         if hasattr(self.data, "_source"):                # lazy.OnDisk
@@ -631,7 +727,7 @@ class Dataset:
     @meta.setter
     def meta(self, value: Mapping[str, Any]) -> None:
         if not isinstance(value, Mapping):
-            raise LBDError(f"meta must be a dict, not {type(value).__name__}")
+            raise LBDError(f"meta must be a dict, not {type(value).__name__}", cause=YOUR_ACTION)
         self._meta = Meta(value, as_read=self._meta._as_read)     # d.meta = dict(d.meta) keeps what was read
 
     @property
@@ -852,10 +948,10 @@ class Dataset:
         label = name if label is None else _check_text(label, "label")
         if group is not None:
             if group not in self.groups:
-                raise LBDError(f"axis '{name}': there is no group '{group}'; add it first with add_group('{group}')")
+                raise LBDError(f"axis '{name}': there is no group '{group}'; add it first with add_group('{group}')", cause=YOUR_ACTION)
             if data is not None or elements is not None or grows:
                 raise LBDError(f"axis '{name}' is in group '{group}': give no data, elements or grows; write adds "
-                               "its points by coordinate")
+                               "its points by coordinate", cause=YOUR_ACTION)
             g = self.groups[group]
             axis = Axis(name, np.empty(0, dtype=np.int64), unit=unit, label=label, group=group,
                         parent=None if not g.order else np.empty(0, dtype=np.int64))
@@ -864,28 +960,28 @@ class Dataset:
             return axis
         if grows:
             if data is not None or elements is not None:
-                raise LBDError(f"axis '{name}' grows: give no data or elements; write adds its points")
+                raise LBDError(f"axis '{name}' grows: give no data or elements; write adds its points", cause=YOUR_ACTION)
             axis = Axis(name, np.empty(0), unit=unit, label=label, grows=True)
             self.axes[name] = axis
             return axis
         if data is None:
             if elements is None:
-                raise LBDError(f"axis '{name}' needs its coordinates (data) or its elements")
+                raise LBDError(f"axis '{name}' needs its coordinates (data) or its elements", cause=YOUR_ACTION)
             data = np.arange(len(_check_elements(elements, None, f"axis '{name}'")))
         arr = _as_array(data, f"axis '{name}'")
         if arr.ndim != 1:
-            raise LBDError(f"axis '{name}' must be 1-D, got shape {arr.shape}")
+            raise LBDError(f"axis '{name}' must be 1-D, got shape {arr.shape}", cause=YOUR_ACTION)
         if arr.dtype.kind not in "iuf":
-            raise LBDError(f"axis '{name}' must be real numeric (integer or float), got dtype {arr.dtype}")
+            raise LBDError(f"axis '{name}' must be real numeric (integer or float), got dtype {arr.dtype}", cause=YOUR_ACTION)
         if arr.size == 0:
-            raise LBDError(f"axis '{name}' is empty; an axis needs at least one point")
+            raise LBDError(f"axis '{name}' is empty; an axis needs at least one point", cause=YOUR_ACTION)
         if arr.dtype.kind == "f" and not np.all(np.isfinite(arr)):
-            raise LBDError(f"axis '{name}' contains NaN or inf; axis coordinates must be finite")
+            raise LBDError(f"axis '{name}' contains NaN or inf; axis coordinates must be finite", cause=YOUR_ACTION)
         if arr.size > 2:
             steps = np.diff(arr.astype(float))
             if not (np.all(steps > 0) or np.all(steps < 0)):
                 _warn(f"axis '{name}' is not strictly increasing or decreasing; plots draw its points "
-                      "in the given order")
+                      "in the given order", cause=YOUR_ACTION)
         arr = _normalize_dtype(arr, f"axis '{name}'")
         if elements is not None:
             elements = _check_elements(elements, arr.size, f"axis '{name}'")
@@ -1001,7 +1097,7 @@ class Dataset:
         if data is None:                      # filled later by write: "not measured yet"
             kind = "float64" if dtype == "auto" else dtype
             if kind not in _ALLOWED_DTYPES:
-                raise LBDError(f"value '{name}': unknown dtype {dtype!r}; use one of {', '.join(_ALLOWED_DTYPES)}")
+                raise LBDError(f"value '{name}': unknown dtype {dtype!r}; use one of {', '.join(_ALLOWED_DTYPES)}", cause=YOUR_ACTION)
             full = tuple(groups.dim_length(self, dim) for dim in dims) + point
             fill = np.nan if kind.startswith(("float", "complex")) else 0
             if kind not in ("float32", "float64", "complex64", "complex128"):
@@ -1019,14 +1115,14 @@ class Dataset:
             if nd < arr.ndim and not point:
                 raise LBDError(
                     f"value '{name}' has {arr.ndim} dimension(s) but {nd} were given: {shown}; if each data "
-                    f"point holds several numbers, say so with shape={tuple(arr.shape[nd:])}")
+                    f"point holds several numbers, say so with shape={tuple(arr.shape[nd:])}", cause=YOUR_ACTION)
             raise LBDError(
                 f"value '{name}' has {arr.ndim} dimension(s) {tuple(arr.shape)}, but its axes {shown} "
-                f"and shape={point} make {nd + len(point)}")
+                f"and shape={point} make {nd + len(point)}", cause=YOUR_ACTION)
         growing = [dim[0] for dim in dims if self.axes[dim[0]].grows]
         if growing and dims[0][0] != growing[0] or len(growing) > 1:
             raise LBDError(f"value '{name}': a growing axis must be its first axis, and only one "
-                           f"(here {axes_list}, growing {growing})")
+                           f"(here {axes_list}, growing {growing})", cause=YOUR_ACTION)
         for i, dim in enumerate(dims):
             n = groups.dim_length(self, dim)
             if n != arr.shape[i]:
@@ -1036,10 +1132,10 @@ class Dataset:
                     what = f"the level {shown[i]} of group '{self.axes[dim[0]].group}' has {n} points"
                 else:
                     what = f"axis '{dim[0]}' has length {n}"
-                raise LBDError(f"value '{name}': dimension {i} has size {arr.shape[i]} but {what}{hint}")
+                raise LBDError(f"value '{name}': dimension {i} has size {arr.shape[i]} but {what}{hint}", cause=YOUR_ACTION)
         if point and tuple(arr.shape[nd:]) != point:
             raise LBDError(f"value '{name}': its data points have shape {tuple(arr.shape[nd:])}, "
-                           f"not shape={point}")
+                           f"not shape={point}", cause=YOUR_ACTION)
         named = _value_elements(elements, point, name)
         labels = _point_labels(point_labels, point, name)
         cats = None if categories is None else _check_categories(categories, None if placeholder is not None else arr, name)
@@ -1123,7 +1219,7 @@ class Dataset:
         plan = self._plan_write(names, more, parent)
         if self._source is not None and (plan["grow"] is not None or plan["levels"]):
             raise LBDError(f"{self._source.path.name} is opened with lbd.open: write puts data at points that exist; "
-                           "to add points (a growing axis, a group's new points) use lbd.load, or lbd.Writer")
+                           "to add points (a growing axis, a group's new points) use lbd.load, or lbd.Writer", cause=YOUR_ACTION)
         self._apply_write(plan)
         return plan["result"]
 
@@ -1140,29 +1236,29 @@ class Dataset:
             given.update(names)
         for k, v in more.items():
             if k in given:
-                raise LBDError(f"write: '{k}' is given twice")
+                raise LBDError(f"write: '{k}' is given twice", cause=YOUR_ACTION)
             given[k] = v
         unknown = [k for k in given if k not in self.axes and k not in self.values]
         if unknown:
-            raise LBDError(f"write: no axis or value named {unknown}; axes: {list(self.axes)}, values: {list(self.values)}")
+            raise LBDError(f"write: no axis or value named {unknown}; axes: {list(self.axes)}, values: {list(self.values)}", cause=YOUR_ACTION)
         values = {k: v for k, v in given.items() if k in self.values}
         positions = {k: v for k, v in given.items() if k in self.axes}
         in_groups = {a: x for a, x in positions.items() if self.axes[a].group is not None}
         if not values and not in_groups:
-            raise LBDError("write: give at least one value with its data, e.g. write(power=3, S21=trace)")
+            raise LBDError("write: give at least one value with its data, e.g. write(power=3, S21=trace)", cause=YOUR_ACTION)
         if parent is not None and not in_groups:
             raise LBDError("write: parent= names an outer point of a group; give the next axes of that group with it, "
-                           "e.g. write(parent=i, B=25, f=x)")
+                           "e.g. write(parent=i, B=25, f=x)", cause=YOUR_ACTION)
         points = groups.plan_points(self, in_groups, parent) if in_groups else {}
         growing = [a for a in positions if self.axes[a].grows]
         if len(growing) > 1:
-            raise LBDError(f"write: one growing axis at a time, not {growing}")
+            raise LBDError(f"write: one growing axis at a time, not {growing}", cause=YOUR_ACTION)
         grow = None
         if growing:
             g = growing[0]
             coords = np.asarray(positions[g], dtype=float)
             if coords.ndim > 1 or not np.all(np.isfinite(coords)):
-                raise LBDError(f"write: '{g}' takes a coordinate or a 1-D array of them, finite numbers")
+                raise LBDError(f"write: '{g}' takes a coordinate or a 1-D array of them, finite numbers", cause=YOUR_ACTION)
             grow = (g, coords)
         index_of: Dict[str, int] = {}
         for a, x in positions.items():
@@ -1174,7 +1270,7 @@ class Dataset:
             v = self.values[name]
             for a in positions:
                 if a not in v.axes:
-                    raise LBDError(f"write: '{name}' doesn't lie on '{a}' (its axes: {v.axes})")
+                    raise LBDError(f"write: '{name}' doesn't lie on '{a}' (its axes: {v.axes})", cause=YOUR_ACTION)
             index, shape = [], []
             for dim in v.dims:
                 a = dim[0]
@@ -1187,14 +1283,14 @@ class Dataset:
                         continue
                     if p["depth"] != dim[-1]:
                         missing = list(dim[dim.index(p["depth"]) + 1:])
-                        raise LBDError(f"write: '{name}' lies on the points of {', '.join(dim)}: give {missing} too")
+                        raise LBDError(f"write: '{name}' lies on the points of {', '.join(dim)}: give {missing} too", cause=YOUR_ACTION)
                     index.append(p["index"])
                     if p["n"] is not None:
                         shape.append(p["n"])
                 elif ax.grows:
                     if grow is None or grow[0] != a:
                         raise LBDError(f"write: '{name}' lies on the growing axis '{a}': give its coordinate "
-                                       f"({a}=…), which adds a point")
+                                       f"({a}=…), which adds a point", cause=YOUR_ACTION)
                     start, n = len(ax.data), grow[1].size
                     if grow[1].ndim == 0:
                         index.append(start)
@@ -1215,7 +1311,7 @@ class Dataset:
                         or (groups.is_group_dim(self, dim) and points.get(self.axes[dim[0]].group, {}).get("n"))]
                 left += [f"a data point of shape {v.point_shape}"] if v.point_shape else []
                 raise LBDError(f"write: '{name}' at {given_axes or 'every place'} needs data of shape {tuple(shape)} "
-                               f"({', '.join(left) or 'one number'}), not {arr.shape}")
+                               f"({', '.join(left) or 'one number'}), not {arr.shape}", cause=YOUR_ACTION)
             puts.append((name, tuple(index), _check_fits(arr.reshape(shape) if arr.size == 1 and shape == [] else arr,
                                                          v.dtype, name)))
         levels = [(a, np.asarray(cs), None if self.axes[a].parent is None else np.asarray(ps, dtype=np.int64))
@@ -1234,13 +1330,13 @@ class Dataset:
         if isinstance(x, str):
             if ax.elements is None or x not in ax.elements:
                 raise LBDError(f"write: '{axis}' has no element {x!r}"
-                               + (f"; its elements: {ax.elements}" if ax.elements else "; give an index"))
+                               + (f"; its elements: {ax.elements}" if ax.elements else "; give an index"), cause=YOUR_ACTION)
             return ax.elements.index(x)
         if isinstance(x, (bool, np.bool_)) or not isinstance(x, (int, np.integer)):
             raise LBDError(f"write: '{axis}' takes one position: an index (0 … {n - 1})"
-                           + (" or one of its elements" if ax.elements else "") + f", not {x!r}")
+                           + (" or one of its elements" if ax.elements else "") + f", not {x!r}", cause=YOUR_ACTION)
         if not -n <= int(x) < n:
-            raise LBDError(f"write: index {int(x)} is out of range for '{axis}' (it has {n} points: 0 … {n - 1})")
+            raise LBDError(f"write: index {int(x)} is out of range for '{axis}' (it has {n} points: 0 … {n - 1})", cause=YOUR_ACTION)
         return int(x) % n
 
     def _apply_write(self, plan: Dict[str, Any]) -> None:
@@ -1258,7 +1354,7 @@ class Dataset:
         for name, index, arr in plan["puts"]:
             v = self.values[name]
             if v.data is None:
-                raise LBDError(f"write: value '{name}' was not loaded; load the file without `values=`")
+                raise LBDError(f"write: value '{name}' was not loaded; load the file without `values=`", cause=YOUR_ACTION)
             v.data[index] = arr
             if v.measured is not None:
                 v.measured[index] = True
@@ -1284,7 +1380,7 @@ class Dataset:
         if near:
             shown = "; ".join(f"{a} = {c!r} is a new point next to {o!r}" for a, c, o in near[:3])
             _warn(f"write: {shown}{' …' if len(near) > 3 else ''}. Coordinates are compared exactly: round the "
-                  "coordinate, or write with parent= (the index write returned)")
+                  "coordinate, or write with parent= (the index write returned)", cause=YOUR_ACTION)
 
     def _extend_values(self, axis: str, k: int) -> None:
         """`k` points were added to `axis` (a growing axis, or a group's level): every value on
@@ -1296,7 +1392,7 @@ class Dataset:
                 if dim[-1] != axis:
                     continue
                 if v.data is None:
-                    raise LBDError(f"write: value '{v.name}' was not loaded")
+                    raise LBDError(f"write: value '{v.name}' was not loaded", cause=YOUR_ACTION)
                 if not v.dtype.startswith(("float", "complex")) and v.measured is None:
                     v.measured = np.ones(np.shape(v.data), dtype=bool)
                 v.data = groups.grown(self, ("value", v.name), np.asarray(v.data), pos, k, groups.fill_for(v.dtype))
@@ -1307,7 +1403,7 @@ class Dataset:
     def _check_new_name(self, name: str) -> None:
         _check_name(name)
         if name in self.axes or name in self.values or name in self.groups:
-            raise LBDError(f"name '{name}' is already used by an axis, group or value")
+            raise LBDError(f"name '{name}' is already used by an axis, group or value", cause=YOUR_ACTION)
 
     # ---- reading values on groups -----------------------------------------
 
@@ -1469,15 +1565,15 @@ class Dataset:
             if lazy.check_change(self, "save", path):
                 return lazy.save_in_place(self)
         if path is None:
-            raise LBDError("save needs a path, e.g. d.save('sweep.lbd')")
+            raise LBDError("save needs a path, e.g. d.save('sweep.lbd')", cause=YOUR_ACTION)
         path = Path(path)
         if path.name.lower().endswith(WRITING_SUFFIX):
             raise LBDError(f"{path.name}: a '{WRITING_SUFFIX}' file is written only by lbd.Writer; "
-                           "save to the .lbd name")
+                           "save to the .lbd name", cause=YOUR_ACTION)
         if path.suffix.lower() != ".lbd":
-            _warn(f"{path.name}: LBD files should use the .lbd extension")
+            _warn(f"{path.name}: LBD files should use the .lbd extension", cause=YOUR_ACTION)
         if compression not in (None, "gzip"):
-            raise LBDError(f"compression must be None or 'gzip', not {compression!r}")
+            raise LBDError(f"compression must be None or 'gzip', not {compression!r}", cause=YOUR_ACTION)
         if not isinstance(overwrite, (bool, np.bool_)):
             raise TypeError(f"overwrite must be True or False, not {overwrite!r}")
         if dry_run:
@@ -1489,7 +1585,7 @@ class Dataset:
                 raise
             rescue = _rescue(self, path, e)
             raise LBDError(f"{path.name} was not saved: {e}. Everything given is kept in {rescue.name}; "
-                           f"lbd.recover({str(rescue)!r}) reads it back, to fix and save.") from e
+                           f"lbd.recover({str(rescue)!r}) reads it back, to fix and save.", cause=THE_COMPUTER) from e
         s = self._settings()
         left = s["left_out"]
         plot_json, style_json, style_name = s["plot"], s["style"], s["style_name"]
@@ -1554,7 +1650,7 @@ class Dataset:
         if left:
             _warn(f"{path.name} was saved without {', '.join(i.where for i in left)}: "
                   + "; ".join(i.reason if i.reason.startswith((i.where, "metadata '")) else f"{i.where}: {i.reason}" for i in left)
-                  + ". What they held is in the file's /extra/not_saved; fix them and save again.")
+                  + ". What they held is in the file's /extra/not_saved; fix them and save again.", cause=YOUR_ACTION)
         _warn_major_raised(self, path)
         report = SaveReport(path)
         report.left_out = left
@@ -1562,7 +1658,7 @@ class Dataset:
             return report
         if not _same_target(path, own):
             _warn(f"{own.name} changed since it was loaded (by another program, or LBD Viewer), so this was saved "
-                  f"as {path.name}. Both are kept; compare them, then delete the one you don't need.")
+                  f"as {path.name}. Both are kept; compare them, then delete the one you don't need.", cause=THE_COMPUTER)
             self._saved_as = (asked, path)
         self._created, self.writer, self.path = created, writer, path
         self._id, self._parent_id = ident, parent
@@ -1696,9 +1792,9 @@ class Dataset:
         _check_text(self.description, "description")
         for key, a in self.axes.items():
             if not isinstance(a, Axis):
-                raise LBDError(f"axes['{key}'] is a {type(a).__name__}, not an lbd.Axis")
+                raise LBDError(f"axes['{key}'] is a {type(a).__name__}, not an lbd.Axis", cause=YOUR_ACTION)
             if a.name != key:
-                raise LBDError(f"axes['{key}'] is named '{a.name}'; the key and the name must match")
+                raise LBDError(f"axes['{key}'] is named '{a.name}'; the key and the name must match", cause=YOUR_ACTION)
             _check_name(a.name)
             _check_text(a.unit, f"axis '{key}' unit")
             _check_text(a.label, f"axis '{key}' label")
@@ -1706,61 +1802,61 @@ class Dataset:
             if a.grows and arr.size == 0:
                 if live:
                     continue
-                raise LBDError(f"the growing axis '{key}' has no points yet; write some before saving")
+                raise LBDError(f"the growing axis '{key}' has no points yet; write some before saving", cause=YOUR_ACTION)
             if a.group is not None:
                 self._check_group_axis(key, a, arr)
                 continue
             if arr.ndim != 1 or arr.size == 0 or arr.dtype.kind not in "iuf":
-                raise LBDError(f"axis '{key}' must hold 1-D, non-empty real numbers; got {arr.dtype} {arr.shape}")
+                raise LBDError(f"axis '{key}' must hold 1-D, non-empty real numbers; got {arr.dtype} {arr.shape}", cause=YOUR_ACTION)
             if arr.dtype.kind == "f" and not np.all(np.isfinite(arr)):
-                raise LBDError(f"axis '{key}' contains NaN or inf")
+                raise LBDError(f"axis '{key}' contains NaN or inf", cause=YOUR_ACTION)
             if a.elements is not None:
                 _check_elements(a.elements, arr.size, f"axis '{key}'")
         for key, g in self.groups.items():
             if not isinstance(g, Group) or g.name != key:
-                raise LBDError(f"groups['{key}'] must be an lbd.Group named '{key}'")
+                raise LBDError(f"groups['{key}'] must be an lbd.Group named '{key}'", cause=YOUR_ACTION)
             _check_name(key)
             if key in self.axes or key in self.values:
-                raise LBDError(f"'{key}' is used by a group and an axis or value")
+                raise LBDError(f"'{key}' is used by a group and an axis or value", cause=YOUR_ACTION)
             for a in g.order:
                 if a not in self.axes or self.axes[a].group != key:
-                    raise LBDError(f"group '{key}' lists '{a}', which isn't an axis of that group")
+                    raise LBDError(f"group '{key}' lists '{a}', which isn't an axis of that group", cause=YOUR_ACTION)
         from . import groups
 
         for key, v in self.values.items():
             if not isinstance(v, Value):
-                raise LBDError(f"values['{key}'] is a {type(v).__name__}, not an lbd.Value")
+                raise LBDError(f"values['{key}'] is a {type(v).__name__}, not an lbd.Value", cause=YOUR_ACTION)
             if v.name != key:
-                raise LBDError(f"values['{key}'] is named '{v.name}'; the key and the name must match")
+                raise LBDError(f"values['{key}'] is named '{v.name}'; the key and the name must match", cause=YOUR_ACTION)
             _check_name(v.name)
             if key in self.axes:
-                raise LBDError(f"'{key}' is used by an axis and a value")
+                raise LBDError(f"'{key}' is used by an axis and a value", cause=YOUR_ACTION)
             _check_text(v.unit, f"value '{key}' unit")
             _check_text(v.label, f"value '{key}' label")
             if v.data is None:
-                raise LBDError(f"value '{key}' was not loaded; load the file without `values=` to re-save it")
+                raise LBDError(f"value '{key}' was not loaded; load the file without `values=` to re-save it", cause=YOUR_ACTION)
             arr = v.data if hasattr(v.data, "_source") else np.asarray(v.data)    # lazy.OnDisk: not read
             if arr.dtype.kind not in "biufc" or                     str(_normalize_dtype(np.empty(0, arr.dtype), key, quiet=True).dtype) not in _ALLOWED_DTYPES:
-                raise LBDError(f"value '{key}' has unsupported dtype {arr.dtype}")
+                raise LBDError(f"value '{key}' has unsupported dtype {arr.dtype}", cause=YOUR_ACTION)
             point = tuple(v.point_shape)
             dims = groups.dimensions(self, list(v.axes), f"value '{key}'")
             if [tuple(dim) for dim in v.dims] != dims:
-                raise LBDError(f"value '{key}': dims={v.dims} doesn't match its axes {v.axes} (they make {dims})")
+                raise LBDError(f"value '{key}': dims={v.dims} doesn't match its axes {v.axes} (they make {dims})", cause=YOUR_ACTION)
             if len(dims) + len(point) != arr.ndim:
                 raise LBDError(f"value '{key}' has {arr.ndim} dimension(s) but its axes make {len(dims)}"
-                               + (f" and point_shape={point} {len(point)} more" if point else ""))
+                               + (f" and point_shape={point} {len(point)} more" if point else ""), cause=YOUR_ACTION)
             for i, dim in enumerate(dims):
                 n = groups.dim_length(self, dim)
                 if n != arr.shape[i]:
                     raise LBDError(f"value '{key}': dimension {i} has size {arr.shape[i]} "
                                    f"but {'the level ' + ','.join(dim) if len(dim) > 1 or self.axes[dim[0]].group else 'axis ' + dim[0]} "
-                                   f"has {n} points")
+                                   f"has {n} points", cause=YOUR_ACTION)
             if point and tuple(arr.shape[len(dims):]) != point:
                 raise LBDError(f"value '{key}': its data points have shape {tuple(arr.shape[len(dims):])}, "
-                               f"but point_shape={point}")
+                               f"but point_shape={point}", cause=YOUR_ACTION)
             if len(v.elements) != len(point):
                 raise LBDError(f"value '{key}': elements must have one entry per dimension of a data point "
-                               f"({len(point)}), not {len(v.elements)}")
+                               f"({len(point)}), not {len(v.elements)}", cause=YOUR_ACTION)
             for k, (el, n) in enumerate(zip(v.elements, point)):
                 if el is not None:
                     _check_elements(el, n, f"value '{key}', dimension {k + 1} of a data point")
@@ -1768,34 +1864,34 @@ class Dataset:
             if v.categories is not None:
                 v.categories = _check_categories(v.categories, None, key)
             if v.measured is not None and np.shape(v.measured) != arr.shape:
-                raise LBDError(f"value '{key}': its measured mask has shape {np.shape(v.measured)}, not {arr.shape}")
+                raise LBDError(f"value '{key}': its measured mask has shape {np.shape(v.measured)}, not {arr.shape}", cause=YOUR_ACTION)
         if not isinstance(self.meta, Mapping):
-            raise LBDError(f"meta must be a dict, not {type(self.meta).__name__}")
+            raise LBDError(f"meta must be a dict, not {type(self.meta).__name__}", cause=YOUR_ACTION)
 
     def _check_group_axis(self, key: str, a: Axis, arr: np.ndarray) -> None:
         """An axis of a group: in its group's order, one coordinate per point (finite real
         numbers, none yet allowed), and below the first level, a valid parent for each."""
         g = self.groups.get(a.group)
         if g is None or key not in g.order:
-            raise LBDError(f"axis '{key}' says it is in group '{a.group}', which doesn't list it")
+            raise LBDError(f"axis '{key}' says it is in group '{a.group}', which doesn't list it", cause=YOUR_ACTION)
         if arr.ndim != 1 or arr.dtype.kind not in "iuf":
-            raise LBDError(f"axis '{key}' must hold 1-D real numbers; got {arr.dtype} {arr.shape}")
+            raise LBDError(f"axis '{key}' must hold 1-D real numbers; got {arr.dtype} {arr.shape}", cause=YOUR_ACTION)
         if arr.dtype.kind == "f" and not np.all(np.isfinite(arr)):
-            raise LBDError(f"axis '{key}' contains NaN or inf")
+            raise LBDError(f"axis '{key}' contains NaN or inf", cause=YOUR_ACTION)
         if a.elements is not None or a.grows:
-            raise LBDError(f"axis '{key}' is in group '{a.group}': it has no elements and doesn't grow")
+            raise LBDError(f"axis '{key}' is in group '{a.group}': it has no elements and doesn't grow", cause=YOUR_ACTION)
         k = g.order.index(key)
         if k == 0:
             if a.parent is not None:
-                raise LBDError(f"axis '{key}' is the first of group '{a.group}': its parent must be None")
+                raise LBDError(f"axis '{key}' is the first of group '{a.group}': its parent must be None", cause=YOUR_ACTION)
             return
         par = np.asarray(a.parent) if a.parent is not None else None
         above = len(self.axes[g.order[k - 1]].data)
         if par is None or par.shape != arr.shape or par.dtype.kind not in "iu":
             raise LBDError(f"axis '{key}' needs one parent index (an integer) per point; got "
-                           f"{None if par is None else (par.dtype, par.shape)} for {arr.size} points")
+                           f"{None if par is None else (par.dtype, par.shape)} for {arr.size} points", cause=YOUR_ACTION)
         if par.size and (par.min() < 0 or par.max() >= above):
-            raise LBDError(f"axis '{key}': a parent index is outside '{g.order[k - 1]}' (0 … {above - 1})")
+            raise LBDError(f"axis '{key}': a parent index is outside '{g.order[k - 1]}' (0 … {above - 1})", cause=YOUR_ACTION)
 
     def _write(self, f: h5py.File, compression: Optional[str], created: str, writer: str,
                plot_json: Optional[str], style_json: Optional[str], style_name: Optional[str],
@@ -1899,9 +1995,9 @@ def _protect_existing(tmp: Path, path: Path, overwrite: bool, edited: List[Dict[
             raise LBDFileError(
                 f"{path.name} exists, and HDF5 marks it as open for writing (a program stopped while it changed "
                 f"it), so its data can't be compared: lbd.recover({str(path)!r}) repairs it, then save again; or "
-                f'if you mean to replace it: d.save("{path.name}", overwrite=True)') from e
+                f'if you mean to replace it: d.save("{path.name}", overwrite=True)', cause=YOUR_ACTION) from e
         raise LBDError(f"{path.name} exists and can't be read as an LBD file; overwrite=True replaces it: "
-                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})') from e
+                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})', cause=YOUR_ACTION) from e
     try:
         changed = _protect.compare_files(path, tmp)
     except (OSError, LBDError) as e:              # opened, but not read as an LBD file
@@ -1910,11 +2006,11 @@ def _protect_existing(tmp: Path, path: Path, overwrite: bool, edited: List[Dict[
         if isinstance(e, LBDFileError) and getattr(e, "errno", None) == errno.EACCES:
             raise _durable.held(path) from e
         raise LBDError(f"{path.name} exists and can't be read as an LBD file; overwrite=True replaces it: "
-                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})') from e
+                       f'd.save("{path.name}", overwrite=True). (Reading it: {e})', cause=YOUR_ACTION) from e
     if not changed:
         return list(edited)
     if not overwrite:
-        raise LBDError(_protect.refusal(path.name, changed))
+        raise LBDError(_protect.refusal(path.name, changed), cause=YOUR_ACTION)
     now = _protect.capped(list(edited) + [_protect.entry(changed)])
     with h5py.File(tmp, "r+") as f:
         f.attrs["edited"] = _protect.text(now)
@@ -2015,7 +2111,7 @@ def load(path: PathLike, values: Union[None, str, Iterable[str]] = None) -> Data
     writing = path.name.lower().endswith(WRITING_SUFFIX)
     if writing:
         _warn(f"{path.name} is still being written, or its writer stopped before finishing "
-              "(lbd.writing_status tells which); reading what was written so far")
+              "(lbd.writing_status tells which); reading what was written so far", cause=YOUR_FILE, rule="7")
     seen = None
     if not writing and wanted is None:
         from . import _durable
@@ -2097,7 +2193,7 @@ def _load_once(path: Path, writing: bool, wanted: Optional[set], swmr: Optional[
                             v.measured = None
                     else:
                         _warn(f"{path.name}: the measured mask of '{name}' has shape {getattr(masks[name], 'shape', None)}, "
-                              f"not {tuple(v.shape)}; it is ignored")
+                              f"not {tuple(v.shape)}; it is ignored", cause=YOUR_FILE, rule="1.7")
             d.values[name] = v
         if wanted is not None:
             missing = wanted - set(d.values)
@@ -2202,15 +2298,15 @@ def _edit_path(path: PathLike, what: str) -> Path:
     if path.name.lower().endswith(WRITING_SUFFIX):
         raise LBDError(f"{path.name} is still being written: {what} can't change it. Labels and the saved "
                        "view given to the lbd.Writer (w.labels, w.plot) are written when it finishes; or "
-                       "change the finished file")
+                       "change the finished file", cause=YOUR_ACTION)
     if path.suffix.lower() != ".lbd":
-        _warn(f"{path.name}: LBD files should use the .lbd extension")
+        _warn(f"{path.name}: LBD files should use the .lbd extension", cause=YOUR_ACTION)
     return path
 
 
 def _check_editable(f: h5py.File, path: Path) -> None:
     if _attr_str(f, "lbd_format", "", path) != "LBD":
-        raise LBDError(f"{path.name} is not an LBD file (missing lbd_format='LBD')")
+        raise LBDError(f"{path.name} is not an LBD file (missing lbd_format='LBD')", cause=YOUR_FILE, rule="1.1")
     _check_version(_attr_str(f, "lbd_version", "", path), path)
 
 
@@ -2401,7 +2497,7 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
     if not path.exists():
         raise FileNotFoundError(f"no such file: {path}")
     if path.is_dir():
-        raise LBDError(f"{path} is a folder, not an LBD file")
+        raise LBDError(f"{path} is a folder, not an LBD file", cause=YOUR_ACTION)
     if mode != "r":                     # a change in place: a read-only file says so, before HDF5 is asked
         from . import _durable
         why = _durable.cant_write(path)
@@ -2417,7 +2513,7 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
         if isinstance(e, FileNotFoundError) or not path.exists():
             raise
         if not h5py.is_hdf5(path):
-            raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})") from None
+            raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})", cause=YOUR_FILE, rule="1") from None
         raise _cant_open(path, e) from e
 
 
@@ -2428,7 +2524,7 @@ def _held(path: Path, e: BaseException) -> Optional[OSError]:
     if getattr(e, "errno", None) not in (errno.EACCES, errno.EPERM) and "errno = 13" not in text             and "permission denied" not in text.lower() and "used by another process" not in text.lower():
         return None
     out = LBDFileError(f"{path.name} can't be read now: another program holds it, or this user may not read it "
-                       f"(permission denied). Try again once it is released ({text})")
+                       f"(permission denied). Try again once it is released ({text})", cause=THE_COMPUTER)
     out.errno = errno.EACCES
     return out
 
@@ -2450,34 +2546,34 @@ def _cant_open(path: Path, e: BaseException) -> OSError:
                 finishing = False
             if finishing:
                 return LBDFileError(f"{path.name} is being finished by its program right now; read it again in a "
-                                    "moment (it is then renamed to the .lbd name)")
+                                    "moment (it is then renamed to the .lbd name)", cause=THE_COMPUTER)
             return LBDFileError(
                 f"{path.name} was being finished when its program stopped, so HDF5 still marks it as open for "
                 f"writing. Its data is most likely intact: lbd.recover({str(path)!r}) (or Recover in LBD Viewer) "
-                "clears that mark and makes it an .lbd file")
+                "clears that mark and makes it an .lbd file", cause=YOUR_FILE, rule="7")
         from . import _durable
 
         who = _durable.held_by(path, wait=0)
         if who is not None:
-            return LBDFileError(f"{path.name} is open for writing in {who}; close it there, then read it again")
+            return LBDFileError(f"{path.name} is open for writing in {who}; close it there, then read it again", cause=THE_COMPUTER)
         return _marked_words(path)
     if "unable to lock" in text.lower():
         return LBDFileError(f"{path.name} is open for writing in another program (HDF5's file lock); close it "
-                            f"there, then try again ({text})")
+                            f"there, then try again ({text})", cause=THE_COMPUTER)
     if "already open for read-only" in text:     # HDF5: in use in this program, not damaged
         return LBDFileError(f"{path.name} is being read or changed elsewhere in this program right now; try again "
-                            f"in a moment ({text})")
+                            f"in a moment ({text})", cause=THE_COMPUTER)
     if "truncated" in text.lower():
         return LBDFileError(f"{path.name} is damaged or incomplete: it ends early (it was cut off while copied, "
-                            "downloaded or synced?). A copy or backup of it may be whole")
-    return LBDFileError(f"{path.name} is damaged: HDF5 can't open it ({text}). A copy or backup of it may be whole")
+                            "downloaded or synced?). A copy or backup of it may be whole", cause=YOUR_FILE, rule="1")
+    return LBDFileError(f"{path.name} is damaged: HDF5 can't open it ({text}). A copy or backup of it may be whole", cause=YOUR_FILE, rule="1")
 
 
 def _marked_words(path: Path) -> OSError:
     """A finished file a program stopped while changing in place (spec §7.1; the README's words)."""
     return LBDFileError(
         f"{path.name} was being changed when its program stopped, so HDF5 still marks it as open for writing. "
-        f"Its data is most likely intact: lbd.recover({str(path)!r}) (or Repair in LBD Viewer) repairs it.")
+        f"Its data is most likely intact: lbd.recover({str(path)!r}) (or Repair in LBD Viewer) repairs it.", cause=YOUR_FILE, rule="7.1")
 
 
 def _damaged(path: Path, e: BaseException) -> OSError:
@@ -2486,7 +2582,7 @@ def _damaged(path: Path, e: BaseException) -> OSError:
     if held is not None:
         return held
     return LBDFileError(f"{path.name} is damaged: HDF5 can't read a part of it ({e}). A copy or backup of it "
-                        "may be whole")
+                        "may be whole", cause=YOUR_FILE, rule="1")
 
 
 # ---- the HDF5 superblock's "open for writing" flags (spec §7) --------------------------------
@@ -2518,11 +2614,11 @@ def clear_superblock_flags(path: PathLike) -> None:
     with open(path, "r+b") as fh:
         head = fh.read(64)
         if head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
-            raise LBDError(f"{Path(path).name}: not an HDF5 file with a version 2 or 3 superblock")
+            raise LBDError(f"{Path(path).name}: not an HDF5 file with a version 2 or 3 superblock", cause=YOUR_FILE, rule="1")
         n = 12 + 4 * head[9]               # signature … flags, then 4 addresses of `size of offsets` bytes
         body = bytearray(head[:n])
         if _lookup3(bytes(body)) != int.from_bytes(head[n:n + 4], "little"):
-            raise LBDFileError(f"{Path(path).name} is damaged: its HDF5 superblock's checksum doesn't match")
+            raise LBDFileError(f"{Path(path).name} is damaged: its HDF5 superblock's checksum doesn't match", cause=YOUR_FILE, rule="1")
         body[11] = 0
         fh.seek(0)
         fh.write(bytes(body) + _lookup3(bytes(body)).to_bytes(4, "little"))
@@ -2577,7 +2673,7 @@ def _read_structure(f: h5py.File, path: Path, writing: bool) -> tuple:
     d = _read_header(f, path)
     for group in ("axes", "values"):
         if not isinstance(f.get(group), h5py.Group):
-            raise LBDError(f"{path.name} has no /{group} group; it breaks the LBD format")
+            raise LBDError(f"{path.name} has no /{group} group; it breaks the LBD format", cause=YOUR_FILE, rule="1")
     for name, obj in f["axes"].items():
         if isinstance(obj, h5py.Group):
             _read_group(d, name, obj, path)
@@ -2599,24 +2695,24 @@ def _read_group(d: Dataset, name: str, grp: h5py.Group, path: Path) -> None:
     """An axis group (spec §1.8): its axes, level by level, with each point's parent."""
     _check_loaded_name(name, path)
     if name in d.axes:
-        raise LBDError(f"{path.name}: '{name}' is used by an axis and a group")
+        raise LBDError(f"{path.name}: '{name}' is used by an axis and a group", cause=YOUR_FILE, rule="1.8")
     if "order" not in grp.attrs:
-        raise LBDError(f"{path.name}: the axis group '{name}' has no 'order' attribute; it breaks the LBD format")
+        raise LBDError(f"{path.name}: the axis group '{name}' has no 'order' attribute; it breaks the LBD format", cause=YOUR_FILE, rule="1.8")
     order = _axes_list(_attr_str(grp, "order", "", path))
     if not order or len(set(order)) != len(order):
-        raise LBDError(f"{path.name}: the axis group '{name}' has an invalid order {order}")
+        raise LBDError(f"{path.name}: the axis group '{name}' has an invalid order {order}", cause=YOUR_FILE, rule="1.8")
     for k, a in enumerate(order):
         if a in d.axes or a in d.groups:
-            raise LBDError(f"{path.name}: '{a}' (in group '{name}') is used twice")
+            raise LBDError(f"{path.name}: '{a}' (in group '{name}') is used twice", cause=YOUR_FILE, rule="1.8")
         ax = _read_axis(a, grp.get(a), path, f"/axes/{name}/{a}", in_group=True)
         ax.group = name
         if k:
             raw = grp.get(a + "._parent")
             if not isinstance(raw, h5py.Dataset):
-                raise LBDError(f"{path.name}: axis '{a}' of group '{name}' has no '{a}._parent'; it breaks the LBD format")
+                raise LBDError(f"{path.name}: axis '{a}' of group '{name}' has no '{a}._parent'; it breaks the LBD format", cause=YOUR_FILE, rule="1.8")
             par = np.asarray(raw[()])
             if par.ndim != 1 or par.dtype.kind not in "iu":
-                raise LBDError(f"{path.name}: '{a}._parent' must be 1-D integers, got {par.dtype} {par.shape}")
+                raise LBDError(f"{path.name}: '{a}._parent' must be 1-D integers, got {par.dtype} {par.shape}", cause=YOUR_FILE, rule="1.8")
             ax.parent = par.astype(np.int64)
         d.axes[a] = ax
     d.groups[name] = Group(name, order)
@@ -2640,11 +2736,11 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
         try:
             dims = groups.dimensions(d, names[:k], f"value '{v.name}'")
         except LBDError as e:
-            raise LBDError(f"{path.name}: {e}") from None
+            raise LBDError(f"{path.name}: {e}", cause=YOUR_FILE, rule="2") from None
         inside = len(v.point_shape) if v._point_attr else len(names) - k
         if len(dims) + inside != len(v.shape):
             raise LBDError(f"{path.name}: value '{v.name}' has {len(v.shape)} dimension(s) but axes={names}"
-                           + (f" and point_shape={v.point_shape}" if v._point_attr else ""))
+                           + (f" and point_shape={v.point_shape}" if v._point_attr else ""), cause=YOUR_FILE, rule="2")
         if not v._point_attr:                          # the old form: names and labels kept for plots
             v._point = [dataclasses.replace(d.axes[a], point_of=v.name) for a in names[k:]]
             v.point_shape = tuple(v.shape[len(dims):])
@@ -2658,19 +2754,19 @@ def _resolve_dims(d: Dataset, values: Dict[str, Value], path: Path) -> None:
         swept = [v.name for v in values.values() if name in v.axes]
         if trailing.get(name) and swept:
             raise LBDError(f"{path.name}: axis '{name}' is a dimension of a data point of some values and a "
-                           f"sweep axis of {swept}; it can't be both")
+                           f"sweep axis of {swept}; it can't be both", cause=YOUR_FILE, rule="2")
         if trailing.get(name):
             del d.axes[name]
         else:
             a.point_of = None
             _warn(f"{path.name}: axis '{name}' is marked as a dimension of a data point (role 'point') "
-                  "but no value's data point uses it; it is read as a sweep axis")
+                  "but no value's data point uses it; it is read as a sweep axis", cause=YOUR_FILE, rule="1.2")
 
 
 def _read_header(f: h5py.File, path: Path) -> Dataset:
     fmt = _attr_str(f, "lbd_format", "", path)
     if fmt != "LBD":
-        raise LBDError(f"{path.name} is not an LBD file (missing lbd_format='LBD')")
+        raise LBDError(f"{path.name} is not an LBD file (missing lbd_format='LBD')", cause=YOUR_FILE, rule="1.1")
     ver = _attr_str(f, "lbd_version", "", path)
     _check_version(ver, path)
     d = Dataset(title=_attr_str(f, "title", "", path), description=_attr_str(f, "description", "", path))
@@ -2680,12 +2776,12 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
             _created_text(d._created)
         except LBDError:
             _warn(f"{path.name}: its created {d._created!r} isn't an ISO-8601 date and time; it is read as this "
-                  "text, and saving the file keeps it unchanged")
+                  "text, and saving the file keeps it unchanged", cause=YOUR_FILE, rule="1.1")
     d.writer = _attr_str(f, "writer", "", path) or None
     for attr in ("id", "parent_id"):
         text = _attr_str(f, attr, "", path)
         if text and not _UUID_RE.match(text):
-            _warn(f"{path.name}: its {attr} {text!r} is not a UUID; reading it without one")
+            _warn(f"{path.name}: its {attr} {text!r} is not a UUID; reading it without one", cause=YOUR_FILE, rule="1.1")
             text = ""
         setattr(d, "_" + attr, text.lower() or None)
     d.lbd_version = d._file_version = ver
@@ -2698,14 +2794,14 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
         got = _protect.parse(raw) if raw else []
         if got is None:
             _warn(f"{path.name}: its 'edited' note isn't a JSON list of edits; it is kept unchanged, and a "
-                  "change of measured data saved over it replaces it")
+                  "change of measured data saved over it replaces it", cause=YOUR_FILE, rule="7.1")
             d._edited_unread = True
         else:
             d._edited = got
     if "meta" in f:
         d._meta = Meta._unchecked(_read_meta(f["meta"], path, "/meta"))
     else:
-        _warn(f"{path.name} has no /meta group (the format requires one); reading it without metadata")
+        _warn(f"{path.name} has no /meta group (the format requires one); reading it without metadata", cause=YOUR_FILE, rule="1.4")
     if "plot" in f:
         g = f["plot"]
         spec = _attr_json(g, "spec", path)
@@ -2724,18 +2820,18 @@ def _read_header(f: h5py.File, path: Path) -> Dataset:
 def _check_version(ver: str, path: Path) -> None:
     m = re.match(r"^(\d+)\.(\d+)$", ver)
     if not m:
-        raise LBDError(f"{path.name}: invalid lbd_version {ver!r} (expected '<major>.<minor>')")
+        raise LBDError(f"{path.name}: invalid lbd_version {ver!r} (expected '<major>.<minor>')", cause=YOUR_FILE, rule="1.1")
     major, minor = int(m.group(1)), int(m.group(2))
     if major > _FORMAT_MAJOR:
         raise LBDVersionError(
             f"{path.name} uses LBD format {ver}, but this lbd package ({VERSION_TEXT}) only supports "
-            f"formats up to {_FORMAT_MAJOR}.x. Please update lbd."
+            f"formats up to {_FORMAT_MAJOR}.x. Please update lbd.", cause=YOUR_FILE, rule="6"
         )
     if major not in _LATEST_MINOR:
-        raise LBDError(f"{path.name}: LBD format {ver} doesn't exist (the first version is 1.0)")
+        raise LBDError(f"{path.name}: LBD format {ver} doesn't exist (the first version is 1.0)", cause=YOUR_FILE, rule="6")
     if minor > _LATEST_MINOR[major]:
         _warn(f"{path.name} uses LBD format {ver}, newer than {major}.{_LATEST_MINOR[major]}; some "
-              "content may be ignored. Consider updating lbd.")
+              "content may be ignored. Consider updating lbd.", cause=YOUR_FILE, rule="6")
 
 
 def _version_needed(d: "Dataset") -> str:
@@ -2768,18 +2864,18 @@ def _raise_version_for_labels(f: h5py.File, path: Path) -> None:
 def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_group: bool = False) -> Axis:
     where = where or f"/axes/{name}"
     if not isinstance(ds, h5py.Dataset):
-        raise LBDError(f"{path.name}: {where} is not a dataset" if ds is not None else f"{path.name}: {where} is missing")
+        raise LBDError(f"{path.name}: {where} is not a dataset" if ds is not None else f"{path.name}: {where} is missing", cause=YOUR_FILE, rule="1.2")
     _check_loaded_name(name, path)
     data = np.asarray(ds[()])
     if data.ndim != 1 or data.dtype.kind not in "iuf":
-        raise LBDError(f"{path.name}: axis '{name}' must be 1-D real numbers, got {data.dtype} {data.shape}")
+        raise LBDError(f"{path.name}: axis '{name}' must be 1-D real numbers, got {data.dtype} {data.shape}", cause=YOUR_FILE, rule="1.2")
     axis = Axis(name, data, unit=_attr_str(ds, "unit", "", path), label=_attr_str(ds, "label", name, path))
     if not in_group and data.dtype.kind == "f" and not np.all(np.isfinite(data)):
         _warn(f"{path.name}: axis '{name}' holds NaN or infinite numbers, which the format doesn't allow (spec §1.2); "
-              "it is read as it is, but a save is refused until they are replaced by finite numbers")
+              "it is read as it is, but a save is refused until they are replaced by finite numbers", cause=YOUR_FILE)
     if in_group:
         if "elements" in ds.attrs or "role" in ds.attrs:
-            _warn(f"{path.name}: axis '{name}' is in a group, where elements and role aren't used; they are ignored")
+            _warn(f"{path.name}: axis '{name}' is in a group, where elements and role aren't used; they are ignored", cause=YOUR_FILE, rule="1.2")
         return axis
     if "elements" in ds.attrs:
         raw = _attr_to_python(ds.attrs["elements"], path)
@@ -2790,26 +2886,26 @@ def _read_axis(name: str, ds: Any, path: Path, where: Optional[str] = None, in_g
         else:
             _warn(f"{path.name}: axis '{name}' has elements that aren't one text per position "
                   f"({len(raw) if isinstance(raw, list) else type(raw).__name__} for {data.size} positions); "
-                  "they are ignored")
+                  "they are ignored", cause=YOUR_FILE, rule="1.2")
     if "role" in ds.attrs:                         # format 1.2 – 2.1: a data point's dimension as an axis
         role = _attr_str(ds, "role", "", path)
         if role == "point":
             axis.point_of = "?"                        # which value's: _resolve_dims finds out
         else:
-            _warn(f"{path.name}: axis '{name}' has an unknown role {role!r}; it is read as a sweep axis")
+            _warn(f"{path.name}: axis '{name}' has an unknown role {role!r}; it is read as a sweep axis", cause=YOUR_FILE, rule="1.2")
     return axis
 
 
 def _describe_value(name: str, ds: Any, path: Path) -> Value:
     if not isinstance(ds, h5py.Dataset):
-        raise LBDError(f"{path.name}: /values/{name} is not a dataset")
+        raise LBDError(f"{path.name}: /values/{name} is not a dataset", cause=YOUR_FILE, rule="1.3")
     _check_loaded_name(name, path)
     is_bool = _bool_flag(ds, name, path)
     dtype = "bool" if is_bool else str(ds.dtype)
     if not is_bool and dtype not in _ALLOWED_DTYPES:
-        raise LBDError(f"{path.name}: value '{name}' has unsupported type {ds.dtype}")
+        raise LBDError(f"{path.name}: value '{name}' has unsupported type {ds.dtype}", cause=YOUR_FILE, rule="3")
     if is_bool and ds.dtype != np.uint8:
-        raise LBDError(f"{path.name}: boolean value '{name}' must be stored as uint8, not {ds.dtype}")
+        raise LBDError(f"{path.name}: boolean value '{name}' must be stored as uint8, not {ds.dtype}", cause=YOUR_FILE, rule="3")
     v = Value(
         name,
         None,
@@ -2830,7 +2926,7 @@ def _describe_value(name: str, ds: Any, path: Path) -> Value:
             v.categories = raw
         else:
             _warn(f"{path.name}: value '{name}' has categories that aren't a list of texts; they are ignored "
-                  "(its numbers are shown)")
+                  "(its numbers are shown)", cause=YOUR_FILE, rule="1.3")
     return v
 
 
@@ -2863,16 +2959,16 @@ def _read_point(ds: h5py.Dataset, name: str, path: Path):
     if "point_shape" not in ds.attrs:
         for key in ("point_elements", "point_labels"):
             if key in ds.attrs:
-                _warn(f"{path.name}: value '{name}' has {key} but no point_shape; it is ignored")
+                _warn(f"{path.name}: value '{name}' has {key} but no point_shape; it is ignored", cause=YOUR_FILE, rule="1.3")
         return None
     raw = np.asarray(ds.attrs["point_shape"])
     if raw.ndim > 1 or (raw.size and raw.dtype.kind not in "iu") or (raw.size and np.any(raw < 1)):
         raise LBDError(f"{path.name}: value '{name}' has point_shape {raw.tolist()!r}; it must be a list of "
-                       "whole numbers ≥ 1 (the shape of one data point)")
+                       "whole numbers ≥ 1 (the shape of one data point)", cause=YOUR_FILE, rule="1.3")
     point = tuple(int(n) for n in np.atleast_1d(raw))
     if len(point) > len(ds.shape) or tuple(ds.shape[len(ds.shape) - len(point):]) != point:
         raise LBDError(f"{path.name}: value '{name}' has shape {tuple(ds.shape)}, which doesn't end with its "
-                       f"point_shape {point}: the data must be the swept dimensions, then the data point")
+                       f"point_shape {point}: the data must be the swept dimensions, then the data point", cause=YOUR_FILE, rule="1.3")
 
     def listed(key: str, check, what: str) -> List[Any]:
         out: List[Any] = [None] * len(point)
@@ -2884,13 +2980,13 @@ def _read_point(ds: h5py.Dataset, name: str, path: Path):
             got = None
         if not isinstance(got, list) or len(got) != len(point):
             _warn(f"{path.name}: value '{name}' has {key} that isn't a list with one entry per dimension of its "
-                  f"data point ({len(point)}); it is ignored")
+                  f"data point ({len(point)}); it is ignored", cause=YOUR_FILE, rule="1.3")
             return out
         for k, (entry, n) in enumerate(zip(got, point)):
             if entry is None or check(entry, n):
                 out[k] = entry
             else:
-                _warn(f"{path.name}: value '{name}': {key} of dimension {k + 1} isn't {what}; it is ignored")
+                _warn(f"{path.name}: value '{name}': {key} of dimension {k + 1} isn't {what}; it is ignored", cause=YOUR_FILE, rule="1.3")
         return out
 
     elements = listed("point_elements", lambda e, n: isinstance(e, list) and len(e) == n
@@ -2904,7 +3000,7 @@ def _bool_flag(ds: h5py.Dataset, name: str, path: Path) -> bool:
         return False
     raw = _attr_to_python(ds.attrs["lbd_bool"], path)
     if isinstance(raw, bool) or not isinstance(raw, int) or raw not in (0, 1):
-        raise LBDError(f"{path.name}: value '{name}' has an invalid lbd_bool flag {raw!r} (must be 0 or 1)")
+        raise LBDError(f"{path.name}: value '{name}' has an invalid lbd_bool flag {raw!r} (must be 0 or 1)", cause=YOUR_FILE, rule="3")
     return raw == 1
 
 
@@ -2948,7 +3044,7 @@ def _read_value_data(ds: h5py.Dataset, v: Value, path: Path, part: tuple = ()) -
     if v.dtype == "bool":
         if arr.size and arr.max() > 1:
             _warn(f"{path.name}: boolean value '{v.name}' contains numbers other than 0 and 1; "
-                  "they are read as True")
+                  "they are read as True", cause=YOUR_FILE, rule="3")
         arr = arr.astype(bool)
     return arr
 
@@ -2987,29 +3083,29 @@ def _validate_loaded(d: Dataset, path: Path) -> None:
         for k, name in enumerate(g.order):
             ax = d.axes[name]
             if ax.data.dtype.kind == "f" and not np.all(np.isfinite(ax.data)):
-                raise LBDError(f"{path.name}: axis '{name}' of group '{g.name}' contains NaN or inf")
+                raise LBDError(f"{path.name}: axis '{name}' of group '{g.name}' contains NaN or inf", cause=YOUR_FILE, rule="1.8")
             if k:
                 par = ax.parent
                 if len(par) != len(ax.data):
-                    raise LBDError(f"{path.name}: '{name}._parent' has {len(par)} entries for {len(ax.data)} points")
+                    raise LBDError(f"{path.name}: '{name}._parent' has {len(par)} entries for {len(ax.data)} points", cause=YOUR_FILE, rule="1.8")
                 if par.size and (par.min() < 0 or par.max() >= above):
                     raise LBDError(f"{path.name}: '{name}._parent' points outside '{g.order[k - 1]}' "
-                                   f"(0 … {above - 1})")
+                                   f"(0 … {above - 1})", cause=YOUR_FILE, rule="1.8")
             keys = np.stack([np.zeros(len(ax.data)) if ax.parent is None else ax.parent.astype(float),
                              ax.data.astype(float)], axis=1) if len(ax.data) else np.zeros((0, 2))
             if len(np.unique(keys, axis=0)) != len(keys):
                 _warn(f"{path.name}: group '{g.name}' has the same point twice on level '{name}' "
-                      "(same coordinate under the same outer point); both are kept")
+                      "(same coordinate under the same outer point); both are kept", cause=YOUR_FILE, rule="1.8")
             above = len(ax.data)
     for v in d.values.values():
         if v.name in d.axes or v.name in d.groups:
-            raise LBDError(f"{path.name}: '{v.name}' is used by an {'axis' if v.name in d.axes else 'group'} and a value")
+            raise LBDError(f"{path.name}: '{v.name}' is used by an {'axis' if v.name in d.axes else 'group'} and a value", cause=YOUR_FILE, rule="4")
         for i, dim in enumerate(v.dims):
             n = groups.dim_length(d, dim)
             if n != v.shape[i]:
                 what = f"the level {','.join(dim)} has {n} points" if groups.is_group_dim(d, dim) \
                     else f"axis '{dim[0]}' has length {n}"
-                raise LBDError(f"{path.name}: value '{v.name}': dimension {i} has size {v.shape[i]} but {what}")
+                raise LBDError(f"{path.name}: value '{v.name}': dimension {i} has size {v.shape[i]} but {what}", cause=YOUR_FILE, rule="2")
 
 
 def _point_axes(v: Value) -> List[Axis]:
@@ -3074,7 +3170,7 @@ def _check_read_categories(v: "Value", path: Path) -> None:
     try:
         _check_categories(v.categories, v.data, v.name)
     except LBDError as e:
-        _warn(f"{path.name}: {e}; those numbers are shown as numbers")
+        _warn(f"{path.name}: {e}; those numbers are shown as numbers", cause=YOUR_FILE, rule="1.3")
 
 
 def _check_categories(categories: Any, data: Any, name: str) -> List[str]:
@@ -3085,12 +3181,12 @@ def _check_categories(categories: Any, data: Any, name: str) -> List[str]:
         return cats
     arr = np.asarray(data)
     if arr.dtype.kind not in "iuf":
-        raise LBDError(f"value '{name}': categories name whole numbers 0 … {len(cats) - 1}; its data is {arr.dtype}")
+        raise LBDError(f"value '{name}': categories name whole numbers 0 … {len(cats) - 1}; its data is {arr.dtype}", cause=YOUR_ACTION)
     shown = arr[np.isfinite(arr)] if arr.dtype.kind == "f" else arr
     bad = shown[(shown != np.round(shown)) | (shown < 0) | (shown >= len(cats))] if shown.size else shown
     if bad.size:
         raise LBDError(f"value '{name}': with {len(cats)} categories its numbers must be whole numbers 0 … "
-                       f"{len(cats) - 1} (or NaN: not measured), but it holds {bad.flat[0]!r}")
+                       f"{len(cats) - 1} (or NaN: not measured), but it holds {bad.flat[0]!r}", cause=YOUR_ACTION)
     return cats
 
 
@@ -3101,17 +3197,17 @@ def _point_labels(labels: Any, point: tuple, name: str) -> List[Optional[str]]:
     labels = [labels] if isinstance(labels, str) else list(labels)    # one text: a vector's
     if len(labels) != len(point):
         raise LBDError(f"value '{name}': point_labels must have one entry per dimension of a data point "
-                       f"({len(point)}), not {len(labels)}")
+                       f"({len(point)}), not {len(labels)}", cause=YOUR_ACTION)
     for lab in labels:
         if lab is not None and not isinstance(lab, str):
-            raise LBDError(f"value '{name}': point_labels must be texts (or None), not {type(lab).__name__}")
+            raise LBDError(f"value '{name}': point_labels must be texts (or None), not {type(lab).__name__}", cause=YOUR_ACTION)
     return labels
 
 
 def _check_name(name: Any) -> str:
     if not isinstance(name, str) or not _NAME_RE.match(name):
         raise LBDError(
-            f"invalid name {name!r}: must start with a letter and contain only letters, digits and '_' (max 63)"
+            f"invalid name {name!r}: must start with a letter and contain only letters, digits and '_' (max 63)", cause=YOUR_ACTION
         )
     return name
 
@@ -3125,9 +3221,9 @@ def _check_elements(elements: Any, n: Optional[int], where: str) -> List[str]:
     if bad:
         raise TypeError(f"{where}: elements must be texts; {bad[0]!r} is a {type(bad[0]).__name__}")
     if not items:
-        raise LBDError(f"{where}: elements is empty; give one text per position")
+        raise LBDError(f"{where}: elements is empty; give one text per position", cause=YOUR_ACTION)
     if n is not None and len(items) != n:
-        raise LBDError(f"{where}: {len(items)} elements for {n} positions; give one text per position")
+        raise LBDError(f"{where}: {len(items)} elements for {n} positions; give one text per position", cause=YOUR_ACTION)
     return items
 
 
@@ -3135,16 +3231,16 @@ def _check_fits(arr: np.ndarray, dtype: str, name: str) -> np.ndarray:
     """Data for a value of type `dtype`: complex refused for real values, integers and booleans
     only when exactly representable."""
     if np.iscomplexobj(arr) and not dtype.startswith("complex"):
-        raise LBDError(f"write: '{name}' is real ({dtype}); refusing to drop an imaginary part")
+        raise LBDError(f"write: '{name}' is real ({dtype}); refusing to drop an imaginary part", cause=YOUR_ACTION)
     if dtype == "bool":
         if arr.dtype != np.bool_ and not np.all(np.isin(arr, (0, 1))):
-            raise LBDError(f"write: '{name}' is boolean; give True/False (or 0/1)")
+            raise LBDError(f"write: '{name}' is boolean; give True/False (or 0/1)", cause=YOUR_ACTION)
     elif dtype.startswith(("int", "uint")):
         if arr.dtype.kind == "f" and not np.all(np.isfinite(arr) & (arr == np.round(arr))):
-            raise LBDError(f"write: '{name}' holds whole numbers ({dtype}); got {arr.ravel()[:3]}")
+            raise LBDError(f"write: '{name}' holds whole numbers ({dtype}); got {arr.ravel()[:3]}", cause=YOUR_ACTION)
         info = np.iinfo(dtype)
         if arr.size and (np.min(arr) < info.min or np.max(arr) > info.max):
-            raise LBDError(f"write: '{name}' ({dtype}) can't hold {np.min(arr)} … {np.max(arr)}")
+            raise LBDError(f"write: '{name}' ({dtype}) can't hold {np.min(arr)} … {np.max(arr)}", cause=YOUR_ACTION)
     return arr
 
 
@@ -3158,7 +3254,7 @@ def _check_shape(shape: Any, name: str) -> tuple:
             isinstance(n, (int, np.integer)) and not isinstance(n, bool) for n in shape):
         raise TypeError(f"value '{name}': shape must be a tuple of whole numbers such as (3,) or (2, 2), not {shape!r}")
     if any(n < 1 for n in shape):
-        raise LBDError(f"value '{name}': shape {tuple(shape)} has an empty dimension")
+        raise LBDError(f"value '{name}': shape {tuple(shape)} has an empty dimension", cause=YOUR_ACTION)
     return tuple(int(n) for n in shape)
 
 
@@ -3169,7 +3265,7 @@ def _value_elements(elements: Any, point: tuple, name: str) -> List[Optional[Lis
         return [None] * len(point)
     if not point:
         raise LBDError(f"{where}: elements name the positions in a data point; give shape= too "
-                       "(each data point here is one number)")
+                       "(each data point here is one number)", cause=YOUR_ACTION)
     items = list(elements) if isinstance(elements, (list, tuple)) else None
     if items is None:
         raise TypeError(f"{where}: elements must be a list of texts, or one list per dimension of a data point")
@@ -3177,14 +3273,14 @@ def _value_elements(elements: Any, point: tuple, name: str) -> List[Optional[Lis
         return [_check_elements(items, point[0], where)]
     if len(items) != len(point):
         raise LBDError(f"{where}: give one list of elements per dimension of a data point "
-                       f"({len(point)} for shape={point}), or None for a dimension left numbered")
+                       f"({len(point)} for shape={point}), or None for a dimension left numbered", cause=YOUR_ACTION)
     return [None if e is None else _check_elements(e, n, f"{where}, dimension {k + 1} of a data point")
             for k, (e, n) in enumerate(zip(items, point))]
 
 
 def _check_loaded_name(name: str, path: Path) -> None:
     if not _NAME_RE.match(name):
-        raise LBDError(f"{path.name}: invalid axis/value name {name!r}")
+        raise LBDError(f"{path.name}: invalid axis/value name {name!r}", cause=YOUR_FILE, rule="4")
 
 
 _UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
@@ -3229,7 +3325,7 @@ def _created_text(value: Any) -> str:
         if when is not None and len(text) > 10:          # a time, not only a date
             return text if when.tzinfo is not None else when.astimezone().isoformat(timespec="seconds")
     raise LBDError(f"created must be a date and time: a datetime, or ISO-8601 text such as "
-                   f"'2026-10-13T16:09:00+08:00', not {value!r}")
+                   f"'2026-10-13T16:09:00+08:00', not {value!r}", cause=YOUR_ACTION)
 
 
 def _check_text(value: Any, what: str) -> str:
@@ -3242,7 +3338,7 @@ def _check_style_name(name: Any) -> str:
     if not isinstance(name, str):
         raise TypeError(f"style_name must be a string or None, not {type(name).__name__}")
     if not name.strip():
-        raise LBDError("style_name must not be empty; use None to remove it")
+        raise LBDError("style_name must not be empty; use None to remove it", cause=YOUR_ACTION)
     return name
 
 
@@ -3250,9 +3346,9 @@ def _json_text(obj: Any, what: str) -> str:
     try:
         return json.dumps(obj, allow_nan=False, ensure_ascii=False)
     except ValueError:
-        raise LBDError(f"{what} contains NaN or inf, which JSON can't store") from None
+        raise LBDError(f"{what} contains NaN or inf, which JSON can't store", cause=YOUR_ACTION) from None
     except TypeError as e:
-        raise LBDError(f"{what} can't be stored as JSON: {e}") from None
+        raise LBDError(f"{what} can't be stored as JSON: {e}", cause=YOUR_ACTION) from None
 
 
 def is_older_view(spec: Any) -> bool:
@@ -3304,11 +3400,11 @@ def _say_older_parts(d: "Dataset", path: Path) -> None:
     """Reading a file says once, in words, what of its saved view and style an older LBD wrote
     and is not read (spec §1.5), as MATLAB and Julia do. Drawing it doesn't say it again."""
     if d._plot_older is not None:
-        _warn(older_view_text(d._plot_older, path.name))
+        _warn(older_view_text(d._plot_older, path.name), cause=YOUR_FILE, rule="1.5")
     if d._style_older is not None:
-        _warn(older_style_part_text("style", d._style_older, d._style_name, path.name))
+        _warn(older_style_part_text("style", d._style_older, d._style_name, path.name), cause=YOUR_FILE, rule="1.5")
     if d._style_base_older is not None:
-        _warn(older_style_part_text("style_base", d._style_base_older, d._style_name, path.name))
+        _warn(older_style_part_text("style_base", d._style_base_older, d._style_name, path.name), cause=YOUR_FILE, rule="1.5")
 
 
 def _stamped_view(spec: Any, what: str) -> Any:
@@ -3320,10 +3416,10 @@ def _stamped_view(spec: Any, what: str) -> Any:
         return {"lbd_view": VIEW_VERSION, **dict(spec)}
     v = spec["lbd_view"]
     if isinstance(v, bool) or not isinstance(v, int):
-        raise LBDError(f"{what}: lbd_view is the view's version, a whole number ({VIEW_VERSION}), not {v!r}")
+        raise LBDError(f"{what}: lbd_view is the view's version, a whole number ({VIEW_VERSION}), not {v!r}", cause=YOUR_ACTION)
     if v < VIEW_VERSION:
         raise LBDError(f"{what}: lbd_view {v} is a view of an older LBD, which this LBD doesn't write; leave lbd_view "
-                       f"out (it is set to {VIEW_VERSION}) and give the settings of the plot settings page")
+                       f"out (it is set to {VIEW_VERSION}) and give the settings of the plot settings page", cause=YOUR_ACTION)
     return spec
 
 
@@ -3376,16 +3472,16 @@ def _plot_json(spec: Any, what: str, kept: Optional[Mapping[str, Any]] = None) -
     from the file that this LBD doesn't know (plan 20.17); written back as they were, unless
     `spec` sets the same key."""
     if not isinstance(spec, Mapping):
-        raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}")
+        raise LBDError(f"{what} must be a dict of plot settings, not {type(spec).__name__}", cause=YOUR_ACTION)
     spec = _stamped_view(spec, what)
     unknown = [str(k) for k in spec if k not in PLOT_SPEC_KEYS]
     if unknown:
         raise LBDError(f"{what}: unknown plot setting(s) {_unknown_view_names_text(unknown)}; a view's names are "
-                       f"{', '.join(_view_names()[0])} (see Plot settings)")
+                       f"{', '.join(_view_names()[0])} (see Plot settings)", cause=YOUR_ACTION)
     calls = spec.get("calls")
     if calls is not None and not (isinstance(calls, list) and all(isinstance(a, Mapping) for a in calls)):
         raise LBDError(f"{what}: calls must be a list of objects such as "
-                       '{"method": "axvline", "args": [7e9]}')
+                       '{"method": "axvline", "args": [7e9]}', cause=YOUR_ACTION)
     return _json_text({**dict(kept or {}), **dict(spec)}, what)
 
 
@@ -3445,23 +3541,23 @@ def _base_style_json(d: "Dataset") -> Optional[str]:
 
 def _style_json(style: Any, what: str) -> str:
     if not isinstance(style, Mapping):
-        raise LBDError(f"{what} must be a dict of style settings, not {type(style).__name__}")
+        raise LBDError(f"{what} must be a dict of style settings, not {type(style).__name__}", cause=YOUR_ACTION)
     text = _json_text(dict(style), what)
     size = len(text.encode("utf-8"))
     if size > STYLE_MAX_BYTES:
         raise LBDError(f"{what} is {size // 1000} KB as text; a file holds at most {STYLE_MAX_BYTES // 1000} KB of it "
-                       "(an HDF5 attribute's limit): use fewer settings (e.g. fewer quantities or colours)")
+                       "(an HDF5 attribute's limit): use fewer settings (e.g. fewer quantities or colours)", cause=YOUR_ACTION)
     return text
 
 
 def _as_array(data: Any, what: str) -> np.ndarray:
     if isinstance(data, np.ma.MaskedArray):
         raise LBDError(f"{what}: masked arrays are not supported; fill the masked entries "
-                       "(e.g. data.filled(np.nan)) first")
+                       "(e.g. data.filled(np.nan)) first", cause=YOUR_ACTION)
     try:
         return np.asarray(data)
     except ValueError as e:  # ragged nested lists
-        raise LBDError(f"{what}: can't make an array of this data: {e}") from None
+        raise LBDError(f"{what}: can't make an array of this data: {e}", cause=YOUR_ACTION) from None
 
 
 def _axes_argument(axes: Any) -> List[str]:
@@ -3496,11 +3592,11 @@ def _normalize_dtype(arr: np.ndarray, what: str, quiet: bool = False) -> np.ndar
         arr = arr.astype(np.float32)  # float16: exact in float32 (documented)
     elif kind == "f" and size > 8:
         if not quiet:
-            _warn(f"{what}: long double ({arr.dtype}) is stored as float64; extra precision is lost")
+            _warn(f"{what}: long double ({arr.dtype}) is stored as float64; extra precision is lost", cause=YOUR_ACTION)
         arr = arr.astype(np.float64)
     elif kind == "c" and size > 16:
         if not quiet:
-            _warn(f"{what}: {arr.dtype} is stored as complex128; extra precision is lost")
+            _warn(f"{what}: {arr.dtype} is stored as complex128; extra precision is lost", cause=YOUR_ACTION)
         arr = arr.astype(np.complex128)
     # Make byte order native (HDF5 stores the type, so this changes nothing in the file).
     if arr.dtype.byteorder not in ("=", "|"):
@@ -3511,23 +3607,23 @@ def _normalize_dtype(arr: np.ndarray, what: str, quiet: bool = False) -> np.ndar
 def _coerce_value(data: Any, dtype: str, name: str) -> np.ndarray:
     arr = _as_array(data, f"value '{name}'")
     if arr.dtype.kind not in "biufc":
-        raise LBDError(f"value '{name}' must be numeric or boolean, got dtype {arr.dtype}")
+        raise LBDError(f"value '{name}' must be numeric or boolean, got dtype {arr.dtype}", cause=YOUR_ACTION)
     if dtype == "auto":
         return _normalize_dtype(arr, f"value '{name}'")
     if dtype not in _ALLOWED_DTYPES:
-        raise LBDError(f"value '{name}': unsupported dtype {dtype!r}; allowed: {list(_ALLOWED_DTYPES)} or 'auto'")
+        raise LBDError(f"value '{name}': unsupported dtype {dtype!r}; allowed: {list(_ALLOWED_DTYPES)} or 'auto'", cause=YOUR_ACTION)
     target = np.dtype(dtype)
     src = arr.dtype.kind
     if src == "c" and target.kind != "c":
-        raise LBDError(f"value '{name}' is complex; refusing to drop the imaginary part (dtype={dtype!r})")
+        raise LBDError(f"value '{name}' is complex; refusing to drop the imaginary part (dtype={dtype!r})", cause=YOUR_ACTION)
     if target.kind == "b":
         if src != "b" and not np.all((arr == 0) | (arr == 1)):
-            raise LBDError(f"value '{name}': dtype='bool' needs data that is only 0 and 1")
+            raise LBDError(f"value '{name}': dtype='bool' needs data that is only 0 and 1", cause=YOUR_ACTION)
     elif target.kind in "iu":
         if src == "f":
             if not np.all(np.isfinite(arr)) or not np.all(arr == np.round(arr)):
                 raise LBDError(f"value '{name}': dtype={dtype!r} needs whole, finite numbers; "
-                               "round the data yourself if that is intended")
+                               "round the data yourself if that is intended", cause=YOUR_ACTION)
         if src in "iuf" and arr.size:
             lo, hi = np.iinfo(target).min, np.iinfo(target).max
             if src == "f":
@@ -3535,12 +3631,12 @@ def _coerce_value(data: Any, dtype: str, name: str) -> np.ndarray:
             else:
                 out_of_range = int(arr.min()) < lo or int(arr.max()) > hi
             if out_of_range:
-                raise LBDError(f"value '{name}': the data doesn't fit in {dtype} (range {lo}…{hi})")
+                raise LBDError(f"value '{name}': the data doesn't fit in {dtype} (range {lo}…{hi})", cause=YOUR_ACTION)
     elif target.kind in "fc" and src in "fc" and arr.size:
         with np.errstate(over="ignore"):
             converted = arr.astype(target)
         if np.any(np.isfinite(arr) & ~np.isfinite(converted)):
-            raise LBDError(f"value '{name}': some numbers are too large for {dtype} and would become inf")
+            raise LBDError(f"value '{name}': some numbers are too large for {dtype} and would become inf", cause=YOUR_ACTION)
     with np.errstate(over="ignore", invalid="ignore"):
         return _contiguous(arr.astype(target))
 
@@ -3595,7 +3691,7 @@ class Meta(dict):
 
     def __setitem__(self, key: Any, value: Any) -> None:
         if not isinstance(key, str) or not key or "/" in key or key == ".":
-            raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/')")
+            raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
         where = f"{self._where}/{key}"
         if _as_read(self, key, value):
             pass                                       # the large entry read from the file, as it was
@@ -3669,7 +3765,7 @@ def _check_meta_size(attr: Any, where: str) -> None:
     size = _meta_bytes(attr, key)
     if size > META_MAX_BYTES:
         name = where[5:] if where.startswith("meta/") else where
-        raise LBDError(f"metadata '{name}' is {_kb(size)} KB; metadata holds at most 64 KB: store it as a value")
+        raise LBDError(f"metadata '{name}' is {_kb(size)} KB; metadata holds at most 64 KB: store it as a value", cause=YOUR_ACTION)
 
 
 def _meta_too_large(value: Any, where: str) -> bool:
@@ -3749,7 +3845,7 @@ def _storable_meta(meta: Mapping[str, Any], where: str, scratch: h5py.Group, lef
         w = f"{where}/{key}"
         try:
             if not isinstance(key, str) or not key or "/" in key or key == ".":
-                raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/')")
+                raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
             if isinstance(val, Mapping):
                 dict.__setitem__(out, key, _storable_meta(val, w, group, left))
             else:
@@ -3805,7 +3901,7 @@ def _read_rescue(path: Path) -> Dict[str, Any]:
     label, axes}}."""
     with h5py.File(path, "r") as f:
         if not f.attrs.get("lbd_rescue"):
-            raise LBDError(f"{path.name} is not a rescue file written by lbd")
+            raise LBDError(f"{path.name} is not a rescue file written by lbd", cause=YOUR_ACTION)
         out: Dict[str, Any] = {k: _attr_str(f, k, "", path) for k in ("error", "title", "description", "created", "style_name")}
         for key in ("meta", "plot", "style", "labels"):
             out[key] = json.loads(_attr_str(f, key, "null", path))
@@ -3828,7 +3924,7 @@ def _write_meta(parent: h5py.Group, meta: Mapping[str, Any], where: str) -> None
     group = _meta_group(parent, where.rpartition("/")[2], meta)
     for key, val in meta.items():
         if not isinstance(key, str) or not key or "/" in key or key == ".":
-            raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/')")
+            raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
         if isinstance(val, Mapping):
             _write_meta(group, val, f"{where}/{key}")
         else:
@@ -3846,14 +3942,14 @@ def _meta_to_attr(val: Any, where: str, as_read: bool = False) -> Any:
 
 def _meta_convert(val: Any, where: str) -> Any:
     if val is None:
-        raise LBDError(f"{where}: None can't be stored; omit the key instead")
+        raise LBDError(f"{where}: None can't be stored; omit the key instead", cause=YOUR_ACTION)
     if isinstance(val, (bool, np.bool_)):
         return np.int64(int(val))
     if isinstance(val, str):
         return val
     if isinstance(val, int):
         if not _INT64.min <= val <= _INT64.max:
-            raise LBDError(f"{where}: the integer {val} doesn't fit in int64; store it as a float or a string")
+            raise LBDError(f"{where}: the integer {val} doesn't fit in int64; store it as a float or a string", cause=YOUR_ACTION)
         return np.int64(val)
     if isinstance(val, float):
         return np.float64(val)
@@ -3862,34 +3958,34 @@ def _meta_convert(val: Any, where: str) -> Any:
     if isinstance(val, np.generic):
         return _meta_array(np.asarray(val), where)[()]
     if isinstance(val, np.ma.MaskedArray):
-        raise LBDError(f"{where}: masked arrays can't be stored in meta")
+        raise LBDError(f"{where}: masked arrays can't be stored in meta", cause=YOUR_ACTION)
     if isinstance(val, (list, tuple, np.ndarray)):
         if isinstance(val, (list, tuple)):
             n_str = sum(isinstance(x, str) for x in val)
             if n_str and n_str != len(val):
-                raise LBDError(f"{where}: a list in meta must hold only text or only numbers, not both")
+                raise LBDError(f"{where}: a list in meta must hold only text or only numbers, not both", cause=YOUR_ACTION)
             if n_str:
                 return np.array(val, dtype=_STR_DTYPE)
             if any(isinstance(x, (Mapping, type(None))) for x in val):
-                raise LBDError(f"{where}: lists in meta can't contain dicts or None")
+                raise LBDError(f"{where}: lists in meta can't contain dicts or None", cause=YOUR_ACTION)
         try:
             arr = np.asarray(val)
         except ValueError as e:
-            raise LBDError(f"{where}: can't store this list in meta ({e})") from None
+            raise LBDError(f"{where}: can't store this list in meta ({e})", cause=YOUR_ACTION) from None
         return _meta_array(arr, where)
-    raise LBDError(f"{where}: can't store a value of type {type(val).__name__} in meta")
+    raise LBDError(f"{where}: can't store a value of type {type(val).__name__} in meta", cause=YOUR_ACTION)
 
 
 def _meta_array(arr: np.ndarray, where: str) -> np.ndarray:
     kind = arr.dtype.kind
     if kind in "US":
         if arr.ndim != 1:
-            raise LBDError(f"{where}: string arrays in meta must be 1-D")
+            raise LBDError(f"{where}: string arrays in meta must be 1-D", cause=YOUR_ACTION)
         return np.array([str(x) for x in arr], dtype=_STR_DTYPE)
     if kind == "b":
         return arr.astype(np.int64)
     if kind not in "iufc":
-        raise LBDError(f"{where}: can't store an array of dtype {arr.dtype} in meta (mixed or ragged list?)")
+        raise LBDError(f"{where}: can't store an array of dtype {arr.dtype} in meta (mixed or ragged list?)", cause=YOUR_ACTION)
     return _normalize_dtype(arr, where)
 
 
@@ -3898,16 +3994,16 @@ def _read_meta(group: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
     for key, val in group.attrs.items():
         if isinstance(val, h5py.Empty):
             _warn(f"{path.name}: {where}/{key} has no value (an empty HDF5 attribute); it is skipped (and kept in "
-                  "the file by a save)")
+                  "the file by a save)", cause=YOUR_FILE, rule="1.4")
             continue
         out[key] = _meta_value(val, path)
     for key, sub in group.items():
         if isinstance(sub, h5py.Group):
             if key in out:
-                _warn(f"{path.name}: {where} has an attribute and a group both named '{key}'; the group is used")
+                _warn(f"{path.name}: {where} has an attribute and a group both named '{key}'; the group is used", cause=YOUR_FILE, rule="1.4")
             out[key] = _read_meta(sub, path, f"{where}/{key}")
         else:
-            _warn(f"{path.name}: {where}/{key} is a dataset; LBD metadata are attributes, so it is skipped")
+            _warn(f"{path.name}: {where}/{key} is a dataset; LBD metadata are attributes, so it is skipped", cause=YOUR_FILE, rule="1.4")
     return out
 
 
@@ -3930,7 +4026,7 @@ def _decode(b: bytes, path: Optional[Path]) -> str:
         return b.decode("utf-8")
     except UnicodeDecodeError:
         _warn(f"{path.name if path else 'file'}: some text is not valid UTF-8; unreadable characters are "
-              "shown as �")
+              "shown as �", cause=YOUR_FILE, rule="3")
         return b.decode("utf-8", errors="replace")
 
 
@@ -3958,12 +4054,12 @@ def _attr_str(obj: Union[h5py.Group, h5py.Dataset], key: str, default: str = "",
     if isinstance(val, list):
         if len(val) != 1:
             _warn(f"{path.name if path else 'file'}: attribute '{key}' of {obj.name} holds {len(val)} texts; "
-                  "they are joined")
+                  "they are joined", cause=YOUR_FILE, rule="3")
             return " ".join(val)
         val = val[0]
     if not isinstance(val, str):
         _warn(f"{path.name if path else 'file'}: attribute '{key}' of {obj.name} should be text but is "
-              f"{type(val).__name__}; it is converted")
+              f"{type(val).__name__}; it is converted", cause=YOUR_FILE, rule="3")
     return str(val)
 
 
@@ -3974,10 +4070,10 @@ def _attr_json(obj: h5py.Group, key: str, path: Path) -> Optional[Dict[str, Any]
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
-        _warn(f"{path.name}: /plot/{key} is not valid JSON; ignored")
+        _warn(f"{path.name}: /plot/{key} is not valid JSON; ignored", cause=YOUR_FILE, rule="1.5")
         return None
     if not isinstance(data, dict):
-        _warn(f"{path.name}: /plot/{key} must be a JSON object, not {type(data).__name__}; ignored")
+        _warn(f"{path.name}: /plot/{key} must be a JSON object, not {type(data).__name__}; ignored", cause=YOUR_FILE, rule="1.5")
         return None
     return data
 
@@ -4066,7 +4162,7 @@ def _read_kept(f: h5py.File, path: Path, writing: bool) -> Dict[str, Any]:
             try:
                 got[k] = (obj.attrs[k], obj.attrs.get_id(k).dtype)
             except (OSError, TypeError, ValueError) as e:
-                _warn(f"{path.name}: the attribute '{k}' of {obj.name} can't be read ({e}); a save leaves it out")
+                _warn(f"{path.name}: the attribute '{k}' of {obj.name} can't be read ({e}); a save leaves it out", cause=YOUR_FILE, rule="1")
         if got:
             attrs[where] = got
 
@@ -4142,7 +4238,7 @@ def _write_kept(f: h5py.File, d: "Dataset", target: Path) -> None:
         lost, why = wanted, f"can't be read ({e})"
     if lost:
         _warn(f"{target.name} was saved without {_listing(['/' + o for o in lost])}: the file they were read from "
-              f"({source}) {why}. Save from a dataset read from that file again to keep them")
+              f"({source}) {why}. Save from a dataset read from that file again to keep them", cause=THE_COMPUTER)
 
 
 class _Changed(Exception):
@@ -4163,7 +4259,7 @@ def _warn_major_raised(d: "Dataset", path: Path) -> None:
         raised = False
     if raised:
         _warn(f"{path.name} is saved as LBD format {new} (it was {old}), which its content now needs; programs that "
-              f"read only format {old.split('.')[0]}.x (older LBD versions among them) can no longer open it")
+              f"read only format {old.split('.')[0]}.x (older LBD versions among them) can no longer open it", cause=YOUR_ACTION)
     d._file_version = new
 
 
@@ -4193,13 +4289,13 @@ def _split_spec(spec: Optional[Dict[str, Any]],
     if spec is None:
         return None, {}, None
     if not isinstance(spec, dict):
-        _warn(f"{path.name}: the saved view is not a JSON object but {type(spec).__name__}; it is not read")
+        _warn(f"{path.name}: the saved view is not a JSON object but {type(spec).__name__}; it is not read", cause=YOUR_FILE, rule="1.5")
         return None, {}, None
     if is_older_view(spec):
         return None, {}, spec
     unknown = {k: v for k, v in spec.items() if k not in PLOT_SPEC_KEYS}
     if unknown:
-        _warn(_unknown_view_names_warning(path.name, unknown))
+        _warn(_unknown_view_names_warning(path.name, unknown), cause=YOUR_FILE, rule="1.5")
     return {k: v for k, v in spec.items() if k in PLOT_SPEC_KEYS}, unknown, None
 
 

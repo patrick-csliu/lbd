@@ -18,7 +18,7 @@ import numpy as np
 from matplotlib.tri import LinearTriInterpolator, Triangulation
 
 from lbd import groups
-from lbd.io import _warn
+from lbd.io import YOUR_FILE, _warn
 
 from . import render as rnd
 from .reduce import cell_edges
@@ -133,7 +133,7 @@ def refuse_cells_on_grid(d: Any, out: Dict[str, Any], spec: Dict[str, Any]) -> N
             "this map's value is on a grid, so each cell is one stored point")
     if "cells" in rnd.own_choices(spec, "heatmap"):
         raise rnd.RenderError(f"{text}: leave cells out")
-    _warn(f"{rnd._where(d)}saved view: {text}; left out", rnd.RenderWarning)
+    _warn(f"{rnd._where(d)}saved view: {text}; left out", rnd.RenderWarning, cause=YOUR_FILE, rule="1.5")
     out["lbd"] = {**out["lbd"], "heatmap": {k: v for k, v in own.items() if k != "cells"}}
 
 

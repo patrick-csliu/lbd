@@ -30,6 +30,8 @@ import urllib.request
 from datetime import datetime
 from typing import Any, Callable, Dict, Optional, Tuple
 
+import lbd.io
+
 from . import VERSION
 
 RELEASES_URL = "https://github.com/patrick-csliu/lbd/releases"
@@ -77,6 +79,8 @@ def older_than_before(before: Optional[str], now: str = VERSION) -> Optional[str
 
 class CheckError(Exception):
     """The check couldn't find out; the message says why, for the user."""
+
+    cause = lbd.io.THE_COMPUTER      # plan 30 §3d.2
 
 
 def ask_github(timeout: float = TIMEOUT) -> Dict[str, Any]:

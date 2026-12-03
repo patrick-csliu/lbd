@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Union
 
 from lbd import _durable
-from lbd.io import _warn
+from lbd.io import THE_COMPUTER, YOUR_FILE, _warn
 
 from .style import (STYLE_SUFFIX, STYLE_VERSION, OlderStyleError, Style, StyleError,
                     StyleWarning, deep_merge, from_dict, is_older, older_style_text, split_unusable)
@@ -206,7 +206,7 @@ class PresetStore:
                 found[name] = _older_file(p)
         if skipped:
             _warn(f"{self.dir}: these files are not listed as presets (a preset file is <name>{STYLE_SUFFIX} "
-                  f"with a valid name): {', '.join(sorted(skipped))}", StyleWarning)
+                  f"with a valid name): {', '.join(sorted(skipped))}", StyleWarning, cause=THE_COMPUTER)
         return found
 
     def is_builtin(self, name: str) -> bool:
@@ -245,7 +245,7 @@ class PresetStore:
         if path and _older_file(path):
             if name in BUILTIN_PRESETS:
                 _warn(f"{older_style_text(_file_version(path), path.name)}; the built-in {name!r} is used (delete "
-                      "the file to stop this note)", StyleWarning)
+                      "the file to stop this note)", StyleWarning, cause=THE_COMPUTER)
                 return {"lbd_style": STYLE_VERSION, **copy.deepcopy(BUILTIN_PRESETS[name])}
             raise OlderStyleError(older_style_text(_file_version(path), path.name))
         if path:
@@ -598,7 +598,7 @@ class PresetStore:
         base = from_dict(preset, unknown="warn", where=f"preset {name!r}").model_dump(mode="json")
         if file_style is not None and is_older(file_style):
             _warn(older_style_text(file_style.get("lbd_style"), "the file's own style changes") + "; drawn without them",
-                  StyleWarning)
+                  StyleWarning, cause=YOUR_FILE, rule="1.5")
         elif file_style is not None:
             base = from_dict(file_style, base=base, unknown="warn", where="the file's own style").model_dump(mode="json")
         s = from_dict(override, base=base)
@@ -619,23 +619,23 @@ def default_preset_name(config: Optional[Path] = None) -> str:
     try:
         settings = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as e:
-        _warn(f"can't read {path} ({e}); using the 'default' style", StyleWarning)
+        _warn(f"can't read {path} ({e}); using the 'default' style", StyleWarning, cause=THE_COMPUTER)
         return "default"
     if not isinstance(settings, dict):
-        _warn(f"{path} is not a JSON object; using the 'default' style", StyleWarning)
+        _warn(f"{path} is not a JSON object; using the 'default' style", StyleWarning, cause=THE_COMPUTER)
         return "default"
     name = settings.get("default_style") or "default"
     if not isinstance(name, str):
-        _warn(f"{path}: default_style must be text; using the 'default' style", StyleWarning)
+        _warn(f"{path}: default_style must be text; using the 'default' style", StyleWarning, cause=THE_COMPUTER)
         return "default"
     store = PresetStore(folder / "styles")
     if name not in store.names():
         if name in store.older_names():
             _warn(f"the default style {name!r} (chosen on the Styles page) was made by an older LBD and is not read; "
-                  "using 'default'. Make it again on the Styles page", StyleWarning)
+                  "using 'default'. Make it again on the Styles page", StyleWarning, cause=THE_COMPUTER)
         else:
             _warn(f"the default style {name!r} (chosen on the Styles page) no longer exists; using 'default'",
-                  StyleWarning)
+                  StyleWarning, cause=THE_COMPUTER)
         return "default"
     return name
 

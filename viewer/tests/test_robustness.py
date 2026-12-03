@@ -215,8 +215,8 @@ def test_dev_logs_every_refused_request_with_its_url(cfg, data_dir, dev):
     if dev:
         assert "refused POST /api/explore: 422" in text and "width" in text
         assert f"refused GET /api/file?path=" in text
-    else:
-        assert "refused" not in text
+    else:      # (the log's other lines name the test's folder, whose name says "refused")
+        assert "refused POST" not in text and "refused GET" not in text
 
 
 def test_an_unexpected_error_says_it_is_a_bug_and_where_the_details_are(cfg, data_dir, matrix_file, monkeypatch):

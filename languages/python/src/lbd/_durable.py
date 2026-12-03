@@ -31,7 +31,7 @@ import zlib
 from pathlib import Path
 from typing import List, Optional, Tuple, Union
 
-from .io import LBDFileError
+from .io import THE_COMPUTER, LBDFileError
 
 PathLike = Union[str, os.PathLike]
 
@@ -46,10 +46,14 @@ class FileHeld(LBDFileError, PermissionError):
     """A file another program has open, so it can't be replaced (Windows): an `LBDFileError`
     and a `PermissionError` (as before plan 24)."""
 
+    cause = THE_COMPUTER
+
 
 class FolderMissing(LBDFileError, FileNotFoundError):
     """The folder a file is to be written into doesn't exist: an `LBDFileError` and a
     `FileNotFoundError` (as before, when HDF5 said so naming a temporary file; F-1006)."""
+
+    cause = THE_COMPUTER
 
 
 def _sync(fd: int) -> None:
@@ -161,7 +165,7 @@ def _read_only(path: Path) -> Optional[LBDFileError]:
 
 
 def _file_error(text: str, code: int = errno.EACCES) -> LBDFileError:
-    out = LBDFileError(text)
+    out = LBDFileError(text, cause=THE_COMPUTER)
     out.errno = code
     return out
 

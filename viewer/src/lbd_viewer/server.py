@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import contextvars
 import functools
 import getpass
 import json
@@ -51,7 +52,7 @@ from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
 from . import VERSION, VERSION_SHOWN  # noqa: E402
-from . import files, images, scan, sdk  # noqa: E402
+from . import files, images, log, scan, sdk  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
 from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
@@ -277,6 +278,7 @@ class AppState:
         if "\x00" in path:
             raise HTTPException(400, NUL_TEXT)
         p = Path(path).expanduser().resolve()
+        _seen_file(p)                       # for the log's line, if this request's answer is a message
         if _key(p) in self.opened:
             return p
         for root in self.config.settings()["roots"]:
@@ -309,8 +311,8 @@ WRITING_NOTE = "is still being written"     # lbd's note on a file being measure
 
 
 @contextlib.contextmanager
-def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
-    """LBD's warnings raised in this context inside the block go to `take(text)` (True: taken;
+def _hearing(take: Callable[[str, type], bool]) -> Iterator[None]:
+    """LBD's warnings raised in this context inside the block go to `take(text, category)` (True: taken;
     False: to the hearing around this one, or else to Python's warnings module).
 
     Python's warning filters don't count here: every thread shares them, so a filter another thread
@@ -320,7 +322,7 @@ def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
     outer = lbd.io._HEARING.get()
 
     def hear(text: str, category: type) -> bool:
-        if issubclass(category, lbd.LBDWarning) and take(text):
+        if issubclass(category, lbd.LBDWarning) and take(text, category):
             return True
         return outer is not None and outer(text, category)
 
@@ -335,7 +337,7 @@ def _hearing(take: Callable[[str], bool]) -> Iterator[None]:
 def quiet_writing() -> Iterator[None]:
     """Leave out lbd's "still being written" warning (the viewer shows a file's status instead);
     other warnings go on as without this block."""
-    with _hearing(lambda text: WRITING_NOTE in text):
+    with _hearing(lambda text, category: WRITING_NOTE in text):
         yield
 
 
@@ -343,7 +345,7 @@ def quiet_writing() -> Iterator[None]:
 def leave_out_warnings() -> Iterator[None]:
     """Leave out LBD's warnings raised in this request inside the block: they are said where the
     same thing is read or drawn again (the route's collect_warnings)."""
-    with _hearing(lambda text: True):
+    with _hearing(lambda text, category: True):
         yield
 
 
@@ -382,9 +384,9 @@ def collect_warnings() -> Iterator[List[str]]:
     """
     found: List[str] = []
 
-    def take(text: str) -> bool:
+    def take(text: str, category: type) -> bool:
         if WRITING_NOTE not in text and text not in found:     # a file being measured: its status says so
-            found.append(text)
+            found.append(log.Said(text, lbd.io.cause_of(category)))      # with its cause (plan 30 §3d.2)
         return True
 
     with _hearing(take):
@@ -746,20 +748,32 @@ UNEXPECTED_DOING = (("/render", "drawing the plot"), ("/cursors", "reading the c
                     ("/save-cut", "saving the cut"), ("/export-csv", "saving the numbers"), ("/spec", "changing the plot"), ("/api/explore", "opening the file"))
 
 
-def viewer_log(settings_dir: Path) -> Path:
-    """The viewer's log of unexpected errors: next to its database (catalog_dir), set up once.
-    Rotates at 1 MB, keeping one older file."""
-    import logging.handlers
+# Where a request's message was seen, for its line in the log (log.py): the page the request is
+# for, and the file it is about (set by check_allowed and by an Explore view's requests).
+_SEEN: "contextvars.ContextVar[Optional[Dict[str, str]]]" = contextvars.ContextVar("lbd_seen", default=None)
+SEEN_PAGES = (("/api/explore", "Explore"), ("/api/render", "Figure"), ("/api/export", "Figure"),
+              ("/api/figure", "Figure"), ("/api/library", "Library"), ("/api/style", "Styles"))
 
-    path = catalog_dir(settings_dir) / "viewer.log"
-    log = logging.getLogger("lbd_viewer")
-    if not any(getattr(h, "baseFilename", None) == str(path) for h in log.handlers):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        handler = logging.handlers.RotatingFileHandler(path, maxBytes=1_000_000, backupCount=1, encoding="utf-8")
-        # each line says which build it came from (a development build: its commit, 19.1)
-        handler.setFormatter(logging.Formatter(f"%(asctime)s %(levelname)s [LBD {VERSION_SHOWN}] %(message)s"))
-        log.addHandler(handler)
-    return path
+
+def _seen_file(path: Any) -> None:
+    seen = _SEEN.get()
+    if seen is not None and path:
+        seen["file"] = Path(str(path)).name
+
+
+def _where(request: Request) -> Optional[str]:
+    """Where a request's message was seen: "Explore · sweep.lbd" (page and file, as far as known)."""
+    path = request.url.path
+    page = next((name for start, name in SEEN_PAGES if path.startswith(start)), None)
+    seen = _SEEN.get() or {}
+    file = seen.get("file") or (Path(request.query_params["path"]).name if request.query_params.get("path") else None)
+    return " · ".join(x for x in (page, file) if x) or None
+
+
+def viewer_log(settings_dir: Path) -> Path:
+    """LBD's log, next to its database (catalog_dir), set up once: its own lines and the lines
+    about your files and actions, in one format (log.py). Rotates at 1 MB, keeping one older file."""
+    return log.setup(settings_dir)
 
 
 def canonical(path: str) -> str:
@@ -880,7 +894,7 @@ def _readable_own_style(own: Any, p: Path) -> Any:
     a warning in words (plan 28a, D3), as lp.plot does."""
     if is_older_style(own):
         lbd.io._warn(f"{older_style_text(own.get('lbd_style'), f'{p.name}: its own style changes')}; drawn without "
-                     "them", StyleWarning)
+                     "them", StyleWarning, cause=lbd.io.YOUR_FILE, rule="1.5")
         return None
     return own
 
@@ -1036,16 +1050,16 @@ def nothing_measured(p: Path, d: "lbd.Dataset") -> None:
     except OSError:                                # gone meanwhile: finished or removed
         state = "gone"
     if state == "measuring":
-        lbd.io._warn(f"{said}; it shows once its measurement writes its first point")
+        lbd.io._warn(f"{said}; it shows once its measurement writes its first point", cause=lbd.io.YOUR_FILE, rule="7")
     elif state == "stopped":
         raise live.NothingMeasured(f"{said}, and its measurement stopped before its first point, so there is nothing to show "
-                                   "or recover. The file can be deleted")
+                                   "or recover. The file can be deleted", rule="7")
     else:
         # no measurement on this computer writes it, and a heartbeat comes only with the first
         # point: it stopped, or it is measured on another computer that hasn't written one yet
         raise live.NothingMeasured(f"{said}, and no measurement on this computer is writing it: it stopped before its first "
                                    "point, or it is measured on another computer and its first point hasn't come yet. If it "
-                                   "stopped, there is nothing to recover and the file can be deleted")
+                                   "stopped, there is nothing to recover and the file can be deleted", rule="7")
 
 
 def _given(x: Any) -> Any:
@@ -1152,7 +1166,7 @@ def read_summary(p: Path) -> Dict[str, Any]:
         summary = file_summary(d)
         reader_checks(p, d)
     empty = scan.is_writing(p.name) and any(a.group is None and np.asarray(a.data).size == 0 for a in d.axes.values())
-    return {**summary, "warnings": said, **({"nothing_measured": True} if empty else {})}
+    return {**summary, "warnings": said, "causes": log.causes_of(said), **({"nothing_measured": True} if empty else {})}
 
 
 RENDER_LIMIT = 60.0     # seconds a Figure-page picture or export may take to draw (plan 23, decision 7)
@@ -1212,7 +1226,7 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
     said: List[str] = list(early)
     for category, text in r.warnings:
         if issubclass(category, lbd.LBDWarning) and "is still being written" not in text and text not in said:
-            said.append(text)
+            said.append(log.Said(text, lbd.io.cause_of(category)))
     return data, resolved, said
 
 
@@ -1549,8 +1563,16 @@ def create_app(state: AppState) -> FastAPI:
     lbd.io.OLDER_PART_WORDS = "viewer"
     # what the viewer saves names it: "python lbd 3.1.1 (LBD Viewer 3.1.1)" (plan 33 item 4)
     lbd.io.set_program_note(f"LBD Viewer {VERSION_SHOWN}")
-    with contextlib.suppress(ConfigError):
-        apply_memory(cfg.settings()["memory"])
+    # LBD's log (log.py): set up first, so everything from here on is in it
+    viewer_log(cfg.dir)
+    log.write("Info", f"LBD Viewer {VERSION_SHOWN} started" + (f" (port {state.port})" if getattr(state, "port", None) else "")
+              + f"; Python {sys.version.split()[0]} on {sys.platform}")
+    try:
+        settings_now = cfg.settings()
+        log.write("Info", f"settings read from {cfg.dir}; folders: {len(settings_now['roots'])}")
+        apply_memory(settings_now["memory"])
+    except ConfigError as e:
+        log.write("Warning", f"settings in {cfg.dir} refused: {e}", cause=lbd.io.cause_of(e))
 
     # summaries of maps and curves bigger than memory (summaries.py): temporary files next to the
     # database while they are shown; leftovers deleted now (20.19)
@@ -1561,6 +1583,7 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
+        _SEEN.set({})                                    # where this request's messages are seen (log.py)
         if state.check_host:
             host = (request.headers.get("host") or "").split(":")[0]
             if host not in ("127.0.0.1", "localhost"):
@@ -1595,9 +1618,22 @@ def create_app(state: AppState) -> FastAPI:
         return Response(content=body, status_code=response.status_code, headers=dict(response.headers),
                         media_type=response.media_type)
 
+    # Every refused request answers with the message's cause (plan 30 §3d.2: your action, your file,
+    # the computer, a bug in LBD), set where it was raised, and is a line in LBD's log (log.py) with
+    # where it was seen. The words of each message stay as they are.
+    def _answer(request: Request, exc: BaseException, status: int, body: Dict[str, Any],
+                cause: Optional[str] = None, level: Optional[str] = "auto") -> JSONResponse:
+        cause = cause or lbd.io.cause_of(exc)
+        if level == "auto":
+            level = "Error" if cause in (lbd.io.LBD_BUG, lbd.io.THE_COMPUTER) else "Warning"
+        if level:
+            log.write(level, body["detail"], cause=cause, where=_where(request),
+                      exc=exc if cause == lbd.io.LBD_BUG else None)
+        return JSONResponse({**body, "cause": cause}, status_code=status)
+
     @app.exception_handler(lbd.LBDError)
     async def _lbd_error(request: Request, exc: lbd.LBDError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return _answer(request, exc, 400, {"detail": str(exc)})
 
     def _with_problems(exc: Exception) -> Dict[str, Any]:
         """The answer of a refused setting: its text, and each problem with the setting's path (an
@@ -1607,15 +1643,29 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(rnd.RenderError)
     async def _render_error(request: Request, exc: rnd.RenderError):
-        return JSONResponse(_with_problems(exc), status_code=400)
+        return _answer(request, exc, 400, _with_problems(exc))
 
     @app.exception_handler(ConfigError)
     async def _config_error(request: Request, exc: ConfigError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return _answer(request, exc, 400, {"detail": str(exc)})
 
     @app.exception_handler(StyleError)
     async def _style_error(request: Request, exc: StyleError):
-        return JSONResponse(_with_problems(exc), status_code=400)
+        return _answer(request, exc, 400, _with_problems(exc))
+
+    @app.exception_handler(HTTPException)
+    async def _refused(request: Request, exc: HTTPException):
+        # a request the viewer refuses in words: about what you asked (4xx), or this computer (5xx:
+        # no dialog on this system, GitHub not reached). "Not found" answers aren't written: pages
+        # ask for things that may be gone (a closed Explore view, a file moved meanwhile).
+        cause = lbd.io.THE_COMPUTER if exc.status_code >= 500 else lbd.io.YOUR_ACTION
+        if isinstance(exc.detail, str):
+            response = _answer(request, exc, exc.status_code, {"detail": exc.detail}, cause=cause,
+                               level=None if exc.status_code == 404 else "auto")
+        else:
+            response = JSONResponse({"detail": exc.detail, "cause": cause}, status_code=exc.status_code)
+        response.headers.update(exc.headers or {})
+        return response
 
     @app.exception_handler(Exception)
     async def _unexpected(request: Request, exc: Exception):
@@ -1624,70 +1674,77 @@ def create_app(state: AppState) -> FastAPI:
         path = request.url.path
         doing = next((what for end, what in UNEXPECTED_DOING if path.endswith(end)), "answering the page")
         log_file = viewer_log(state.config.dir)
-        logging.getLogger("lbd_viewer").error("unexpected error on %s %s", request.method, path, exc_info=exc)
+        log.write("Error", f"unexpected error on {request.method} {path}", cause=lbd.io.LBD_BUG,
+                  where=_where(request), exc=exc)
         return JSONResponse({"detail": f"An unexpected error while {doing}: {type(exc).__name__}: {exc}. "
-                                       f"This is a bug; the details are in {log_file}."}, status_code=500)
+                                       f"This is a bug; the details are in {log_file}.", "cause": lbd.io.LBD_BUG},
+                            status_code=500)
 
     @app.exception_handler(MemoryError)
     async def _out_of_memory(request: Request, exc: MemoryError):
         # data larger than the memory free (plan 19, 19.7): said, not a crash or "a bug"
         free = memory.shared().memory.available() / memory.GB
-        return JSONResponse({"detail": f"This needs more memory than this computer has free ({free:.1f} GB): {exc}. "
-                                       "Close other programs and try again, choose a smaller part (a slider, "
-                                       "a zoom), or read the file in a script with lbd.open (it reads by part)."},
-                            status_code=400)
+        return _answer(request, exc, 400, {
+            "detail": f"This needs more memory than this computer has free ({free:.1f} GB): {exc}. "
+                      "Close other programs and try again, choose a smaller part (a slider, "
+                      "a zoom), or read the file in a script with lbd.open (it reads by part)."}, cause=lbd.io.THE_COMPUTER)
 
     @app.exception_handler(AskFirst)
     async def _ask_first(request: Request, exc: AskFirst):
         # more than the free memory (20.7, 20.9): the page asks Try anyway / Cancel, and sends the
-        # request again with the X-LBD-Try-Anyway header
-        return JSONResponse({"detail": str(exc), "ask": {"need": exc.need, "free": exc.free}}, status_code=409)
+        # request again with the X-LBD-Try-Anyway header (a question, not a line in the log)
+        return _answer(request, exc, 409, {"detail": str(exc), "ask": {"need": exc.need, "free": exc.free}}, level=None)
 
     @app.exception_handler(ExploreError)
     async def _explore_error(request: Request, exc: ExploreError):
         # a session closed while this request used it: like an unknown session, the page reopens it;
         # `again`: the page offers Try again (preparing large data was cancelled, 20.19)
         body = {"detail": str(exc), **({"again": True} if getattr(exc, "again", False) else {})}
-        return JSONResponse(body, status_code=404 if isinstance(exc, ExploreClosed) else 400)
+        closed = isinstance(exc, ExploreClosed)
+        return _answer(request, exc, 404 if closed else 400, body, level=None if closed else "auto")
 
     @app.exception_handler(workers.TaskTimeout)
     async def _too_long(request: Request, exc: workers.TaskTimeout):
         # a figure stopped after RENDER_LIMIT (F-208): the viewer stays usable, the page says why
-        return JSONResponse({"detail": f"This took too long to draw (more than {exc.limit:g} s): {exc.what}. A setting "
-                                       "may ask for a great deal of drawing (very many ticks, bins or points): change "
-                                       "it back, or choose a smaller part, and try again."}, status_code=400)
+        return _answer(request, exc, 400, {
+            "detail": f"This took too long to draw (more than {exc.limit:g} s): {exc.what}. A setting "
+                      "may ask for a great deal of drawing (very many ticks, bins or points): change "
+                      "it back, or choose a smaller part, and try again."})
 
     @app.exception_handler(workers.PoolBusy)
     async def _busy(request: Request, exc: workers.PoolBusy):
-        return JSONResponse({"detail": f"The viewer was busy drawing other figures for more than {exc.limit:g} s, so "
-                                       f"{exc.what} wasn't drawn; try again in a moment."}, status_code=503)
+        return _answer(request, exc, 503, {
+            "detail": f"The viewer was busy drawing other figures for more than {exc.limit:g} s, so "
+                      f"{exc.what} wasn't drawn; try again in a moment."})
 
     @app.exception_handler(workers.WorkerError)
     async def _worker_stopped(request: Request, exc: workers.WorkerError):
         # the drawing process ended by itself (out of memory, a crash in a library), or the viewer stops
         log_file = viewer_log(state.config.dir)
-        logging.getLogger("lbd_viewer").error("worker error on %s %s", request.method, request.url.path, exc_info=exc)
         if isinstance(exc, workers.WorkerCrashed):
             text = (f"Drawing {exc.what} stopped unexpectedly: its process ended (exit code {exc.exitcode}). With "
                     "large data it may have run out of memory: choose a smaller part or close other programs, and "
                     f"try again. If it happens again, it is a bug; the details are in {log_file}.")
         else:
             text = f"Couldn't draw: {exc}. Try again; the details are in {log_file}."
-        return JSONResponse({"detail": text}, status_code=500)
+        log.write("Error", f"worker error on {request.method} {request.url.path}: {text}", cause=lbd.io.cause_of(exc),
+                  where=_where(request), exc=exc)
+        return JSONResponse({"detail": text, "cause": lbd.io.cause_of(exc)}, status_code=500)
 
     @app.exception_handler(images.ImageError)
     async def _image_error(request: Request, exc: images.ImageError):
-        return JSONResponse({"detail": str(exc)}, status_code=400)
+        return _answer(request, exc, 400, {"detail": str(exc)})
 
     @app.exception_handler(FileNotFoundError)
     async def _not_found(request: Request, exc: FileNotFoundError):
-        return JSONResponse({"detail": f"not found: {exc}"}, status_code=404)
+        return _answer(request, exc, 404, {"detail": f"not found: {exc}"},
+                       cause=getattr(exc, "cause", None) or lbd.io.THE_COMPUTER, level=None)
 
     @app.exception_handler(OSError)
     async def _os_error(request: Request, exc: OSError):
         if isinstance(exc, lbd.LBDError):      # lbd.LBDFileError: its words say what happened (plan 24)
-            return JSONResponse({"detail": str(exc)}, status_code=400)
-        return JSONResponse({"detail": f"can't read: {exc}"}, status_code=400)
+            return _answer(request, exc, 400, {"detail": str(exc)})
+        return _answer(request, exc, 400, {"detail": f"can't read: {exc}"}, cause=lbd.io.THE_COMPUTER)
 
     # -- app state
 
@@ -1753,6 +1810,7 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/roots")
     def add_root(body: PathBody):
         roots = cfg.add_root(body.path)
+        log.write("Info", f"folder opened: {body.path}")
         state.pages.broadcast("roots_changed")
         state.wake_library()
         return {"roots": roots}
@@ -1925,7 +1983,8 @@ def create_app(state: AppState) -> FastAPI:
         # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders;
         # the reader's warnings, kept with the summary when it was read (plan 28, item 22)
         return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)),
-                "warnings": _merged(summary.get("warnings") or [], warns)}
+                "warnings": _merged(summary.get("warnings") or [], warns),
+                "causes": {**(summary.get("causes") or {}), **log.causes_of(warns)}}
 
     def _labels_follow(action) -> None:
         """Labels follow a file LBD renamed or recycled (when the Library is in use)."""
@@ -2365,7 +2424,7 @@ def create_app(state: AppState) -> FastAPI:
         # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
         preset_version = cfg.store.version(preset) if preset and not body.style_file and preset in cfg.style_names() else None
         return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
-                "size_mm": list(style.size_mm), "warnings": notes + warns,
+                "size_mm": list(style.size_mm), "warnings": notes + warns, "causes": log.causes_of(warns),
                 "style_saved": from_file,
                 "style_differences": differences}
 
@@ -2373,7 +2432,9 @@ def create_app(state: AppState) -> FastAPI:
 
     def _session(session_id: str) -> ExploreSession:
         try:
-            return state.explore.get(session_id)
+            s = state.explore.get(session_id)
+            _seen_file(s.path)
+            return s
         except KeyError:
             raise HTTPException(404, "this Explore view was closed on the server (unused for a while, or the "
                                      "viewer restarted); it reopens by itself")
@@ -2421,7 +2482,8 @@ def create_app(state: AppState) -> FastAPI:
             reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
         state.explore.add(s)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
-                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + s.take_notes()}
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + (taken := s.take_notes()),
+                "causes": log.causes_of(warns, taken)}
 
     @app.post("/api/explore/{session_id}/render")
     def explore_render(session_id: str, body: ExploreRenderBody):
@@ -2488,7 +2550,8 @@ def create_app(state: AppState) -> FastAPI:
         with collect_warnings() as warns:
             s.set_spec(body.spec)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None),
-                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + (taken := s.take_notes()),
+                "causes": log.causes_of(warns, taken)}
 
     @app.post("/api/explore/{session_id}/extend")
     def explore_extend(session_id: str, body: ExploreExtendBody):
@@ -2497,7 +2560,8 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         with quiet_writing(), collect_warnings() as warns:
             done = s.extend(body.version)
-        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + s.take_notes()}
+        return {"extended": done, "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + (taken := s.take_notes()),
+                "causes": log.causes_of(warns, taken)}
 
     @app.post("/api/explore/{session_id}/pick")
     def explore_pick(session_id: str, body: ExplorePickBody):

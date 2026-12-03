@@ -48,6 +48,8 @@ class NothingMeasured(lbd.LBDError):
     measurement on this computer writes it (server.nothing_measured). Its own class, so the Library
     tells this kind of "can't be read" by what was found, not by the words (plan 29, item 3)."""
 
+    cause = lbd.io.YOUR_FILE      # plan 30 §3d.2
+
 
 def this_computer() -> str:
     return socket.gethostname() or "this computer"

@@ -30,13 +30,13 @@ def now() -> str:
 
 def clean(label: Any, what: str) -> str:
     """A label as stored: the parts of a nested label without spaces around the slashes."""
-    from .io import LBDError
+    from .io import YOUR_ACTION, LBDError
 
     if not isinstance(label, str):
         raise TypeError(f"{what}: a label must be text, not {type(label).__name__} ({label!r})")
     parts = [p.strip() for p in label.split("/")]
     if not all(parts):
-        raise LBDError(f"{what}: {label!r} is empty or has an empty part; write labels like 'Qubit A/Device 3'")
+        raise LBDError(f"{what}: {label!r} is empty or has an empty part; write labels like 'Qubit A/Device 3'", cause=YOUR_ACTION)
     return "/".join(parts)
 
 
@@ -146,7 +146,7 @@ class Labels:
     def of(cls, value: Any, what: str = "labels") -> "Labels":
         """`value` as Labels: a Labels (copied), a dict with the keys star, project, users, tags,
         comment, or None (no labels)."""
-        from .io import LBDError
+        from .io import YOUR_ACTION, LBDError
 
         if value is None:
             return cls()
@@ -159,7 +159,7 @@ class Labels:
                             f"or lbd.Labels, not {type(value).__name__}")
         unknown = sorted(set(value) - set(KEYS))
         if unknown:
-            raise LBDError(f"{what}: unknown key(s) {unknown}; the labels are {', '.join(KEYS)}")
+            raise LBDError(f"{what}: unknown key(s) {unknown}; the labels are {', '.join(KEYS)}", cause=YOUR_ACTION)
         return cls(**value)
 
     def _touch(self) -> None:
@@ -262,12 +262,12 @@ def write(f: h5py.File, labels: Labels) -> None:
 
 def read(g: Any, path: Path) -> Labels:
     """`/labels` as Labels. A part that can't be read is left out with a warning; reading goes on."""
-    from .io import LBDWarning, _attr_str, _warn
+    from .io import YOUR_FILE, LBDWarning, _attr_str, _warn
 
     out = Labels()
     out._ready = False
     if not isinstance(g, h5py.Group):
-        _warn(f"{path.name}: /labels is not a group; reading the file without its labels", LBDWarning)
+        _warn(f"{path.name}: /labels is not a group; reading the file without its labels", LBDWarning, cause=YOUR_FILE, rule="1.9")
         out._ready = True
         return out
 
@@ -277,7 +277,7 @@ def read(g: Any, path: Path) -> Labels:
         try:
             action()
         except (TypeError, ValueError) as e:
-            _warn(f"{path.name}: the label '{key}' can't be read ({e}); reading the file without it", LBDWarning)
+            _warn(f"{path.name}: the label '{key}' can't be read ({e}); reading the file without it", LBDWarning, cause=YOUR_FILE, rule="1.9")
 
     def star() -> None:
         raw = g.attrs["star"]

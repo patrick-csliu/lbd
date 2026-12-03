@@ -43,7 +43,7 @@ import h5py
 import numpy as np
 
 from lbd import _durable
-from lbd.io import _warn
+from lbd.io import THE_COMPUTER, _warn
 from lbd.plot import render as rnd
 from lbd.plot.reduce import CurvePyramid, MapPyramid, ReduceError, curve_levels, map_levels
 
@@ -621,7 +621,7 @@ class SummaryCache:
         for p in list(self.folder.glob("*.h5")) + list(self.folder.glob("*.part")):
             if not self._remove(p):
                 _warn(f"the old summary {p} can't be deleted now (open in another program?); "
-                      "it is tried again when the viewer stops", rnd.RenderWarning)
+                      "it is tried again when the viewer stops", rnd.RenderWarning, cause=THE_COMPUTER)
 
     def close(self) -> None:
         """At the viewer's exit: every summary deleted (views still open let go first)."""

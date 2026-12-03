@@ -38,7 +38,7 @@ from matplotlib.cm import ScalarMappable
 from matplotlib.figure import Figure
 
 import lbd
-from lbd.io import _warn, is_older_view
+from lbd.io import YOUR_FILE, _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
 from . import kinds, ticks
@@ -214,7 +214,7 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
                      if own_choices(saved, kind).get(k, object()) == own_choices(spec, kind)[k]]
         if from_file:
             _warn(f"{_where(d)}the saved view uses {_named(from_file)}, which figures don't draw (Explore does); "
-                  "drawn without", RenderWarning)
+                  "drawn without", RenderWarning, cause=YOUR_FILE, rule="1.5")
             spec["lbd"] = _without_computed(own_choices(spec), from_file)
     if spec.get("kind") == "histogram":
         raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
@@ -225,13 +225,13 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
                           f"{COMPUTED_PLOTS_HINT}")
     if "kind" not in spec and saved.get("kind") == "histogram":
         _warn(f"{_where(d)}the saved view is a histogram, which figures don't draw (Explore does); "
-              "the automatic plot type is shown", RenderWarning)
+              "the automatic plot type is shown", RenderWarning, cause=YOUR_FILE, rule="1.5")
         spec["kind"] = "auto"
     if "lbd" not in spec:
         left = _computed_in(saved)
         if left:
             _warn(f"{_where(d)}the saved view uses {_named(left)}, which figures don't draw (Explore does); "
-                  "drawn without", RenderWarning)
+                  "drawn without", RenderWarning, cause=YOUR_FILE, rule="1.5")
             spec["lbd"] = _without_computed(own_choices(saved), left)
     return spec
 
@@ -274,7 +274,7 @@ def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool
         dropped = [p for p in views.paths(file_spec) if views.made_for_one_complex_mode(p) and p not in given]
         if dropped:
             _warn(f"{_where(d)}saved view: {', '.join(dropped)} {'was' if len(dropped) == 1 else 'were'} made for "
-                  f"complex={saved_mode}; not used", RenderWarning)
+                  f"complex={saved_mode}; not used", RenderWarning, cause=YOUR_FILE, rule="1.5")
             file_spec = views.without(file_spec, lambda p: p in dropped)
     return file_spec
 
@@ -331,10 +331,10 @@ def _saved_part(d, key: str, saved: Any, check: Callable[[Any], Any], quiet: boo
                     said = said if said.startswith(f"{key}[{k}]") else f"{key}[{k}]: {said}"
                 elif not said.startswith(f"{key}."):
                     said = f"{key}.{k}: {said}"
-                _warn(f"{_where(d)}saved view: {said}; left out", RenderWarning)
+                _warn(f"{_where(d)}saved view: {said}; left out", RenderWarning, cause=YOUR_FILE, rule="1.5")
     if not parts:
         if not quiet:
-            _warn(f"{_where(d)}saved view: {whole_why}; left out", RenderWarning)
+            _warn(f"{_where(d)}saved view: {whole_why}; left out", RenderWarning, cause=YOUR_FILE, rule="1.5")
         return None
     return kept or None
 
@@ -425,7 +425,7 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
             return check(raw)
         except RenderError as e:
             if not quiet:               # made for another plot: not an error of the view
-                _warn(f"{_where(d)}saved view: {e}; using the default instead", RenderWarning)
+                _warn(f"{_where(d)}saved view: {e}; using the default instead", RenderWarning, cause=YOUR_FILE, rule="1.5")
             return default
 
     # values
@@ -563,7 +563,7 @@ def _without_set_by_lbd(d, out: Dict[str, Any], spec: Dict[str, Any], quiet: boo
             raise RenderError(message)
     if not quiet:
         for path, message in found:
-            _warn(f"{_where(d)}saved view: {message}; left out", RenderWarning)
+            _warn(f"{_where(d)}saved view: {message}; left out", RenderWarning, cause=YOUR_FILE, rule="1.5")
     dropped = {path for path, _ in found}
     kept = views.without({k: out[k] for k in views.GROUPS if k in out}, lambda p: p in dropped)
     return {**{k: v for k, v in out.items() if k not in views.GROUPS}, **kept}
@@ -725,7 +725,7 @@ def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: s
     except RenderError as e:
         if explicit("values") and _as_set(spec["values"]) != _as_set(file_spec.get("values")):
             return None                              # made for other values: not an error of the view
-        _warn(f"{_where(d)}saved view: {e}; every curve is drawn instead", RenderWarning)
+        _warn(f"{_where(d)}saved view: {e}; every curve is drawn instead", RenderWarning, cause=YOUR_FILE, rule="1.5")
         return None
 
 
@@ -1158,7 +1158,7 @@ def pick_dict(file_spec: Dict[str, Any], key: str, check: Callable[[Any], Any], 
     try:
         return check(raw)
     except RenderError as e:
-        _warn(f"{_where(d)}saved view: {e}; ignored", RenderWarning)
+        _warn(f"{_where(d)}saved view: {e}; ignored", RenderWarning, cause=YOUR_FILE, rule="1.5")
         return {k: v for k, v in raw.items() if k in d.axes} if isinstance(raw, dict) else {}
 
 
@@ -1241,7 +1241,7 @@ def _slices(d, axes: List[str], index_in: Dict[str, Any], spec: Dict[str, Any]):
         except RenderError as e:
             if a in explicit:
                 raise
-            _warn(f"{_where(d)}saved view: {e}; using the first point", RenderWarning)
+            _warn(f"{_where(d)}saved view: {e}; using the first point", RenderWarning, cause=YOUR_FILE, rule="1.5")
             i = 0
         ax = d.axes[a]
         item = {"axis": a, "index": i, "length": n, "label": ax.label, "unit": ax.unit, "value": _num(ax.data[i])}

@@ -13,7 +13,7 @@ import matplotlib
 import numpy as np
 
 import lbd
-from lbd.io import _warn
+from lbd.io import THE_COMPUTER, YOUR_ACTION, YOUR_FILE, _warn
 
 from . import render as _r
 from .presets import PresetStore, default_preset_name
@@ -550,9 +550,9 @@ def save(fig, path: Union[str, Path], style: StyleLike = None, title: Optional[s
     if title is not None and not isinstance(title, str):
         raise TypeError(f"title must be text, not {type(title).__name__}")
     if title and fmt not in _METADATA_FORMATS:
-        _warn(f"a title can't be stored in .{fmt} files; it is left out")
+        _warn(f"a title can't be stored in .{fmt} files; it is left out", cause=YOUR_ACTION)
     if fmt in ("jpg", "jpeg"):
-        _warn(f"{path.name}: {JPG_NOTE}")
+        _warn(f"{path.name}: {JPG_NOTE}", cause=YOUR_ACTION)
     s = getattr(fig, "_lbd_style", None) if style is None else None
     s = s or load_style(style)
     _r.check_export_size(*fig.get_size_inches(), dpi or s.dpi)
@@ -825,14 +825,14 @@ def saved_style(d: "lbd.Dataset") -> Optional[Style]:
     if getattr(d, "style_base", None) and is_older(d.style_base):
         # one set by a program with an older version: said here, as nothing read it
         _warn(f"{older_style_text(d.style_base.get('lbd_style'), where)}; drawn with the preset named by the file",
-              StyleWarning)
+              StyleWarning, cause=YOUR_FILE, rule="1.5")
         return None
     if not getattr(d, "style_base", None):
         return None
     try:
         s = from_dict(d.style_base, unknown="warn", where=where)
     except StyleError as e:
-        _warn(f"{where} can't be used ({e}); drawn with the preset named by the file", StyleWarning)
+        _warn(f"{where} can't be used ({e}); drawn with the preset named by the file", StyleWarning, cause=YOUR_FILE, rule="1.5")
         return None
     s.name = d.style_name
     return s
@@ -957,7 +957,7 @@ def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
     if own and is_older(own):
         # set by a program with an older version: said here, as nothing read it
         where = f"{d.path.name + ': ' if d.path else ''}the file's own style changes"
-        _warn(f"{older_style_text(own.get('lbd_style'), where)}; drawn without them", StyleWarning)
+        _warn(f"{older_style_text(own.get('lbd_style'), where)}; drawn without them", StyleWarning, cause=YOUR_FILE, rule="1.5")
         own = None
     if style is None:
         saved = saved_style(d)              # the file's complete style (20a §11.11, case 2)
@@ -972,7 +972,7 @@ def _style_for(d: "lbd.Dataset", style: StyleLike, file_style: bool) -> Style:
                 name = d.style_name
             else:
                 _warn(f"{(d.path.name + ': ') if d.path else ''}the style preset {d.style_name!r} named by this "
-                      f"file doesn't exist here; using {name!r}", StyleWarning)
+                      f"file doesn't exist here; using {name!r}", StyleWarning, cause=THE_COMPUTER)
         return store.resolve(name, file_style=own)
     base = load_style(style)
     if not own:

@@ -41,11 +41,18 @@ class RenderError(ValueError):
     The message says what is wrong and lists the valid choices.
     """
 
+    cause = lbd.io.YOUR_ACTION      # the plot asked for (plan 30 §3d.2)
+
 
 class RenderWarning(lbd.LBDWarning):
     """A plot was drawn, but a setting was ignored (it doesn't apply to this plot type, or the
     file's saved view refers to something that no longer exists).
     """
+
+    cause = lbd.io.YOUR_ACTION      # unless the warning says otherwise (lbd.io._warn's cause=)
+
+
+lbd.io.with_causes(RenderWarning)
 
 
 # The view's keys: LBD's data choices (each plot type reads the ones it uses), then the groups.

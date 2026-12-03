@@ -31,6 +31,7 @@ import warnings
 from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import lbd.io
 import numpy as np
 
 from lbd.plot.histogram import count_bins
@@ -67,9 +68,13 @@ class Grid:
 class OpError(Exception):
     """An operation that can't apply here; the message says why (shown at its row)."""
 
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
+
 
 class BadOps(ValueError):
     """A list of operations that isn't valid at all (the session answers with ExploreError)."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
 # -- the operations ---------------------------------------------------------------------------------

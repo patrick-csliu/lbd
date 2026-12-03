@@ -17,6 +17,7 @@ import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
+import lbd.io
 from lbd import LBDFileError, _durable
 from lbd.plot.presets import BUILTIN_PRESETS, PresetStore, config_dir
 from lbd.plot.style import QuantityStyle, Style, StyleError, deep_merge, from_dict, validate
@@ -150,6 +151,8 @@ def previews_mode(library: Dict[str, Any]) -> str:
 
 class ConfigError(ValueError):
     """The viewer's settings are invalid (e.g. a broken settings.json, an unknown style)."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
 class Config:

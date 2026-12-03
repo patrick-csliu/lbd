@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
+import lbd.io
 import numpy as np
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg"}
@@ -22,6 +23,8 @@ _EXIF_TAGS = {271: "Make", 272: "Model", 305: "Software", 306: "DateTime", 270: 
 
 class ImageError(Exception):
     """The file can't be shown as an image (unreadable, corrupt, unsupported or too large)."""
+
+    cause = lbd.io.YOUR_FILE      # plan 30 §3d.2
 
 
 def _add_note(out: Dict[str, Any], text: str) -> None:

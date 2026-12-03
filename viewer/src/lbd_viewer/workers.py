@@ -34,6 +34,8 @@ import traceback
 import warnings
 from typing import Any, Callable, List, NamedTuple, Optional, Tuple
 
+import lbd.io
+
 SIZE = 2                 # worker processes of the viewer's pool (decision 7)
 PARENT_CHECK = 2.0       # seconds between a worker's checks that the viewer still runs
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
@@ -42,9 +44,13 @@ END_WAIT = 5.0           # seconds a worker being ended may take before it is ki
 class WorkerError(Exception):
     """Base of the pool's own errors (not the task's)."""
 
+    cause = lbd.io.LBD_BUG      # plan 30 §3d.2
+
 
 class TaskTimeout(WorkerError):
     """The task ran longer than its limit; its worker was ended and replaced."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
     def __init__(self, what: str, limit: float):
         super().__init__(f"{what} took longer than {limit:g} s and was stopped")
@@ -54,6 +60,8 @@ class TaskTimeout(WorkerError):
 class WorkerCrashed(WorkerError):
     """The worker stopped by itself while running the task (out of memory, a crash in a library)."""
 
+    cause = lbd.io.THE_COMPUTER      # plan 30 §3d.2
+
     def __init__(self, what: str, exitcode: Optional[int]):
         super().__init__(f"the process {what} stopped unexpectedly (exit code {exitcode})")
         self.what, self.exitcode = what, exitcode
@@ -61,6 +69,8 @@ class WorkerCrashed(WorkerError):
 
 class PoolBusy(WorkerError):
     """No worker became free within the limit (every worker busy with other tasks)."""
+
+    cause = lbd.io.THE_COMPUTER      # plan 30 §3d.2
 
     def __init__(self, what: str, limit: float):
         super().__init__(f"every worker was busy for {limit:g} s, so {what} didn't start")
@@ -289,6 +299,8 @@ class MemoryRefused(Exception):
     the free memory and the page may ask "Try anyway", False when it is more than the maximum
     set. The viewer turns it back into AskFirst / ExploreError (those don't travel: their
     arguments aren't all in `args`)."""
+
+    cause = lbd.io.THE_COMPUTER      # plan 30 §3d.2
 
     def __init__(self, message: str, need: int = 0, free: int = 0, ask: bool = False):
         super().__init__(message, need, free, ask)

@@ -9,6 +9,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Plugins** (plan 30)
 
+- **LBD's log** (`viewer.log`, next to LBD's database) holds LBD's own lines (started, settings
+  read, folder opened) besides errors, each line with its time, level, LBD's version, its cause and
+  where it was seen; a traceback continues on indented lines.
+- **Every error and warning says its cause**: *your action*, *your file*, *the computer* or *a bug
+  in LBD* (`lbd.LBDError.cause`, a warning's `category.cause`; LBD Viewer's refusals answer with
+  it). A message about a file that breaks a rule of the file format ends with that rule, e.g.
+  *(the file format's rule: §1.1)*; the words before it are unchanged.
+
 ## 3.1.1 (2026-12-03)
 
 - The Styles preview keeps its size when **Show every part** opens or closes, and when **with this

@@ -58,6 +58,8 @@ class StyleError(ValueError):
     `StyleError`; its message lists the fonts that can be used instead.
     """
 
+    cause = lbd.io.YOUR_ACTION      # a setting of yours (plan 30 §3d.2)
+
 
 class OlderStyleError(StyleError):
     """A style made by an older LBD (style version 3 or before): it is not read.
@@ -74,6 +76,11 @@ class StyleWarning(lbd.LBDWarning):
     For example: a style stored in an `.lbd` file by a newer LBD has settings this version
     doesn't know, or a file's style was made by an older LBD and is not read.
     """
+
+    cause = lbd.io.YOUR_ACTION      # unless the warning says otherwise (lbd.io._warn's cause=)
+
+
+lbd.io.with_causes(StyleWarning)
 
 
 def older_style_text(version: Any, where: str = "") -> str:

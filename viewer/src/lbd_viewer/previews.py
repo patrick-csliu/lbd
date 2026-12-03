@@ -76,6 +76,8 @@ log = logging.getLogger("lbd_viewer")
 class PreviewError(ValueError):
     """A file's preview can't be drawn; the message says why, in words."""
 
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
+
 
 Panel = Dict[str, Any]               # {"spec": {...}, "settings": {...}, "view": {"xlim", "ylim"} | None}
 

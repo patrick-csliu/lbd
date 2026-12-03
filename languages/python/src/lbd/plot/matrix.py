@@ -16,7 +16,7 @@ from matplotlib.artist import Artist
 from matplotlib.text import Text
 from matplotlib.ticker import NullLocator
 
-from lbd.io import _warn
+from lbd.io import YOUR_FILE, _warn
 
 from . import render as r
 from .kinds import Kind
@@ -151,7 +151,7 @@ def checked_options(d, out: Dict[str, Any], spec: Dict[str, Any], rules: Dict[st
             continue
         if key in given:
             raise r.RenderError(text)
-        _warn(f"{r._where(d)}saved view: {text}; left out", r.RenderWarning)
+        _warn(f"{r._where(d)}saved view: {text}; left out", r.RenderWarning, cause=YOUR_FILE, rule="1.5")
         del own[key]
 
 

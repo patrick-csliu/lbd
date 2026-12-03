@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Dict, Iterator, List, Optional, Sequence,
 
 import numpy as np
 
-from .io import Axis, Group, LBDError, Value, _warn
+from .io import YOUR_ACTION, Axis, Group, LBDError, Value, _warn
 
 if TYPE_CHECKING:
     from .io import Dataset
@@ -42,7 +42,7 @@ def dimensions(d: "Dataset", names: Sequence[str], where: str) -> List[Tuple[str
         if name in d.groups:
             g = d.groups[name]
             if not g.order:
-                raise LBDError(f"{where}: group '{name}' has no axes yet; add them with add_axis(..., group='{name}')")
+                raise LBDError(f"{where}: group '{name}' has no axes yet; add them with add_axis(..., group='{name}')", cause=YOUR_ACTION)
             dim = tuple(g.order)
             i += 1
         elif name in d.axes and d.axes[name].group is not None:
@@ -50,24 +50,24 @@ def dimensions(d: "Dataset", names: Sequence[str], where: str) -> List[Tuple[str
             if name != g.order[0]:
                 k = g.order.index(name)
                 raise LBDError(f"{where}: '{name}' is an inner axis of group '{g.name}' (order {g.order}); a value "
-                               f"lies on an outer part of a group: give {g.order[:k + 1]}, not '{name}' alone")
+                               f"lies on an outer part of a group: give {g.order[:k + 1]}, not '{name}' alone", cause=YOUR_ACTION)
             k = 1
             while i + k < len(names) and k < len(g.order) and names[i + k] == g.order[k]:
                 k += 1
             if i + k < len(names) and names[i + k] in g.order:
                 raise LBDError(f"{where}: the axes of group '{g.name}' must be given in its order {g.order}, "
-                               f"consecutive and starting at '{g.order[0]}'; got {list(names)}")
+                               f"consecutive and starting at '{g.order[0]}'; got {list(names)}", cause=YOUR_ACTION)
             dim = tuple(g.order[:k])
             i += k
         else:
             if name not in d.axes:
-                raise LBDError(f"{where}: axis '{name}' does not exist; add it with add_axis first")
+                raise LBDError(f"{where}: axis '{name}' does not exist; add it with add_axis first", cause=YOUR_ACTION)
             dim = (name,)
             i += 1
         owner = d.axes[dim[0]].group or dim[0]
         if owner in seen:
             raise LBDError(f"{where}: {'group' if d.axes[dim[0]].group else 'axis'} '{owner}' appears more than once "
-                           f"in {list(names)}")
+                           f"in {list(names)}", cause=YOUR_ACTION)
         seen.add(owner)
         dims.append(dim)
     return dims
@@ -193,9 +193,9 @@ def _coordinates(name: str, x: Any) -> np.ndarray:
     arr = np.asarray(x)
     if arr.dtype.kind not in "iuf" or arr.ndim > 1:
         raise LBDError(f"write: '{name}' is an axis of a group: give its coordinate (a number) or a 1-D array of "
-                       f"them, not {x!r}")
+                       f"them, not {x!r}", cause=YOUR_ACTION)
     if arr.dtype.kind == "f" and not np.all(np.isfinite(arr)):
-        raise LBDError(f"write: '{name}' got NaN or inf; coordinates must be finite numbers")
+        raise LBDError(f"write: '{name}' got NaN or inf; coordinates must be finite numbers", cause=YOUR_ACTION)
     return arr
 
 
@@ -208,7 +208,7 @@ def plan_points(d: "Dataset", given: Dict[str, Any], parent: Any) -> Dict[str, D
         by_group.setdefault(d.axes[a].group, []).append(a)
     if parent is not None and len(by_group) != 1:
         raise LBDError("write: parent= names a point of one group; give the axes of that group (and only one group) "
-                       f"with it, got {sorted(by_group) or 'no group axis'}")
+                       f"with it, got {sorted(by_group) or 'no group axis'}", cause=YOUR_ACTION)
     plans: Dict[str, Dict[str, Any]] = {}
     for gname, names in by_group.items():
         g = d.groups[gname]
@@ -217,13 +217,13 @@ def plan_points(d: "Dataset", given: Dict[str, Any], parent: Any) -> Dict[str, D
         if ks != list(range(start, end + 1)):
             missing = [a for a in g.order[start:end + 1] if a not in names]
             raise LBDError(f"write: group '{gname}' (order {g.order}) needs its axes one after the other; "
-                           f"{missing} missing")
+                           f"{missing} missing", cause=YOUR_ACTION)
         if parent is None and start > 0:
             raise LBDError(f"write: '{g.order[start]}' means something only under {g.order[:start]}: give "
-                           f"{', '.join(g.order[:start])} too, or the outer point with parent=")
+                           f"{', '.join(g.order[:start])} too, or the outer point with parent=", cause=YOUR_ACTION)
         if parent is not None and start == 0:
             raise LBDError(f"write: parent= names a point of the level above '{g.order[0]}', which is the first axis "
-                           f"of group '{gname}'; leave parent= out")
+                           f"of group '{gname}'; leave parent= out", cause=YOUR_ACTION)
         coords = [_coordinates(a, given[a]) for a in g.order[start:end + 1]]
         lens = {c.size for c in coords if c.ndim == 1}
         par = None
@@ -231,15 +231,15 @@ def plan_points(d: "Dataset", given: Dict[str, Any], parent: Any) -> Dict[str, D
             par = np.asarray(parent)
             if par.dtype.kind not in "iu" or par.ndim > 1:
                 raise LBDError(f"write: parent= takes the index (or a 1-D array of indices) that write returned, "
-                               f"not {parent!r}")
+                               f"not {parent!r}", cause=YOUR_ACTION)
             n_above = len(d.axes[g.order[start - 1]].data)
             if par.size and (par.min() < 0 or par.max() >= n_above):
                 raise LBDError(f"write: parent={parent!r} is not a point of '{g.order[start - 1]}' (it has {n_above}: "
-                               f"0 … {n_above - 1})")
+                               f"0 … {n_above - 1})", cause=YOUR_ACTION)
             if par.ndim == 1:
                 lens.add(par.size)
         if len(lens) > 1:
-            raise LBDError(f"write: the coordinates given for group '{gname}' have different lengths {sorted(lens)}")
+            raise LBDError(f"write: the coordinates given for group '{gname}' have different lengths {sorted(lens)}", cause=YOUR_ACTION)
         many = bool(lens)
         n = lens.pop() if many else 1
         cols = [np.broadcast_to(c, (n,)).tolist() for c in coords]
@@ -268,7 +268,7 @@ def plan_points(d: "Dataset", given: Dict[str, Any], parent: Any) -> Dict[str, D
             "new": [(a, cs, ps) for a, cs, ps in new if cs],
         }
     if sum(p["n"] is not None for p in plans.values()) > 1:
-        raise LBDError("write: give several points of one group at a time (one point of each other group)")
+        raise LBDError("write: give several points of one group at a time (one point of each other group)", cause=YOUR_ACTION)
     return plans
 
 
@@ -293,7 +293,7 @@ def rows(d: "Dataset", v: Value, by: str) -> Iterator[Tuple[Any, "Dataset"]]:
     the coordinate(s) down to `by`, the row an lbd.Dataset with what lies inside it."""
     pos = next((i for i, dim in enumerate(v.dims) if by in dim), None)
     if pos is None:
-        raise LBDError(f"rows: '{v.name}' doesn't lie on '{by}' (its axes: {v.axes})")
+        raise LBDError(f"rows: '{v.name}' doesn't lie on '{by}' (its axes: {v.axes})", cause=YOUR_ACTION)
     dim = v.dims[pos]
     if not is_group_dim(d, dim):
         ax = d.axes[by]
@@ -415,7 +415,7 @@ def _ticks(c: np.ndarray, name: str, round_: Optional[int], rtol: Optional[float
             pairs = ", ".join(f"{u[i]!r} and {u[i + 1]!r}" for i in close[:3])
             _warn(f"to_dense: '{name}' has coordinates that differ only by rounding ({pairs}"
                   f"{' …' if close.size > 3 else ''}): they become separate ticks. Merge them with round= "
-                  "(decimals) or rtol= / atol= (as np.isclose)")
+                  "(decimals) or rtol= / atol= (as np.isclose)", cause=YOUR_ACTION)
     return u, inv
 
 
@@ -427,12 +427,12 @@ def to_dense(d: "Dataset", v: Value, round: Optional[int] = None, rtol: Optional
     from .io import Dataset
 
     if round is not None and (rtol is not None or atol is not None):
-        raise LBDError("to_dense: give round= or rtol= / atol=, not both")
+        raise LBDError("to_dense: give round= or rtol= / atol=, not both", cause=YOUR_ACTION)
     for what, x in (("rtol", rtol), ("atol", atol)):
         if x is not None and not (isinstance(x, (int, float)) and x >= 0):
-            raise LBDError(f"to_dense: {what}= must be a number ≥ 0, not {x!r}")
+            raise LBDError(f"to_dense: {what}= must be a number ≥ 0, not {x!r}", cause=YOUR_ACTION)
     if round is not None and not isinstance(round, (int, np.integer)):
-        raise LBDError(f"to_dense: round= takes a number of decimals (an int), not {round!r}")
+        raise LBDError(f"to_dense: round= takes a number of decimals (an int), not {round!r}", cause=YOUR_ACTION)
     ticks: Dict[str, np.ndarray] = {}
     places: List[Optional[List[np.ndarray]]] = []
     for dim in v.dims:
@@ -452,7 +452,7 @@ def to_dense(d: "Dataset", v: Value, round: Optional[int] = None, rtol: Optional
     if limit is not None and cells > limit:
         raise LBDError(f"to_dense: '{v.name}' as a rectangle {shape} has {cells:,} cells "
                        f"({cells * itemsize / 1e9:.2f} GB), more than limit={limit:,}. Read it row by row with "
-                       "rows(by=...), or give limit=None to make it anyway")
+                       "rows(by=...), or give limit=None to make it anyway", cause=YOUR_ACTION)
     data = np.asarray(v._read(()))
     is_float = v.dtype.startswith(("float", "complex"))
     mask = None if is_float else (np.ones(data.shape, dtype=bool) if v.measured is None else np.asarray(v.measured))
@@ -469,7 +469,7 @@ def to_dense(d: "Dataset", v: Value, round: Optional[int] = None, rtol: Optional
             cell = np.unravel_index(int(u[np.argmax(counts > 1)]), sizes)
             at = ", ".join(f"{a}={ticks[a][c]!r}" for a, c in zip(dim, cell))
             raise LBDError(f"to_dense: two points of '{v.name}' fall into one cell ({at}): merging must not drop a "
-                           "result. Use a smaller round= / rtol= / atol=")
+                           "result. Use a smaller round= / rtol= / atol=", cause=YOUR_ACTION)
         out = _scatter(out, axis, where, sizes, fill_for(v.dtype))
         if out_mask is not None:
             out_mask = _scatter(out_mask, axis, where, sizes, False)
@@ -520,7 +520,7 @@ def _check_padding(outer: str, inner: str, steps: int, longest: int, points: int
         raise LBDError(f"as curves, this variable sweep is a grid of {steps:,} steps of '{outer}' × {longest:,} points "
                        f"(its longest step of '{inner}'), {cells * 8 / 1e9:.1f} GB, though it holds {points:,} points: "
                        "too large to draw this way. Show it as a Heat map (each step its own row), or read it in a script "
-                       "with lbd.open and value.rows()")
+                       "with lbd.open and value.rows()", cause=YOUR_ACTION)
 
 
 def _padded(arr: np.ndarray, axis: int, step: np.ndarray, pos: np.ndarray, steps: int, longest: int) -> np.ndarray:

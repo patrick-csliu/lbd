@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
+import lbd.io
 import send2trash
 from lbd import _durable
 from lbd.plot.style import STYLE_SUFFIX
@@ -32,6 +33,8 @@ from .sdk import open_folder
 
 class FileActionError(ValueError):
     """A rename or trash request that can't be done (wrong name, wrong kind of file, ...)."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
 class NameTakenError(FileActionError):
@@ -204,6 +207,8 @@ COPY_MARGIN = 64 * 2**20     # room left free on the disk beyond the copy, in by
 class DataEditError(ValueError):
     """An edit of a data file that wasn't made; the message says why and what to do. Nothing
     was changed."""
+
+    cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
 _EDIT_LOCKS: "dict[str, threading.Lock]" = {}

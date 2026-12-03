@@ -857,7 +857,7 @@ def matplotlibrc_help() -> Dict[str, str]:
     show LBD's own help, or `NO_TEMPLATE_HELP` (28a recheck R-13)."""
     import matplotlib
 
-    from lbd.io import LBDWarning, _warn
+    from lbd.io import THE_COMPUTER, LBDWarning, _warn
 
     path = os.path.join(matplotlib.get_data_path(), "matplotlibrc")
     try:
@@ -866,7 +866,7 @@ def matplotlibrc_help() -> Dict[str, str]:
     except OSError as e:
         _warn(f"matplotlib's settings template {path} can't be read ({e.strerror or e}), so the style settings "
               "show only LBD's own help; reinstall matplotlib (pip install --force-reinstall matplotlib) to get "
-              "matplotlib's help back", LBDWarning)
+              "matplotlib's help back", LBDWarning, cause=THE_COMPUTER)
         return {}
     out: Dict[str, str] = {}
     current: Optional[str] = None

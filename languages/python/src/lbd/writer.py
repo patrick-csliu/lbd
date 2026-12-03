@@ -34,6 +34,9 @@ import h5py
 import numpy as np
 
 from .io import (
+    THE_COMPUTER,
+    YOUR_ACTION,
+    YOUR_FILE,
     RESCUE_SUFFIX,
     SUPERBLOCK_SWMR_WRITE,
     SUPERBLOCK_WRITE,
@@ -186,7 +189,7 @@ def _writing_path(path: PathLike) -> Path:
         return path
     if path.suffix.lower() == ".lbd":
         return path.with_name(path.name + WRITING_SUFFIX)
-    raise LBDError(f"{path.name} is not a file being written (name.lbd{WRITING_SUFFIX})")
+    raise LBDError(f"{path.name} is not a file being written (name.lbd{WRITING_SUFFIX})", cause=YOUR_ACTION)
 
 
 # ---- status and recovery ---------------------------------------------------
@@ -311,13 +314,13 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         _durable.room_for_copy(src, "recovering")      # before anything is written
     if writing_status(src) == "measuring":
         raise LBDError(f"{src.name} is still being written (its writer holds it); recover it only after "
-                       "the measurement stopped")
+                       "the measurement stopped", cause=YOUR_ACTION)
     beat = beat_from_elsewhere(src)
     if beat is not None and not keep:          # it may still be measured there: keep both (rule 4)
         _warn(f"{src.name} may still be measured on {beat['computer']} (its heartbeat {live_path(src).name} says "
               "so), so it is left as it is and a copy is made; removing it would travel back through the sync. "
               f"Recover it again on {beat['computer']} once that measurement has stopped, or remove it by hand once "
-              "you know it stopped")
+              "you know it stopped", cause=YOUR_ACTION)
         keep = True
     with contextlib.ExitStack() as stack:
         readable, mark = _repaired(src, keep, stack)
@@ -335,16 +338,16 @@ def recover(path: PathLike, keep: bool = False) -> Any:
                     raise LBDError(
                         f"{src.name}: its program stopped while the file was being made, before anything was "
                         f"measured into it, and HDF5 had written only part of it (HDF5: {e.__cause__ or e}). There "
-                        "is nothing to recover; the file can be deleted") from e
+                        "is nothing to recover; the file can be deleted", cause=YOUR_FILE, rule="7") from e
                 raise LBDError(
                     f"{src.name} was being finished when its program stopped, and HDF5 had written only part of "
                     f"the file's description then, so it can't be read back (HDF5: {e.__cause__ or e}). The file is "
-                    "kept as it is; a copy or backup of the folder may hold it whole") from e
+                    "kept as it is; a copy or backup of the folder may hold it whole", cause=YOUR_FILE, rule="7") from e
     _crash.point("recover.copied")
     empty = [a.name for a in d.axes.values() if a.group is None and len(a.data) == 0]
     if empty:
         raise LBDError(f"{src.name}: nothing was measured yet ({', '.join(repr(a) for a in empty)} has no points), "
-                       "so there is nothing to recover. The file can be deleted")
+                       "so there is nothing to recover. The file can be deleted", cause=YOUR_FILE, rule="7")
     name = src.with_name(src.name[: -len(WRITING_SUFFIX)])
     target = _free_name(name.with_name(f"{name.stem} (recovered){name.suffix}") if keep else name)
     d.path = target                          # the same measurement: keep its id
@@ -355,7 +358,7 @@ def recover(path: PathLike, keep: bool = False) -> Any:
         d._recovering = False
     check = load(target)
     if check.id != d.id or {k: v.shape for k, v in check.values.items()} != {k: v.shape for k, v in d.values.items()}:
-        raise LBDError(f"recovering {src.name}: the copy {target.name} doesn't match; {src.name} is kept")
+        raise LBDError(f"recovering {src.name}: the copy {target.name} doesn't match; {src.name} is kept", cause=THE_COMPUTER)
     _crash.point("recover.saved")
     if not keep:
         _remove(src)
@@ -382,7 +385,7 @@ def _repair(path: Path, keep: bool) -> Path:
     _refuse_held(path)                       # first: a program holding it may keep others from reading it
     if not marked(path):
         raise LBDError(f'{path.name} has no HDF5 "open for writing" mark: HDF5 opens it as it is, so there is '
-                       "nothing to repair")
+                       "nothing to repair", cause=YOUR_ACTION)
     _durable.room_for_copy(path, "recovering")
     before = _version(path)
     tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
@@ -400,10 +403,10 @@ def _repair(path: Path, keep: bool) -> Path:
             raise LBDError(
                 f"{path.name} was being changed when its program stopped, and HDF5 had written only part of it "
                 f"then, so it can't be read back even without the mark ({e}). The file is kept as it is; a copy "
-                "or backup of it may hold it whole") from e
+                "or backup of it may hold it whole", cause=YOUR_FILE, rule="7") from e
         _refuse_held(path)
         if _version(path) != before:
-            raise LBDFileError(f"{path.name} changed while it was repaired; nothing was replaced. Try again.")
+            raise LBDFileError(f"{path.name} changed while it was repaired; nothing was replaced. Try again.", cause=THE_COMPUTER)
         target = _free_name(path.with_name(f"{path.stem} (repaired){path.suffix}")) if keep else path
         _durable.replace(tmp, target)
     finally:
@@ -417,7 +420,7 @@ def _refuse_held(path: Path) -> None:
 
     who = _durable.held_by(path)
     if who is not None:
-        raise LBDFileError(f"{path.name} is open in {who}; close it there, then repair it.")
+        raise LBDFileError(f"{path.name} is open in {who}; close it there, then repair it.", cause=THE_COMPUTER)
 
 
 def _version(path: Path) -> tuple:
@@ -550,10 +553,10 @@ class Writer:
             raise TypeError(f"finish_on_copy must be True or False, not {finish_on_copy!r}")
         self.finish_on_copy = finish_on_copy
         if path.suffix.lower() != ".lbd":
-            raise LBDError(f"{path.name}: lbd.Writer writes .lbd files; give a name ending in .lbd")
+            raise LBDError(f"{path.name}: lbd.Writer writes .lbd files; give a name ending in .lbd", cause=YOUR_ACTION)
         if mode not in ("x", "w"):
             raise LBDError(f"mode must be 'x' (refuse a file that exists, the default) or 'w' (replace it), "
-                           f"not {mode!r}")
+                           f"not {mode!r}", cause=YOUR_ACTION)
         self.path = path
         self.writing_path = path.with_name(path.name + WRITING_SUFFIX)
         self.mode = mode
@@ -568,11 +571,11 @@ class Writer:
         if why is not None:
             raise why
         if not (flush_every > 0 and force_every > 0):
-            raise LBDError("flush_every and force_every must be positive numbers of seconds")
+            raise LBDError("flush_every and force_every must be positive numbers of seconds", cause=YOUR_ACTION)
         folder = path.parent if path.parent.exists() else Path.cwd()
         if _durable.on_network_share(folder):
             _warn(f"{folder} is on a network share: measuring there is not tested and a dropped connection can "
-                  "damage the file; measure into a local folder and copy it afterwards.")
+                  "damage the file; measure into a local folder and copy it afterwards.", cause=THE_COMPUTER)
         self._d = Dataset(title, description, created)
         self._d._placeholders = set()
         self.flush_every = float(flush_every)
@@ -661,17 +664,17 @@ class Writer:
             return
         if writing_status(p) == "measuring":
             raise LBDError(f"{p.name} is being measured now on this computer (its writer holds it); "
-                           'mode="w" never replaces a measurement that runs. Choose another name, or stop it first')
+                           'mode="w" never replaces a measurement that runs. Choose another name, or stop it first', cause=YOUR_ACTION)
         beat = beat_from_elsewhere(p)
         if beat is not None:
             who = beat["computer"]
             raise LBDError(f"{p.name} may be measured now on {who}; it is never replaced from here. Remove it on "
-                           f"{who}, or by hand once you know it stopped.")
+                           f"{who}, or by hand once you know it stopped.", cause=YOUR_ACTION)
 
     def _before_start(self, what: str) -> None:
         if self._state != "new":
             raise LBDError(f"{what}: give every axis and value before the first write "
-                           "(a file being written can't get new ones)")
+                           "(a file being written can't get new ones)", cause=YOUR_ACTION)
 
     # ---- writing --------------------------------------------------------
 
@@ -681,7 +684,7 @@ class Writer:
             return
         d = self._d
         if not d.values:
-            raise LBDError("add at least one value before writing")
+            raise LBDError("add at least one value before writing", cause=YOUR_ACTION)
         d._check_complete(live=True)
         if d.created is None:
             d.created = _dt.datetime.now().astimezone().isoformat(timespec="seconds")
@@ -820,7 +823,7 @@ class Writer:
         if self._state == "new":
             self.start()
         if self._state != "writing":
-            raise LBDError(f"{self.path.name}: the Writer is closed; nothing more can be written")
+            raise LBDError(f"{self.path.name}: the Writer is closed; nothing more can be written", cause=YOUR_ACTION)
         plan = self._d._plan_write(names, more, parent)
         items: List[tuple] = []
         if plan["grow"] is not None:
@@ -929,8 +932,8 @@ class Writer:
                     "Writer is closed")
             why = _durable.cant_write(self.writing_path, 0, e) if isinstance(e, OSError) else None
             if why is not None:                  # a full disk, a read-only folder: in words
-                raise LBDFileError(f"{why} {then}") from e
-            raise LBDError(f"writing {self.writing_path.name} failed: {e}. {then}") from e
+                raise LBDFileError(f"{why} {then}", cause=THE_COMPUTER) from e
+            raise LBDError(f"writing {self.writing_path.name} failed: {e}. {then}", cause=THE_COMPUTER) from e
 
     # ---- the finish ---------------------------------------------------
 
@@ -963,7 +966,7 @@ class Writer:
         if self._state == "stopped":
             raise LBDError(f"{self.writing_path.name}: this Writer stopped before the measurement was finished; "
                            f"what was measured is in {self.writing_path}: lbd.recover({str(self.writing_path)!r}) "
-                           "makes it an .lbd file")
+                           "makes it an .lbd file", cause=YOUR_ACTION)
         if self._state != "writing":
             return self.path
         description = self._finished_description()      # bad metadata: still writing, nothing lost
@@ -992,11 +995,11 @@ class Writer:
             self._release()
         if missing and not stopped:
             _warn(f"{self.path.name}: {', '.join(missing)} not measured everywhere; the points not measured are "
-                  "marked in the file (close(stopped=True) says the measurement was stopped on purpose)")
+                  "marked in the file (close(stopped=True) says the measurement was stopped on purpose)", cause=YOUR_ACTION)
         target = self.path if self.mode == "w" else _free_name(self.path)
         if target != self.path:
             _warn(f"{self.path.name} was made by someone else while measuring; the measurement is saved as "
-                  f"{target.name}")
+                  f"{target.name}", cause=THE_COMPUTER)
         _durable.force(source)                      # on the disk before its new name is (spec §7.1)
         deadline = time.monotonic() + FINISH_WAIT
         while True:
@@ -1063,7 +1066,7 @@ class Writer:
                 f"{self.path.name} couldn't be finished on a copy: it needs {_durable.bytes_text(need)}, the disk has "
                 f"{_durable.bytes_text(free)} free. Free some room, or finish without finish_on_copy. The "
                 f"measurement is in {self.writing_path.name}: lbd.recover({str(self.writing_path)!r}) makes it an "
-                ".lbd file")
+                ".lbd file", cause=THE_COMPUTER)
         try:
             shutil.copyfile(self.writing_path, copy)
             _crash.point("writer.finish.copied")
@@ -1157,10 +1160,10 @@ class Writer:
         try:
             self._abandon()
         except Exception as e:                    # the original error goes on; say what else happened
-            _warn(f"{self.writing_path.name}: after {kind.__name__}, writing what was measured failed too: {e}")
+            _warn(f"{self.writing_path.name}: after {kind.__name__}, writing what was measured failed too: {e}", cause=THE_COMPUTER)
         if self._state == "stopped" and self.writing_path.exists():
             _warn(f"the measurement stopped with {kind.__name__}; what was measured is in {self.writing_path.name} "
-                  f"(lbd.recover makes it an .lbd file)")
+                  f"(lbd.recover makes it an .lbd file)", cause=YOUR_ACTION)
 
     def __repr__(self) -> str:
         return f"<lbd.Writer {self.writing_path if self._state == 'writing' else self.path} ({self._state})>"
@@ -1199,7 +1202,7 @@ def _stop_open_writers() -> None:
         try:
             w._abandon()
             _warn(f"{w.writing_path.name} was not closed before Python ended; what was measured is in it "
-                  "(lbd.recover makes it an .lbd file)")
+                  "(lbd.recover makes it an .lbd file)", cause=YOUR_ACTION)
         except Exception:
             pass
 

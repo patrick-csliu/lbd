@@ -32,11 +32,15 @@ from typing import Any, Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from lbd.io import YOUR_ACTION
+
 STATS = ("max", "min", "mean")
 
 
 class ReduceError(ValueError):
     """The data can't be reduced as asked (e.g. a map axis that isn't monotonic)."""
+
+    cause = YOUR_ACTION
 
 
 class _Room(np.ndarray):
