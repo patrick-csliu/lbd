@@ -823,8 +823,11 @@ export default function ExploreView({
         );
       })
       .catch((e) => {
-        if (e instanceof ApiError && e.status === 404 && session.current === sid) {
-          reopenOnce(); // the picture is asked for again once it is open
+        if (e instanceof ApiError && e.status === 404) {
+          if (session.current === sid) reopenOnce(); // the picture is asked for again once it is open
+          // the old session's answer, come after the reopening: the new session's own request was
+          // held back by this one (one at a time), so it is asked now (below)
+          else dirty.current = true;
           return;
         }
         // refused: the message stays and nothing is asked again by itself (asked again, the same
@@ -846,6 +849,10 @@ export default function ExploreView({
       })
       .finally(() => {
         inflight.current = false;
+        if (session.current !== sid) {
+          if (session.current && dirty.current) request(); // reopened meanwhile: on the new session
+          return;
+        }
         if (refused && wanted.current === v && sizeRef.current === askedSize && !dirty.current) return;
         const f = frame.current, sz = sizeRef.current, w = wanted.current;
         const stale =
