@@ -22,7 +22,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 
 import { api } from "./api";
 import { Icon } from "./icons";
-import { useFocusReturn } from "./overlay";
+import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable } from "./resizable";
 import { CloseButton } from "./ui/buttons";
 import type { Plugin } from "./plugins/plugins";
@@ -160,6 +160,7 @@ export function SideView({ side, title, plugin, place, pin, onClose, container, 
   const size = useResizable({ key: `lbd.pluginView.${side}`, initial: side === "left" ? 270 : 300, min: 180, maxShare: 0.5, side, container });
   const floating = place === "float";
   useFocusReturn(ref, floating);
+  useFocusTrap(ref, floating);                 // over the page: Tab stays in it, as in the Files drawer (F-1910)
   useEffect(() => {
     if (!floating) return;
     // an Esc a menu inside the view already used doesn't close the view too

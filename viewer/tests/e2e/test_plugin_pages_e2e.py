@@ -105,3 +105,39 @@ def test_a_file_open_in_figure_and_on_the_page_stays_this_browser_tabs_until_bot
     other = new_page("Figure")
     row(other, "curve.lbd").dblclick()
     expect(other.get_by_role("dialog").get_by_text("Already open in Page 1")).to_be_visible()
+
+
+# a 1×1 PNG: an image the page lists (file_kinds "image") and Figure shows
+PNG = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
+                    "1f15c4890000000d49444154789c6360000002000154a24f5d0000000049454e44ae426082")
+
+
+def test_the_pages_tabs_are_figures_and_its_recent_opens_in_figure_and_explore(demo_viewer, new_page):
+    """Plan 30d review: the page's tab row and tab menu are Figure's own (one component): Ctrl+click
+    selects several and the menu acts on them. Its Recent offers Open in Figure for every kind
+    Figure shows, Open in Explore for data files."""
+    (demo_viewer.data / "pic.png").write_bytes(PNG)
+    page = new_page("Library")
+    page_button(page).click()
+    row(page, "curve.lbd").dblclick()
+    row(page, "pic.png").dblclick()
+    tabs = page_tabs(page)
+    expect(tabs.locator(".tab")).to_have_count(2)
+    tabs.locator('.tab[data-file="curve.lbd"] .tab-label').click(modifiers=["ControlOrMeta"])   # with the shown one
+    expect(tabs.locator(".tab.selected")).to_have_count(2)
+    tabs.locator('.tab[data-file="pic.png"]').click(button="right")
+    expect(menu(page, "Close 2 tabs")).to_be_visible()
+    expect(menu(page, "Move 2 tabs to a new browser tab")).to_be_visible()
+    page.keyboard.press("Escape")
+
+    sidebar = page.locator(".files-sidebar")
+    sidebar.get_by_label("Files listed").select_option("recent")
+    sidebar.locator(".files-row", has_text="pic.png").click(button="right")
+    expect(menu(page, "Open in Figure")).to_be_enabled()                       # an image: Figure shows it
+    expect(menu(page, "Open in Explore")).to_have_count(0)
+    page.keyboard.press("Escape")
+    sidebar.locator(".files-row", has_text="curve").click(button="right")
+    expect(menu(page, "Open in Explore")).to_be_visible()
+    menu(page, "Open in Figure").click()
+    expect(tab(page, "curve.lbd")).to_be_visible()
+    expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")

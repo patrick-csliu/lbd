@@ -2,9 +2,10 @@
 // plugins.ts). A plugin declares; LBD draws every part in LBD's own look, after LBD's own items,
 // and only while the plugin is on (off means gone). A part whose content comes from the plugin
 // (a view's list, a Library section, a panel tab, a status item) calls its function when shown,
-// and again when the plugins change.
+// and again when the plugins change. What it shows of the answer is bounded (plugins.ts cut,
+// ROWS_MAX; the server refuses answers over 256 KB).
 
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
 import { ApiError } from "../api";
@@ -17,33 +18,85 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
-import { callPlugin, contributions, failureText, filesArgs, pluginsNow, runAndSay, usePlugins, valueText } from "./plugins";
+import { callPlugin, contributions, cut, failureText, filesArgs, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
 import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
+import type { PluginCallResult } from "../api";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
 
 type Answer = { value: Json; error: null } | { value: null; error: unknown } | null;
 
+/** Whether the parts inside are on screen: false in a hidden browser-tab page's tab (an Explore or
+ * Figure tab not shown, a page not shown). A part there asks its plugin nothing until it shows. */
+export const PartShown = createContext(true);
+
+// The calls asked now, by what they ask: two parts asking the same get one call.
+const asking = new Map<string, Promise<PluginCallResult>>();
+const BUSY_AGAIN_MS = 1000;
+
+/** A display part's call: one at a time per question; a plugin busy with another call is asked
+ *  once more, a second later, before its part says so. */
+function askFor(plugin: Plugin, kind: PartKind, name: string, args: JsonObject, key: string): Promise<PluginCallResult> {
+  let p = asking.get(key);
+  if (!p) {
+    p = callPlugin(plugin, kind, name, args)
+      .catch(async (e: unknown) => {
+        if (!(e instanceof ApiError && e.plugin?.failure === "busy")) throw e;
+        await new Promise((r) => window.setTimeout(r, BUSY_AGAIN_MS));
+        return callPlugin(plugin, kind, name, args);
+      })
+      .finally(() => asking.delete(key));
+    asking.set(key, p);
+  }
+  return p;
+}
+
 /** Call the plugin's contribution while the part is shown; again when the plugins change, the
  *  arguments LBD fills (a panel tab's file), or `again` (a status item: when the plugin's jobs
- *  start or end). */
+ *  start or end). Not while it is hidden (PartShown): then the last answer stays. */
 function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}, again = ""): Answer {
   const { revision } = usePlugins();
-  // the answer with the arguments it was for: an answer about another file is never shown
-  const [answer, setAnswer] = useState<{ key: string; answer: Answer }>({ key: "", answer: null });
+  const shown = useContext(PartShown);
+  // the answer with what it was asked for: an answer about another file is never shown
+  const [answer, setAnswer] = useState<{ key: string; about: string; answer: Answer }>({ key: "", about: "", answer: null });
   const argsKey = JSON.stringify(args);
+  const about = JSON.stringify([plugin.id, kind, name, argsKey]);
+  const key = JSON.stringify([about, revision, again]);
   useEffect(() => {
+    if (!shown || answer.key === key) return;
     let live = true;
-    callPlugin(plugin, kind, name, JSON.parse(argsKey) as JsonObject).then(
-      (r) => live && setAnswer({ key: argsKey, answer: { value: r.value, error: null } }),
-      (e: unknown) => live && setAnswer({ key: argsKey, answer: { value: null, error: e } }),
+    askFor(plugin, kind, name, JSON.parse(argsKey) as JsonObject, key).then(
+      (r) => live && setAnswer({ key, about, answer: { value: r.value, error: null } }),
+      (e: unknown) => live && setAnswer({ key, about, answer: { value: null, error: e } }),
     );
     return () => {
       live = false;
     };
-    // the plugin object is new at each read of the list; its id and the list's revision say when to ask again
-  }, [plugin.id, kind, name, revision, argsKey, again]);
-  return answer.key === argsKey ? answer.answer : null;
+    // `key` says what is asked (the plugin object is new at each read of the list); `answer.key`
+    // is read only to skip asking again what is answered already
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, shown]);
+  // an answer about the same file (and plugin, part) stays shown while a newer one is asked for
+  return answer.about === about ? answer.answer : null;
+}
+
+/** A plugin's text where a line of the page holds it: at most TEXT_MAX characters. */
+function PluginText({ value }: { value: Json }) {
+  const text = valueText(value);
+  return (
+    <p className="small" title={text.length > TEXT_MAX ? `${text.length} characters; the first ${TEXT_MAX} are shown` : undefined}>
+      {cut(text, TEXT_MAX)}
+    </p>
+  );
+}
+
+/** The rows shown of a plugin's list (at most ROWS_MAX), and a line for the rest. */
+function firstRows<T>(rows: T[]): T[] {
+  return rows.length > ROWS_MAX ? rows.slice(0, ROWS_MAX) : rows;
+}
+
+function MoreRows({ total }: { total: number }) {
+  return total > ROWS_MAX ? <p className="muted small plugin-more">and {total - ROWS_MAX} more (the plugin gave {total}; the first {ROWS_MAX} are shown)</p> : null;
 }
 
 /** A plugin's failure where its part is: what happened, and Show in Output. */
@@ -84,18 +137,21 @@ function PluginList({ plugin, part, answer }: { plugin: Plugin; part: Contributi
   if (answer === null) return <Asking plugin={plugin} />;
   if (answer.error !== null) return <PartFailure plugin={plugin} part={part} error={answer.error} />;
   const items = itemsOf(answer.value);
-  if (items === null) return <p className="small">{valueText(answer.value)}</p>;
+  if (items === null) return <PluginText value={answer.value} />;
   if (items.length === 0) return <p className="muted small">Nothing to show.</p>;
   return (
-    <ul className="plugin-items">
-      {items.map((it, i) => (
-        <li key={i} className="plugin-item">
-          <span className="plugin-item-label">{it.label}</span>
-          {it.detail && <span className="muted small">{it.detail}</span>}
-          {it.count !== undefined && <span className="count">{it.count}</span>}
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="plugin-items">
+        {firstRows(items).map((it, i) => (
+          <li key={i} className="plugin-item">
+            <span className="plugin-item-label" title={it.label.length > STATUS_MAX ? it.label : undefined}>{cut(it.label, STATUS_MAX)}</span>
+            {it.detail && <span className="muted small" title={it.detail.length > STATUS_MAX ? it.detail : undefined}>{cut(it.detail, STATUS_MAX)}</span>}
+            {it.count !== undefined && <span className="count">{cut(String(it.count), 12)}</span>}
+          </li>
+        ))}
+      </ul>
+      <MoreRows total={items.length} />
+    </>
   );
 }
 
@@ -200,11 +256,12 @@ function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Co
   if (answer === null) return <Asking plugin={plugin} />;
   if (answer.error !== null) return <PartFailure plugin={plugin} part={part} error={answer.error} />;
   const rows = sectionRowsOf(answer.value);
-  if (rows === null) return <p className="small">{valueText(answer.value)}</p>;
+  if (rows === null) return <PluginText value={answer.value} />;
   if (rows.length === 0) return <p className="muted small">Nothing to show.</p>;
   return (
+    <>
     <ul className="library-tree" role="tree" aria-label={part.title}>
-      {rows.map((r, i) => {
+      {firstRows(rows).map((r, i) => {
         const chosen = r.search !== undefined && search.has(r.search);
         return (
           <li key={i} role="treeitem" aria-selected={chosen}>
@@ -217,19 +274,21 @@ function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Co
                   title={`${r.detail ? `${r.detail}. ` : ""}${chosen ? "Click to take it out of the search" : "Click to search"}: ${r.search}`}
                 >
                   {chosen && <span className="tree-check" aria-hidden="true">✓ </span>}
-                  <span className="label-name">{r.label}</span>
+                  <span className="label-name">{cut(r.label, STATUS_MAX)}</span>
                 </button>
               ) : (
-                <span className="folder-name" title={r.detail}>
-                  <span className="label-name">{r.label}</span>
+                <span className="folder-name" title={r.detail ?? (r.label.length > STATUS_MAX ? r.label : undefined)}>
+                  <span className="label-name">{cut(r.label, STATUS_MAX)}</span>
                 </span>
               )}
-              {r.count !== undefined && <span className="count">{r.count}</span>}
+              {r.count !== undefined && <span className="count">{cut(String(r.count), 12)}</span>}
             </div>
           </li>
         );
       })}
     </ul>
+    <MoreRows total={rows.length} />
+    </>
   );
 }
 
@@ -306,6 +365,8 @@ export function usePanelTabs(page: "explore" | "figure", path: string): { id: st
     .map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: part.title, content: () => <PanelTab plugin={plugin} tab={part} path={path} /> }));
 }
 
+const MESSAGE_CELL = 300;     // a fact's value in a panel tab
+
 /** A plugin's tab in a file panel: the facts its function returns (pairs of name and value). */
 function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart; path: string }) {
   const filled = filesArgs("inspector_tabs", tab, [path]);
@@ -317,18 +378,21 @@ function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart
     const rows = Array.isArray(answer.value) ? answer.value : null;
     const pairs = rows !== null && rows.every((r) => Array.isArray(r) && r.length === 2) ? (rows as Json[][]) : null;
     body = pairs ? (
-      <table className="plugin-facts">
-        <tbody>
-          {pairs.map(([k, v], i) => (
-            <tr key={i}>
-              <th>{valueText(k)}</th>
-              <td>{valueText(v)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <>
+        <table className="plugin-facts">
+          <tbody>
+            {firstRows(pairs).map(([k, v], i) => (
+              <tr key={i}>
+                <th>{cut(valueText(k), STATUS_MAX)}</th>
+                <td>{cut(valueText(v), MESSAGE_CELL)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <MoreRows total={pairs.length} />
+      </>
     ) : (
-      <p className="small">{valueText(answer.value)}</p>
+      <PluginText value={answer.value} />
     );
   }
   return (
@@ -436,9 +500,11 @@ function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; ti
       </button>
     );
   }
+  const text = valueText(answer.value);
+  const who = part.title ? `${part.title} (${plugin.name})` : plugin.name;
   return (
-    <span className="plugin-status small" title={part.title ? `${part.title} (${plugin.name})` : plugin.name}>
-      {valueText(answer.value)}
+    <span className="plugin-status small" title={text.length > STATUS_MAX ? `${text}\n${who}` : who}>
+      {cut(text, STATUS_MAX)}
     </span>
   );
 }

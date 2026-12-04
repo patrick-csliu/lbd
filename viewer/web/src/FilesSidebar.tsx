@@ -2,7 +2,7 @@ import { pluginFileEntries } from "./plugins/PluginParts";
 import { openInPageEntries } from "./plugins/plugins";
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
-import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
+import { api, AppState, baseName, figureShows, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
 import { cellText, cellTip, COLUMNS, createdText, shortDay } from "./libraryColumns";
 import { Problem } from "./ui/messages";
 import { ColumnResizer, dragBorder } from "./ui/ColumnResizer";
@@ -537,11 +537,12 @@ function RecentList(props: Props & { paths: string[] }) {
   const rowMenu = (e: MouseEvent | KeyboardEvent, path: string) => {
     e.preventDefault();
     const items: MenuEntry[] = [
-      // a plugin page's own Recent may hold its own kinds of file: Explore and Figure only for LBD's
-      ...(lbdFile(path) ? [
-        { label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") },
-        { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
-      ] : []),
+      // a plugin page's own Recent may hold other kinds of file: Explore for data files, Figure for
+      // every kind it shows (data, style files, images)
+      ...(lbdFile(path) ? [{ label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") }] : []),
+      ...(figureShows(path)
+        ? [{ label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined }]
+        : []),
       ...openInPageEntries(path, props.onOpenIn),
       "-",
       ...fileEntries(path, state.platform, toast),

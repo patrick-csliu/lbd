@@ -26,11 +26,11 @@ import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
 import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
-import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
+import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry } from "./menu";
 import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
-import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
+import { filePages, openInPageEntries, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
@@ -38,13 +38,15 @@ import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
-import { PluginViewBody, useViews } from "./plugins/PluginParts";
+import { PartShown, PluginViewBody, useViews } from "./plugins/PluginParts";
 import type { PluginView } from "./plugins/PluginParts";
 import { ActivityBar, PinButton, SideBackdrop, SideView, useViewPlaces } from "./ActivityBar";
 import type { BarItem, Place } from "./ActivityBar";
 import { crashAnswered, crashAsked, CrashQuestions } from "./plugins/CrashQuestion";
 import type { CrashAsk } from "./plugins/CrashQuestion";
 import { StatusBar } from "./StatusBar";
+import { FileTabStrip, tabMenuItems, useTabSelection } from "./FileTabs";
+import type { Lock, Tab } from "./FileTabs";
 import "./plugins/plugins.css";
 
 // The three workspaces (find files, explore data, make figures), two pages of settings, and the
@@ -123,22 +125,8 @@ function loadFoldersShown(): boolean {
   }
 }
 
-interface Tab {
-  path: string;
-  pinned: boolean; // false = preview tab, replaced by the next single-click
-  /** stays the same when the file is renamed: the tab's view stays as it is, with its open
-   *  windows and its Undo (F-2001) */
-  id: number;
-}
-
 let tabIds = 0;
 const newTab = (path: string, pinned: boolean): Tab => ({ path, pinned, id: ++tabIds });
-
-/** Why a tab can't be used right now: being moved to another page, or open there. */
-interface Lock {
-  reason: string;
-  transfer?: string; // set while the tab is being moved to another page
-}
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -228,7 +216,7 @@ function Shell() {
   pageTabsRef.current = pageTabs;
   const [pageActive, setPageActive] = useState<Record<string, string | null>>({});
   const [pageRecent, setPageRecent] = useState<Record<string, string[]>>({});
-  const [pageMenu, setPageMenu] = useState<{ x: number; y: number; key: string; path: string | null } | null>(null);
+  const [pageMenu, setPageMenu] = useState<(TabMenu & { key: string }) | null>(null);
   // the tabs' texts: one rule for both pages, chosen in ⚙ Settings → Display (28.27): the title
   // (tabs of equal titles told apart by their file names) or the file name; the other one is in
   // the tooltip. Every browser tab follows the setting (it is the viewer's).
@@ -242,8 +230,9 @@ function Shell() {
   const closeTabMenu = useCallback(() => setTabMenu(null), []);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const [locks, setLocks] = useState<Map<string, Lock>>(new Map());
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const selectAnchor = useRef<string | null>(null);
+  // Figure's tabs chosen with Ctrl/⌘+click, Shift+click (FileTabs.tsx), and a plugin page's
+  const { selected, setSelected, click: clickTabOf } = useTabSelection();
+  const pageSelection = useTabSelection();
   const [foldersShown, setFoldersShown] = useState(loadFoldersShown);
   // this browser tab's Library filters: the Library page and the Files sidebar share them
   const [libraryQuery, setLibraryQuery] = useState<LibraryQuery>(loadLibraryQuery);
@@ -626,6 +615,11 @@ function Shell() {
     }
   };
 
+  // The plugin pages' tab functions are made anew at each render; callbacks kept across renders
+  // (useCallback, useMemo, effects) call the latest through this ref, so none runs an old one.
+  const pageFns = useRef({ addPageTabs, dropPageTabs, closePageTabs, openPageTab });
+  pageFns.current = { addPageTabs, dropPageTabs, closePageTabs, openPageTab };
+
   // ---- Explore tabs ------------------------------------------------------------------------------
 
   /** Show data files in Explore (a single click: the preview tab; a double-click: kept). Other
@@ -680,7 +674,7 @@ function Shell() {
   );
   const openIn = useCallback(
     (path: string, where: string, handover?: Handover) => {
-      if (isPluginKey(where)) void openPageTab(where, path, true);
+      if (isPluginKey(where)) void pageFns.current.openPageTab(where, path, true);
       else if (where === "explore") openExplore([path], true);
       else if (isLive(path)) openTab(path, true); // goes to Explore, saying why
       else if (handover) setHanding({ path, handover });
@@ -689,7 +683,7 @@ function Shell() {
         openTab(path, true);
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // setPage and setHanding only set state (setPage asks the Styles page's guard, a ref)
     [openExplore, openTab],
   );
   const figureUnsaved = (path: string) => {
@@ -849,7 +843,7 @@ function Shell() {
         const whereOf = (p: string) => (claimed.states[p] as unknown as { where?: string } | undefined)?.where;
         const toPages = claimed.paths.filter((p) => isPluginKey(whereOf(p) ?? ""));
         for (const [p, s] of Object.entries(claimed.states)) if (!toPages.includes(p)) initialStates.current.set(p, s);
-        for (const p of toPages) addPageTabs(whereOf(p) as PluginKey, [p], true);
+        for (const p of toPages) pageFns.current.addPageTabs(whereOf(p) as PluginKey, [p], true);
         addTabs(claimed.paths.filter((p) => !toPages.includes(p)), true);
         const from = claimed.from ? ` from Page ${claimed.from}` : "";
         toast(`${plural(claimed.paths.length, "file")} arrived${from}.`);
@@ -858,7 +852,6 @@ function Shell() {
         toast(`The files couldn't be moved here: ${(e as Error).message}`, "error");
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
     [addTabs, toast],
   );
 
@@ -921,7 +914,7 @@ function Shell() {
           // The other page took the files: close them here (no release: they belong there now).
           const moved = data.paths as string[];
           dropTabs(moved);
-          dropPageTabs(moved);
+          pageFns.current.dropPageTabs(moved);
           toast(`Moved ${plural(moved.length, "file")} to Page ${data.to}.`);
           return;
         }
@@ -940,7 +933,7 @@ function Shell() {
             const open = tabsRef.current.some((t) => t.path === path) || exploreTabsRef.current.some((t) => t.path === path) || heldHere(path, "figure");
             closeExplore([path]);
             dropTabs([path]);
-            dropPageTabs([path]);
+            pageFns.current.dropPageTabs([path]);
             if (open) toast(`${baseName(path)} was moved to the Recycle Bin / Trash; its tab was closed.`);
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
@@ -954,7 +947,7 @@ function Shell() {
           }
       }
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // the plugin pages' functions through pageFns; setPageNow, setPageActive, setDrawerOpen are setters
     [addTabs, closeExplore, dropTabs, fileRenamed, heldHere, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
   );
 
@@ -1010,29 +1003,7 @@ function Shell() {
 
   // ---- tab bar: selection, menu ---------------------------------------------------------------
 
-  const clickTab = (e: MouseEvent, path: string) => {
-    if (e.ctrlKey || e.metaKey) {
-      setSelected((prev) => {
-        const next = new Set(prev.size ? prev : active ? [active] : []);
-        if (next.has(path)) next.delete(path);
-        else next.add(path);
-        return next;
-      });
-      selectAnchor.current = path;
-      return;
-    }
-    if (e.shiftKey && selectAnchor.current) {
-      const order = tabs.map((t) => t.path);
-      const [a, b] = [order.indexOf(selectAnchor.current), order.indexOf(path)].sort((x, y) => x - y);
-      if (a >= 0) {
-        setSelected(new Set(order.slice(a, b + 1)));
-        return;
-      }
-    }
-    setSelected(new Set());
-    selectAnchor.current = path;
-    setActive(path);
-  };
+  const clickTab = (e: MouseEvent, path: string) => clickTabOf(e, path, tabs.map((t) => t.path), active, setActive);
 
   /** Open the tab menu: for one tab (`path`; right-click on it or on its file's header), or for
    *  all tabs (null; right-click on the empty part of the bar, or its ⋯ button). */
@@ -1048,56 +1019,23 @@ function Shell() {
     [fileRenamed, toast],
   );
 
-  // The tab menu is built from the live page list, so an open menu follows pages that close
-  // (their entry stays, disabled: "Page 2 was closed") or open. Pages are matched by id: a new
-  // page may reuse a closed page's number. Three groups: the tab (or the selected tabs), its
-  // file, and all tabs. The bar's own menu has the last group only, and the tab menu has it too,
-  // so it is always at hand, even when the tabs fill the whole bar.
+  // The tab menu (FileTabs.tsx tabMenuItems): the tab or the selected tabs, its file, all tabs.
   const tabMenuShown = useMemo<MenuAt | null>(() => {
-    if (!tabMenu || !tabs.length) return null;
-    const { path } = tabMenu;
-    const all = tabs.map((t) => t.path);
-    const live = new Map(otherPages.map((p) => [p.page, p]));
-    const listed = [...tabMenu.pages.filter((p) => !live.has(p.page)), ...otherPages].sort((a, b) => a.number - b.number);
-    /** "Move … to Page N" for each other page, and "… to a new browser tab". */
-    const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
-      const moving = chosen.some((p) => locks.get(p)?.transfer); // already on its way: one move at a time
-      // a file also open on a plugin's page here moves from there, or not at all (plan 30d, 2c)
-      const shared = chosen.find((p) => heldHere(p, "figure"));
-      const why = shared ? `${baseName(shared)} is open on another page of this browser tab too: close it there first.` : undefined;
-      return [
-        ...listed.map((o): MenuEntry =>
-          live.has(o.page)
-            ? {
-                label: `Move ${what ? `${what} ` : ""}to Page ${o.number}${o.files.length ? ` (${o.files.map(baseName).slice(0, 2).join(", ")}${o.files.length > 2 ? ", …" : ""})` : ""}`,
-                onClick: () => moveTabs(chosen, o),
-                disabled: moving || !!shared,
-                title: why,
-              }
-            : { label: `Page ${o.number} was closed`, onClick: () => undefined, disabled: true },
-        ),
-        { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null), disabled: moving || !!shared, title: why },
-      ];
-    };
-    const allTabs: MenuEntry[] = [
-      { label: "Close all", onClick: () => askCloseTabs(all) },
-      ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab"),
-    ];
-    if (path === null) return { x: tabMenu.x, y: tabMenu.y, items: allTabs };
-
-    // The menu acts on the selection if this tab is part of it, else on this tab alone.
-    const chosen = selected.has(path) ? all.filter((p) => selected.has(p)) : all.includes(path) ? [path] : [];
-    if (!chosen.length) return null;
-    const what = chosen.length > 1 ? plural(chosen.length, "tab") : "";
-    const items: MenuEntry[] = [
-      { label: chosen.length > 1 ? `Close ${what}` : "Close", onClick: () => askCloseTabs(chosen) },
-      { label: "Close others", onClick: () => askCloseTabs(all.filter((p) => !chosen.includes(p))), disabled: chosen.length === all.length },
-      ...moveEntries(chosen, what),
-    ];
-    if (chosen.length === 1) items.push("-", ...fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)));
-    if (chosen.length < all.length) items.push("-", ...allTabs); // else the first group already does it
-    return { x: tabMenu.x, y: tabMenu.y, items };
-  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab, heldHere, pageTabs]);
+    if (!tabMenu) return null;
+    const items = tabMenuItems({
+      all: tabs.map((t) => t.path),
+      path: tabMenu.path,
+      selected,
+      listedPages: tabMenu.pages,
+      livePages: otherPages,
+      locks,
+      heldElsewhere: (p) => heldHere(p, "figure"),
+      close: askCloseTabs,
+      move: (paths, to) => void moveTabs(paths, to),
+      fileEntries: (path) => fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)),
+    });
+    return items && { x: tabMenu.x, y: tabMenu.y, items };
+  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab, heldHere, pageTabs]);   // pageTabs: heldHere reads them
 
   // ---- the left and right bars of work pages (plan 30 §3b 3a; ActivityBar.tsx) ------------------
   // Work pages (Library, Explore, Figure) have a left bar: LBD's Files on Explore and Figure, then
@@ -1141,43 +1079,41 @@ function Shell() {
     if (plugins.revision < 0 || plugins.problem !== null) return; // not read yet: nothing to judge
     const known = new Set(pageKeys.split("|"));
     for (const [key, ts] of Object.entries(pageTabsRef.current))
-      if (!known.has(key) && ts.length) void closePageTabs(key, ts.map((t) => t.path));
+      if (!known.has(key) && ts.length) void pageFns.current.closePageTabs(key, ts.map((t) => t.path));
     if (isPluginKey(page) && !known.has(page)) setPageNow("library");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageKeys, plugins.revision, plugins.problem, page]);
 
-  // A plugin page's tab menu: Close, Close others, Close all, Move (one file at a time in one
-  // browser tab: a file also open in Figure or on another page here moves from there).
+  // A plugin page's tab menu: Figure's (FileTabs.tsx tabMenuItems), with Open in Explore for a data
+  // file; a file also open in Figure or on another page here moves from there.
   const pageMenuShown = useMemo<MenuAt | null>(() => {
     if (!pageMenu) return null;
-    const { key, path } = pageMenu;
-    const all = (pageTabs[key] ?? []).map((t) => t.path);
-    if (!all.length) return null;
-    const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
-      const shared = chosen.find((p) => heldHere(p, key));
-      const moving = chosen.some((p) => locks.get(p)?.transfer);
-      const why = shared ? `${baseName(shared)} is open on another page of this browser tab too: close it there first.` : undefined;
-      return [
-        ...otherPages.map((o): MenuEntry => ({ label: `Move ${what ? `${what} ` : ""}to Page ${o.number}`, onClick: () => moveTabs(chosen, o, key as PluginKey), disabled: moving || !!shared, title: why })),
-        { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null, key as PluginKey), disabled: moving || !!shared, title: why },
-      ];
-    };
-    const allTabs: MenuEntry[] = [{ label: "Close all", onClick: () => void closePageTabs(key, all) }, ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab")];
-    if (path === null) return { x: pageMenu.x, y: pageMenu.y, items: allTabs };
-    const items: MenuEntry[] = [
-      { label: "Close", onClick: () => void closePageTabs(key, [path]) },
-      { label: "Close others", onClick: () => void closePageTabs(key, all.filter((p) => p !== path)), disabled: all.length < 2 },
-      ...moveEntries([path], ""),
-      "-",
-      ...(pageLists({ ...myPages.find((p) => p.key === key)!.part, file_kinds: ["lbd"] }, path)
-        ? [{ label: "Open in Explore", onClick: () => openIn(path, "explore") }]
-        : []),
-      ...fileEntries(path, state?.platform ?? "", toast, () => setConfirm(renameRequest(path, (n) => fileRenamed(path, n), toast))),
-    ];
-    if (all.length > 1) items.push("-", ...allTabs);
-    return { x: pageMenu.x, y: pageMenu.y, items };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pageMenu, pageTabs, otherPages, locks, pageKeys, state?.platform, toast]);
+    const { key } = pageMenu;
+    const items = tabMenuItems({
+      all: (pageTabs[key] ?? []).map((t) => t.path),
+      path: pageMenu.path,
+      selected: pageSelection.selected,
+      listedPages: pageMenu.pages,
+      livePages: otherPages,
+      locks,
+      heldElsewhere: (p) => heldHere(p, key),
+      close: (paths) => void pageFns.current.closePageTabs(key, paths),
+      move: (paths, to) => void moveTabs(paths, to, key as PluginKey),
+      fileEntries: (path) => [
+        ...(fileKind(path) === "lbd" ? [{ label: "Open in Explore", onClick: () => openIn(path, "explore") }] : []),
+        ...fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)),
+      ],
+    });
+    return items && { x: pageMenu.x, y: pageMenu.y, items };
+  }, [pageMenu, pageTabs, tabs, pageSelection.selected, otherPages, locks, heldHere, moveTabs, openIn, state?.platform, toast, askRenameTab]);   // tabs: heldHere reads them
+  // a plugin page's selected tabs are its own: another page starts with none
+  const pageSelect = pageSelection.setSelected;
+  useEffect(() => pageSelect(new Set()), [filesPage?.key, pageSelect]);
+  const pageTitles = useFileTitles((filesPage ? (pageTabs[filesPage.key] ?? []) : []).map((t) => t.path));
+  // its row scrolls with the wheel and keeps the active tab in view, as Figure's does
+  const pageStrip = useRef<HTMLDivElement>(null);
+  useWheelSideways(pageStrip);
+  useActiveInView(pageStrip, [filesPage?.key, filesPage ? pageActive[filesPage.key] : null, (filesPage ? pageTabs[filesPage.key] : undefined)?.length, page]);
+  const pageTabText = tabTexts((filesPage ? (pageTabs[filesPage.key] ?? []) : []).map((t) => ({ path: t.path, title: pageTitles[t.path] })), tabNames);
   // the plugins' views for this page (from their manifests; a view whose plugin is turned off is
   // gone at once). One view open at a time per bar: a plugin's view on the left replaces Files.
   const leftViews = useViews("left", page);
@@ -1655,6 +1591,8 @@ function Shell() {
           {exploreTabs.length === 0 && <EmptyMain hasRoots={!!state?.roots.length} where="explore" onShowFiles={sidebarShown ? undefined : toggleFolders} />}
           {exploreTabs.map((t) => (
             <div key={t.path} className="tab-body" hidden={t.path !== exploreActive}>
+              {/* a plugin's part in a hidden tab asks its plugin nothing (plan 30d review) */}
+              <PartShown.Provider value={page === "explore" && t.path === exploreActive}>
               <ExploreTab
                 path={t.path}
                 onTitle={(title) => setExploreTitles((old) => (old[t.path] === title ? old : { ...old, [t.path]: title }))}
@@ -1665,66 +1603,33 @@ function Shell() {
                   setExploreMenu({ ...menuAt(e, []), path: t.path });
                 }}
               />
+              </PartShown.Provider>
             </div>
           ))}
         </main>
         <main className="main" hidden={page !== "figure"}>
           {/* The open-files bar. Right-click on a tab: that tab's menu; anywhere else on the bar,
               or the ⋯ button (always visible, outside the part that scrolls): the menu for all tabs. */}
-          <div className="tabbar" onContextMenu={(e) => tabs.length > 0 && openTabMenu(e, null)}>
-            <div className="tabs" role="tablist" ref={figureStrip}>
-              {tabs.map((t) => {
-                const lock = locks.get(t.path);
-                return (
-                  <div
-                    key={t.path}
-                    data-file={baseName(t.path)}
-                    className={
-                      "tab" +
-                      (t.path === active ? " active" : "") +
-                      (t.pinned ? "" : " preview") +
-                      (selected.has(t.path) ? " selected" : "") +
-                      (lock ? " locked" : "")
-                    }
-                    title={`${figureTitles[t.path] ? `${figureTitles[t.path]}\n` : ""}${t.path}${lock ? `\n${lock.reason}` : ""}\nCtrl+click: select several · Right-click: close, move to another page`}
-                    onContextMenu={(e) => openTabMenu(e, t.path)}
-                    onKeyDown={(e) => isMenuKey(e) && openTabMenu(e, t.path)}
-                  >
-                    <button
-                      role="tab"
-                      aria-selected={t.path === active}
-                      className="tab-label"
-                      onClick={(e) => clickTab(e, t.path)}
-                      onDoubleClick={() => openFile(t.path)}
-                    >
-                      {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
-                      {figureTabText[t.path]}
-                    </button>
-                    <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => askCloseTabs([t.path])}>
-                      <Icon name="close" />
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
-            {tabs.length > 0 && (
-              <button
-                className="tabs-more"
-                title="All tabs: close, move to another page"
-                aria-label="Menu for all tabs"
-                aria-haspopup="menu"
-                onClick={(e) => openTabMenu(e, null)}
-              >
-                <Icon name="more" />
-              </button>
-            )}
-          </div>
+          <FileTabStrip
+            tabs={tabs}
+            active={active}
+            selected={selected}
+            locks={locks}
+            texts={figureTabText}
+            titles={figureTitles}
+            stripRef={figureStrip}
+            onClick={clickTab}
+            onKeep={openFile}
+            onClose={(path) => askCloseTabs([path])}
+            onMenu={openTabMenu}
+          />
           {tabMenuShown && <ContextMenu menu={tabMenuShown} onClose={closeTabMenu} />}
           {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
           {tabs.length === 0 && <EmptyMain hasRoots={!!state?.roots.length} where="figure" onShowFiles={sidebarShown ? undefined : toggleFolders} />}
           {state &&
             tabs.map((t) => (
               <div key={t.id} className="tab-body" hidden={t.path !== active}>
+                <PartShown.Provider value={page === "figure" && t.path === active}>
                 {fileKind(t.path) === "image" ? (
                   <ImageView path={t.path} onError={(m) => toast(m, "error")} />
                 ) : fileKind(t.path) === "style" ? (
@@ -1755,23 +1660,32 @@ function Shell() {
                     onOpenInExplore={() => openIn(t.path, "explore")}
                   />
                 )}
+                </PartShown.Provider>
               </div>
             ))}
         </main>
         {filesPage && (
           <main className="main" key={filesPage.key}>
-            <PageTabRow
+            <FileTabStrip
               tabs={pageTabs[filesPage.key] ?? []}
               active={pageActive[filesPage.key] ?? null}
+              selected={pageSelection.selected}
               locks={locks}
+              texts={pageTabText}
+              titles={pageTitles}
               label={`Files in ${filesPage.part.title}`}
-              onActivate={(path) => setPageActive((a) => ({ ...a, [filesPage.key]: path }))}
+              stripRef={pageStrip}
+              onClick={(e, path) =>
+                pageSelection.click(e, path, (pageTabs[filesPage.key] ?? []).map((t) => t.path), pageActive[filesPage.key] ?? null, (p) =>
+                  setPageActive((a) => ({ ...a, [filesPage.key]: p })),
+                )
+              }
               onKeep={(path) => void openPageTab(filesPage.key as PluginKey, path, true)}
               onClose={(path) => void closePageTabs(filesPage.key, [path])}
               onMenu={(e, path) => {
                 e.preventDefault();
                 e.stopPropagation();
-                setPageMenu({ ...menuAt(e, []), key: filesPage.key, path });
+                setPageMenu({ ...menuAt(e, []), key: filesPage.key, path, pages: otherPagesRef.current });
               }}
             />
             {pageMenuShown && <ContextMenu menu={pageMenuShown} onClose={() => setPageMenu(null)} />}
@@ -1848,52 +1762,6 @@ function Shell() {
 /** A plugin's view as an icon of a bar. */
 function barItem(v: PluginView): BarItem {
   return { id: v.key, title: v.view.title, plugin: v.plugin, iconOf: v.view.icon ? { kind: "views", name: v.view.name } : null };
-}
-
-/** A plugin page's row of file tabs: Figure's look (a preview tab in italics, × to close,
- * right-click for the tab's menu). */
-function PageTabRow(props: {
-  tabs: Tab[];
-  active: string | null;
-  locks: Map<string, Lock>;
-  label: string;
-  onActivate: (path: string) => void;
-  onKeep: (path: string) => void;
-  onClose: (path: string) => void;
-  onMenu: (e: MouseEvent | KeyboardEvent, path: string | null) => void;
-}) {
-  return (
-    <div className="tabbar" onContextMenu={(e) => props.tabs.length > 0 && !(e.target as HTMLElement).closest(".tab") && props.onMenu(e, null)}>
-      <div className="tabs" role="tablist" aria-label={props.label}>
-        {props.tabs.map((t) => {
-          const lock = props.locks.get(t.path);
-          return (
-            <div
-              key={t.id}
-              data-file={baseName(t.path)}
-              className={"tab" + (t.path === props.active ? " active" : "") + (t.pinned ? "" : " preview") + (lock ? " locked" : "")}
-              title={`${t.path}${lock ? `\n${lock.reason}` : ""}${t.pinned ? "" : "\nPreview: double-click to keep it open"}\nRight-click: close, move to another page`}
-              onContextMenu={(e) => props.onMenu(e, t.path)}
-              onKeyDown={(e) => isMenuKey(e) && props.onMenu(e, t.path)}
-            >
-              <button role="tab" aria-selected={t.path === props.active} className="tab-label" onClick={() => props.onActivate(t.path)} onDoubleClick={() => props.onKeep(t.path)}>
-                {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
-                {baseName(t.path)}
-              </button>
-              <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => props.onClose(t.path)}>
-                <Icon name="close" />
-              </button>
-            </div>
-          );
-        })}
-      </div>
-      {props.tabs.length > 0 && (
-        <button className="tabs-more" title="All tabs: close, move to another page" aria-label="Menu for all tabs" aria-haspopup="menu" onClick={(e) => props.onMenu(e, null)}>
-          <Icon name="more" />
-        </button>
-      )}
-    </div>
-  );
 }
 
 /** A plugin page's content: its own (`ui`, shown sandboxed) comes with a later part of plan 30;
