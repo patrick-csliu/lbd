@@ -61,11 +61,14 @@ from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
+from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
 from . import plugin_results  # noqa: E402  (plan 30e, 3d: results kept in a file, metadata proposals)
+from . import plugin_files  # noqa: E402  (plan 30e, 3b: converters and readers)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -175,8 +178,13 @@ class AppState:
         if self._plugins is None:
             self._plugins = plugin_state.Plugins(
                 self.config.dir, data_folders=lambda: self.config.settings()["roots"],
-                on_change=lambda revision: self.pages.broadcast("plugins_changed", revision=revision))
+                on_change=self._plugins_changed)
         return self._plugins
+
+    def _plugins_changed(self, revision: int) -> None:
+        self.pages.broadcast("plugins_changed", revision=revision)
+        if self._library is not None:           # plan 30e (3b): the files a converter takes, looked at again
+            self._library.wake()
 
     @plugins.setter
     def plugins(self, plugins: "plugin_state.Plugins") -> None:
@@ -198,6 +206,10 @@ class AppState:
             self._library = LibraryIndex(catalog_dir(cfg.dir), lambda: cfg.settings()["roots"],
                                          lambda: cfg.settings()["library"]["read_headers"])
             self._library.edit_method = lambda: cfg.settings()["library"]["data_file_edits"]
+            # plan 30e (3b): the files the converters of the plugins that are on take (none before a
+            # page asked for the plugins, and none without plugins: the Library as before)
+            self._library.converters = lambda: (plugin_files.converters_on(self._plugins)
+                                                if self._plugins is not None else [])
             # labels go into the data files too, a moment after each edit (plan 17)
             self._label_writer = LabelWriter(self._library, self._library.edit_method)
             self._library.after_apply.append(self._label_writer.check)
@@ -490,6 +502,17 @@ class PathsBody(_Body):
     paths: List[str]
 
 
+class ConvertPlanBody(_Body):            # plan 30e (3b)
+    paths: List[str] = Field(min_length=1)
+    to: Optional[str] = None
+
+
+class ConvertBody(ConvertPlanBody):
+    converter: str                      # "<plugin id>:<name>"
+    parameters: Optional[Dict[str, Any]] = None
+    again: List[str] = []               # files converted before, to convert again
+
+
 class LibraryTextBody(_Body):
     """A page's stored Library filters (LibraryQuery before plan 22); `sort` and `order` are
     accepted with them and not part of the search."""
@@ -563,6 +586,7 @@ class RenderBody(_Body):
 class StylePreviewBody(_Body):
     sample: str                              # a built-in sample figure (lbd.plot.samples)
     style: Optional[Dict[str, Any]] = None   # the style as edited, complete or partial (over the built-in)
+    view: Optional[Dict[str, Any]] = None    # parts of a view drawn too: plugins' drawing (Show every part, plan 30)
 
 
 class PresetBody(_Body):
@@ -595,6 +619,7 @@ class SettingsBody(_Body):
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
     display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}, tab_names?} (config.DISPLAY_DEFAULTS)
+    plugin_theme: Optional[str] = None        # a plugin's colours, "<plugin id>/<theme name>"; "" for LBD's own (plan 30)
 
 
 class SectionBody(_Body):
@@ -1247,18 +1272,26 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
       dropped first (F-213).
     The worker's warnings are returned (the third item), not given to the request's
     collect_warnings: the caller merges them with its own."""
+    plugin_draw.declare()                              # the parts of the plugins that are on (plan 30, 3c)
     with collect_warnings() as early:                  # the header's notes (said again by the worker)
         names = _figure_values(p, spec, style, saved)
-        nbytes = memory.values_bytes(lbd.info(p), names)
+        header = lbd.info(p)
+        nbytes = memory.values_bytes(header, names)
     m = memory.shared().memory
     whole = m.fits(nbytes)
     if not whole and m.cache is not None:
         m.cache.make_room(nbytes)
     budget = {"maximum": m.under_maximum(), "free": m.free(), "always_whole": m.always_whole,
               "permitted": memory.is_permitted()}
+    # a view with parts of plugins that are on: drawn by their drawing worker (plan 30, 3c)
+    drawing = plugin_draw.for_figure(spec, header.plot if saved else None)
     try:
-        r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
-                                 budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        if drawing:
+            r = plugin_draw.shared().run(drawing, workers.draw_figure, str(p), spec, style, fmt, display, CREATOR,
+                                         saved, whole, budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        else:
+            r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
+                                     budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
     except workers.MemoryRefused as e:
         if e.ask:
             raise AskFirst(str(e), e.need, e.free) from None
@@ -1515,6 +1548,25 @@ class PluginMuteBody(_Body):
     muted: bool
 
 
+class PluginAddBody(_Body):
+    path: str
+    # per plugin id the packages the page showed (`name==version`, plan 30f): a plugin whose
+    # packages differ now isn't added
+    packages: Optional[Dict[str, List[str]]] = None
+
+
+def native_plugin_file_dialog() -> Optional[str]:
+    """The native "open file" dialog for a plugin's file (a wheel or a .lbdplugin bundle)."""
+    fallback = "type or paste the file's path"
+    if _dialog_backend() == "osascript":
+        return _mac_dialog('POSIX path of (choose file with prompt "Choose a plugin file (.whl or .lbdplugin)")',
+                           "file", fallback)
+    return _tk_dialog(
+        lambda fd, root: fd.askopenfilename(parent=root, title="Choose a plugin file",
+                                            filetypes=[("Plugin files", "*.whl *.lbdplugin"), ("All files", "*")]),
+        "file", fallback)
+
+
 def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     """The plugins: the list (with the revision the long poll's "plugins_changed" carries), on
     and off, settings, the page's generic call, adding a development folder, removing. With
@@ -1536,9 +1588,11 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         return state.plugins.listing()
 
     @app.post("/api/plugins/add")
-    def plugins_add(body: PathBody):
-        """Add a plugin from its project folder (development); off until turned on."""
-        return state.plugins.add(body.path)
+    def plugins_add(body: PluginAddBody):
+        """Add a plugin from its project folder (development), or from a wheel, a .lbdplugin
+        bundle or a folder of wheels into LBD's plugin folder with the packages it needs (30f);
+        off until turned on. {"added", "updated": {id: old version}, "refused": [{id, error}]}."""
+        return state.plugins.add(body.path, body.packages)
 
     @app.post("/api/plugins/{plugin_id}/on")
     def plugins_on(plugin_id: str):
@@ -1581,6 +1635,28 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         answer = {"result": jsonable(plugin_state.result_json(result))}
         return {**answer, "proposals": proposals} if proposals else answer
 
+    # -- plan 30e (3b): converters and readers (plugin_files.py)
+
+    @app.post("/api/convert/plan")
+    def convert_plan(body: ConvertPlanBody):
+        """What Convert to .lbd… would do with each file: the converters that take it (their
+        parameters), why it can't be converted, whether it was converted before. Writes nothing."""
+        paths = [state.check_allowed(p) for p in body.paths]
+        to = state.check_allowed(body.to) if body.to else None
+        return plugin_files.plan(state.plugins, state.library, paths, to)
+
+    @app.post("/api/convert")
+    def convert_files(body: ConvertBody):
+        """Convert the files with one converter (`"<plugin id>:<name>"`) as a job (Jobs: progress,
+        Stop): new .lbd files next to each (or in `to`), never over another file; a file converted
+        before only if it is in `again`. Answers when the job ends: {job, files, text}."""
+        paths = [state.check_allowed(p) for p in body.paths]
+        to = state.check_allowed(body.to) if body.to else None
+        if to is not None and not to.is_dir():
+            raise HTTPException(400, f"{to} isn't a folder; choose the folder for the new files")
+        return plugin_files.convert(state.plugins, state.jobs, state.library, paths, body.converter,
+                                    body.parameters or {}, to, body.again)
+
     @app.post("/api/plugins/{plugin_id}/stop")
     def plugins_stop(plugin_id: str, body: PluginStopBody):
         """Stop the plugin's running call `call`: its cancel flag now, its process ended 5 s later
@@ -1616,8 +1692,9 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
                                  "X-Content-Type-Options": "nosniff"})
 
     @app.delete("/api/plugins/{plugin_id}")
-    def plugins_remove(plugin_id: str):
-        return state.plugins.remove(plugin_id)
+    def plugins_remove(plugin_id: str, settings: bool = Query(False)):
+        """Remove a plugin (its folder, its log); `settings=true`: its settings file too."""
+        return state.plugins.remove(plugin_id, settings=settings)
 
     # -- Settings → Plugins (plan 30d, 2b)
 
@@ -1625,6 +1702,11 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_pick_folder():
         """The native folder dialog, to choose a plugin's project folder: {"path": null} if cancelled."""
         return {"path": native_folder_dialog("Choose a plugin's project folder")}
+
+    @app.post("/api/plugins/pick-file")
+    def plugins_pick_file():
+        """The native file dialog, to choose a plugin's file (.whl, .lbdplugin): {"path": null} if cancelled."""
+        return {"path": native_plugin_file_dialog()}
 
     @app.post("/api/plugins/preview")
     def plugins_preview(body: PathBody):
@@ -2069,6 +2151,7 @@ def create_app(state: AppState) -> FastAPI:
             return host
 
         state.plugins.host_factory = _told_host
+    plugin_draw.attach(getattr(state, "plugins", None))     # plugins' drawing parts (plan 30, 3c)
 
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
@@ -2213,11 +2296,16 @@ def create_app(state: AppState) -> FastAPI:
     def get_state():
         with collect_warnings() as warns:
             s = cfg.settings()
+            plugin_draw.declare()                # the plugins' presets among the styles (plan 30, 3c)
             names = cfg.style_names()
             problems = cfg.problems()
             if state.catalog.problem:                       # told once
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
+            # a plugin's colour theme (plan 30, 3c): its own setting; one not used is a note, never a refusal
+            colours = plugin_theme.answer(cfg, getattr(state, "plugins", None), s["theme"])
+            if colours["note"]:
+                problems.append(colours["note"])
         return {
             "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
@@ -2229,6 +2317,7 @@ def create_app(state: AppState) -> FastAPI:
             "auto_units": sorted(AUTO_UNITS),
             # what Explore takes from a file's saved figure view, the first time only (20.2)
             "explore_first_view": list(FIRST_VIEW_KEYS),
+            "plugin_theme": colours,
         }
 
     @app.post("/api/open")
@@ -2563,7 +2652,7 @@ def create_app(state: AppState) -> FastAPI:
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
                 "unreachable": lib.away_folders(),
-                "left_behind": lib.left_behind()}
+                "left_behind": lib.left_behind(), "convertible": lib.convertible()}
 
     @app.post("/api/library/left-behind/trash")
     def library_left_behind_trash(body: PathsBody):
@@ -2696,11 +2785,23 @@ def create_app(state: AppState) -> FastAPI:
 
     # -- files
 
+    def _foreign(p: Path) -> Optional["plugin_files.ReadCopy"]:
+        """Plan 30e (3b): a file that isn't LBD's, read by a plugin's reader (LBD's own copy, read
+        only); None for LBD's files (and when plugins are off)."""
+        if scan.is_lbd(p.name) or scan.is_rescue(p.name) or not state.plugins.enabled:
+            return None
+        return plugin_files.read_foreign(state.plugins, p, catalog_dir(cfg.dir) / "plugin-reads")
+
     @app.get("/api/file")
     def get_file(path: str = Query(...)):
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
+        foreign = _foreign(p)
+        if foreign is not None:                         # plan 30e (3b): as the plugin reads it, read-only
+            summary = read_summary(foreign.copy)
+            return {**summary, "path": str(p), "name": p.name, "read_only": foreign.info(),
+                    "warnings": [foreign.note()] + foreign.warnings + summary["warnings"]}
         return read_summary(p)
 
     @app.get("/api/axis")
@@ -2880,6 +2981,14 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, "this Explore view was closed on the server (unused for a while, or the "
                                      "viewer restarted); it reopens by itself")
 
+    def _refuse_read_only(s: ExploreSession, what: str) -> None:
+        """Plan 30e (3b): a file a plugin's reader opened is read-only; nothing is saved from it."""
+        foreign = getattr(s, "read_only", None)
+        if foreign is not None:
+            raise HTTPException(409, f"LBD can't {what} {foreign.path.name}: it is opened read-only through "
+                                     f"{foreign.found.name}. To save from it, convert it to .lbd first (a plugin's "
+                                     f"Convert to .lbd…), then save from the new .lbd file.")
+
     @app.post("/api/kinds")
     def plot_kinds(body: KindsBody):
         """The plot types for a file, from its header (no data is read): for each, `why` it can't
@@ -2888,6 +2997,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
+        plugin_draw.declare()                           # the plot types of plugins that are on (plan 30, 3c)
         with collect_warnings() as warns:               # the header's notes, as /api/file says them
             d = rnd.flat(lbd.info(p))
         names = list(d.values)
@@ -2910,6 +3020,7 @@ def create_app(state: AppState) -> FastAPI:
         """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
         registered later: the value forms (the Complex values list), the drawing additions, the axis
         formats (the axis settings' Labels) and the plot options declared by others."""
+        plugin_draw.declare()                           # those of the plugins that are on (plan 30, 3c)
         return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
                 "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 
@@ -2928,17 +3039,23 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         refuse_rescue(p, "show")
         notes: List[str] = []
+        foreign = _foreign(p)                          # plan 30e (3b): a plugin's reader, read-only
+        if foreign is not None:
+            notes += [foreign.note()] + foreign.warnings
+        shown = foreign.copy if foreign is not None else p
         with collect_warnings() as warns:
             # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
             # own style (20.2): a figure's settings never change Explore
             preset, style = "", explore_style()
-            s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
+            s = ExploreSession(shown, file_version(shown), body.spec or {}, style, body.width, body.height, body.dpr,
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
                                view_keys=FIRST_VIEW_KEYS)
-            header = lbd.info(p)
-            nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
-            reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
+            header = lbd.info(shown)
+            nothing_measured(shown, header)            # nothing measured yet: said (refused once stopped, item 24)
+            reader_checks(shown, header)               # the reader's warnings on values not drawn yet (item 22)
+        if foreign is not None:
+            s.read_only = foreign                      # nothing is saved from it (save-cut, export-csv refuse)
         state.explore.add(s)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + (taken := s.take_notes()),
@@ -3064,6 +3181,7 @@ def create_app(state: AppState) -> FastAPI:
         """Save a cut (a map's row or column, or a trace) as a new .lbd file; without a path,
         suggest one next to the file."""
         s = _session(session_id)
+        _refuse_read_only(s, "save a cut of")
         if body.path is None:
             return {"path": str(reading.suggest_cut_path(s, body.which, body.index, body.trace))}
         target = Path(body.path).expanduser().resolve()
@@ -3081,6 +3199,8 @@ def create_app(state: AppState) -> FastAPI:
         sessions = [_session(sid) for sid in body.sessions]
         if not sessions:
             raise HTTPException(400, "no panel to save")
+        for s in sessions:
+            _refuse_read_only(s, "save the numbers of")
         if body.zoomed and (not body.views or len(body.views) != len(sessions)):
             raise HTTPException(400, "the zoomed range needs each panel's view")
         names = body.names or [f"Panel {k + 1}" for k in range(len(sessions))]
@@ -3296,8 +3416,10 @@ def create_app(state: AppState) -> FastAPI:
     def list_styles():
         # `renamed_from`: a page showing an old name finds the preset's new one (F-1702)
         default = cfg.settings()["default_style"]
+        plugin_draw.declare()                # the presets of the plugins that are on (plan 30, 3c)
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
-                 "default": n == default, "renamed_from": cfg.store.renamed_from(n)} for n in cfg.style_names()]
+                 "default": n == default, "renamed_from": cfg.store.renamed_from(n),
+                 **({"plugin": p} if (p := cfg.store.plugin_of(n)) else {})} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():
@@ -3403,61 +3525,121 @@ def create_app(state: AppState) -> FastAPI:
             v = f["plot"].attrs.get("style_name") if "plot" in f else None
         return v.decode() if isinstance(v, bytes) else (str(v) if v is not None else None)
 
-    @app.get("/api/styles/{name}/files")
-    def style_files(name: str):
-        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
-        names (Rename, plan 23 F-707), each with the `style_name` it was saved with: after the
-        preset changes, they may be updated to it (POST)."""
+    def _style_users(name: str) -> List[Dict[str, Any]]:
+        """The Library's files saved with preset `name` or one of its old names, newest first."""
         names = [name] + (cfg.store.renamed_from(name) if name in cfg.style_names() else [])
         found = []
         for n in names:
             found += [{**f, "style_name": n} for f in state.library.style_users(n)]
         found.sort(key=lambda f: f.get("mtime") or 0, reverse=True)
-        return {"files": found}
+        return found
+
+    def _compared(name: str) -> List[Dict[str, Any]]:
+        """`_style_users` with how each file's saved style compares with this computer's preset
+        (plan 30 §3c: by its settings, not only its name; a same-named preset can have other
+        settings on another computer, or had them before it was changed here): `group` "same" (the
+        same settings as this preset) or "other"; `differences` the settings that differ ({setting,
+        file, computer}, as the Figure page lists them), None when its saved style can't be read
+        here (`problem` says why); `version`, sent back with Update so a file changed since is
+        skipped."""
+        known = name in cfg.style_names()
+        found = _style_users(name)
+        for f in found:
+            p = Path(f["path"])
+            diff: Optional[List[Dict[str, Any]]] = None
+            problem: Optional[str] = None
+            with collect_warnings() as said:
+                try:
+                    f["version"] = file_version(p)
+                    header = lbd.info(p)
+                    if not known:
+                        problem = f"there is no preset {name!r} on this computer"
+                    elif saved_style(header) is None:
+                        problem = "; ".join(said) or "it carries no complete style that this LBD reads"
+                    else:
+                        diff = saved_differences(header, cfg.store, preset=name)
+                except (OSError, lbd.LBDError) as e:
+                    problem = f"it can't be read: {e}"
+            f.update(group="same" if diff == [] else "other", differences=diff, problem=problem)
+        return found
+
+    @app.get("/api/styles/{name}/files")
+    def style_files(name: str):
+        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
+        names (Rename, plan 23 F-707), each with the `style_name` it was saved with, its `group`
+        ("same": the same settings as this preset; "other": other settings, plan 30 §3c), `problem`
+        (its saved style can't be read here, or None) and `version`: after the preset changes,
+        they may be updated to it (POST)."""
+        return {"files": [{k: v for k, v in f.items() if k != "differences"} for f in _compared(name)]}
+
+    @app.get("/api/styles/{name}/files/differences")
+    def style_files_differences(name: str):
+        """The same files grouped by what updating them changes (plan 30 §3c): each group's
+        `differences` (the settings that differ between the files' saved style and this preset,
+        {setting, file, computer}; empty: the same settings; None: not known, `problem` says why)
+        and its files' `paths`. The same settings first, then the larger groups."""
+        groups: Dict[str, Dict[str, Any]] = {}
+        for f in _compared(name):
+            key = json.dumps([f["differences"], f["problem"]], sort_keys=True)
+            g = groups.setdefault(key, {"group": f["group"], "differences": f["differences"],
+                                        "problem": f["problem"], "paths": []})
+            g["paths"].append(f["path"])
+        return {"groups": sorted(groups.values(), key=lambda g: (g["group"] != "same", -len(g["paths"]), g["paths"][0]))}
 
     @app.post("/api/styles/{name}/files")
     def style_files_update(name: str, body: Dict[str, Any] = Body(...)):
         """Save this computer's preset `name` whole into the chosen files (their `style_base`, and
-        `style_name`): their data, saved view and own style are not touched. A file being measured
-        or that can't be written is left as it is and listed with why, and so is a file saved
-        with another preset than this one or its old names (the page's list may be outdated:
-        re-saved on the Figure page since, plan 23 decision 11)."""
+        `style_name`): their data, saved view and own style are not touched. Runs as a job (plan
+        30 §3c: the status bar's Jobs, with progress and Stop; files done before Stop stay updated,
+        the rest as they were): {job}, one item per file. A file being measured or that can't be
+        written is left as it is, its item failed with why, and so is a file saved with another
+        preset than this one or its old names (the page's list may be outdated: re-saved on the
+        Figure page since, plan 23 decision 11) and one changed since its `versions` entry (the
+        version the page was shown, by path; optional)."""
         from lbd.io import _apply_plot, _check_editable, _plot_changes
 
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
+        paths = [str(p) for p in body.get("paths") or []]
+        if not paths:
+            raise HTTPException(400, "no files chosen: tick the files to update")
+        shown = body.get("versions") or {}
         users = {name, *cfg.store.renamed_from(name)}
-        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
+        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})   # the preset as it is now
         texts = _plot_changes(style_name=name, style_base=base)
-        updated, skipped = [], []
-        for raw in body.get("paths") or []:
+        edits = cfg.settings()["library"]["data_file_edits"]
+
+        def update(item: jobs.Item) -> str:
+            raw = item.name
             try:
                 p = state.check_allowed(raw)
             except HTTPException as e:
-                skipped.append({"path": raw, "reason": str(e.detail)})
-                continue
+                raise ValueError(str(e.detail))
             if writing_status(str(p)) or p.name.lower().endswith(".writing"):
-                skipped.append({"path": str(p), "reason": "being measured: update it when it is finished"})
-                continue
+                raise ValueError("being measured: update it when it is finished")
             try:
                 state.pages.check_unlocked(str(p))
-
-                version = file_version(p)             # the version checked here is the one changed (plan 24)
+                version = shown.get(raw) or file_version(p)     # the version checked is the one changed (plan 24)
                 saved_as = _saved_style_name(p)
                 if saved_as not in users:
-                    skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
-                                    "the Figure page to change its style" if saved_as else
-                                    f"saved with no preset, not {name!r}: open it on the Figure page to change its style"})
-                    continue
+                    raise ValueError(f"saved with {saved_as!r} since, not {name!r}: open it on the Figure page to "
+                                     "change its style" if saved_as else
+                                     f"saved with no preset, not {name!r}: open it on the Figure page to change its style")
 
                 def change(f) -> None:
                     _check_editable(f, p)
                     _apply_plot(f, texts)
-                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"], expect=version)
-                updated.append(str(p))
-            except (PageError, files.DataEditError, OSError, lbd.LBDError) as e:
-                skipped.append({"path": str(p), "reason": str(e)})
-        return {"updated": updated, "skipped": skipped}
+                files.edit_data_file(p, change, edits, expect=version)
+            except (PageError, files.DataEditError, lbd.LBDError) as e:
+                raise ValueError(str(e))
+            return str(p)
+
+        def work(job: jobs.Job) -> None:
+            job.step(0.0, f"to '{name}'")
+            job.each(update)
+
+        job = state.jobs.start(f"Update files to '{name}'", "LBD", paths, work, path=paths[0])
+        return {"job": job.id}
 
     @app.get("/api/style-defaults")
     def style_defaults():
@@ -3478,12 +3660,21 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         with collect_warnings() as warns:
             style = style_from_dict(body.style or {})
-            svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
+            # a plugin's drawing parts (plan 30, 3c): drawn in its drawing worker, never here
+            drawing = plugin_draw.for_figure(body.view) if body.view else []
+            if drawing:
+                r = plugin_draw.shared().run(drawing, plugin_draw.draw_sample, body.sample, body.view, style, CREATOR,
+                                             limit=RENDER_LIMIT, what=f"the sample {body.sample}")
+                (svg, spec), said = r.value, [t for c, t in r.warnings if issubclass(c, lbd.LBDWarning)]
+            else:
+                svg, spec = rnd.render_dataset(d, body.view, style, fmt="svg", display=True, creator=CREATOR)
+                said = []
         return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": list(style.size_mm),
-                "warnings": warns}
+                "warnings": _merged(warns, said)}
 
     @app.get("/api/styles/{name}")
     def get_style(name: str):
+        plugin_draw.declare()                # a plugin's preset (plan 30, 3c)
         with collect_warnings() as warns:
             try:
                 preset = cfg.preset(name)
@@ -3497,7 +3688,8 @@ def create_app(state: AppState) -> FastAPI:
         return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
                 "renamed_from": cfg.store.renamed_from(name),
                 "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
-                "customized": cfg.is_customized(name), "warnings": warns}
+                "customized": cfg.is_customized(name), "warnings": warns,
+                **({"plugin": p} if (p := cfg.store.plugin_of(name)) else {})}
 
     def _without(data: Dict[str, Any], part: Dict[str, Any]) -> Dict[str, Any]:
         """`data` without the settings in `part` (and the sections that leaves empty)."""
@@ -3699,7 +3891,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None
                 and body.theme is None and body.library is None and body.memory is None
                 and body.measurements is None and body.explore is None and body.first_start_done is None
-                and body.check_updates is None and body.display is None):
+                and body.check_updates is None and body.display is None and body.plugin_theme is None):
             raise HTTPException(400, "nothing to change: send default_style, open_files_in, open_data_in, theme, "
                                      "library, memory, measurements, explore, display, first_start_done and/or check_updates")
         if body.display is not None:
@@ -3723,6 +3915,8 @@ def create_app(state: AppState) -> FastAPI:
             cfg.set_open_data_in(body.open_data_in)
         if body.theme is not None:
             cfg.set_theme(body.theme)
+        if body.plugin_theme is not None:
+            cfg.set_plugin_theme(body.plugin_theme or None)
         if body.library is not None:
             before = cfg.settings()["library"]["read_headers"]
             if cfg.set_library(body.library)["read_headers"] != before:
@@ -3730,7 +3924,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.open_files_in is not None or body.open_data_in is not None or body.theme is not None
                 or body.library is not None or body.memory is not None or body.measurements is not None
                 or body.explore is not None or body.first_start_done is not None or body.check_updates is not None
-                or body.display is not None):
+                or body.display is not None or body.plugin_theme is not None):
             state.pages.broadcast("settings_changed")      # every page shows the new setting
         return get_state()
 

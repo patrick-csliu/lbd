@@ -74,6 +74,7 @@ def main(argv=None) -> int:
     step("old form files", old_form_files(langs, root))
     step("plot keep file", plot_keep_file(langs, root))
     step("plugins file", plugins_file(langs, root))
+    step("converted file", converted_file(langs, root))
     for lang in langs:
         print(f"[check] {lang.name}")
         r = lang.run(lang.section("crosslang")["check"], root=root)
@@ -174,6 +175,31 @@ def plugins_file(langs, root: Path) -> bool:
         d.attrs["method"] = "local maxima"
         d["widths"] = np.array([0.1, 0.2])
     return True
+
+
+DEMO_PLUGIN = Path(__file__).resolve().parents[1] / "plugins" / "lbd-demo"
+CONVERTED_TABLE = "# demo-table 1\n# created 2026-01-02T03:04:05+00:00\n0 1.5\n1 2.5\n2 4.0\n"
+
+
+def converted_file(langs, root: Path) -> bool:
+    """LBD's test plugin's demo table converted to `converted/converted.lbd` as `lbd convert` and
+    LBD Viewer's Convert to .lbd… write it (plan 30e): every check reads it with its note of where
+    it came from (README.md, "Converted file definition")."""
+    if not any(lang.id == "python" for lang in langs):
+        return True
+    from lbd.plugins import converting as cv
+    from lbd.plugins.discovery import in_development_folder
+
+    print("[converted] lbd-demo's demo table converted to .lbd")
+    out = root / "converted"
+    out.mkdir(exist_ok=True)
+    src = out / "converted.demo.txt"
+    src.write_text(CONVERTED_TABLE, encoding="utf-8", newline="\n")
+    (match,) = cv.matching(in_development_folder(DEMO_PLUGIN), src, "converters")
+    done = cv.convert_here(src, match)
+    ok = [p.name for p in done.paths] == ["converted.lbd"]
+    print(f"    {'ok' if ok else 'FAILED: wrote ' + repr([p.name for p in done.paths])}")
+    return ok
 
 
 LIVE_ROWS = 200        # written at about 20 rows per second

@@ -205,6 +205,65 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Metadata proposals** (plan 30e, 3d): a plugin's file action may propose changes to a file's
   metadata. LBD shows each key old → new with a tick box and writes only the ticked ones
   (**Write ticked**), only if the file hasn't changed since; the plugin's log records what changed.
+- **Updating files to a style preset** (Styles → **Files using it…**, and the bar after **Save**)
+  compares each file's saved style with this computer's preset, not only its name: the files are
+  grouped into *the same settings as this preset* and *other settings* (a same-named preset of
+  another computer, or this one before it changed), with the settings that change (e.g.
+  `rcparams.font.size 9 → 11`). Files with other settings are unticked at first, with a warning
+  saying so. **Update** runs as a job in the status bar's **Jobs** (progress, **Stop**: files done
+  before Stop stay updated, the rest as they were); a file being measured, or changed since the
+  list was shown, is left as it is, with why.
+- The Figure page's window for a file whose preset differs from the one of that name here links
+  to **Files using it…** on the Styles page, to check every file saved with that preset.
+- **Plot types and drawing from plugins** (plan 30, 3c). A plugin's plot type is in the Figure
+  page's **Plot type** menu; its drawing additions, axis formats and options on LBD's plot types
+  are drawn in pictures, exports and by `lp.plot` after `lbd.plugins.use`, the same figure each
+  time. Such a figure is drawn by a process that loads only the plugins it uses. A saved view
+  records the plugins and versions it uses (`plugins`); where a plugin isn't on, the figure says
+  so once and is drawn without that part (without its plot type: without the saved view), and the
+  file is not changed; another version of the plugin draws it and says so. Library previews never
+  run a plugin: a file whose saved view uses one is previewed without its saved view. Python:
+  `lbd.plugins.PlotData` is what a drawing part gets.
+- **Plugin colours** (plan 30, 3c). A plugin's colour theme is chosen in Settings → General →
+  **Colours**, over **Theme** (its light colours in Light, its dark ones in Dark; System picks).
+  With its plugin turned off or removed, LBD's own colours are used with a note; settings.json is
+  never refused for it. Figures keep their own colours.
+- **Plugin style presets and drawing on the Styles page** (plan 30, 3c). A plugin's presets are
+  listed with the plugin's name where LBD's say **built-in** (`<plugin id>.<name>`; changed: saved
+  as yours, **Reset** goes back); `lp.plot(style=...)` uses them after `lbd.plugins.use`. **Show
+  every part** lists a plugin's drawing additions and plot options, each with what it is and a link
+  to Help, drawn in the preview where its plot type offers them.
+- **A plugin is added from its file** too: a wheel (`.whl`) or a folder of wheels is added into
+  LBD's plugin folder, one folder per plugin and version, after it was read (nothing of it runs);
+  it is off until you turn it on. A file with a name that would land outside its folder, or a file
+  that doesn't match its wheel's checksums, is refused whole; a wheel made for another Python or
+  system, or the same or an older version of a plugin already added, is refused with the reason.
+- **The packages a plugin needs** (those it lists, as any Python package does) that LBD doesn't
+  have are shown, with their sizes, before anything is added, then installed into that plugin's
+  own folder only. LBD's own packages are never installed again nor replaced: a plugin that needs
+  another version of one is refused with the names and the versions.
+- **Plugin bundles and packs.** A `.lbdplugin` file holds a plugin's wheel and the wheels of the
+  packages it includes, so it is added without the internet; a bundle of several plugins (a pack)
+  adds each of them on its own, each off until you turn it on, each with its own packages.
+- **Add a plugin…** takes a plugin's file too (**Choose file…**, **Choose folder…**, or a pasted
+  path): before anything is installed or run it lists, for each plugin, what it adds, the
+  packages it installs (with sizes, those to download marked), what it declares, and in plain
+  words what a plugin may do and what LBD checks. **Cancel** installs nothing.
+- **Updates only when you add a newer version.** Adding a newer version of a plugin replaces the
+  older one once the newer one can be used (a newer version that can't be used leaves the older
+  one working); its settings are kept, and it is off until you turn it on again. LBD never
+  updates a plugin by itself.
+- **Remove…** deletes the plugin's folder with the packages it installed there and its log, after
+  ending its process; you choose whether its settings are kept or removed too.
+- **Convert to .lbd…** (plan 30e): a plugin's converter makes new `.lbd` files from another
+  program's data files, from a file's right-click menu or the Library's status line ("N files can
+  be converted to .lbd"). The plugin reads, LBD writes: under a temporary name, read back, then
+  renamed, never over another file; the source isn't changed. Each new file notes where it came
+  from in `/meta/converted_from` (file, size, SHA-256, converter and version, parameters, when).
+  A file converted before is said and only converted again when asked. It runs as a job with
+  **Stop**. The same from a terminal: `lbd convert FILE...` (Python, with `lbd[plugins]`).
+- **Open in Explore** for another program's file a plugin's reader opens: shown read-only, as the
+  plugin reads it; nothing is written to it or next to it, and nothing is saved from it.
 
 ## 3.1.1 (2026-12-03)
 

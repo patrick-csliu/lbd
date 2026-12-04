@@ -2,7 +2,7 @@
 
 For a plugin's code (the plugin API, `lbd_plugin_api = 1`):
 
-    from lbd.plugins import Grid, Quantity, Context, Number, Curve, Mark, Output
+    from lbd.plugins import Grid, Quantity, Context, Number, Curve, Mark, Output, PlotData
     from lbd.plugins import FileResults, MetaProposal
     from lbd.plugins import PluginError, PluginWarning, Cancelled, log
 
@@ -26,6 +26,7 @@ from .api import (
     MetaProposal,
     Number,
     Output,
+    PlotData,
     PluginError,
     PluginLog,
     PluginWarning,
@@ -43,6 +44,7 @@ __all__ = [
     "MetaProposal",
     "Number",
     "Output",
+    "PlotData",
     "PluginError",
     "PluginLog",
     "PluginWarning",

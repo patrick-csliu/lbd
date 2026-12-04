@@ -184,8 +184,8 @@ def test_unknown_plugins_are_not_found(viewer):
 def test_adding_refuses_what_isnt_a_plugin_project(viewer, tmp_path):
     client, *_ = viewer
     assert client.post("/api/plugins/add", json={"path": str(tmp_path / "none")}).status_code == 404
-    (tmp_path / "x.whl").write_bytes(b"")
-    r = client.post("/api/plugins/add", json={"path": str(tmp_path / "x.whl")})
+    (tmp_path / "x.txt").write_bytes(b"")               # a wheel or bundle is added too (30f: test_plugin_install.py)
+    r = client.post("/api/plugins/add", json={"path": str(tmp_path / "x.txt")})
     assert r.status_code == 400 and "project folder" in r.json()["detail"]
     r = client.post("/api/plugins/add", json={"path": str(tmp_path)})
     assert r.status_code == 400 and "not a plugin project" in r.json()["detail"]

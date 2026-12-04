@@ -15,6 +15,7 @@ import { useCycleColours } from "./CycleTable";
 import { COMMON, matplotlibLayer, setByLbd } from "./styleFields";
 import type { CommonField } from "./styleFields";
 import { CommonSetting, fieldSetByLbd, SetByLbdNotes } from "./StyleForm";
+import { askStyleFiles } from "./StyleUsers";
 import { getAt, setAt, sourceOf } from "./styleLayers";
 import type { Json, Layer } from "./styleLayers";
 
@@ -156,6 +157,20 @@ export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { 
             '{name}' on this computer (an unsaved change: Save view keeps it)
           </label>
         </fieldset>
+        {/* plan 30 §3c item 5: every file saved with it is checked on the Styles page, not here */}
+        <p className="small">
+          To check every file saved with '{name}', use{" "}
+          <button
+            className="link"
+            onClick={() => {
+              onClose();
+              askStyleFiles(name);
+            }}
+          >
+            Files using it…
+          </button>{" "}
+          on the Styles page.
+        </p>
       </div>
     </FloatingWindow>
   );

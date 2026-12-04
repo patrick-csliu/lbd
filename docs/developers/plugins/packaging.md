@@ -1,0 +1,137 @@
+---
+search:
+  boost: 0.3
+---
+# Plugins: packaging and packages
+
+How a finished plugin reaches other people: as a wheel (`.whl`, Python's own package file) or
+as a bundle (`.lbdplugin`, the wheel together with the packages it needs). Both are added with
+**Add a plugin…** in Settings → Plugins ([Adding a plugin](../../viewer/plugins.md#adding-a-plugin));
+LBD has no shared list or store of plugins: plugins are passed around as files.
+
+## The wheel
+
+A plugin is a Python package, so its wheel is built as any package's:
+
+```text
+uv build --wheel           # or: python -m build --wheel
+dist/lbd_hello-0.1.0-py3-none-any.whl
+```
+
+Its `pyproject.toml` names the manifest in the entry point `lbd.plugins`, as in
+[Your first plugin](first-plugin.md); the wheel must contain the manifest (`lbd-plugin.toml`) in
+the package next to the code. A plugin with compiled code has one wheel per Python and system
+(its tags, e.g. `cp311-cp311-win_amd64`); LBD refuses a wheel made for another Python or system
+with the reason, naming its tags and this LBD's Python.
+
+## The packages it needs
+
+A plugin lists the packages it needs as any Python package does, in `pyproject.toml`:
+
+```toml
+[project]
+name = "lbd-peakfinder"
+version = "1.0.0"
+requires-python = ">=3.11"
+dependencies = ["scipy>=1.11"]
+```
+
+When the plugin is added, LBD works out which of them it lacks and shows them first, each with
+its version and size, before anything is installed. They are then installed into the plugin's
+own folder, `<local data>/plugins/<id>/<version>/`, next to the plugin; nothing is installed
+anywhere else, and only the plugin's own process puts that folder on its path (after LBD's own
+packages).
+
+LBD's own packages are never replaced. LBD's packages (numpy, matplotlib, h5py and the others
+LBD needs) are what the plugin gets, at LBD's versions:
+
+- a listed package LBD has is not installed again; its version must fit what the plugin asks for;
+- the packages to install are resolved with LBD's versions held as constraints, so a package the
+  plugin needs can't bring another numpy either;
+- a clash is refused with the names and the versions, e.g. *lbd-peakfinder needs numpy<2, and LBD
+  has numpy 2.3.1. LBD's own packages are never replaced; ask the plugin's author for a version
+  that works with these.*
+
+So ask for a range, not one exact version (`scipy>=1.11`, not `scipy==1.11.2`), and don't pin
+packages LBD has: write the lowest version you need. Only wheels are installed, never source
+packages (building one would run its code while the plugin is added): a package with no wheel for
+the user's Python and system is refused with the reason.
+
+Missing packages are found and downloaded by [uv](https://docs.astral.sh/uv/), which LBD carries
+with it, from the Python Package Index (or the index `uv`'s own environment variables name, such
+as `UV_INDEX_URL`). In the installed app, the first plugin that needs a download also has `uv`
+fetch a Python of the app's version, once, into `<local data>/plugin-tools/`.
+
+## The bundle: `.lbdplugin`
+
+A bundle is a zip file holding wheels side by side at its top, and nothing else:
+
+```text
+lbd-peakfinder-1.0.0.lbdplugin
+├── lbd_peakfinder-1.0.0-py3-none-any.whl          the plugin (it has the lbd.plugins entry point)
+├── scipy-1.14.1-cp311-cp311-win_amd64.whl         a package it needs, included
+└── scipy-1.14.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+```
+
+- Included packages work offline: a package the plugin needs whose wheel is in the bundle and
+  fits the user's Python and system is installed from the bundle, never downloaded. Include one
+  wheel per system you support; LBD picks the one that fits. A package missing from the bundle is
+  downloaded as above.
+- Several plugins in one bundle make a pack. Each plugin of a pack is added on its own (its own
+  folder, its own packages) and turned on on its own; a pack is only plugins added together, and
+  no plugin of it may count on another being there. One that can't be added is listed with the
+  reason; the others are added.
+- Checked before anything is written: an entry that isn't a wheel at the bundle's top, or a
+  name that would land outside the folder it is unpacked into, refuses the whole bundle; each
+  wheel's files must match the checksums in its `RECORD`.
+
+A folder holding such wheels (an unpacked bundle) is added the same way; its wheels are copied, the
+folder stays as it is. `lbd plugin bundle` will make a bundle from a plugin's project; until
+then, a bundle is a zip of the wheels, as this script makes from a folder of them:
+
+```python
+import zipfile
+from pathlib import Path
+
+wheels = sorted(Path("dist").glob("*.whl"))        # the plugin's wheel and those of its packages
+with zipfile.ZipFile("lbd-peakfinder-1.0.0.lbdplugin", "w", zipfile.ZIP_DEFLATED) as bundle:
+    for wheel in wheels:
+        bundle.write(wheel, wheel.name)            # at the top: no folders inside the bundle
+```
+
+## Versions and updates
+
+LBD never updates a plugin by itself: an update is the user adding a newer version's file.
+
+- A newer version replaces the older one. It is installed into its own folder
+  (`<id>/<new version>/`) while the older stays; once LBD has read the newer one and can use it,
+  the older one's process ends and its folder is removed. A newer version that can't be used (its
+  manifest, its plugin API, a package clash) is refused, and the older one keeps working.
+- Its settings are kept across the update (`<settings folder>/plugins/<id>.json`): a setting
+  the new version no longer has is left out, and one whose value no longer fits falls back to its
+  default. The updated plugin is off until the user turns it on again, as any plugin
+  added.
+- The same or an older version is refused with the reason; to go back, the user removes the
+  plugin first.
+
+Versions are compared by Python's rules (PEP 440): `1.10.0` is newer than `1.9.0`, and `2.0.0rc1`
+older than `2.0.0`. See [Versions](versioning.md) for what a version change promises.
+
+## What removing keeps
+
+**Remove…** in the plugin's card ends its process and deletes its folder in LBD's plugin folder:
+every version, the packages installed there and its log. Its settings stay, so adding it again
+brings them back, unless the user chooses *Remove them too*. On Windows a file of the plugin that
+another program holds open for a moment (an antivirus scan) is waited for briefly.
+
+## Where it all is
+
+| What | Where |
+|---|---|
+| A plugin added from a file, with its packages | `<local data>/plugins/<id>/<version>/` |
+| A plugin being added (removed when done) | `<local data>/plugin-staging/` |
+| `uv`'s downloads, and the installed app's Python for `uv` | `<local data>/plugin-tools/` |
+| A plugin's settings | `<settings folder>/plugins/<id>.json` |
+
+`<local data>` and `<settings folder>`: see
+[Settings → Where things are stored](../../viewer/settings.md#where-things-are-stored).

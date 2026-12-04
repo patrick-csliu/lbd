@@ -239,6 +239,21 @@ nav:
           - Results in the file: developers/plugins/kinds/results-in-the-file.md
           - Metadata proposals: developers/plugins/kinds/metadata-proposals.md
           # --- end p30-3d ---
+          # --- lane p30-3c ---
+          - Plot types: developers/plugins/kinds/plot-types.md
+          - Drawing additions: developers/plugins/kinds/drawing-additions.md
+          - Axis formats: developers/plugins/kinds/axis-formats.md
+          - Plot options: developers/plugins/kinds/plot-options.md
+          - Themes: developers/plugins/kinds/themes.md
+          - Style presets: developers/plugins/kinds/style-presets.md
+          # --- end p30-3c ---
+          # --- lane p30-4 ---
+          - Packaging and packages: developers/plugins/packaging.md
+          # --- end p30-4 ---
+          # --- lane p30-3b ---
+          - Converters: developers/plugins/kinds/converters.md
+          - Readers: developers/plugins/kinds/readers.md
+          # --- end p30-3b ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md

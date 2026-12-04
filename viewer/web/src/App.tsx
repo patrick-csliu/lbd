@@ -24,6 +24,7 @@ import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPan
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
+import { STYLE_FILES_EVENT } from "./StyleUsers";
 import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -33,7 +34,7 @@ import { jobsChanged } from "./JobsButton";
 import { filePages, openInPageEntries, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
-import { applyTheme } from "./theme";
+import { applyPluginTheme, applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
@@ -332,6 +333,7 @@ function Shell() {
       const s = await api.state();
       setState(s);
       applyTheme(s.theme);
+      applyPluginTheme(s.plugin_theme?.theme ?? null); // a plugin's colours, or LBD's own (plan 30, 3c)
       for (const w of s.warnings) {
         if (!shownWarnings.current.has(w)) {
           shownWarnings.current.add(w);
@@ -938,7 +940,10 @@ function Shell() {
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
-          else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
+          else if (data.event === "plugins_changed") {
+            pluginsChanged(data.revision as number);
+            void refreshState(); // a plugin's theme comes or goes with it (plan 30, 3c)
+          }
           else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
           else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
@@ -1204,6 +1209,13 @@ function Shell() {
     }
     setPage(p);
   };
+
+  // the Figure page's link to Styles → Files using it… (plan 30 §3c item 5; StyleUsers.tsx)
+  useEffect(() => {
+    const open = () => setPage("styles");
+    window.addEventListener(STYLE_FILES_EVENT, open);
+    return () => window.removeEventListener(STYLE_FILES_EVENT, open);
+  }, [setPage]);
 
   /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
    * shown, else on Explore. */

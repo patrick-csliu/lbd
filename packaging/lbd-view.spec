@@ -16,20 +16,89 @@ ICON = ROOT / "packaging" / "icons" / "lbd.ico"
 if not (STATIC / "index.html").is_file():
     raise SystemExit(f"web UI not built: {STATIC} (run `npm run build` in viewer/web/)")
 
+
+# ---- plugins (plan 30f): what the installed app needs to add and run them
+
+def lbd_packages():
+    """{package: version} of everything LBD Viewer needs here (its requirements, followed down):
+    the packages the app holds. A plugin never replaces one (plugin_install.lbd_pins reads this
+    list as `_pins.txt`, since the app's own package metadata isn't all collected)."""
+    import importlib.metadata as md
+    from packaging.requirements import Requirement
+    from packaging.utils import canonicalize_name
+
+    out, todo = {}, [("lbd-viewer", ())]
+    while todo:
+        name, extras = todo.pop()
+        try:
+            dist = md.distribution(name)
+        except md.PackageNotFoundError:
+            continue
+        key = str(canonicalize_name(dist.metadata["Name"]))
+        seen = key in out
+        out[key] = dist.version
+        for text in dist.requires or ():
+            req = Requirement(text)
+            if req.marker is None or any(req.marker.evaluate({"extra": x}) for x in (list(extras) or [""])):
+                if not seen or req.extras:
+                    todo.append((req.name, tuple(req.extras)))
+    return out
+
+
+PINS = Path(workpath) / "_pins.txt"
+PINS.parent.mkdir(parents=True, exist_ok=True)
+PINS.write_text("".join(f"{n}=={v}\n" for n, v in sorted(lbd_packages().items())), encoding="utf-8")
+
+# uv installs the packages a plugin needs into the plugin's folder (plugin_install.find_uv: _internal/uv/)
+from uv import find_uv_bin  # noqa: E402
+
+UV = find_uv_bin()
+
+# A plugin runs in a process of this program, so it can import only what the app holds: the whole
+# standard library is collected (a plugin may use any of it), and all of numpy (LBD's own, which a
+# plugin's packages such as scipy build on). Left out: what can't run here or isn't for programs.
+STDLIB_LEFT_OUT = {"__phello__", "_testcapi", "_testinternalcapi", "_testbuffer", "_testimportmultiple",
+                   "_testmultiphase", "_testsinglephase", "_testclinic", "_xxtestfuzz", "_ctypes_test",
+                   "antigravity", "this", "idlelib", "turtle", "turtledemo", "test", "lib2to3", "ensurepip",
+                   "venv", "pydoc_data"}
+ONLY_ON = {"win32": {"msvcrt", "winreg", "winsound", "_winapi", "nt", "_msi", "msilib", "_overlapped"},
+           "darwin": {"_scproxy"},
+           "linux": {"ossaudiodev", "spwd", "nis"}}
+NOT_ON_WINDOWS = {"posix", "_posixsubprocess", "_posixshmem", "grp", "pwd", "termios", "tty", "pty", "fcntl",
+                  "resource", "syslog", "curses", "_curses", "_curses_panel", "readline", "crypt", "_crypt"}
+STDLIB_LEFT_OUT |= {name for platform, names in ONLY_ON.items() if not sys.platform.startswith(platform) for name in names}
+if sys.platform == "win32":
+    STDLIB_LEFT_OUT |= NOT_ON_WINDOWS
+
+
+def stdlib_modules():
+    names = []
+    for name in sorted(sys.stdlib_module_names):
+        if name in STDLIB_LEFT_OUT:
+            continue
+        names += [m for m in collect_submodules(name, filter=lambda m: ".test" not in m and not m.startswith("test."))
+                  if m.split(".")[0] not in STDLIB_LEFT_OUT] or [name]
+    return names
+
+
+PLUGIN_IMPORTS = stdlib_modules() + collect_submodules(
+    "numpy", filter=lambda m: ".tests" not in m and "f2py" not in m and "distutils" not in m and "_pyinstaller" not in m)
+
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(VIEWER_SRC), str(LBD_SRC)],
     # lbd.plot.view_paths.json: the leave-out rule of a saved view; rcparams_help.json: LBD's help
     # words for the rcParams matplotlib has none for (the Styles form). Both read at run time.
     datas=[(str(STATIC), "lbd_viewer/static"), (str(LBD_SRC / "lbd" / "plot" / "view_paths.json"), "lbd/plot"),
-           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot")],
+           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot"), (str(PINS), "lbd_viewer")],
+    binaries=[(UV, "uv")],
     # matplotlib picks its output backends by name at savefig() time, so list them explicitly.
     # watchdog picks its observer per system (Windows, macOS FSEvents, Linux inotify) at import time.
     hiddenimports=collect_submodules("uvicorn") + collect_submodules("lbd_viewer") + collect_submodules("lbd") + collect_submodules("watchdog") + [
         "matplotlib.backends.backend_agg",
         "matplotlib.backends.backend_svg",
         "matplotlib.backends.backend_pdf",
-    ],
+    ] + PLUGIN_IMPORTS,
     excludes=["IPython", "pytest", "PyQt5", "PyQt6", "PySide2", "PySide6", "notebook", "jupyter_client"],
     noarchive=False,
 )

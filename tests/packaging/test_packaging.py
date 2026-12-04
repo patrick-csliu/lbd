@@ -1,6 +1,7 @@
 """Packaging helpers and the example generator."""
 
 import json
+import os
 import sys
 
 import pytest
@@ -633,3 +634,58 @@ def test_the_release_publishes_the_install_scripts_and_checksums():
     assert "sha256sum -- * > ../SHA256SUMS" in wf
     assert "source/packaging/install.ps1 source/packaging/install.sh source/packaging/install-macos.sh release/" in wf
     assert "release/*" in wf.split("gh release create", 1)[1]
+
+
+# ---- plugins in the installed app (plan 30f, step 7)
+
+
+def test_the_app_holds_uv_and_the_list_of_lbds_own_packages(tmp_path, monkeypatch):
+    """lbd-view.spec bundles uv into _internal/uv/ and LBD's packages as lbd_viewer/_pins.txt:
+    where plugin_install looks for them in the installed app."""
+    from pathlib import Path
+
+    from lbd_viewer import plugin_install
+
+    spec = (Path(__file__).resolve().parents[2] / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
+    assert 'binaries=[(UV, "uv")]' in spec
+    assert f'PINS = Path(workpath) / "{plugin_install.PINS_FILE}"' in spec and '(str(PINS), "lbd_viewer")' in spec
+    exe = tmp_path / "uv" / ("uv.exe" if sys.platform == "win32" else "uv")
+    exe.parent.mkdir()
+    exe.write_bytes(b"")
+    monkeypatch.setattr(plugin_install.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(plugin_install.sys, "_MEIPASS", str(tmp_path), raising=False)
+    assert plugin_install.find_uv() == str(exe)
+    uv = plugin_install.Uv(str(exe), tmp_path / "tools")
+    assert uv.python_args() == ["--python", f"{sys.version_info.major}.{sys.version_info.minor}", "--managed-python"]
+    assert uv.env()["UV_PYTHON_INSTALL_DIR"] == str(tmp_path / "tools" / "python")
+
+
+def test_the_spec_lists_lbds_own_packages_as_they_are_installed(load_module):
+    """The spec's list of LBD's packages: LBD Viewer's requirements followed down, at the versions
+    installed (what PyInstaller puts in the app)."""
+    import importlib.metadata as md
+    import types
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parents[2] / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
+    start = spec.index("def lbd_packages():")
+    module = types.ModuleType("spec_part")
+    exec(spec[start:spec.index("\n\n\n", start)], module.__dict__)
+    packages = module.lbd_packages()
+    assert packages["lbd-viewer"] == md.version("lbd-viewer") and packages["numpy"] == md.version("numpy")
+    assert packages["matplotlib"] == md.version("matplotlib") and packages["uv"] == md.version("uv")
+    assert "pytest" not in packages and "mkdocs" not in packages        # the build's tools aren't LBD's
+
+
+@pytest.mark.skipif(not os.environ.get("LBD_BUILT_APP"), reason="set LBD_BUILT_APP=<app>/lbd-view[.exe] to check a built app")
+def test_a_built_app_adds_a_plugin_from_a_bundle_and_runs_it():
+    """A built app (LBD_BUILT_APP): a plugin added from a bundle with the package it includes,
+    turned on, its command run in the plugin's own process (the frozen program started again as
+    the plugin's worker), importing that package and standard modules LBD doesn't use."""
+    import subprocess
+    from pathlib import Path
+
+    script = Path(__file__).resolve().parents[2] / "scripts" / "smoke_test_app.py"
+    done = subprocess.run([sys.executable, str(script), "--exe", os.environ["LBD_BUILT_APP"]], capture_output=True,
+                          text=True, timeout=600)
+    assert done.returncode == 0 and "ok    plugin" in done.stdout, done.stdout + done.stderr

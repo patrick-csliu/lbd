@@ -233,3 +233,69 @@ function = "lbd_demo.library_parts:propose_meta"
   title = "The file"
 # --8<-- [end:meta_proposal]
 # --- end p30-3d ---
+# --- lane p30-3c ---
+# ---- drawing: a plot type, a drawing addition, an axis format, plot options on LBD's curves ----
+# --8<-- [start:plot_types]
+[[contributions.plot_types]]
+name = "polar"
+title = "Polar (demo)"
+function = "lbd_demo.drawing:polar"
+projection = "polar"
+values = { min = 1, max = 2, complex = "allowed" }
+
+  [contributions.plot_types.options.unit_circle]
+  type = "boolean"
+  title = "Show the unit circle"
+  default = false
+# --8<-- [end:plot_types]
+
+# --8<-- [start:drawing_additions]
+[[contributions.drawing_additions]]
+name = "mean_line"
+title = "Mean line (demo)"
+function = "lbd_demo.drawing:mean_line"
+offered_on = ["curve"]
+
+  [contributions.drawing_additions.options.label]
+  type = "string"
+  title = "Label"
+  default = "Mean"
+# --8<-- [end:drawing_additions]
+
+# --8<-- [start:axis_formats]
+[[contributions.axis_formats]]
+name = "degrees"
+title = "Degrees (demo)"
+function = "lbd_demo.drawing:degrees"
+# --8<-- [end:axis_formats]
+
+# --8<-- [start:plot_options]
+[[contributions.plot_options]]
+name = "baseline"
+title = "Baseline (demo)"
+function = "lbd_demo.drawing:baseline"
+kinds = ["curve"]
+
+  [contributions.plot_options.options.level]
+  type = "number"
+  title = "Level"
+  default = 0.0
+# --8<-- [end:plot_options]
+
+# ---- a style preset: a .lbd.json style file in the package, listed as "lbd-demo.print" ----
+# --8<-- [start:style_presets]
+[[contributions.style_presets]]
+name = "print"
+title = "Demo print"
+file = "styles/print.lbd.json"
+# --8<-- [end:style_presets]
+# --- end p30-3c ---
+# --- lane p30-3b ---
+# ---- a reader: a demo text table opened read-only in Explore, not converted ----
+[[contributions.readers]]
+name = "demo_table"
+title = "Demo text table"
+suffixes = [".demo.txt", ".demo"]
+signature = { starts_with = "# demo-table 1" }
+function = "lbd_demo.reader:read"
+# --- end p30-3b ---

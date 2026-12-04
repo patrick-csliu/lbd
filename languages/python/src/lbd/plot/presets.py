@@ -29,6 +29,17 @@ BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
     "default": {},   # the built-in style itself, its description too (Style.description)
 }
 
+# Presets a plugin brings (plan 30, 3c; choice A20), "<plugin id>.<name>": given as the built-in ones
+# are (changed here, they are a file; Reset goes back). Filled by lbd.plot.plugin_parts from the
+# manifests of the plugins in use, with the plugin's name for each; empty without plugins.
+PLUGIN_PRESETS: Dict[str, Dict[str, Any]] = {}
+PLUGIN_PRESET_OF: Dict[str, str] = {}
+
+
+def _given() -> Dict[str, Dict[str, Any]]:
+    """The presets there without a file: LBD's built-in ones, and those of plugins in use."""
+    return {**PLUGIN_PRESETS, **BUILTIN_PRESETS} if PLUGIN_PRESETS else BUILTIN_PRESETS
+
 # A preset file's list of the names the preset had before (Rename), beside "name": not a style setting.
 RENAMED_FROM = "renamed_from"
 
@@ -173,7 +184,7 @@ class PresetStore:
             The styles folder has `.json` files that aren't presets (not `<name>.lbd.json`, or
             a name that can't be a preset name); they are not listed.
         """
-        names = set(BUILTIN_PRESETS)
+        names = set(_given())
         names.update(n for n, older in self._stored().items() if not older)
         return sorted(names, key=lambda n: (n != "default", n.lower()))
 
@@ -210,8 +221,13 @@ class PresetStore:
         return found
 
     def is_builtin(self, name: str) -> bool:
-        """Whether `name` is a built-in preset (only `default`)."""
-        return check_name(name) in BUILTIN_PRESETS
+        """Whether `name` is a built-in preset (`default`, or one a plugin in use brings: see
+        `plugin_of`)."""
+        return check_name(name) in _given()
+
+    def plugin_of(self, name: str) -> Optional[str]:
+        """The name of the plugin that brings the preset `name` (plan 30), or None."""
+        return PLUGIN_PRESET_OF.get(check_name(name))
 
     def is_customized(self, name: str) -> bool:
         """Whether a preset file exists for `name`: a user preset, or a built-in one that was changed.
@@ -243,10 +259,10 @@ class PresetStore:
         check_name(name)
         path = self._existing(name)
         if path and _older_file(path):
-            if name in BUILTIN_PRESETS:
+            if name in _given():
                 _warn(f"{older_style_text(_file_version(path), path.name)}; the built-in {name!r} is used (delete "
                       "the file to stop this note)", StyleWarning, cause=THE_COMPUTER)
-                return {"lbd_style": STYLE_VERSION, **copy.deepcopy(BUILTIN_PRESETS[name])}
+                return {"lbd_style": STYLE_VERSION, **copy.deepcopy(_given()[name])}
             raise OlderStyleError(older_style_text(_file_version(path), path.name))
         if path:
             try:
@@ -260,8 +276,8 @@ class PresetStore:
             data.pop("name", None)
             data.pop(RENAMED_FROM, None)        # the preset's old names: about the preset, not a setting
             return data
-        if name in BUILTIN_PRESETS:
-            return {"lbd_style": STYLE_VERSION, **copy.deepcopy(BUILTIN_PRESETS[name])}
+        if name in _given():
+            return {"lbd_style": STYLE_VERSION, **copy.deepcopy(_given()[name])}
         raise KeyError(f"no style preset named {name!r}; available: {', '.join(self.names())}")
 
     def style(self, name: str) -> Style:
@@ -388,7 +404,7 @@ class PresetStore:
         """
         check_name(old)
         check_name(new)
-        if old in BUILTIN_PRESETS:
+        if old in _given():
             raise StyleError(f"'{old}' is built in and can't be renamed; duplicate it instead")
         with self._lock:
             path = self._existing(old)
@@ -397,7 +413,7 @@ class PresetStore:
             existing = self._canonical(new)
             if existing is not None and existing.lower() != old.lower():
                 raise StyleError(f"a style named {existing!r} already exists")
-            if new in BUILTIN_PRESETS:
+            if new in _given():
                 raise StyleError(f"{new!r} is a built-in preset's name")
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
@@ -478,7 +494,7 @@ class PresetStore:
         check_name(name)
         path = self._existing(name)
         if path is None:
-            if name in BUILTIN_PRESETS:
+            if name in _given():
                 raise StyleError(f"'{name}' is built in and unchanged; there is nothing to delete")
             raise KeyError(f"no style preset named {name!r}")
         with self._lock:

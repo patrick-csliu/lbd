@@ -15,7 +15,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import lbd.io
 from lbd import LBDFileError, _durable
@@ -120,6 +120,9 @@ PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone
 # plan 30, 2026-12-04: plugin-only settings must not stop LBD from starting).
 PLUGINS_DEFAULTS: Dict[str, Any] = {"debug": []}
 PLUGIN_ID = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*$")   # as lbd.plugins.manifest.ID_PATTERN
+# A plugin's colour theme (plan 30, 3c): `display.plugin_theme`, "<plugin id>/<theme name>" or none,
+# checked on its own: a wrong value means LBD's own colours, with a note, never a refused settings.json
+PLUGIN_THEME = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9_]*$")
 # ---- end of the settings group `plugins`
 # ---- the Library's columns from plugins (plan 30e, 3d) ----
 # `library.plugin_columns`: the columns a plugin's extractor fills, shown after LBD's own, in the
@@ -557,6 +560,8 @@ class Config:
                 s = self.settings()
                 s["display"] = _check_display(groups["display"])
                 self._save_settings(s)
+        if section == "general":                      # the theme's colours: LBD's own again (plan 30, 3c)
+            self.set_plugin_theme(None)
 
     def set_first_start_done(self, done: bool) -> None:
         """The first start's questions were answered (18.8): they aren't asked again."""
@@ -576,6 +581,31 @@ class Config:
             s = self.settings()
             s["check_updates"] = on
             self._save_settings(s)
+
+    # -- a plugin's colour theme (plan 30, 3c): its own setting, checked on its own
+
+    def plugin_theme(self) -> Tuple[Optional[str], Optional[str]]:
+        """(`display.plugin_theme`: "<plugin id>/<theme name>" or None; a note when the stored value
+        is wrong and LBD's own colours are used instead, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                return None, None                 # the whole file is refused elsewhere, and said there
+        display = data.get("display") if isinstance(data, dict) else None
+        value = display.get("plugin_theme") if isinstance(display, dict) else None
+        if value is None or (isinstance(value, str) and PLUGIN_THEME.match(value)):
+            return value, None
+        return None, (f"{self.settings_path}: display setting 'plugin_theme' must be \"<plugin id>/<theme name>\" "
+                      f"or null, not {value!r}; LBD's own colours are used until a theme is chosen again")
+
+    def set_plugin_theme(self, value: Optional[str]) -> Optional[str]:
+        """Choose a plugin's colour theme ("<plugin id>/<theme name>"), or None for LBD's own colours."""
+        if value is not None and not (isinstance(value, str) and PLUGIN_THEME.match(value)):
+            raise ConfigError(f"plugin_theme must be \"<plugin id>/<theme name>\" or null, not {value!r}")
+        with self._lock:
+            self._save_settings({"display": {"plugin_theme": value}})    # the rest of the file stays as it is
+        return value
 
     def set_theme(self, theme: str) -> None:
         """The viewer's colours: "system" (follow the operating system), "light" or "dark"."""

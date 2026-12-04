@@ -41,6 +41,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from lbd.plugins.converting import suffix_of   # plan 30e (3b): a plugin converter's file endings
+
 from . import library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
@@ -873,6 +875,13 @@ class LibraryIndex:
         # (library_labels.apply); called after each such look: the label writer (label_writer.py)
         self.label_state: Dict[str, Dict[str, Any]] = {}
         self.after_apply: List[Callable[[], None]] = []
+        # --- plan 30e (3b): files a plugin's converter takes, found in the scans from the manifests
+        # (no plugin code runs). `converters()`: the converters of the plugins that are on (set by
+        # the server; none without plugins: the scans are as before). path -> (open folder, refs)
+        self.converters: Callable[[], List[Any]] = lambda: []
+        self._convertible: Dict[str, Tuple[str, List[str]]] = {}
+        self._signatures: Dict[Tuple[str, str, int, float], bool] = {}   # (ref, path, size, mtime) -> fits
+        # --- end plan 30e (3b)
 
     def left_behind(self) -> Dict[str, Any]:
         """The files left after a program stopped in the open folders, as the last scans saw them
@@ -890,6 +899,67 @@ class LibraryIndex:
         return {"count": len(found), "bytes": sum(size for _, _, size in found),
                 "files": [{"path": p, "folder": root, "size": size} for p, root, size in found],
                 "folders": list(folders.values())}
+
+    # --- plan 30e (3b): files a plugin's converter takes ------------------------------------------
+
+    def _converters_now(self) -> List[Any]:
+        try:
+            return list(self.converters())
+        except Exception:                        # the plugins can't be read now: no file is convertible
+            log.exception("Library: the plugins' converters couldn't be read")
+            return []
+
+    def _converts(self, path: Path, converters: List[Any], read: bool) -> List[str]:
+        """The converters (`"<plugin id>:<name>"`) that take `path`: its ending, and, when the
+        Library reads files' details (Settings), the converter's signature (the file's first bytes,
+        or an HDF5 file's paths: never the plugin's code). Remembered per file version."""
+        from lbd.plugins.converting import signature_fits
+
+        refs = []
+        for c in converters:
+            if not suffix_of(path.name, c.part.suffixes):
+                continue
+            if read and c.part.signature is not None:
+                try:
+                    st = path.stat()
+                except OSError:
+                    continue
+                key = (c.ref, str(path), st.st_size, st.st_mtime)
+                fits = self._signatures.get(key)
+                if fits is None:
+                    fits = self._signatures[key] = signature_fits(path, c.part.signature)
+                if not fits:
+                    continue
+            refs.append(c.ref)
+        return refs
+
+    def convertible(self) -> Dict[str, Any]:
+        """The files in the open folders a plugin's converter takes, as the last scans saw them:
+        {count, files: [{path, folder, converters: ["<plugin id>:<name>", ...]}]} (at most
+        `CONVERTIBLE_SHOWN` files listed). A file an indexed `.lbd` beside it was converted from
+        (its note names the file) is left out. Without plugins: none."""
+        if not self._converters_now():
+            return {"count": 0, "files": []}
+        roots = {os.path.normcase(r): r for r in outermost(self.roots())}
+        with self._lock:
+            notes = self._connect().execute("SELECT path, text FROM meta WHERE key = 'converted_from.file'").fetchall()
+        done = {(os.path.normcase(os.path.dirname(p)), name) for p, name in notes}
+        found = sorted((p, roots[os.path.normcase(root)], refs) for p, (root, refs) in self._convertible.items()
+                       if os.path.normcase(root) in roots and os.path.exists(p)
+                       and (os.path.normcase(os.path.dirname(p)), os.path.basename(p)) not in done)
+        return {"count": len(found),
+                "files": [{"path": p, "folder": root, "converters": refs} for p, root, refs in found[:CONVERTIBLE_SHOWN]]}
+
+    def converted_from(self, sha256: str, name: str) -> List[str]:
+        """The indexed files whose note says they were converted from a file with this SHA-256 or
+        this name (their `/meta/converted_from`; indexed when the Library reads files' details)."""
+        with self._lock:
+            rows = self._connect().execute(
+                "SELECT DISTINCT path FROM meta WHERE (key = 'converted_from.sha256' AND text = ?) "
+                "OR (key = 'converted_from.file' AND text = ?) ORDER BY path", (sha256, name)).fetchall()
+        return [r[0] for r in rows]
+
+    # --- end plan 30e (3b)
 
     def trash_left_behind(self, path: Path) -> None:
         """Move one file left behind to the Recycle Bin, checked again now: in an open folder, its
@@ -1101,12 +1171,20 @@ class LibraryIndex:
             places = [(f, root, deep) for f, deep in folders.items()
                       if (root := next((r for r in roots if is_inside(f, r)), None)) is not None]
         scope = _Scope(places, whole=folders is None)
+        converters = self._converters_now()           # plan 30e (3b)
+        convertible: Dict[str, Tuple[str, List[str]]] = {}
+        also = _also_listed if not converters else (
+            lambda n: _also_listed(n) or any(suffix_of(n, c.part.suffixes) for c in converters))
         for folder, root, deep in places:
             if folders is not None and not os.path.isdir(folder):
                 continue                             # removed since: what was in it is gone
-            files = scan.walk_files(Path(folder), errors, also=_also_listed) if deep else _files_in(folder, errors)
+            files = scan.walk_files(Path(folder), errors, also=also) if deep else _files_in(folder, errors)
             for p in files:
                 if not scan.is_indexed(p.name):
+                    if converters and not left_behind_name(p.name):     # plan 30e (3b)
+                        refs = self._converts(p, converters, read)
+                        if refs:
+                            convertible[str(p)] = (root, refs)
                     if left_behind_name(p.name):
                         try:
                             st = p.stat()
@@ -1119,6 +1197,7 @@ class LibraryIndex:
                 except OSError as e:
                     errors.append({"path": str(p), "error": e.strerror or str(e)})
         self._left = {**{k: v for k, v in self._left.items() if not scope.has_file(k)}, **left}
+        self._convertible = {**{k: v for k, v in self._convertible.items() if not scope.has_file(k)}, **convertible}
         # an open folder that can't be reached now (a network drive offline, renamed for a moment),
         # or a folder that is there but couldn't be listed (no permission, a cloud error; plan 29,
         # item 4 row 14): its files stay listed as they were, not gone, and their labels as shown,
@@ -2089,6 +2168,7 @@ class LibraryIndex:
 # ---- files left behind after a program stopped (plan 24 decision 14) ---------------------------
 
 LEFT_BEHIND_AGE = 3600.0          # seconds: younger temporary files may belong to a program working now
+CONVERTIBLE_SHOWN = 500           # files a plugin's converter takes, listed at most (plan 30e, 3b)
 
 
 def _also_listed(name: str) -> bool:
@@ -2102,7 +2182,7 @@ def left_behind_name(name: str) -> bool:
     `name.lbd.tmp-…`, a finish's `name.lbd.finishing`, the label file's `.lbd-library.json.tmp-…`,
     a heartbeat `name.lbd.live` (left behind only without its `name.lbd.writing`)."""
     low = name.lower()
-    return (low.find(".lbd.tmp-") > 0 or low.startswith(".lbd-library.json.tmp-")
+    return (low.find(".lbd.tmp-") > 0 or low.startswith(".lbd-library.json.tmp-")    # .tmp-convert-: plan 30e
             or (low.endswith((".lbd.finishing", ".lbd.live")) and not low.startswith(".lbd.")))
 
 

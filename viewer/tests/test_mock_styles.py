@@ -15,6 +15,7 @@ import lbd
 import lbd.plot as lp
 import lbd.plot.api as plot_api
 import mock_styles
+from test_style_users import update
 from lbd.plot.presets import PresetStore
 from lbd_viewer.config import Config
 from lbd_viewer.server import AppState, create_app
@@ -192,7 +193,7 @@ def test_the_styles_page_lists_the_files_and_updates_the_old_ones(tmp_path):
         # Update files saved with it: they take lab as it is now, and keep their own changes
         own10 = next(r for r in old if r.case == "S10")
         before = lbd.load(own10.path).style
-        done = c.post("/api/styles/lab/files", json={"paths": [str(r.path) for r in old]}).json()
+        done = update(c, "lab", [r.path for r in old])
         assert sorted(done["updated"]) == sorted(str(r.path) for r in old) and done["skipped"] == []
         assert not any(differences(r) for r in old)
         assert lbd.load(own10.path).style == before
