@@ -533,7 +533,7 @@ function RecentList(props: Props & { paths: string[] }) {
       "-",
       ...fileEntries(path, state.platform, toast),
       { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
-      ...pluginFileEntries(toast), // plan 30: a plugin's entries, after all of LBD's
+      ...pluginFileEntries(toast, path), // plan 30: a plugin's entries, after all of LBD's
     ];
     setMenu(menuAt(e, items));
   };

@@ -530,7 +530,8 @@ class Plugins:
     - `data_folders`: gives the folders of data (never searched for plugins).
     - `host_factory`: makes the plugin host on the first call (default: `plugin_host.PluginHost`).
     - `on_change(revision)`: called after a change the page should see (on, off, added, removed,
-      turned off because its files changed); the server tells every page by the long poll.
+      settings saved, turned off because its files changed); the server tells every page by the
+      long poll ("plugins_changed").
     - `environment`: look at the plugins installed in this Python (tests turn it off).
     """
 
@@ -556,6 +557,9 @@ class Plugins:
         self._dev_off: set = set()          # --plugin-dev plugins turned off for this run
         self._host: Optional[Host] = None
         self._logs: Any = None
+        # the logs and Write Debug have their own lock: a page reading the Output panel never
+        # waits while the plugins are being looked for (which holds `_lock`)
+        self._log_lock = threading.RLock()
         self._debug: Optional[set] = None   # plugins whose Write Debug is on (settings group `plugins`)
         self._said: set = set()             # (id, version, what) already written this run (refused, development)
 
@@ -578,7 +582,7 @@ class Plugins:
         """The plugins' logs (`plugin_log.PluginLogs`): in each plugin's folder; Debug and Trace
         written for a plugin whose Write Debug is on, or for all with `--plugin-dev` (which also
         prints them to the terminal)."""
-        with self._lock:
+        with self._log_lock:
             if self._logs is None:
                 from .plugin_log import PluginLogs
 
@@ -587,7 +591,7 @@ class Plugins:
 
     def debug_on(self, plugin_id: str) -> bool:
         """Write Debug is on for the plugin (Debug and Trace lines written into its log)."""
-        with self._lock:
+        with self._log_lock:
             if self._debug is None:
                 from .config import Config
 
@@ -598,7 +602,7 @@ class Plugins:
         """Turn Write Debug on or off for the plugin (kept in the settings group `plugins`)."""
         from .config import Config
 
-        with self._lock:
+        with self._log_lock:
             ids = Config(self.config_dir).set_plugin_debug(plugin_id, on)
             self._debug = set(ids)
         return ids
@@ -926,7 +930,9 @@ class Plugins:
         found = self.get(plugin_id)
         if found.manifest is None:
             raise PluginRefused(f"{found.name} has no settings LBD can read: {found.error}", status=409)
-        return {**self.settings.write(found.manifest, values), "schema": found.manifest.settings}
+        written = self.settings.write(found.manifest, values)
+        self._changed()                           # every page's form and parts read them again
+        return {**written, "schema": found.manifest.settings}
 
     # -- calls
 

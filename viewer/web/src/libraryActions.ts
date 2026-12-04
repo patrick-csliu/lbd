@@ -166,7 +166,7 @@ export function useFileActions(ctx: FileActionsContext) {
         "-",
         { label: "Rename…", onClick: () => setConfirm(renameRequest(r.path, (newPath) => ctx.onRenamed(r.path, newPath), toast)) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(r.path), danger: true },
-        ...pluginFileEntries(toast), // plan 30: a plugin's entries, after all of LBD's
+        ...pluginFileEntries(toast, r.path), // plan 30: a plugin's entries, after all of LBD's
       );
     return items;
   };

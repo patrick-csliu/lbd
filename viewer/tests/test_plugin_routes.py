@@ -117,6 +117,7 @@ def test_hello_added_turned_on_called_with_its_setting_and_off(viewer):
     assert client.post("/api/plugins/lbd-hello/call", json=call).json() == {"result": {"value": "Hello, world!"}}
 
     assert client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "Ada"}}).json()["values"] == {"name": "Ada"}
+    assert events[-1] == ("plugins_changed", {"revision": before + 2})     # every page reads them again (plan 30d)
     assert client.get("/api/plugins/lbd-hello/settings").json()["values"] == {"name": "Ada"}
     assert client.post("/api/plugins/lbd-hello/call", json=call).json()["result"]["value"] == "Hello, Ada!"
     [(_, contribution, args, arrays, limit)] = hosts[0].calls[-1:]
@@ -354,3 +355,31 @@ def test_a_plugin_that_is_off_is_never_found_by_the_host_and_close_ends_the_host
     client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
     state.plugins.close()
     assert hosts[0].closed
+
+
+def test_the_pages_are_told_by_the_long_poll_and_only_the_newest_change_waits(cfg, data_dir):
+    """Plan 30d (2a): on, off and a saved setting each send "plugins_changed" with the list's
+    revision; a page that hasn't read them gets only the newest (its store reads the list again)."""
+    state = AppState(cfg, token="t")
+    state.plugins = Plugins(cfg.dir, environment=False, dev_folders=[DEMO],
+                            on_change=lambda r: state.pages.broadcast("plugins_changed", revision=r))
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    try:
+        page = client.post("/api/pages").json()["page"]
+        client.get(f"/api/pages/{page}/next", params={"wait": 0}).raise_for_status()
+        client.post("/api/plugins/lbd-demo/off").raise_for_status()
+        client.put("/api/plugins/lbd-demo/settings", json={"values": {"decimals": 6}}).raise_for_status()
+        client.post("/api/plugins/lbd-demo/on").raise_for_status()
+        after, events = 0, []
+        while True:
+            command = client.get(f"/api/pages/{page}/next", params={"wait": 0, "after": after}).json()
+            if not command:
+                break
+            after = command["id"]
+            if command["kind"] == "event":
+                events.append(command["data"])
+        revision = client.get("/api/plugins").json()["revision"]
+        assert events == [{"event": "plugins_changed", "revision": revision}] and revision >= 3
+    finally:
+        state.close()

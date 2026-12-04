@@ -1,19 +1,23 @@
-"""The demo's commands (☰ → Tools, a file's right-click, the selected file's box): placeholders
-that report what they would do. The real API they will receive (`ctx`: files, progress, Stop,
-LBD's save) is settled by plan 30."""
+"""The demo's commands (☰ → Tools), file actions (a file's right-click, the selected file's box) and
+its action on several files: each returns a fixed text naming its place. The real API they will
+receive (`ctx`: files, progress, Stop, LBD's save) is settled by plan 30."""
 
 
 def convert_folder(ctx=None):
-    return "would convert every demo table in a folder into new .lbd files"
+    return "LBD Demo: command ran"
 
 
 def fit_selected(ctx=None):
-    return "would fit each selected file and save one summary file"
+    return "LBD Demo: command “Fit every selected file” ran"
 
 
 def summary(ctx=None):
-    return "would write a new .lbd with one row per selected file"
+    return "LBD Demo: command “Make a summary” ran"
 
 
 def fit_file(ctx=None):
-    return "would open the file in Explore with its fit"
+    return "LBD Demo: file action ran"
+
+
+def count_files(paths=(), ctx=None):
+    return f"LBD Demo: {len(paths)} files"

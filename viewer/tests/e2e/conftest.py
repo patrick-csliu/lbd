@@ -174,6 +174,19 @@ def viewer(cfg, data_dir, monkeypatch):
     v.stop()
 
 
+DEMO_PLUGIN = Path(__file__).resolve().parents[3] / "tests" / "plugins" / "lbd-demo"
+
+
+@pytest.fixture
+def demo_viewer(viewer):
+    """The viewer as with `lbd-view --plugin-dev tests/plugins/lbd-demo` (plan 30d): LBD's test
+    plugin loaded for development, so on for this run, with one item in every place a plugin can
+    use. Ask for it before `new_page` (the pages read the plugins when they come). Without it no
+    plugin is loaded, and every page looks as without plugins."""
+    viewer.state.plugins.use_options(dev_folders=[DEMO_PLUGIN])
+    return viewer
+
+
 @pytest.fixture
 def context(browser, viewer):
     """One browser window: its pages share pop-ups (a "new browser tab" opens in it).

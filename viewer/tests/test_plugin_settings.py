@@ -40,7 +40,7 @@ def test_a_wrong_value_is_refused_with_its_name(tmp_path, demo):
     text = str(e.value)
     assert "decimals = 40 is above the maximum 12" in text
     assert "start_from should be one of 'cursors', 'view', 'all'" in text
-    assert "'colour' isn't a setting of LBD Demo (every place)" in text
+    assert "'colour' isn't a setting of LBD Demo" in text
     assert len(e.value.problems) == 3 and e.value.cause == "your action"
     assert not (tmp_path / "lbd-demo.json").exists()        # nothing saved
 

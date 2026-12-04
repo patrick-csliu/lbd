@@ -30,14 +30,14 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, 
 import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
+import { pluginsChanged } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
-import { DEMO, useDemoPlugin } from "./plugins/demoPlugin";
-import { ActivityBar, PluginSideView } from "./plugins/PluginParts";
+import { ActivityBar, findView, PluginSideBar, useViews } from "./plugins/PluginParts";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
@@ -833,6 +833,7 @@ function Shell() {
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
+          else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);
@@ -848,7 +849,9 @@ function Shell() {
       pageInfo.current = page;
       pageReady.resolve(page);
       if (again) {
-        // Dropped while asleep: another page may have opened some of these files meanwhile.
+        // Dropped while asleep: the plugins may have changed meanwhile (read again), and another
+        // page may have opened some of these files.
+        pluginsChanged();
         for (const t of tabsRef.current) {
           try {
             const r = await api.acquire(page.id, t.path);
@@ -994,15 +997,19 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
-  // plan 30 (layout experiment): the activity bars. Left: Files (the sidebar above) or a plugin's
-  // view in its place; right: a plugin's view, floating (plan 30 §3b 3a.6).
-  const demoPlugin = useDemoPlugin();
+  // plan 30: the activity bars of Explore and Figure. Left: Files (the sidebar above) or a plugin's
+  // view in its place; right: a plugin's view, floating (plan 30 §3b 3a.6). The plugins' views come
+  // from their manifests (plugins.ts); a view whose plugin is turned off is gone at once.
+  const workPage = page === "figure" ? "figure" : "explore";
+  const leftViews = useViews("left", workPage);
+  const rightViews = useViews("right", workPage);
   const [leftPlugin, setLeftPlugin] = useState<string | null>(null);
   const [rightView, setRightView] = useState<string | null>(null);
-  const leftPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "left" && v.id === leftPlugin) ?? null) : null;
-  const rightPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "right" && v.id === rightView) ?? null) : null;
+  const leftPluginView = findView(leftViews, leftPlugin);
+  const rightPluginView = findView(rightViews, rightView);
   // the right bar is for plugins only (LBD has no view there) and hidden when no view is for the page (plan 30 §3b 3a.6)
-  const rightBarShown = demoPlugin && DEMO.views.some((v) => v.side === "right");
+  const rightBarShown = rightViews.length > 0;
+  const frameRef = useRef<HTMLDivElement>(null);
   useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
   useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
 
@@ -1257,10 +1264,11 @@ function Shell() {
         />
       )}
 
-      <div className={"plugin-frame" + (leftPluginView ? " left-plugin" : "")} hidden={page !== "explore" && page !== "figure"}>
+      <div ref={frameRef} className={"plugin-frame" + (leftPluginView ? " left-plugin" : "")} hidden={page !== "explore" && page !== "figure"}>
       <ActivityBar
         side="left"
-        open={leftPluginView ? leftPluginView.id : sidebarShown ? "files" : null}
+        views={leftViews}
+        open={leftPluginView ? leftPluginView.key : sidebarShown ? "files" : null}
         onOpen={(id) => {
           if (id === "files" || id === null) {
             const wasPlugin = !!leftPluginView;
@@ -1269,11 +1277,7 @@ function Shell() {
           } else setLeftPlugin(id);
         }}
       />
-      {leftPluginView && (
-        <aside className="side-bar left" aria-label={leftPluginView.title}>
-          <PluginSideView view={leftPluginView} onClose={() => setLeftPlugin(null)} />
-        </aside>
-      )}
+      {leftPluginView && <PluginSideBar side="left" open={leftPluginView} onClose={() => setLeftPlugin(null)} container={frameRef} />}
       <div
         className={"page" + (drawerMode ? " drawer-mode" : foldersShown ? "" : " no-folders")}
         hidden={page !== "explore" && page !== "figure"}
@@ -1494,12 +1498,8 @@ function Shell() {
             ))}
         </main>
       </div>
-      {rightPluginView && (
-        <aside className="side-bar right" aria-label={rightPluginView.title}>
-          <PluginSideView view={rightPluginView} onClose={() => setRightView(null)} />
-        </aside>
-      )}
-      {rightBarShown && <ActivityBar side="right" open={rightPluginView ? rightPluginView.id : null} onOpen={setRightView} />}
+      {rightPluginView && <PluginSideBar side="right" open={rightPluginView} onClose={() => setRightView(null)} container={frameRef} />}
+      {rightBarShown && <ActivityBar side="right" views={rightViews} open={rightPluginView ? rightPluginView.key : null} onOpen={setRightView} />}
       </div>
 
       {page === "styles" && state && (

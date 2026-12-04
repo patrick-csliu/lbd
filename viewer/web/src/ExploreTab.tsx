@@ -1,5 +1,4 @@
-import { useDemoPlugin } from "./plugins/demoPlugin";
-import { AnalysisBlock, InspectorDemoTab } from "./plugins/PluginParts";
+import { AnalysisBlock, usePanelTabs } from "./plugins/PluginParts";
 import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
@@ -379,7 +378,7 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
 }
 
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
-  const demoPlugin = useDemoPlugin(); // plan 30: the demo plugin's inspector tab
+  const pluginTabs = usePanelTabs("explore"); // plan 30d: the plugins' tabs of the file panel, after LBD's
   // the list of operations, read once (Open in Figure names them: operationTitle); asked for
   // without a state of its own here, so its answer redraws nothing. If it can't be read, the
   // Operations section says so (it asks again).
@@ -789,7 +788,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   useFocusReturn(ctlRef, ctlOpen);
   // the file panel (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
   // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
-  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: [...INSPECTOR_TABS.map(([t]) => t), ...(demoPlugin ? ["demo"] : [])] });
+  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: [...INSPECTOR_TABS.map(([t]) => t), ...pluginTabs.map((t) => t.id)] });
   // The controls column is resized at its inner edge; double-click goes back to the default (the
   // size the layout gives, from styles.css). The file panel has its own handle (SidePanel).
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -1302,8 +1301,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
               { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
               { id: "labels", label: "Labels", content: () => <FileLabels path={path} /> },
-              // plan 30 (layout experiment): the demo plugin's inspector tab, while it is on
-              ...(demoPlugin ? [{ id: "demo", label: "⧉ Demo", content: () => <InspectorDemoTab /> }] : []),
+              // plan 30d: the plugins' tabs (from their manifests), while they are on
+              ...pluginTabs,
             ]}
           />
         </div>
@@ -1321,7 +1320,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   );
 }
 
-type InspectorTab = "about" | "cursors" | "file" | "meta" | "labels" | "demo";
+type InspectorTab = "about" | "cursors" | "file" | "meta" | "labels";
 const INSPECTOR_TABS: [InspectorTab, string][] = [
   ["about", "About"],
   ["cursors", "Cursors"],

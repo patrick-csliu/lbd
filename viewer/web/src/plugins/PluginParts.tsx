@@ -1,18 +1,124 @@
-// The places a plugin can use, drawn by LBD (plan 30, layout experiment). Each part shows the demo
-// plugin's declared items while it is on; LBD's own parts (the activity bars, the status
-// bar, Settings → Plugins) are the proposed core layout and always shown on this branch.
+// The places a plugin can use, drawn by LBD from the plugins' manifests (plan 30d; the store:
+// plugins.ts). A plugin declares; LBD draws every part in LBD's own look, after LBD's own items,
+// and only while the plugin is on (off means gone). A part whose content comes from the plugin
+// (a view's list, a Library section, a panel tab, a status item) calls its function when shown,
+// and again when the plugins change.
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import type { CSSProperties, ReactNode, RefObject } from "react";
 
+import { api } from "../api";
+import type { Json, JsonObject, PluginSettings as PluginSettingValues } from "../api";
+import type { SchemaNode } from "../jsonTools";
 import type { MenuEntry } from "../menu";
+import { ShowInOutput } from "../OutputPanel";
+import { useResizable } from "../resizable";
+import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
-import { DEMO, demoOn, demoSays, PluginField, PluginListItem, PluginView, setDemoOn, useDemoPlugin } from "./demoPlugin";
+import { CloseButton } from "../ui/buttons";
+import { FoldMark, useFolds } from "../ui/Fold";
+import { Problem } from "../ui/messages";
+import { callPlugin, contributions, failureText, pluginsNow, runAndSay, setPluginOn, usePlugins, valueText } from "./plugins";
+import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
 
-const mark = <span className="plugin-mark" title={`Added by the plugin ${DEMO.name}`} aria-hidden>⧉</span>;
+// ---- a plugin's function's answer, while a part is shown -------------------------------------------
 
-// ---- activity bars and side bars (Explore, Figure) ------------------------------------------------
+type Answer = { value: Json; error: null } | { value: null; error: unknown } | null;
 
-export type SideView = { side: "left"; id: "files" | string } | { side: "right"; id: string };
+/** Call the plugin's contribution while the part is shown; again when the plugins change. */
+function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string): Answer {
+  const { revision } = usePlugins();
+  const [answer, setAnswer] = useState<Answer>(null);
+  useEffect(() => {
+    let live = true;
+    callPlugin(plugin, kind, name).then(
+      (r) => live && setAnswer({ value: r.value, error: null }),
+      (e: unknown) => live && setAnswer({ value: null, error: e }),
+    );
+    return () => {
+      live = false;
+    };
+    // the plugin object is new at each read of the list; its id and the list's revision say when to ask again
+  }, [plugin.id, kind, name, revision]);
+  return answer;
+}
+
+/** A plugin's failure where its part is: what happened, and Show in Output. */
+function PartFailure({ plugin, part, error }: { plugin: Plugin; part: { title?: string | null; name: string }; error: unknown }) {
+  return (
+    <Problem className="plugin-failure">
+      {failureText(plugin, part, error)} <ShowInOutput error={error} />
+    </Problem>
+  );
+}
+
+function Asking({ plugin }: { plugin: Plugin }) {
+  return <p className="muted small plugin-wait">Asking {plugin.name}…</p>;
+}
+
+/** One row of a list a plugin returns: `{label, count?, detail?}` (a plain value is a label). */
+interface ListItem {
+  label: string;
+  count?: number | string;
+  detail?: string;
+}
+
+function itemsOf(value: Json): ListItem[] | null {
+  if (!Array.isArray(value)) return null;
+  return value.map((v) =>
+    v !== null && typeof v === "object" && !Array.isArray(v)
+      ? {
+          label: valueText(v.label ?? ""),
+          count: typeof v.count === "number" || typeof v.count === "string" ? v.count : undefined,
+          detail: typeof v.detail === "string" ? v.detail : undefined,
+        }
+      : { label: valueText(v) },
+  );
+}
+
+/** A list drawn by LBD from a plugin's answer; anything else is shown as its text. */
+function PluginList({ plugin, part, answer }: { plugin: Plugin; part: Contribution; answer: Answer }) {
+  if (answer === null) return <Asking plugin={plugin} />;
+  if (answer.error !== null) return <PartFailure plugin={plugin} part={part} error={answer.error} />;
+  const items = itemsOf(answer.value);
+  if (items === null) return <p className="small">{valueText(answer.value)}</p>;
+  if (items.length === 0) return <p className="muted small">Nothing to show.</p>;
+  return (
+    <ul className="plugin-items">
+      {items.map((it, i) => (
+        <li key={i} className="plugin-item">
+          <span className="plugin-item-label">{it.label}</span>
+          {it.detail && <span className="muted small">{it.detail}</span>}
+          {it.count !== undefined && <span className="count">{it.count}</span>}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// ---- the bars of work pages, and their views -------------------------------------------------------
+
+export type WorkPage = "library" | "explore" | "figure";
+
+/** A plugin's view, with its plugin; its key: `<plugin id>/<view name>`. */
+export interface OpenView {
+  key: string;
+  plugin: Plugin;
+  view: ViewPart;
+}
+
+/** The plugins' views for one side of a work page (only of plugins that are on). */
+export function useViews(side: "left" | "right", page: WorkPage): OpenView[] {
+  const { on } = usePlugins();
+  return contributions(on, "views")
+    .filter(({ part }) => part.side === side && part.pages.includes(page))
+    .map(({ plugin, part }) => ({ key: `${plugin.id}/${part.name}`, plugin, view: part }));
+}
+
+/** An open view by its key; null when its plugin is off now (off means gone). */
+export function findView(views: OpenView[], key: string | null): OpenView | null {
+  return key === null ? null : (views.find((v) => v.key === key) ?? null);
+}
 
 interface BarItem {
   id: string;
@@ -21,17 +127,16 @@ interface BarItem {
   plugin?: string;
 }
 
-/** A column of view buttons at the page's edge, as VS Code's activity bar: a click opens that view
- * in this side's bar; clicking the open one closes the bar. */
-export function ActivityBar({ side, open, onOpen }: { side: "left" | "right"; open: string | null; onOpen: (id: string | null) => void }) {
-  const demo = useDemoPlugin();
-  // LBD's own views: Files at the left; none at the right (plan 30 §3b 3a.6: the right bar is for plugins)
+/** A column of view buttons at the page's edge (VS Code's activity bar): a click opens that view
+ * in this side's bar; clicking the open one closes it. Left: LBD's Files, then the plugins' views;
+ * right: the plugins' views only. Each icon's tooltip names its view and, for a plugin's, the plugin. */
+export function ActivityBar({ side, views, open, onOpen }: { side: "left" | "right"; views: OpenView[]; open: string | null; onOpen: (id: string | null) => void }) {
   const own: BarItem[] = side === "left" ? [{ id: "files", icon: "▤", title: "Files" }] : [];
-  const plugins: BarItem[] = demo ? DEMO.views.filter((v) => v.side === side).map((v) => ({ id: v.id, icon: v.icon, title: v.title, plugin: DEMO.name })) : [];
+  const plugins: BarItem[] = views.map((v) => ({ id: v.key, icon: v.view.title.charAt(0).toUpperCase(), title: v.view.title, plugin: v.plugin.name }));
   const button = (b: BarItem) => (
     <button
       key={b.id}
-      className={"activity-item" + (open === b.id ? " active" : "") + (b.plugin ? " from-plugin" : "")}
+      className={"activity-item" + (open === b.id ? " active" : "")}
       aria-pressed={open === b.id}
       aria-label={b.title}
       title={b.plugin ? `${b.title} (${b.plugin})` : b.title}
@@ -49,326 +154,416 @@ export function ActivityBar({ side, open, onOpen }: { side: "left" | "right"; op
   );
 }
 
-/** A plugin's view in a side bar: LBD draws its declared list. */
-export function PluginSideView({ view, onClose }: { view: PluginView; onClose: () => void }) {
-  const toast = useToast();
+/** A side bar holding a plugin's view; its width dragged at its inner edge (remembered per side). */
+export function PluginSideBar({ side, open, onClose, container }: { side: "left" | "right"; open: OpenView; onClose: () => void; container: RefObject<HTMLElement | null> }) {
+  const size = useResizable({ key: `lbd.pluginView.${side}`, initial: side === "left" ? 270 : 300, min: 180, maxShare: 0.5, side, container });
   return (
-    <div className="plugin-view">
-      <div className="plugin-view-head">
-        {mark}
-        <strong>{view.title}</strong>
-        <span className="muted small">{DEMO.name}</span>
-        <span className="spacer" />
-        <button className="link" aria-label={`Close ${view.title}`} title="Close this side bar" onClick={onClose}>
-          ×
-        </button>
-      </div>
-      <ItemList items={view.items} onClick={(it) => toast(`${DEMO.name}: “${it.label}” would ${view.side === "left" ? "filter the files to this group" : "show this result on its panel"}. (Layout experiment.)`)} />
-    </div>
+    <aside className={`side-bar ${side}`} aria-label={open.view.title} style={{ width: size.width } as CSSProperties}>
+      <PluginSideView open={open} onClose={onClose} />
+      <div className={`side-bar-handle ${side}`} aria-label={`Width of ${open.view.title}`} {...size.handle} />
+    </aside>
   );
 }
 
-function ItemList({ items, onClick }: { items: PluginListItem[]; onClick: (it: PluginListItem) => void }) {
+/** A plugin's view in a side bar: LBD draws the list its function returns. */
+function PluginSideView({ open, onClose }: { open: OpenView; onClose: () => void }) {
+  const { plugin, view } = open;
+  const answer = usePluginAnswer(plugin, "views", view.name);
   return (
-    <ul className="plugin-items">
-      {items.map((it) => (
-        <li key={it.label}>
-          <button className="plugin-item" onClick={() => onClick(it)}>
-            <span className="plugin-item-label">{it.label}</span>
-            {it.detail && <span className="muted small">{it.detail}</span>}
-            {it.count !== undefined && <span className="count">{it.count}</span>}
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="plugin-view">
+      <div className="plugin-view-head">
+        <strong>{view.title}</strong>
+        <span className="muted small">{plugin.name}</span>
+        <span className="spacer" />
+        <CloseButton what={view.title} onClick={onClose} />
+      </div>
+      <PluginList plugin={plugin} part={view} answer={answer} />
+    </div>
   );
 }
 
 // ---- Library ---------------------------------------------------------------------------------------
 
-/** A plugin's section in the Library's left column, folded like the label trees. */
-export function LibraryPluginSection() {
-  const demo = useDemoPlugin();
-  const [open, setOpen] = useState(true);
+const LIBRARY_FOLDS = "lbd-library-plugin-folds";
+
+/** The plugins' sections in the Library's left column, folded like its lists; each starts folded
+ * (out of the way), open or folded remembered in this browser. */
+export function LibraryPluginSections() {
+  const { on } = usePlugins();
+  const [folds, setFold] = useFolds(LIBRARY_FOLDS, {});
+  const sections = contributions(on, "library_sections");
+  return (
+    <>
+      {sections.map(({ plugin, part }) => {
+        const key = `${plugin.id}/${part.name}`;
+        const open = !!folds[key];
+        return (
+          <div key={key} className={"library-label-tree library-plugin-section" + (open ? "" : " folded")} role="group" aria-label={part.title}>
+            <div className="label-tree-head">
+              <h3>
+                <button className="link label-tree-title" aria-expanded={open} onClick={() => setFold(key, !open)} title={`${part.title} (${plugin.name})`}>
+                  <FoldMark open={open} />
+                  {part.title}
+                </button>
+              </h3>
+            </div>
+            {open && <LibrarySectionBody plugin={plugin} part={part} />}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function LibrarySectionBody({ plugin, part }: { plugin: Plugin; part: Contribution }) {
+  const answer = usePluginAnswer(plugin, "library_sections", part.name);
+  return <PluginList plugin={plugin} part={part} answer={answer} />;
+}
+
+/** Whether a file action is offered on this file (its endings; none declared: .lbd files). */
+function offeredOn(suffixes: string[], path: string | undefined): boolean {
+  if (path === undefined) return true;
+  const name = path.toLowerCase();
+  return suffixes.length === 0 ? name.endsWith(".lbd") : suffixes.some((s) => name.endsWith(s.toLowerCase()));
+}
+
+/** The plugins' actions for the selected file, under its details: one box per plugin. */
+export function SelectedFilePluginBox({ path }: { path: string }) {
+  const { on } = usePlugins();
   const toast = useToast();
-  if (!demo) return null;
-  const s = DEMO.librarySection;
+  const boxes = on
+    .map((plugin) => ({ plugin, actions: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, path)) }))
+    .filter((b) => b.actions.length > 0);
   return (
-    <div className="library-plugin-section">
-      <div className="label-tree-head">
-        <button className="link label-tree-title" aria-expanded={open} onClick={() => setOpen(!open)} title={`Added by the plugin ${DEMO.name}`}>
-          {open ? "▾" : "▸"} {mark} {s.title}
-        </button>
-      </div>
-      {open && <ItemList items={s.items} onClick={(it) => toast(`${DEMO.name}: “${it.label}” would filter the list to these files. (Layout experiment.)`)} />}
-    </div>
+    <>
+      {boxes.map(({ plugin, actions }) => (
+        <div key={plugin.id} className="plugin-box" role="group" aria-label={plugin.name}>
+          <div className="plugin-box-head">
+            <strong>{plugin.name}</strong>
+          </div>
+          <div className="plugin-box-actions">
+            {actions.map((a) => (
+              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, "file_actions", a)}>
+                {a.title}
+              </button>
+            ))}
+          </div>
+        </div>
+      ))}
+    </>
   );
 }
 
-/** A plugin's actions for the selected file, under its details. */
-export function SelectedFilePluginBox() {
-  const demo = useDemoPlugin();
-  const toast = useToast();
-  if (!demo) return null;
-  return (
-    <div className="plugin-box">
-      <div className="plugin-box-head">
-        {mark}
-        <strong>{DEMO.name}</strong>
-      </div>
-      <div className="plugin-box-actions">
-        {DEMO.fileCommands.map((c) => (
-          <button key={c.id} onClick={() => toast(demoSays(c))}>
-            {c.title}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
+type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
+
+/** The plugins' entries for a file's right-click menu, after LBD's own, behind a line. */
+export function pluginFileEntries(toast: Toast, path?: string): MenuEntry[] {
+  const entries: MenuEntry[] = contributions(pluginsNow().on, "file_actions")
+    .filter(({ part }) => offeredOn(part.suffixes, path))
+    .map(({ plugin, part }) => ({
+      label: part.title,
+      title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
+      onClick: () => void runAndSay(toast, plugin, "file_actions", part),
+    }));
+  return entries.length ? ["-", ...entries] : [];
 }
 
-/** A plugin's entries for a file's right-click menu, after LBD's own, behind a line. */
-export function pluginFileEntries(toast: (t: string) => void): MenuEntry[] {
-  if (!demoOn()) return [];
-  return ["-", ...DEMO.fileCommands.map((c) => ({ label: `⧉ ${c.title}`, title: `Added by the plugin ${DEMO.name}`, onClick: () => toast(demoSays(c)) }))];
+// ---- Explore and Figure: the file panel's tabs, analyses, exporters ------------------------------------
+
+/** The plugins' tabs in the file panel of `page` (ids `plugin:<plugin id>/<tab name>`). */
+export function usePanelTabs(page: "explore" | "figure"): { id: string; label: string; content: () => ReactNode }[] {
+  const { on } = usePlugins();
+  return contributions(on, "inspector_tabs")
+    .filter(({ part }) => part.pages.includes(page))
+    .map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: part.title, content: () => <PanelTab plugin={plugin} tab={part} /> }));
 }
 
-// ---- Explore -----------------------------------------------------------------------------------------
-
-/** Explore → Processing → Analysis: the plugin's declared form, drawn by LBD, and its results table. */
-export function AnalysisBlock() {
-  const demo = useDemoPlugin();
-  const toast = useToast();
-  if (!demo) return null;
-  const a = DEMO.analysis;
-  return (
-    <div className="plugin-analysis">
-      <div className="plugin-analysis-head">
-        <strong>Analysis</strong>
-        <button className="link small" onClick={() => toast("Analysis ▾ would list every analysis LBD and the plugins offer. (Layout experiment.)")}>
-          + Add analysis ▾
-        </button>
-      </div>
-      <div className="plugin-analysis-card">
-        <div className="plugin-box-head">
-          {mark}
-          <strong>{a.title}</strong>
-          <span className="muted small">({DEMO.name})</span>
-        </div>
-        <div className="plugin-form">
-          {a.fields.map((f) => (
-            <FieldRow key={f.id} field={f} />
-          ))}
-        </div>
-        <div className="scroll-x">
-          <table className="plugin-results">
-            <thead>
-              <tr>
-                {a.results.columns.map((c) => (
-                  <th key={c}>{c}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {a.results.rows.map((r, i) => (
-                <tr key={i} className={r[1].startsWith("⚠") ? "failed" : ""}>
-                  {r[1].startsWith("⚠") ? (
-                    <>
-                      <td>{r[0]}</td>
-                      <td colSpan={a.results.columns.length - 1}>{r[1]}</td>
-                    </>
-                  ) : (
-                    r.map((c, j) => <td key={j}>{c}</td>)
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-        <div className="plugin-box-actions">
-          <button onClick={() => toast("Copy would put the table on the clipboard. (Layout experiment.)")}>Copy</button>
-          <button onClick={() => toast("Save as .lbd would write a new file with these results, linked to this measurement. (Layout experiment.)")}>Save as .lbd</button>
-          <button onClick={() => toast("Open would open the saved results, to plot a result against the sweep. (Layout experiment.)")}>Open</button>
-        </div>
-        <p className="muted small">The fitted curves would be drawn over the plot, dashed, in each trace's colour.</p>
-      </div>
-    </div>
-  );
-}
-
-function FieldRow({ field }: { field: PluginField }) {
-  const [v, setV] = useState(field.value);
-  return (
-    <label className="plugin-field" title={field.help}>
-      <span>{field.title}</span>
-      {field.type === "choice" ? (
-        <span className="plugin-choice" role="group">
-          {field.options!.map((o) => (
-            <button key={o} type="button" className={v === o ? "active" : ""} aria-pressed={v === o} onClick={() => setV(o)}>
-              {o}
-            </button>
-          ))}
-        </span>
-      ) : field.type === "boolean" ? (
-        <input type="checkbox" checked={!!v} onChange={(e) => setV(e.target.checked)} />
-      ) : field.type === "range" ? (
-        <span className="plugin-range">
-          <input value={String(v)} onChange={(e) => setV(e.target.value)} size={14} /> {field.unit}
-          <button type="button" className="link small">From cursors</button>
-          <button type="button" className="link small">Visible</button>
-          <button type="button" className="link small">All</button>
-        </span>
-      ) : (
-        <span>
-          <input value={String(v)} onChange={(e) => setV(e.target.value)} size={10} /> {field.unit}
-        </span>
-      )}
-    </label>
-  );
-}
-
-/** The plugin's tab in Explore's inspector: a list of facts it declares, drawn by LBD. */
-export function InspectorDemoTab() {
-  return (
-    <div className="plugin-inspector">
-      <div className="plugin-box-head">
-        {mark}
-        <strong>{DEMO.inspectorTab.title}</strong>
-        <span className="muted small">({DEMO.name})</span>
-      </div>
+/** A plugin's tab in a file panel: the facts its function returns (pairs of name and value). */
+function PanelTab({ plugin, tab }: { plugin: Plugin; tab: InspectorTabPart }) {
+  const answer = usePluginAnswer(plugin, "inspector_tabs", tab.name);
+  let body: ReactNode;
+  if (answer === null) body = <Asking plugin={plugin} />;
+  else if (answer.error !== null) body = <PartFailure plugin={plugin} part={tab} error={answer.error} />;
+  else {
+    const rows = Array.isArray(answer.value) ? answer.value : null;
+    const pairs = rows !== null && rows.every((r) => Array.isArray(r) && r.length === 2) ? (rows as Json[][]) : null;
+    body = pairs ? (
       <table className="plugin-facts">
         <tbody>
-          {DEMO.inspectorTab.lines.map(([k, v]) => (
-            <tr key={k}>
-              <th>{k}</th>
-              <td>{v}</td>
+          {pairs.map(([k, v], i) => (
+            <tr key={i}>
+              <th>{valueText(k)}</th>
+              <td>{valueText(v)}</td>
             </tr>
           ))}
         </tbody>
       </table>
+    ) : (
+      <p className="small">{valueText(answer.value)}</p>
+    );
+  }
+  return (
+    <div className="plugin-inspector">
+      <div className="plugin-box-head">
+        <strong>{tab.title}</strong>
+        <span className="muted small">({plugin.name})</span>
+      </div>
+      {body}
     </div>
   );
 }
 
-// ---- Figure ---------------------------------------------------------------------------------------------
+/** Explore → Processing → Analysis: each analysis a plugin offers, its form drawn from its
+ * parameters. Running them comes with a later part of plan 30 (30e); until then Run says so. */
+export function AnalysisBlock() {
+  const { on } = usePlugins();
+  const analyses = contributions(on, "analyses");
+  if (analyses.length === 0) return null;
+  return (
+    <div className="plugin-analysis">
+      <div className="plugin-analysis-head">
+        <strong>Analysis</strong>
+      </div>
+      {analyses.map(({ plugin, part }) => (
+        <AnalysisCard key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} />
+      ))}
+    </div>
+  );
+}
 
-/** The plugin's export formats, after LBD's buttons. */
-export function PluginExportButtons() {
-  const demo = useDemoPlugin();
+function AnalysisCard({ plugin, part }: { plugin: Plugin; part: AnalysisPart }) {
   const toast = useToast();
-  if (!demo) return null;
+  const [values, setValues] = useState<JsonObject>({});
+  return (
+    <div className="plugin-analysis-card" role="group" aria-label={part.title}>
+      <div className="plugin-box-head">
+        <strong>{part.title}</strong>
+        <span className="muted small">({plugin.name})</span>
+      </div>
+      {Object.keys(part.parameters).length > 0 && (
+        <SchemaForm schema={{ type: "object", properties: part.parameters } as SchemaNode} value={values} onChange={setValues} label={part.title} />
+      )}
+      <div className="plugin-box-actions">
+        <button onClick={() => toast(`${plugin.name}: “${part.title}” can't run yet: this version of LBD shows a plugin's analyses but doesn't run them.`, "warning")}>Run</button>
+      </div>
+    </div>
+  );
+}
+
+/** The plugins' export formats, after LBD's buttons. */
+export function PluginExportButtons() {
+  const { on } = usePlugins();
+  const toast = useToast();
   return (
     <>
-      {DEMO.exporters.map((x) => (
-        <button key={x.title} title={`Added by the plugin ${DEMO.name}`} onClick={() => toast(`${DEMO.name}: would export this figure's data as ${x.title} (${x.suffix}). (Layout experiment.)`)}>
-          ⧉ {x.title}
+      {contributions(on, "exporters").map(({ plugin, part }) => (
+        <button
+          key={`${plugin.id}/${part.name}`}
+          title={`${part.title} (${part.suffix}), from ${plugin.name}`}
+          onClick={() => toast(`${plugin.name}: exporting as ${part.title} (${part.suffix}) can't run yet: this version of LBD shows a plugin's export formats but doesn't run them.`, "warning")}
+        >
+          {part.title}
         </button>
       ))}
     </>
   );
 }
 
-// ---- the demo plugin's status bar items ---------------------------------------------------------------
+// ---- the status bar ------------------------------------------------------------------------------------
 
-/** The demo plugin's item in the status bar (layout experiment), shown only while the demo plugin
- * is on (LBD's status bar is StatusBar.tsx, with the real Jobs). */
+/** The plugins' items in the status bar: the text each one's function gives. */
 export function PluginStatusItems() {
-  const demo = useDemoPlugin();
-  const toast = useToast();
-  if (!demo) return null;
+  const { on } = usePlugins();
+  const items = contributions(on, "status_items");
+  if (items.length === 0) return null;
   return (
     <>
       <span className="spacer" />
-      <button className="link small" title={`Added by the plugin ${DEMO.name}`} onClick={() => toast(`${DEMO.name}: its status item (e.g. how many fits are running). (Layout experiment.)`)}>
-        ⧉ {DEMO.statusItem}
-      </button>
+      {items.map(({ plugin, part }) => (
+        <StatusItem key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} />
+      ))}
     </>
+  );
+}
+
+function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; title?: string | null } }) {
+  const answer = usePluginAnswer(plugin, "status_items", part.name);
+  if (answer === null) return null;
+  if (answer.error !== null)
+    return (
+      <span className="plugin-status small failed" title={failureText(plugin, part, answer.error)}>
+        ⚠ {plugin.name}
+      </span>
+    );
+  return (
+    <span className="plugin-status small" title={part.title ? `${part.title} (${plugin.name})` : plugin.name}>
+      {valueText(answer.value)}
+    </span>
   );
 }
 
 // ---- Settings → Plugins ---------------------------------------------------------------------------------
 
-/** Settings → Plugins: every plugin, on or off, what it adds and declares, and its own settings. */
+/** What a plugin adds, in words, for its card (from its manifest). */
+export function addsOf(plugin: Plugin): string[] {
+  const p = plugin.parts;
+  const titles = (xs: Contribution[]) => xs.map((x) => `“${x.title}”`).join(", ");
+  const out: string[] = [];
+  if (p.commands.length || p.actions.length) out.push(`☰ menu → Tools → ${plugin.name}: ${titles([...p.commands, ...p.actions])}`);
+  const left = p.views.filter((v) => v.side === "left");
+  const right = p.views.filter((v) => v.side === "right");
+  if (left.length) out.push(`Left side bar: ${titles(left)}`);
+  if (right.length) out.push(`Right side bar: ${titles(right)}`);
+  if (p.library_sections.length) out.push(`Library: ${titles(p.library_sections)}`);
+  if (p.file_actions.length) out.push(`A file's right-click menu and actions: ${titles(p.file_actions)}`);
+  if (p.actions.length) out.push(`Several selected files: ${titles(p.actions)}`);
+  if (p.inspector_tabs.length) out.push(`The file panel: ${titles(p.inspector_tabs)}`);
+  if (p.analyses.length) out.push(`Explore → Analysis: ${titles(p.analyses)}`);
+  if (p.exporters.length) out.push(`Figure → Export: ${titles(p.exporters)}`);
+  if (p.converters.length) out.push(`Converts: ${titles(p.converters)}`);
+  if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
+  if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
+  if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
+  return out;
+}
+
+/** What a plugin declares about itself, in words (the manifest's `[declares]`). */
+function declaresOf(plugin: Plugin): string[] {
+  const d = (plugin.info.manifest?.declares ?? {}) as Record<string, Record<string, Json> | undefined>;
+  const net = d.network;
+  const files = d.files;
+  const extra = d.extra;
+  return [
+    `Internet: ${net?.uses ? `uses it${net.why ? ` (${valueText(net.why)})` : ""}` : "doesn't use it"}`,
+    `Files: ${files?.reads === "more" ? `reads other files too${files.why ? ` (${valueText(files.why)})` : ""}` : "reads only the files LBD gives it"}`,
+    `Data files: ${extra?.writes ? "asks LBD to save its results into them" : "writes nothing into them"}`,
+  ];
+}
+
+/** Settings → Plugins: one card per plugin found: on or off, what it adds and declares, its settings. */
 export function PluginSettings() {
-  const demo = useDemoPlugin();
+  const store = usePlugins();
   const toast = useToast();
-  const [themeTried, setThemeTried] = useState(() => document.documentElement.dataset.pluginTheme === "demo");
-  const tryTheme = () => {
-    const next = !themeTried;
-    if (next) {
-      document.documentElement.dataset.pluginTheme = "demo";
-      document.documentElement.style.setProperty("--accent", DEMO.theme.accent);
-    } else {
-      delete document.documentElement.dataset.pluginTheme;
-      document.documentElement.style.removeProperty("--accent");
-    }
-    setThemeTried(next);
-  };
-  const later = (what: string) => () => toast(`${what}: not built yet (layout experiment).`);
+  const later = (what: string) => () => toast(`${what} isn't built yet in this version of LBD.`, "warning");
   return (
     <div className="plugin-settings">
       <div className="plugin-settings-top">
-        <button onClick={later("Add a plugin from a file")}>Add from file…</button>
-        <button onClick={later("Add a plugin from a folder")}>Add from folder…</button>
+        <button onClick={later("Adding a plugin from a file")}>Add from file…</button>
+        <button onClick={later("Adding a plugin from a folder")}>Add from folder…</button>
         <span className="spacer" />
-        <button className="link small" onClick={later("Restart without plugins")}>Start without plugins</button>
+        <button className="link small" onClick={later("Starting without plugins")}>Start without plugins</button>
       </div>
       <p className="muted small">
         A plugin is a program: it runs with your rights on this computer. Add plugins only from people you trust. Plugins are off until you turn them on.
       </p>
-      <div className="plugin-card">
-        <div className="plugin-card-head">
-          <span className="plugin-icon" aria-hidden>
-            ⧉
+      {store.problem && <Problem>{store.problem}</Problem>}
+      {!store.enabled && <p className="small">The viewer was started without plugins (--no-plugins): none is loaded.</p>}
+      {store.enabled && store.revision >= 0 && store.all.length === 0 && <p className="muted small">No plugin is added.</p>}
+      {store.all.map((p) => (
+        <PluginCard key={p.id} plugin={p} />
+      ))}
+    </div>
+  );
+}
+
+function PluginCard({ plugin }: { plugin: Plugin }) {
+  const toast = useToast();
+  const info = plugin.info;
+  // while it is being turned on or off: the switch shows the state asked for
+  const [asked, setAsked] = useState<boolean | null>(null);
+  const turn = async (on: boolean) => {
+    setAsked(on);
+    try {
+      await setPluginOn(plugin.id, on);
+    } catch (e) {
+      toast(`${plugin.name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error");
+    } finally {
+      setAsked(null);
+    }
+  };
+  const adds = addsOf(plugin);
+  return (
+    <div className="plugin-card" role="group" aria-label={plugin.name}>
+      <div className="plugin-card-head">
+        <div>
+          <strong>{plugin.name}</strong>{" "}
+          <span className="muted small">
+            {plugin.id} {plugin.version}
+            {info.plugin_dev ? " (development)" : ""}
           </span>
-          <div>
-            <strong>{DEMO.name}</strong> <span className="muted small">{DEMO.id} {DEMO.version}</span>
-            <div className="muted small">{DEMO.description}</div>
-          </div>
-          <span className="spacer" />
-          <label className="check">
-            <input type="checkbox" checked={demo} onChange={(e) => setDemoOn(e.target.checked)} /> On
-          </label>
+          {info.metadata.summary && <div className="muted small">{info.metadata.summary}</div>}
         </div>
+        <span className="spacer" />
+        <label className="check" title={info.usable ? undefined : (info.error ?? undefined)}>
+          <input type="checkbox" checked={asked ?? info.on} disabled={asked !== null || !info.usable} onChange={(e) => void turn(e.target.checked)} /> On
+        </label>
+      </div>
+      {info.error && <Problem>{info.error}</Problem>}
+      {adds.length > 0 && (
         <details open>
           <summary>What it adds</summary>
           <ul className="small">
-            {DEMO.adds.map((a) => (
+            {adds.map((a) => (
               <li key={a}>{a}</li>
             ))}
           </ul>
         </details>
+      )}
+      {info.manifest && (
         <details>
           <summary>What it declares</summary>
           <ul className="small">
-            <li>Internet: {DEMO.declares.network}</li>
-            <li>Files: {DEMO.declares.files}</li>
-            <li>Data files: {DEMO.declares.extra}</li>
+            {declaresOf(plugin).map((d) => (
+              <li key={d}>{d}</li>
+            ))}
           </ul>
           <p className="muted small">Declarations are the author's statements; LBD checks some of them, not all.</p>
         </details>
-        <details open>
-          <summary>Its settings</summary>
-          <div className="plugin-form">
-            {DEMO.settings.map((f) => (
-              <FieldRow key={f.id} field={f} />
-            ))}
-          </div>
-        </details>
+      )}
+      {Object.keys(plugin.settings).length > 0 && info.usable && (
         <details>
-          <summary>Its theme</summary>
-          <p className="small">
-            “{DEMO.theme.name}”: colours only. A real one would be chosen in Settings → General → Theme.{" "}
-            <button onClick={tryTheme}>{themeTried ? "Back to LBD's colours" : "Try it"}</button>
-          </p>
+          <summary>Its settings</summary>
+          <PluginSettingsForm plugin={plugin} />
         </details>
-        <div className="muted small">Source: {DEMO.source} · by {DEMO.author}</div>
-        <div className="plugin-box-actions">
-          <button onClick={later("Check (lbd plugin check)")}>Check</button>
-          <button onClick={later("Report a problem with this plugin")}>Report a problem</button>
-          <button className="danger" onClick={later("Remove this plugin (files it made stay valid)")}>Remove…</button>
-        </div>
+      )}
+      <div className="muted small">
+        From {info.source === "development" ? "a development folder" : info.source === "folder" ? "LBD's plugin folder" : "LBD's Python"}: {info.where}
       </div>
     </div>
+  );
+}
+
+/** A plugin's settings form (SchemaForm from its manifest's settings); each change is saved. */
+function PluginSettingsForm({ plugin }: { plugin: Plugin }) {
+  const { revision } = usePlugins();
+  const [got, setGot] = useState<PluginSettingValues | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => {
+    let live = true;
+    api.pluginSettings(plugin.id).then(
+      (s) => live && setGot(s),
+      (e: unknown) => live && setProblem(`${plugin.name}'s settings can't be read: ${e instanceof Error ? e.message : String(e)}`),
+    );
+    return () => {
+      live = false;
+    };
+  }, [plugin.id, plugin.name, revision]);
+  if (!got) return problem ? <Problem>{problem}</Problem> : <p className="muted small">Reading its settings…</p>;
+  const save = async (values: JsonObject) => {
+    try {
+      setGot(await api.setPluginSettings(plugin.id, values));
+      setProblem(null);
+    } catch (e) {
+      setProblem(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  };
+  return (
+    <>
+      {problem && <Problem>{problem}</Problem>}
+      {got.notes.map((n) => (
+        <Problem key={n}>{n}</Problem>
+      ))}
+      <SchemaForm schema={{ type: "object", properties: got.schema } as SchemaNode} value={got.values} onChange={(v) => void save(v)} label={`${plugin.name} settings`} />
+    </>
   );
 }
