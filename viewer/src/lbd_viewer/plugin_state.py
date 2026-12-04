@@ -888,8 +888,9 @@ class Plugins:
         """Adding plugins from files into LBD's plugin folder (plugin_install.Adding)."""
         with self._lock:
             if self._adding is None:
-                from .plugin_install import Adding
+                from .plugin_install import Adding, clear_staging
 
+                clear_staging(self.folder)          # what an add cut short (the viewer stopped) left
                 self._adding = Adding(self.folder)
             return self._adding
 
@@ -928,8 +929,13 @@ class Plugins:
                     continue
                 if item.update_from is not None:
                     self._end(item.id)             # its process runs the old version: ended before its folder goes
-                    self.adding.remove_other_versions(item.id, item.found.version)
                     self.state.update(item.id, on=False, version=None, sha256=None, stat=None, changed=None)
+                    try:
+                        self.adding.remove_other_versions(item.id, item.found.version)
+                    except OSError as e:           # still open elsewhere: the newer one is used all the same
+                        self._log(used, "Warning", f"the older version's folder couldn't be removed ({e.strerror or e}); "
+                                                   f"it isn't used. Remove it by hand from {self.folder / item.id} if "
+                                                   "it stays.")
                 installed = ", ".join(f"{p.name} {p.version}" for p in item.packages) or "none"
                 how = f"updated from {item.update_from}" if item.update_from else "added"
                 self._log(used, "Info", f"{how} from {path} (packages installed into its folder: {installed}; "

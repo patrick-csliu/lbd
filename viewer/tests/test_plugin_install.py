@@ -139,3 +139,86 @@ def test_a_wheel_for_another_python_or_no_plugin_is_refused_with_the_reason(view
 ])
 def test_zip_entries_are_checked(name, safe):
     assert (plugin_install.safe_member(name) is not None) is safe
+
+
+# ---- step 5: updates only when a newer version is added (B12)
+
+
+def test_a_newer_version_replaces_the_old_one_and_keeps_its_settings(viewer, tmp_path):
+    client, state, events, hosts, _ = viewer
+    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "Ann"}}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
+
+    newer = plugin_wheel(HELLO, tmp_path / "new", version="0.2.0")
+    [shown] = client.post("/api/plugins/preview", json={"path": str(newer)}).json()["plugins"]
+    assert shown["usable"] and shown["update_from"] == "0.1.0"
+    assert _plugin(client, "lbd-hello")["version"] == "0.1.0" and _plugin(client, "lbd-hello")["on"]   # nothing yet
+    r = client.post("/api/plugins/add", json={"path": str(newer)})
+    assert r.status_code == 200 and r.json()["updated"] == {"lbd-hello": "0.1.0"}
+    hello = _plugin(client, "lbd-hello")
+    assert (hello["version"], hello["on"], hello["changed"], hello["others"]) == ("0.2.0", False, None, [])
+    assert sorted(p.name for p in (state.plugins.folder / "lbd-hello").iterdir() if p.is_dir()) == ["0.2.0"]
+    assert "lbd-hello" in hosts[0].ended                                   # the old version's process ended first
+    assert client.get("/api/plugins/lbd-hello/settings").json()["values"] == {"name": "Ann"}
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).json()["result"]["value"] \
+        == "Hello, Ann!"
+
+
+def test_a_newer_version_that_cant_be_used_leaves_the_old_one_working(viewer, tmp_path):
+    client, state, *_ = viewer
+    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    manifest = (HELLO / "src" / "lbd_hello" / "lbd-plugin.toml").read_text(encoding="utf-8")
+    broken = plugin_wheel(HELLO, tmp_path / "broken", version="0.2.0",
+                          change={"lbd-plugin.toml": manifest.replace("lbd_plugin_api = 1", "lbd_plugin_api = 99")})
+    r = client.post("/api/plugins/add", json={"path": str(broken)})
+    assert r.status_code == 409 and "0.2.0" in r.json()["detail"] and "plugin API" in r.json()["detail"]
+    hello = _plugin(client, "lbd-hello")
+    assert (hello["version"], hello["on"], hello["usable"]) == ("0.1.0", True, True)
+    assert sorted(p.name for p in (state.plugins.folder / "lbd-hello").iterdir() if p.is_dir()) == ["0.1.0"]
+    assert client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).status_code == 200
+
+
+# ---- step 6: removing
+
+
+@pytest.mark.parametrize("settings", [False, True])
+def test_removing_deletes_its_folder_and_log_and_its_settings_only_when_asked(viewer, tmp_path, settings):
+    client, state, events, hosts, _ = viewer
+    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "Ann"}}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
+    state.plugins.logs.lbd_line("lbd-hello", "0.1.0", None, "Info", "a line")
+    assert (state.plugins.folder / "lbd-hello" / "plugin.log").is_file()
+    r = client.delete("/api/plugins/lbd-hello", params={"settings": str(settings).lower()})
+    assert r.status_code == 200 and r.json()["settings_removed"] is settings
+    assert hosts[0].ended == ["lbd-hello"]                                   # its process ended first
+    assert not (state.plugins.folder / "lbd-hello").exists()                 # every version, its log too
+    assert client.get("/api/plugins").json()["plugins"] == []
+    assert state.plugins.settings.path("lbd-hello").exists() is not settings
+    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    assert client.get("/api/plugins/lbd-hello/settings").json()["values"] == {"name": "world" if settings else "Ann"}
+
+
+def test_removing_waits_for_a_file_open_for_a_moment(viewer, tmp_path, monkeypatch):
+    """Windows: a file of the plugin still open elsewhere for a moment (its process ending, an
+    antivirus scan) is waited for, as files.py does."""
+    client, state, *_ = viewer
+    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    import shutil
+
+    real, tries = shutil.rmtree, []
+
+    def busy_once(path, *a, **kw):
+        tries.append(path)
+        if len(tries) == 1:
+            raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+        return real(path, *a, **kw)
+
+    monkeypatch.setattr(shutil, "rmtree", busy_once)
+    assert client.delete("/api/plugins/lbd-hello").status_code == 200
+    assert len(tries) == 2 and not (state.plugins.folder / "lbd-hello").exists()
