@@ -2,7 +2,7 @@
 // plugin's declared items while it is on; LBD's own parts (the activity bars, Details, the status
 // bar, Settings → Plugins) are the proposed core layout and always shown on this branch.
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import type { MenuEntry } from "../menu";
 import { useToast } from "../toast";
@@ -289,38 +289,14 @@ export function PluginExportButtons() {
 
 // ---- the demo plugin's status bar items ---------------------------------------------------------------
 
-/** The demo plugin's items in the status bar (layout experiment): the Jobs stand-in and its own
- * item, shown only while the demo plugin is on (LBD's status bar is StatusBar.tsx; Jobs comes with
- * plan 30 step 0d). */
+/** The demo plugin's item in the status bar (layout experiment), shown only while the demo plugin
+ * is on (LBD's status bar is StatusBar.tsx, with the real Jobs). */
 export function PluginStatusItems() {
   const demo = useDemoPlugin();
   const toast = useToast();
-  const [jobs, setJobs] = useState(false);
-  const [progress, setProgress] = useState(0);
-  useEffect(() => {
-    if (!jobs) return;
-    setProgress(0);
-    const t = window.setInterval(() => setProgress((p) => (p >= 100 ? 100 : p + 5)), 300);
-    return () => window.clearInterval(t);
-  }, [jobs]);
   if (!demo) return null;
   return (
     <>
-      <button className="link small" aria-expanded={jobs} onClick={() => setJobs(!jobs)} title="Long work: exports, conversions, fits">
-        Jobs (1)
-      </button>
-      {jobs && (
-        <div className="jobs-popover" role="dialog" aria-label="Jobs">
-          <strong>Jobs</strong>
-          <div className="job-row">
-            {mark}
-            <span>{DEMO.name}: fitting 1 000 rows</span>
-            <progress max={100} value={progress} />
-            <span className="small">{progress} %</span>
-            <button onClick={() => toast(`${DEMO.name}: Stop would end this job; the rows done stay. (Layout experiment.)`)}>Stop</button>
-          </div>
-        </div>
-      )}
       <span className="spacer" />
       <button className="link small" title={`Added by the plugin ${DEMO.name}`} onClick={() => toast(`${DEMO.name}: its status item (e.g. how many fits are running). (Layout experiment.)`)}>
         ⧉ {DEMO.statusItem}

@@ -30,7 +30,8 @@ panel is greyed, and says why (for example the stored numbers after an FFT).
    dialog and the file goes next to the data file.
 3. A large file is written part by part, with a progress bar and **Cancel saving**. A file being
    replaced stays as it was until the new one is complete; a disk that fills up stops it, says so,
-   and leaves no part file behind.
+   and leaves no part file behind. The saving is also listed in **Jobs** in the status bar, with
+   its progress and **Stop**, so you can follow it from any page.
 
 A scatter plot with more points than this computer can hold is saved too: its points are read from
 the file a block at a time, one per row (x, the value, the colour; without the stored indices).

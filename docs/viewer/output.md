@@ -50,6 +50,11 @@ values or its title. Nothing is sent: **Copy** puts the text on the clipboard, f
 ☰ → Help → **Output**). The status bar counts the warnings (⚠) and errors (⊗) that are new since you
 last looked; it is red when an error is new.
 
+Next to it, **Jobs** appears while long work runs in the background (such as Explore's Save as CSV),
+with the number running. It opens the list of jobs: each one's progress, what it does now and
+**Stop**. A job that ended stays listed for two minutes, saying whether it was done, stopped or
+failed (with the reason).
+
 The panel lies over the lower part of the page, above the status bar (over a file panel placed at
 the bottom too), without moving the page. Drag its top edge to change its height (it is
 remembered); maximize it or close it with the buttons at the right of its bar.

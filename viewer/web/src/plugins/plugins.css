@@ -83,12 +83,6 @@
 .plugin-results tr.failed td { color: var(--warn); background: var(--warn-soft); }
 .plugin-inspector { padding: 2px 0; }
 
-/* ---- the demo plugin's Jobs stand-in in the status bar ---- */
-.jobs-popover { position: absolute; left: 8px; bottom: 28px; z-index: var(--z-popup); min-width: 360px; background: var(--panel); border: 1px solid var(--border);
-  border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 8px 10px; display: grid; gap: 6px; }
-.job-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
-.job-row progress { flex: 1; min-width: 80px; }
-
 /* ---- Settings → Plugins ---- */
 .plugin-settings { display: grid; gap: 10px; }
 .plugin-settings-top { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

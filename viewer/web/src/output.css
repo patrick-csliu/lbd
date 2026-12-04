@@ -42,3 +42,16 @@
 .level-info .output-level { color: var(--accent); }
 .level-debug, .level-trace { color: var(--muted); }
 .output-line.level-error { background: var(--danger-soft); }
+
+/* ---- Jobs in the status bar (JobsButton.tsx) ---- */
+.jobs-item { position: relative; display: inline-flex; }
+.jobs-popover { position: absolute; left: 0; bottom: 22px; z-index: var(--z-popup); min-width: 380px; max-width: 520px; max-height: 60vh; overflow: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  padding: 8px 10px; display: grid; gap: 6px; font-size: 13px; }
+.jobs-list { display: grid; gap: 8px; }
+.job { display: grid; gap: 2px; }
+.job-row { display: flex; align-items: center; gap: 8px; }
+.job-row progress { flex: 1; min-width: 80px; }
+.job-title { flex: none; }
+.job-state { margin-left: auto; }
+.job-state.failed, .job-error { color: var(--danger); }

@@ -16,6 +16,7 @@
 [allow.cli]
 
 [allow.settings]
+"Plugins" = "plan 30 layout stand-in (demo plugin); plan 30d documents Settings → Plugins on viewer/settings.md and removes this line"
 
 [allow.env]
 "LBD_CRASH_AT" = "tests only: the file-safety tests tell a child process where to stop"
