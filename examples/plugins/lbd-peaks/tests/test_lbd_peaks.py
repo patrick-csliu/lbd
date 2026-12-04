@@ -112,6 +112,26 @@ def test_smoothing_keeps_missing_values_and_refuses_an_even_window():
         smooth(grid(y), window=10)
 
 
+def test_a_file_whose_first_value_is_a_single_number(tmp_path):
+    """Review 30e #18: a single number first (a value without axes) is passed over; a file with
+    only single numbers is said in words, not as a problem in the plugin."""
+    from lbd.plugins import PluginError
+    from lbd_peaks.files import peaks_of_file
+
+    d = lbd.Dataset(title="with a number first")
+    d.add_value("temperature", 0.02, unit="K")
+    d.add_axis("time", X, unit="s")
+    d.add_value("signal", bell(), axes="time", unit="V")
+    d.save(tmp_path / "f.lbd")
+    name, along, x_unit, unit, rows = peaks_of_file(tmp_path / "f.lbd")
+    assert (name, along, x_unit, unit) == ("signal", "time", "s", "V") and abs(rows[0][1].position - CENTRE) < POSITION_TOL
+    only = lbd.Dataset(title="numbers")
+    only.add_value("temperature", 0.02, unit="K")
+    only.save(tmp_path / "n.lbd")
+    with pytest.raises(PluginError, match="single numbers have none"):
+        peaks_of_file(tmp_path / "n.lbd")
+
+
 def test_the_value_form_and_the_error_bars():
     import matplotlib
 

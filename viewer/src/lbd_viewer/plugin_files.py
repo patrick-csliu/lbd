@@ -118,12 +118,16 @@ def _too_big(m: cv.Match, path: Path) -> Optional[str]:
             if size > limit else None)
 
 
-def before_of(library: Any, path: Path, folder: Path, record: Dict[str, Any]) -> cv.Before:
+def before_of(library: Any, path: Path, folder: Path, record: Dict[str, Any],
+              notes: Optional[cv.FolderNotes] = None) -> cv.Before:
     """Earlier outputs of the source `record` describes: in the Library's index (when it reads
-    files' details) and in the destination folder."""
+    files' details) and in the destination folder (`notes`: its notes, read once per job). The
+    same file (its SHA-256) counts wherever its output is; a file of the same name only in the
+    source's folder or the destination folder (another folder's is another file)."""
     candidates = [(Path(p), None) for p in (library.converted_from(record["sha256"], record["file"])
                                             if library is not None else [])]
-    return cv.converted_before(record, candidates + cv.folder_candidates(folder))
+    notes = notes if notes is not None else cv.FolderNotes()
+    return cv.converted_before(record, candidates + notes.of(folder), near=[Path(path).parent, folder])
 
 
 def _part_info(m: cv.Match) -> Dict[str, Any]:
@@ -139,6 +143,7 @@ def plan(plugins: Any, library: Any, paths: List[Path], to: Optional[Path] = Non
     No file is written."""
     on = plugins_on(plugins)
     rows = []
+    notes = cv.FolderNotes()                       # each destination folder read once
     for path in paths:
         path = Path(path)
         folder = Path(to) if to is not None else path.parent
@@ -166,7 +171,7 @@ def plan(plugins: Any, library: Any, paths: List[Path], to: Optional[Path] = Non
             row["problem"] = "; ".join(why)
             continue
         record = cv.source_record(path)
-        before = before_of(library, path, folder, record)
+        before = before_of(library, path, folder, record, notes)
         if before:
             row["before"] = before.words(path.name)
             row["before_files"] = [str(p) for p in before.same + before.changed]
@@ -213,6 +218,7 @@ def convert(plugins: Any, jobs: Any, library: Any, paths: List[Path], ref: str, 
         raise PluginRefused(f"{found.name} has no converter named {name!r}", status=404) from None
     params = plugins.parameters(found, part, parameters or {})
     again_keys = {os.path.normcase(str(Path(p))) for p in (again or [])}
+    notes = cv.FolderNotes()                       # each destination folder read once per job (review 30e #17)
     sources = [Path(p) for p in paths]
     rows: List[Dict[str, Any]] = [{"path": str(p), "state": "waiting", "written": [], "notes": [], "error": None,
                                    "call": None} for p in sources]
@@ -227,7 +233,8 @@ def convert(plugins: Any, jobs: Any, library: Any, paths: List[Path], ref: str, 
                 row = rows[k]
                 row["state"] = "running"
                 try:
-                    skipped = _one(plugins, library, found, part, params, source, to, row, again_keys, job, on_written)
+                    skipped = _one(plugins, library, found, part, params, source, to, row, again_keys, job, on_written,
+                                   notes)
                 except PluginStopped:
                     row["state"] = "stopped"
                     raise
@@ -258,7 +265,7 @@ def convert(plugins: Any, jobs: Any, library: Any, paths: List[Path], ref: str, 
 
 def _one(plugins: Any, library: Any, found: Any, part: Any, params: Dict[str, Any], source: Path,
          to: Optional[Path], row: Dict[str, Any], again_keys: set, job: Any,
-         on_written: Optional[Callable[[Path], None]]) -> Optional[str]:
+         on_written: Optional[Callable[[Path], None]], notes: Optional[cv.FolderNotes] = None) -> Optional[str]:
     """Convert one source (the job's item); returns why it was skipped, or None when converted."""
     who = _who(found, part)
     if not source.is_file():
@@ -274,7 +281,7 @@ def _one(plugins: Any, library: Any, found: Any, part: Any, params: Dict[str, An
         return no
     folder = Path(to) if to is not None else source.parent
     record = cv.source_record(source)
-    before = before_of(library, source, folder, record)
+    before = before_of(library, source, folder, record, notes)
     if before and os.path.normcase(str(source)) not in again_keys:
         row["error"] = before.words(source.name)
         return "converted before"
@@ -313,11 +320,13 @@ def _one(plugins: Any, library: Any, found: Any, part: Any, params: Dict[str, An
 
     def written(p: Path) -> None:
         row["written"].append(str(p))
+        if notes is not None:
+            notes.add(p)
         if on_written is not None:
             on_written(p)
 
     w = cv.write_outputs([(d, name) for d, name, _ in outputs], source=source, folder=folder, suffix=suffix,
-                         note=note, who=who, check=False, on_written=written)
+                         note=note, who=who, on_written=written)   # checked here too: the plugin's process ran its code (#19)
     row["notes"] += w.notes
     return None
 

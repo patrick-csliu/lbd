@@ -218,3 +218,14 @@ def test_save_new_never_replaces_a_file(tmp_path):
     e.add_value("y", [1.0, 2.0], axes="x")
     assert not cv.save_new(e, target)
     assert target.read_bytes() == first and sorted(p.name for p in tmp_path.iterdir()) == ["result.lbd"]
+
+
+def test_lbd_convert_reads_each_folder_once(tmp_path, monkeypatch):
+    """Review 30e #17: `lbd convert` of many files into one folder reads its files' notes once."""
+    sources = [table(tmp_path, f"r{k}.demo.txt", TABLE + f"9 {k}.0\n") for k in range(3)]
+    (tmp_path / "other.lbd").write_bytes(b"")
+    reads = []
+    real = cv.note_of
+    monkeypatch.setattr(cv, "note_of", lambda p: reads.append(Path(p).name) or real(p))
+    assert cli.main(["convert", *map(str, sources), "--plugin-dev", str(DEMO)]) == 0
+    assert reads.count("other.lbd") == 1 and sorted(p.name for p in tmp_path.glob("r*.lbd")) == ["r0.lbd", "r1.lbd", "r2.lbd"]

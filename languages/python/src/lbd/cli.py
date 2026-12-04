@@ -102,6 +102,7 @@ def convert(args: argparse.Namespace) -> int:
     set_program_note("lbd convert")
     plugins = _plugins(args.plugin_dev)
     failed = False
+    notes = cv.FolderNotes()                 # each destination folder read once (review 30e #17)
     for path in args.files:
         if not path.is_file():
             print(f"{path}: not a file; nothing converted", file=sys.stderr)
@@ -109,7 +110,7 @@ def convert(args: argparse.Namespace) -> int:
             continue
         try:
             match = _choose(cv.matching(plugins, path, "converters"), args.converter, path.name)
-            done = cv.convert_here(path, match, to=args.to, parameters=parameters, again=args.again)
+            done = cv.convert_here(path, match, to=args.to, parameters=parameters, again=args.again, notes=notes)
         except (LookupError, cv.ConvertFailed, OSError) as e:
             print(str(e) if isinstance(e, LookupError) else f"{path.name}: {e}", file=sys.stderr)
             failed = True
