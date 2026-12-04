@@ -14,6 +14,7 @@ own. How a plugin runs and fails: [How they run, and the rules](rules.md).
 ```python
 import logging
 
+import lbd
 import numpy as np
 from lbd.plugins import Context, PluginError, log
 
@@ -30,7 +31,7 @@ def peak(y, ctx):
 
 # outside LBD (a test, a notebook) the lines go to Python's logging, the logger "lbd.plugins"
 logging.basicConfig(level=logging.DEBUG, format="%(levelname)s %(name)s: %(message)s")
-ctx = Context(plugin_id="lbd-peak", plugin_version="0.1.0", lbd_version="3.2.0")
+ctx = Context(plugin_id="lbd-peak", plugin_version="0.1.0", lbd_version=lbd.__version__)
 print(peak(np.array([0.0, 2.0, 5.0, 1.0]), ctx))       # 2
 ```
 
