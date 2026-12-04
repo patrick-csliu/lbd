@@ -21,3 +21,9 @@ def fit_file(ctx=None):
 
 def count_files(paths=(), ctx=None):
     return f"LBD Demo: {len(paths)} files"
+
+
+def show_settings(ctx=None):
+    """Its settings as the call got them: a setting saved in Settings → Plugins is read back."""
+    settings = dict(ctx.settings) if ctx is not None else {}
+    return f"LBD Demo: digits {settings.get('decimals')}, start from {settings.get('start_from')}"

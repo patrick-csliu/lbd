@@ -3,7 +3,7 @@
 // section with a setting not at its default, and "Reset this section…" puts it back.
 // The server keeps the settings (config.py; SETTINGS_SECTIONS lists each section's settings).
 
-import { PluginSettings } from "./plugins/PluginParts";
+import { PluginSettings } from "./plugins/PluginCard";
 import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
@@ -384,7 +384,7 @@ export function SettingsDialog({
           {section === "explore" && <ExploreSettings settings={state.explore} onSettings={onSettings} />}
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}
           {section === "measurements" && <MeasurementSettings settings={state.measurements} onSettings={onSettings} />}
-          {section === "plugins" && <PluginSettings />}
+          {section === "plugins" && <PluginSettings version={state.version_shown ?? state.version} platform={state.platform} />}
           {section === "about" && (
             <SettingsGroup title="Versions">
               <Setting id="about.version" name="LBD Viewer">
@@ -406,38 +406,40 @@ export function SettingsDialog({
 
 /** Rebuild the Library (plan 29 item 4 row 13): "something unexpected happened, I need to reset".
  * The question says what it loses; label files, data files, Explore's views, previews and these
- * settings are not touched. */
+ * settings are not touched. Also asked from ☰ → File → Rebuild the Library… (plan 30d, 2b). */
+export function rebuildQuestion(toast: ReturnType<typeof useToast>): ConfirmRequest {
+  return {
+    title: "Rebuild the Library?",
+    action: "Rebuild",
+    danger: true,
+    body: (
+      <div className="remove-summary">
+        <p>LBD forgets its list of your files and reads every folder again. Your files, their labels (in the label files and in the data files), Explore's views, previews and settings are not touched.</p>
+        <p>What is lost:</p>
+        <ul>
+          <li>Missing files whose folder has no data file left: their labels stay in the folder's label file, but aren't listed any more.</li>
+          <li>Files without an id that were renamed or moved and not seen yet: their labels are no longer followed to them.</li>
+          <li>The files of a folder that can't be reached now: they leave the list until it is back.</li>
+          <li>The time to read every file again (minutes for many files; the list fills meanwhile).</li>
+        </ul>
+      </div>
+    ),
+    onConfirm: async () => {
+      try {
+        await api.libraryRebuild();
+        toast("The Library is being read again");
+      } catch (e) {
+        toast((e as Error).message, "error");
+      }
+    },
+  };
+}
+
 function RebuildSetting({ onAsk }: { onAsk: (r: ConfirmRequest) => void }) {
   const toast = useToast();
-  const ask = () =>
-    onAsk({
-      title: "Rebuild the Library?",
-      action: "Rebuild",
-      danger: true,
-      body: (
-        <div className="remove-summary">
-          <p>LBD forgets its list of your files and reads every folder again. Your files, their labels (in the label files and in the data files), Explore's views, previews and settings are not touched.</p>
-          <p>What is lost:</p>
-          <ul>
-            <li>Missing files whose folder has no data file left: their labels stay in the folder's label file, but aren't listed any more.</li>
-            <li>Files without an id that were renamed or moved and not seen yet: their labels are no longer followed to them.</li>
-            <li>The files of a folder that can't be reached now: they leave the list until it is back.</li>
-            <li>The time to read every file again (minutes for many files; the list fills meanwhile).</li>
-          </ul>
-        </div>
-      ),
-      onConfirm: async () => {
-        try {
-          await api.libraryRebuild();
-          toast("The Library is being read again");
-        } catch (e) {
-          toast((e as Error).message, "error");
-        }
-      },
-    });
   return (
     <Setting id="library.rebuild" name="Rebuild the Library" help="Forget the Library's list and read the folders again, when the list looks wrong and Check folders now doesn't put it right.">
-      <button className="danger" onClick={ask}>
+      <button className="danger" onClick={() => onAsk(rebuildQuestion(toast))}>
         Rebuild the Library…
       </button>
     </Setting>

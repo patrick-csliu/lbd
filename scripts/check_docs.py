@@ -856,13 +856,13 @@ def _has_text(s: str) -> bool:
 
 
 class UIText:
-    """The texts of the UI: JSX text and string literals in viewer/web/src (*.tsx, *.ts), each
+    """The texts of the UI: JSX text and string literals in viewer/web/src and its folders (*.tsx, *.ts), each
     with its file. Template strings and JSX with {expressions} match as patterns."""
 
     def __init__(self, ui_dir: Path = UI):
         self.exact: Dict[str, Set[str]] = defaultdict(set)
         self.patterns: List[Tuple[re.Pattern, str]] = []
-        for f in sorted(list(ui_dir.glob("*.tsx")) + list(ui_dir.glob("*.ts"))):
+        for f in sorted(list(ui_dir.rglob("*.tsx")) + list(ui_dir.rglob("*.ts"))):   # plugins/, ui/ too
             text = re.sub(r"/\*.*?\*/", " ", f.read_text("utf-8"), flags=re.S)
             text = re.sub(r"(?m)^\s*//.*$|(?<=[;,{}()\s])//[^\n\"'`]*$", " ", text)
             for s in self._strings(text):

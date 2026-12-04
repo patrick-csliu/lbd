@@ -36,7 +36,7 @@ import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, useLibraryAsk, WatchingNote } from "./LibraryCheck";
 import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -301,6 +301,14 @@ export default function LibraryPage(props: Props) {
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
   const folderCheck = useFolderCheck(refresh);
+  // ☰ → File → Check folders now, Add a folder… (plan 30d, 2b): the Library's own tools
+  useLibraryAsk("check", folderCheck.check);
+  const [addAsked, setAddAsked] = useState(0);
+  useLibraryAsk("add-folder", () => {
+    if (drawerMode) setFiltersOpen(true);
+    else if (!filtersDocked) toggleFilters();
+    setAddAsked((n) => n + 1);
+  });
 
   // ---- facets: folders with counts, the date tree. The last answer is kept for this browser tab
   // (libraryPlace.ts): coming back shows it at once, and asks again only if the index changed.
@@ -935,6 +943,7 @@ export default function LibraryPage(props: Props) {
       )}
       <aside className="library-left" ref={filtersPane} aria-label="Filters: folders, dates and labels" hidden={!filtersShown}>
         <LibraryFolders
+          addAsked={addAsked}
           hideButton={<SidebarToggle open onToggle={toggleFilters} what="folders, dates, labels" />}
           roots={state.roots}
           facets={facets}
@@ -1451,6 +1460,7 @@ function useListClick(chosen: string[], onChoose: (chosen: string[], keys: Choic
 }
 
 function LibraryFolders({
+  addAsked,
   hideButton,
   roots,
   facets,
@@ -1462,6 +1472,8 @@ function LibraryFolders({
   onMenu,
   onConfirm,
 }: {
+  /** grows when ☰ → File → Add a folder… asks: the Add folder form opens */
+  addAsked: number;
   /** the button that hides the sidebar (in its first heading) */
   hideButton: ReactNode;
   roots: string[];
@@ -1480,6 +1492,12 @@ function LibraryFolders({
   const toast = useToast();
   const [adding, setAdding] = useState(roots.length === 0);
   const [typedPath, setTypedPath] = useState("");
+  const pathInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!addAsked) return;
+    setAdding(true);
+    window.setTimeout(() => pathInput.current?.focus(), 0);
+  }, [addAsked]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const trees = facets?.folders ?? roots.map((r) => ({ path: r, name: baseName(r), count: 0, children: [] }));
   const total = facets?.total ?? 0;
@@ -1632,7 +1650,7 @@ function LibraryFolders({
           </button>
           <span className="muted">or paste a path</span>
           <div className="row">
-            <input value={typedPath} onChange={(e) => setTypedPath(e.target.value)} placeholder="C:\Data\measurements  or  /home/me/data" aria-label="Folder path" />
+            <input ref={pathInput} value={typedPath} onChange={(e) => setTypedPath(e.target.value)} placeholder="C:\Data\measurements  or  /home/me/data" aria-label="Folder path" />
             <button type="submit" className="primary" disabled={!typedPath.trim()}>
               Add
             </button>

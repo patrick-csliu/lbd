@@ -1,13 +1,20 @@
 // ☰ The app menu (plan 30): global things that aren't daily work, in groups, and one submenu per
 // plugin under Tools (from its manifest, plugins.ts), so a plugin's rarely used commands need no
-// buttons on the pages. Entries that aren't built yet say so.
+// buttons on the pages. File's entries open LBD's own tools (the Library's Add folder and Check
+// folders now, the Files view, Rebuild the Library's question); Plugins manages them (plan 30d, 2b).
 
 import { useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
-import { useOutsideClose } from "../menu";
-import { useToast } from "../toast";
+import { docsUrl } from "../help";
+import { askLibrary } from "../LibraryCheck";
+import { ConfirmDialog, useOutsideClose } from "../menu";
+import type { ConfirmRequest } from "../menu";
 import { setOutputOpen } from "../OutputPanel";
+import { rebuildQuestion } from "../SettingsDialog";
+import { useToast } from "../toast";
+import { AddPluginDialog } from "./AddPluginDialog";
+import { startWithoutQuestion } from "./PluginCard";
 import { runAndSay, setPluginOn, usePlugins } from "./plugins";
 
 interface Item {
@@ -21,8 +28,10 @@ interface Item {
 type Entry = Item | "-";
 
 export function AppMenu(props: {
-  onPage: (page: "styles" | "sdk") => void;
+  onPage: (page: "library" | "styles" | "sdk") => void;
   onSettings: (section?: string) => void;
+  /** ☰ → File → Open a file…: the Files view, to choose one */
+  onOpenFile: () => void;
   docsUrl: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -30,8 +39,12 @@ export function AppMenu(props: {
   const button = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const plugins = usePlugins();
-
-  const later = (what: string) => () => toast(`${what}: not built yet (layout experiment).`);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
+  const [adding, setAdding] = useState(false);
+  const library = (what: "add-folder" | "check") => () => {
+    props.onPage("library");
+    askLibrary(what);
+  };
   const close = (f?: () => void) => () => {
     setOpen(false);
     setSub(null);
@@ -56,11 +69,11 @@ export function AppMenu(props: {
     [
       "File",
       [
-        { label: "Add a folder…", onClick: later("Add a folder") },
-        { label: "Open a file…", onClick: later("Open a file") },
+        { label: "Add a folder…", onClick: library("add-folder") },
+        { label: "Open a file…", onClick: props.onOpenFile },
         "-",
-        { label: "Check folders now", onClick: later("Check folders now (it is also on the Library page)") },
-        { label: "Rebuild the Library…", hint: "plan 29", onClick: later("Rebuild the Library") },
+        { label: "Check folders now", onClick: library("check") },
+        { label: "Rebuild the Library…", onClick: () => setConfirm(rebuildQuestion(toast)) },
       ],
     ],
     [
@@ -74,8 +87,12 @@ export function AppMenu(props: {
       "Plugins",
       [
         { label: "Manage plugins…", onClick: () => props.onSettings("plugins") },
-        { label: "Add a plugin…", onClick: later("Add a plugin from a file or folder") },
-        { label: "Start without plugins", hint: "--no-plugins", onClick: later("Restart without plugins") },
+        ...(plugins.enabled
+          ? [
+              { label: "Add a plugin…", onClick: () => setAdding(true) },
+              { label: "Start without plugins…", onClick: () => setConfirm(startWithoutQuestion(toast)) },
+            ]
+          : [{ label: "LBD runs without plugins until it is started again", onClick: undefined }]),
         ...(plugins.all.length ? ["-" as const] : []),
         ...plugins.all.map((p) => ({
           label: p.name,
@@ -91,8 +108,7 @@ export function AppMenu(props: {
       [
         { label: "Output", hint: "logs", onClick: () => setOutputOpen(true) },
         { label: "Documentation", onClick: () => window.open(props.docsUrl, "_blank", "noopener") },
-        { label: "Keyboard shortcuts", onClick: later("Keyboard shortcuts") },
-        { label: "Report a problem", onClick: later("Report a problem") },
+        { label: "Report a problem", onClick: () => window.open(docsUrl("getting-started/about-these-docs.html", "report-a-problem"), "_blank", "noopener") },
         "-",
         { label: "Check for updates", onClick: () => props.onSettings("about") },
         { label: "About LBD Viewer", onClick: () => props.onSettings("about") },
@@ -153,6 +169,8 @@ export function AppMenu(props: {
           ))}
         </MenuPanel>
       )}
+      {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
+      {adding && <AddPluginDialog onClose={() => setAdding(false)} />}
     </div>
   );
 }

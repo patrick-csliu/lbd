@@ -37,6 +37,8 @@ import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
+import { crashAnswered, crashAsked, CrashQuestions } from "./plugins/CrashQuestion";
+import type { CrashAsk } from "./plugins/CrashQuestion";
 import { ActivityBar, findView, PluginSideBar, useViews } from "./plugins/PluginParts";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
@@ -834,6 +836,8 @@ function Shell() {
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
           else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
+          else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
+          else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);
@@ -1031,6 +1035,25 @@ function Shell() {
     setPage(p);
   };
 
+  /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
+   * shown, else on Explore. */
+  const openFiles = () => {
+    const p: Page = page === "figure" ? "figure" : "explore";
+    setLeftPlugin(null);
+    if (drawerMode) {
+      if (p !== page) drawerOnSwitch.current = true;
+      else setDrawerOpen(true);
+    } else if (!foldersShown) {
+      try {
+        sessionStorage.setItem(FOLDERS_SHOWN_KEY, "yes");
+      } catch {
+        /* storage unavailable: not remembered */
+      }
+      setFoldersShown(true);
+    }
+    setPage(p);
+  };
+
   // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
   const narrowBar = useMedia(NARROW_BAR_MEDIA);
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
@@ -1163,7 +1186,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
-        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
+        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={openFiles} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">
@@ -1525,6 +1548,7 @@ function Shell() {
         </div>
       )}
       <StatusBar />
+      <CrashQuestions />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}

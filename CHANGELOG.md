@@ -109,6 +109,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   and Trace lines too; `lbd-view --plugin-dev` writes them for the plugins given there (not for
   others of the same viewer) and also prints those plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
   removed or can't be used.
+- **Settings → Plugins** shows a card per plugin: on or off, its version (*development* for one
+  given with `--plugin-dev`) and where it comes from, what it adds and declares, its settings (a
+  value you set is marked; emptied, it goes back to the plugin's default), **Check** (its manifest
+  and the versions it needs, read again), **Report…** (a text for its author with the last lines
+  of its log, shown before copying) and **Remove…**. It says how often the plugin stopped working
+  and, after *Don't ask again*, offers **Ask again**. **Add a plugin…** reads a plugin's project
+  folder and lists what it adds and declares before anything is added or run; the plugin is off
+  until you turn it on. **Start without plugins…** turns every plugin off until LBD is started
+  again, as `lbd-view --no-plugins`; your open files stay open.
+- **☰ → File** opens LBD's own tools: *Add a folder…* (the Library's Add folder), *Open a file…*
+  (the Files view), *Check folders now* and *Rebuild the Library…*. ☰ → Plugins has *Add a
+  plugin…* and *Start without plugins…*; ☰ → Help → *Report a problem* opens the docs' page on
+  reporting a problem.
+- **When a plugin stops working**, every open browser tab asks *<plugin> stopped working*: **Keep
+  it on** or **Turn it off**, with **Don't ask again for this plugin** and **Show in Output**;
+  answered in one tab, the question leaves the others. LBD's test plugin for failures gains a
+  command that ends its own process.
 
 ## 3.1.1 (2026-12-03)
 

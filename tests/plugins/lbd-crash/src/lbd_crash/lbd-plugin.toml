@@ -70,3 +70,9 @@ function = "lbd_crash.calls:overwrite_data"
   [contributions.commands.parameters.path]
   x-lbd-kind = "file"
   title = "The .lbd file"
+
+[[contributions.commands]]
+name = "exit"
+title = "End its own process"
+help = "Its process ends at once, as a crash does: LBD asks whether to keep it on."
+function = "lbd_crash.calls:exit_now"

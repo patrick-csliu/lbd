@@ -51,6 +51,11 @@ title = "Make a summary of selected files"
 function = "lbd_demo.commands:summary"
 on = "selected_files"
 
+[[contributions.commands]]
+name = "show_settings"
+title = "Show its settings"
+function = "lbd_demo.commands:show_settings"
+
 # ---- a file's right-click menu, and the selected file's actions box (Library) ----
 [[contributions.file_actions]]
 name = "convert"

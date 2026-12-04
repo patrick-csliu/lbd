@@ -1394,14 +1394,13 @@ def _tk_dialog(ask, what: str, fallback: str) -> Optional[str]:
         _DIALOG_LOCK.release()
 
 
-def native_folder_dialog() -> Optional[str]:
-    """Native "choose folder" dialog. Returns None if cancelled."""
+def native_folder_dialog(title: str = "Add folder to LBD Viewer") -> Optional[str]:
+    """Native "choose folder" dialog with `title` (no quotes in it). Returns None if cancelled."""
     fallback = "type or paste the folder path"
     if _dialog_backend() == "osascript":
-        return _mac_dialog('POSIX path of (choose folder with prompt "Add folder to LBD Viewer")',
-                           "folder", fallback)
+        return _mac_dialog(f'POSIX path of (choose folder with prompt "{title}")', "folder", fallback)
     return _tk_dialog(
-        lambda fd, root: fd.askdirectory(parent=root, title="Add folder to LBD Viewer", mustexist=True),
+        lambda fd, root: fd.askdirectory(parent=root, title=title, mustexist=True),
         "folder", fallback)
 
 
@@ -1496,6 +1495,10 @@ class PluginSettingsBody(_Body):
     values: Dict[str, Any]
 
 
+class PluginMuteBody(_Body):
+    muted: bool
+
+
 def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     """The plugins: the list (with the revision the long poll's "plugins_changed" carries), on
     and off, settings, the page's generic call, adding a development folder, removing. With
@@ -1563,6 +1566,32 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     @app.delete("/api/plugins/{plugin_id}")
     def plugins_remove(plugin_id: str):
         return state.plugins.remove(plugin_id)
+
+    # -- Settings → Plugins (plan 30d, 2b)
+
+    @app.post("/api/plugins/pick-folder")
+    def plugins_pick_folder():
+        """The native folder dialog, to choose a plugin's project folder: {"path": null} if cancelled."""
+        return {"path": native_folder_dialog("Choose a plugin's project folder")}
+
+    @app.post("/api/plugins/preview")
+    def plugins_preview(body: PathBody):
+        """What adding the folder would add, read from its manifests: nothing is added or run."""
+        return state.plugins.preview(body.path)
+
+    @app.post("/api/plugins/start-without")
+    def plugins_start_without():
+        """Start without plugins: until the viewer stops, as `lbd-view --no-plugins`."""
+        return state.plugins.start_without()
+
+    @app.post("/api/plugins/{plugin_id}/check")
+    def plugins_check(plugin_id: str):
+        return state.plugins.check(plugin_id)
+
+    @app.post("/api/plugins/{plugin_id}/mute")
+    def plugins_mute(plugin_id: str, body: PluginMuteBody):
+        """The crash question's Don't ask again for this plugin, set (`muted` true) or undone."""
+        return state.plugins.set_muted(plugin_id, body.muted)
 
 
 def add_update_routes(app: FastAPI, state: AppState) -> None:
