@@ -54,17 +54,19 @@ class Failed(Exception):
 
 
 class Item:
-    """One part of a job: "waiting", "running", "done", "failed" or "stopped", with its result
-    (done) or its error (failed)."""
+    """One part of a job: "waiting", "running", "done", "skipped", "failed" or "stopped", with its
+    result (done), its error (failed), and a few words for the page (`text`: what a done item
+    found, why one was skipped; a plugin's `ctx.row`)."""
 
     def __init__(self, name: str):
         self.name = name
         self.state = "waiting"
         self.result: Any = None
         self.error: Optional[str] = None
+        self.text = ""
 
     def info(self) -> Dict[str, Any]:
-        return {"name": self.name, "state": self.state, "error": self.error}
+        return {"name": self.name, "state": self.state, "error": self.error, "text": self.text}
 
 
 class Job(_Progress):
@@ -107,6 +109,18 @@ class Job(_Progress):
         item = self.items[k]
         item.state, item.error = "failed", str(error)
         self._on_change()
+
+    def item_skipped(self, k: int, why: str) -> None:
+        """An item the work left out on purpose (a file being measured, one it can't use): not a
+        failure, its reason shown."""
+        item = self.items[k]
+        item.state, item.text = "skipped", str(why)
+        self._on_change()
+
+    def add_item(self, name: str) -> int:
+        """An item the work names while it runs (a plugin's `ctx.row` of a name of its own); its index."""
+        self.items.append(Item(str(name)))
+        return len(self.items) - 1
 
     def each(self, fn: Callable[[Item], Any]) -> None:
         """Run `fn(item)` for every item in turn: each one's result kept, a failing item recorded

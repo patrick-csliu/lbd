@@ -95,6 +95,18 @@ function = "lbd_demo.commands:count_files"
   title = "The selected files"
 # --8<-- [end:action]
 
+# --- lane p30-3e ---
+# long work on several files: a job in the status bar's Jobs, one item per file (lbd_demo.long_work)
+[[contributions.actions]]
+name = "check_files"
+title = "Check the selected files slowly"
+function = "lbd_demo.long_work:check_files"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"
+  title = "The selected files"
+# --- end p30-3e ---
+
 # ---- side bar views (left: beside the page, on Explore, the Library and its own page; right:
 # floating, on Figure). A view's pages may name the plugin's own work pages. ----
 [[contributions.views]]

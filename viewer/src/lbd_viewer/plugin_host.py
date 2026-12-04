@@ -119,12 +119,15 @@ class Result:
 @dataclass
 class Progress:
     """How far a call is: `done` of `total` and a few words. `quiet`: set (seconds) when a call
-    without a time limit hasn't said anything for that long; `text` then says so."""
+    without a time limit hasn't said anything for that long; `text` then says so. `row`: instead,
+    how one item of the work ended (`ctx.row`: {"item", "status", "text"}); done, total and text
+    then say nothing."""
     call_id: int
     done: float
     total: float
     text: str
     quiet: Optional[float] = None
+    row: Optional[Dict[str, str]] = None
 
 
 class PluginFailure(Exception):
@@ -983,6 +986,12 @@ class PluginHost:
                     if on_progress is not None:
                         on_progress(Progress(call.id, float(p.get("done", 0)), float(p.get("total", 1)),
                                              str(p.get("text", ""))))
+                elif method == "row":                     # one item ended (ctx.row): progress too
+                    heard, quiet_said = time.monotonic(), False
+                    if on_progress is not None:
+                        on_progress(Progress(call.id, 0.0, 0.0, "", row={
+                            "item": str(p.get("item", "")), "status": str(p.get("status", "done")),
+                            "text": str(p.get("text", ""))}))
                 elif method == "warn":                    # `named`: it names the plugin already (the file watcher's)
                     text = str(p.get("text", ""))
                     warned.append(text if p.get("named") else f"{found.name}: {text}")

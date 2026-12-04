@@ -177,7 +177,8 @@ class Context:
                  cache_dir: Optional[Path] = None,
                  on_progress: Optional[Callable[[float, float, str], None]] = None,
                  on_warn: Optional[Callable[[str], None]] = None,
-                 cancelled: Optional[Callable[[], bool]] = None):
+                 cancelled: Optional[Callable[[], bool]] = None,
+                 on_row: Optional[Callable[[str, str, str], None]] = None):
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
         self.lbd_version = lbd_version
@@ -187,6 +188,20 @@ class Context:
         self._on_progress = on_progress
         self._on_warn = on_warn
         self._cancelled = cancelled
+        self._on_row = on_row
+
+    def row(self, item: str, status: str = "done", text: str = "") -> None:
+        """Long work on several items (the selected files, say): how one item ended, shown in the
+        status bar's **Jobs** as that item's result. `item`: a file's path as LBD gave it (or a
+        name of the plugin's own: then it is added to the job's items); `status`: "done",
+        "skipped" or "failed"; `text`: a few words (what it found, why it was skipped or failed).
+        Raises `Cancelled` after **Stop**. Outside LBD's viewer (a script, a test) it does
+        nothing."""
+        if status not in ("done", "skipped", "failed"):
+            raise ValueError(f"ctx.row: status should be 'done', 'skipped' or 'failed', not {status!r}")
+        self.check_cancel()
+        if self._on_row is not None:
+            self._on_row(str(item), status, str(text))
 
     def check_cancel(self) -> None:
         """Raise `Cancelled` if the user pressed **Stop**. Call it now and then in long work."""

@@ -99,6 +99,7 @@ function JobRow({ job }: { job: JobInfo }) {
   };
   const done = job.items.filter((i) => i.state === "done").length;
   const failed = job.items.filter((i) => i.state === "failed");
+  const skipped = job.items.filter((i) => i.state === "skipped");
   return (
     <div className="job" role="listitem" aria-label={job.title}>
       <div className="job-row">
@@ -121,9 +122,14 @@ function JobRow({ job }: { job: JobInfo }) {
       {job.state === "running" && job.text && <div className="small muted">{job.text}</div>}
       {job.items.length > 1 && (
         <div className="small muted">
-          {done} of {job.items.length} done{failed.length ? `, ${failed.length} failed` : ""}
+          {done} of {job.items.length} done{skipped.length ? `, ${skipped.length} skipped` : ""}{failed.length ? `, ${failed.length} failed` : ""}
         </div>
       )}
+      {skipped.map((i) => (
+        <div key={i.name} className="small muted">
+          {i.name}: skipped{i.text ? `: ${i.text}` : ""}
+        </div>
+      ))}
       {failed.map((i) => (
         <div key={i.name} className="small job-error">
           {i.name}: {i.error}

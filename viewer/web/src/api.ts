@@ -171,7 +171,7 @@ export interface JobInfo {
   seconds: number;
   error: string | null;
   /** each part of the work (a file written, a file changed) with its own state */
-  items: { name: string; state: "waiting" | "running" | "done" | "failed" | "stopped"; error: string | null }[];
+  items: { name: string; state: "waiting" | "running" | "done" | "skipped" | "failed" | "stopped"; error: string | null; text?: string }[];
   /** Stop was asked; the work ends at its next step */
   stopping: boolean;
   /** a plugin's job (plan 30d, 2c): the call's number, for Show in Output */

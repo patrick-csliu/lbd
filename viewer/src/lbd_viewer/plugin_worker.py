@@ -6,7 +6,8 @@ It speaks **JSON-RPC 2.0** over a `multiprocessing` pipe:
 - LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`) and
   the notifications `cancel` (Stop) and `release` (LBD has copied the result's shared memory).
 - The worker sends the notifications `ready` (started and warmed), `started` (the plugin's module
-  is imported: the call's time limit starts), `progress`, `log` and `warn` while a call runs, and
+  is imported: the call's time limit starts), `progress`, `row` (one item of long work ended:
+  `ctx.row`), `log` and `warn` while a call runs, and
   then the response: `result` (`{"value", "arrays"}`) or `error` (`{"code", "message", "data"}`).
 
 Only JSON values and arrays cross the pipe, so a plugin can never hand LBD code. Each message is
@@ -823,10 +824,13 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         def progress(done: float, total: float, text: str) -> None:
             worker.notify("progress", call=worker.call, done=done, total=total, text=text)
 
+        def row(item: str, status: str, text: str) -> None:
+            worker.notify("row", call=worker.call, item=item, status=status, text=text)
+
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
                           temp_dir=temp, cache_dir=cache, on_progress=progress, on_warn=worker.warn,
-                          cancelled=worker.cancelled.is_set)
+                          cancelled=worker.cancelled.is_set, on_row=row)
         kwargs = decode(p.get("args") or {}, arrays)
         if _takes_ctx(function):
             kwargs["ctx"] = ctx

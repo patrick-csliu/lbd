@@ -192,6 +192,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **A plugin's long work in Jobs, file by file** (lane 3e): work on files lists one item per
+  file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
+  says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin
+  silent for 30 s says so in its job, beside Stop.
 
 ## 3.1.1 (2026-12-03)
 
