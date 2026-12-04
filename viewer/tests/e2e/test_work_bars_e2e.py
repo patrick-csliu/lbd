@@ -7,6 +7,8 @@ Explore and the Library) replaces Files and the Files icon brings Files back; it
 between beside and over the page, remembered in this browser; in a narrow window every view floats;
 a floating view closes with a click on the page or Esc; the right bar's view always floats."""
 
+import time
+
 import pytest
 from pageui import open_settings
 from playwright.sync_api import Page, expect
@@ -155,6 +157,15 @@ def test_the_right_bar_view_always_floats(demo_viewer, new_page, width):
 
 # ---- the Files view setting (Settings → Display → Files view; plan 30 §3b 3a.7) ------------------
 
+def screen_kept(viewer):
+    """The page keeps this screen's first approximate size for 100 % (a write of the display
+    settings): waited for, so its answer can't come after a test's own change of them."""
+    end = time.monotonic() + 10
+    while not viewer.state.config.settings()["display"]["screens"] and time.monotonic() < end:
+        time.sleep(0.05)
+    time.sleep(0.3)
+
+
 def files_pin(page: Page):
     return page.locator("aside.sidebar").get_by_role("button", name="Beside the page")
 
@@ -165,6 +176,7 @@ def test_files_is_beside_the_page_by_default_and_the_setting_floats_it(viewer, n
     expect(sidebar).to_be_visible()
     expect(page.locator(".page.drawer-mode")).to_have_count(0)                 # as before: beside the page
     expect(files_pin(page)).to_have_attribute("aria-pressed", "true")
+    screen_kept(viewer)
     dialog = open_settings(page, "Display")
     choice = dialog.get_by_role("radiogroup", name="Files view")
     expect(choice.get_by_label("Beside the page")).to_be_checked()
@@ -184,6 +196,7 @@ def test_files_is_beside_the_page_by_default_and_the_setting_floats_it(viewer, n
 def test_the_files_pin_changes_the_setting_and_keeps_files_open(viewer, new_page):
     page = new_page("Explore")
     sidebar = page.locator("aside.sidebar")
+    screen_kept(viewer)
     files_pin(page).click()                                                    # over the page
     expect(page.locator(".page.drawer-mode")).to_have_count(1)
     expect(sidebar).to_be_visible()

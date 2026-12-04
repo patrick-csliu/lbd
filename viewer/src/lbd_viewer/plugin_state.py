@@ -668,13 +668,14 @@ class Plugins:
             if fresh:
                 self._found = self._discover()
                 used = list(self._used().values())
+                # said before another request sees the plugins found: the Output panel's first read
+                # (its cursor is by time) must not pass these lines by (plan 30d, 2c)
+                self._log_found()
             found = list(self._found)
         if fresh:
             changed = [f for f in used if f.usable and self._check_files(f)]
             if changed:
                 self._changed()
-            with self._lock:
-                self._log_found()
         return found
 
     def _check_files(self, found: Any) -> List[str]:
