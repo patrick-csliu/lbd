@@ -36,6 +36,7 @@ d.meta = {
     "vna": {"ifbw_Hz": 1000.0, "averages": 4},
 }
 d.plot = {"kind": "heatmap", "values": ["M"],          # set without its version: saved with "lbd_view": 2
+          "steps": [{"op": "subtract_mean", "along": "x"}],
           "plugins": {"lbd-demo": "1.2.0"},              # what the view records (plan 30)
           # the places added later (plan 30, 0f): a drawing addition, an axis format, options of another part
           "drawings": [{"type": "crosslang_mark", "options": {"x": 1}}],

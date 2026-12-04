@@ -1545,22 +1545,34 @@ export interface SyncKeys {
   y: string; // maps: the vertical axis' label; curves: the vertical unit
 }
 
-/** One operation of the Explore view (operations.py); the list is a view setting. */
-export type OpName =
-  | "subtract_mean"
-  | "normalize"
-  | "derivative"
-  | "smooth"
-  | "subtract_first"
-  | "subtract_previous"
-  | "average"
-  | "std"
-  | "fft"
-  | "histogram"
-  | "delay"
-  | "rotation"
-  | "auto_rotate"
-  | "iq_histogram";
+/** One operation of the Explore view: its name, one of the served list's (GET /api/operations,
+ *  lbd.plot.operations); the list is a view setting. */
+export type OpName = string;
+/** A parameter of an operation, as the server describes it (lbd.plot.operations `Param`). */
+export interface OperationParam {
+  name: string;
+  type: "number" | "integer" | "choice";
+  default: number | string;
+  title: string;
+  unit: string;
+  choices?: string[];
+  min?: number;
+  max?: number;
+}
+/** One operation of the one list (GET /api/operations; lbd_viewer.operations `descriptors`). */
+export interface OperationInfo {
+  name: string;
+  /** as the Processing list names it */
+  title: string;
+  tip: string;
+  /** "complex": on the complex values (first in a list); "values": on the values as shown */
+  group: "complex" | "values";
+  /** the ways it runs, the first the default (none for the complex ones) */
+  along: ("x" | "traces")[];
+  params: OperationParam[];
+  /** the Explore plot types that offer it */
+  kinds: string[];
+}
 export interface Op {
   op: OpName;
   along?: "x" | "traces";
@@ -1571,6 +1583,7 @@ export interface Op {
   bins?: number; // histogram, I/Q histogram
   tau?: number; // electrical delay, s
   phi?: number; // rotation, degrees
+  [param: string]: string | number | boolean | undefined; // another operation's parameters (its `params`)
 }
 export interface OpsInfo {
   notes: (string | null)[]; // per operation: null (applied), "off", or why not
@@ -1779,6 +1792,8 @@ export const api = {
   /** "Try anyway": the next open of this file, or request to this session, may read more than the free memory. */
   permitOnce,
   exploreClose: (session: string) => call<{ ok: boolean }>("DELETE", `/api/explore/${encodeURIComponent(session)}`),
+  /** The one list of operations (lbd_viewer.operations `descriptors`). */
+  operations: () => call<{ operations: OperationInfo[] }>("GET", "/api/operations"),
   /** Cursors snapped to the stored data, their read-outs and (maps) the cuts through cursor 1. */
   kinds: (path: string, spec: PlotSpec) => call<{ kinds: KindInfo[]; /** what LBD said reading the file */ warnings: string[] }>("POST", "/api/kinds", { path, spec }),
   exploreCursors: (    session: string,

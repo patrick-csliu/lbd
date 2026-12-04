@@ -16,7 +16,7 @@ import { equalOf, ownChoices } from "./plotOwn";
 import type { StyleLook } from "./plotOwn";
 import { columnSi } from "./units";
 import { PlotKindSelect } from "./PlotKindSelect";
-import Operations, { notApplied, numberSettings, OP_NAMES } from "./Operations";
+import Operations, { loadOperations, notApplied, numberSettings, operationTitle } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf } from "./plotKinds";
@@ -313,7 +313,7 @@ function handoverOf(info: FileInfo, r: ExploreOpen, panel: PanelState, live: Liv
   const opsOn = settings.ops_on !== false;
   const ops = opsOn ? (settings.ops ?? []) : [];
   // named as the Processing list names them (F-1512), not by their ids
-  if (ops.length) cannot.push(`operations: ${ops.map((o) => OP_NAMES[o.op] ?? o.op).join(", ")}`);
+  if (ops.length) cannot.push(`operations: ${ops.map((o) => operationTitle(o.op)).join(", ")}`);
   const eqs = opsOn ? Object.entries(settings.equations ?? {}).filter(([, v]) => v) : [];
   if (eqs.length) cannot.push(`equations (${eqs.map(([k]) => k).join(", ")})`);
   const hidden = Object.entries(settings.select ?? {}).filter(([, v]) => Array.isArray(v));
@@ -380,6 +380,10 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
 
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
   const demoPlugin = useDemoPlugin(); // plan 30: the demo plugin's inspector tab
+  // the list of operations, read once (Open in Figure names them: operationTitle); asked for
+  // without a state of its own here, so its answer redraws nothing. If it can't be read, the
+  // Operations section says so (it asks again).
+  useEffect(() => void loadOperations().catch(() => undefined), []);
   const [info, setInfo] = useState<FileInfo | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [readAgain, setReadAgain] = useState(0); // after Repair: open it again

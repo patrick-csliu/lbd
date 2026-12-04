@@ -2540,6 +2540,14 @@ def create_app(state: AppState) -> FastAPI:
         return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
                 "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 
+    @app.get("/api/operations")
+    def operations_list():
+        """The one list of operations Explore offers (operations.py `descriptors`): the page
+        draws its Operations section from it."""
+        from . import operations
+
+        return {"operations": operations.descriptors()}
+
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
         p = state.check_allowed(body.path)

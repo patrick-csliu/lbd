@@ -87,6 +87,7 @@ function check(path)
     # the writer's view and style, with their versions (spec §1.5)
     @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
     @test d.plot["plugins"] == Dict("lbd-demo" => "1.2.0")
+    @test d.plot["steps"] == [Dict("op" => "subtract_mean", "along" => "x")]
     @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
     basename(dirname(path)) == "plotkeep" && return     # (a view of its own: run_all.PLOT_KEEP)
     # the places added later (plan 30, 0f)

@@ -4,6 +4,8 @@
     ├── lbd_view       2 (the view's version, spec §1.5)
     ├── kind, values, x, y, series, color, index, all, complex, right, select
     │                  LBD's data choices (rule 2 of plan 28a)
+    ├── steps          operations on the data, in order (lbd.plot.operations); LBD's pages never
+    │                  put any here (Explore keeps its own), a plugin may
     ├── axes           matplotlib's Axes properties (`Axes.set`): title, xlabel, xlim, xscale …
     ├── right_axes     the right-hand axis' (its y ones)
     ├── mappable       the colours from the data: clim, norm, cmap, alpha
@@ -59,13 +61,15 @@ lbd.io.with_causes(RenderWarning)
 
 
 # The view's keys: LBD's data choices (each plot type reads the ones it uses), then the groups.
-DATA_KEYS = ("kind", "values", "x", "y", "series", "color", "index", "all", "complex", "right", "select")
+DATA_KEYS = ("kind", "values", "x", "y", "series", "color", "index", "all", "complex", "right", "select", "steps")
 GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd", "drawings")
 # What the view records about itself: the plugins its parts come from, {plugin id: version} (plan 30)
 RECORDS = ("plugins",)
 VIEW_KEYS = frozenset({"lbd_view", *DATA_KEYS, *GROUPS, *RECORDS})
-# Keys every plot type takes (the others: Kind.applies)
-EVERY_KIND = frozenset({"lbd_view", "kind", "values", "complex", "all", "axes", "calls", "lbd", "drawings", *RECORDS})
+# Keys every plot type takes (the others: Kind.applies). `steps` (operations): checked for every type, and
+# refused where a figure doesn't draw them (lbd.plot.operations.check_view), never "not used".
+EVERY_KIND = frozenset({"lbd_view", "kind", "values", "complex", "all", "axes", "calls", "lbd", "drawings", "steps",
+                        *RECORDS})
 
 SCALES = ("linear", "log")
 SCALE_WHY = ("only 'linear' and 'log' (LBD's checks and the unit prefix on the tick labels exist for these two; "

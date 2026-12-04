@@ -356,6 +356,9 @@ end
 % the writer's view and style, with their versions (spec 1.5)
 expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
 expect(isequal(fieldnames(d.Plot.plugins), {'lbd_demo'}) && d.Plot.plugins.lbd_demo == "1.2.0", "plot plugins");
+ops = d.Plot.steps;
+if iscell(ops), ops = ops{1}; end
+expect(isscalar(ops) && string(ops.op) == "subtract_mean" && string(ops.along) == "x", "plot steps");
 expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
 % the places added later (plan 30, 0f)
 if folder == "plotkeep", return; end                 % (a view of its own: run_all.PLOT_KEEP)

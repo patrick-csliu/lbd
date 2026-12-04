@@ -563,6 +563,13 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     if whole:
         out["all"] = whole
 
+    # -- plan 30 (0b2): the view's `steps`: operations a plugin put there (lbd.plot.operations)
+    from . import operations as view_operations
+    steps = pick("steps", lambda v: view_operations.check_view(v, kind), [])
+    if steps:
+        out["steps"] = steps
+    # -- end of plan 30 (0b2) ---------------------------------------------------------------------
+
     if warn_unused:
         unused = sorted(k for k in spec if explicit(k) and not _empty(spec[k])           # [] / {}: nothing set (F-210)
                         and k not in views.EVERY_KIND and k not in kinds.KINDS[kind].applies)
@@ -1567,7 +1574,11 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     else:
         fig = ax.figure
     kind = kinds.KINDS[spec["kind"]]
-    model = kind.prepare(d, spec, style)
+    # -- plan 30 (0b2): the view's `steps` (a plugin's operations) change the data and the model; curves may
+    #    become a map or a map one curve, drawn by that type (lbd.plot.operations.prepared) --------
+    from . import operations as view_operations
+    kind, d, model = view_operations.prepared(kind, d, spec, style)
+    # -- end of plan 30 (0b2) ---------------------------------------------------------------------
     if ax is None:
         fig._lbd_model = model                            # what shown_axes reads (the Figure page)
         ax = kind.make_axes(fig, model)

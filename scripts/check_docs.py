@@ -17,7 +17,8 @@ Failing checks (each failure names the item, where it is in the code, and where 
 2. Help targets: every docs address the viewer's UI opens (`docsUrl(...)`, `<HelpLink page=...
    anchor=...>` in viewer/web/src) exists, or scripts/redirects/*.yml sends it on.
 3. UI names: every bold name on a user page (not under developers/) is a text of the UI
-   (viewer/web/src: JSX text, string literals; template strings match as patterns). Keys and
+   (viewer/web/src: JSX text, string literals; template strings match as patterns; and the names
+   the server sends the page to show: the operations' titles, `served_names`). Keys and
    mouse actions are allowed in bold when written as key names joined by "+" (Ctrl+S,
    Shift+click).
 4. Language tabs: a page under examples/ or programs/ with code has, in each tab set that names a
@@ -926,6 +927,14 @@ class UIText:
         return set()
 
 
+def served_names() -> List[Tuple[str, str]]:
+    """Texts the page shows that the server sends it: the operations' titles (GET
+    /api/operations, lbd.plot.operations), with where they come from."""
+    from lbd.plot import operations
+
+    return [(d["title"], "lbd/plot/operations.py") for d in operations.descriptors()]
+
+
 def user_pages(pages: Iterable[str]) -> List[str]:
     return [p for p in pages if not p.startswith("developers/") and p != "changelog.md"]
 
@@ -1209,6 +1218,8 @@ def run(site: Optional[Path] = None, verbose: bool = False, search: bool = False
     res.failures += check_help_targets(targets, ids_from_site(site) if site else ids_from_sources(), read_redirects())
 
     ui = UIText()
+    for text, where in served_names():
+        ui._add(text, where)
     ui_fail, files_of = check_ui_names(docs, ui, allow)
     res.failures += ui_fail
     res.failures += check_tabs(docs, [lang.name for lang in languages()], allow)

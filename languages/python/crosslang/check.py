@@ -107,7 +107,8 @@ def check(path: Path) -> None:
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
     places = path.parent.name != "plotkeep"              # (plotkeep/ has a view of its own: run_all.PLOT_KEEP)
-    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}, **({
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"},
+                      "steps": [{"op": "subtract_mean", "along": "x"}], **({
         "drawings": [{"type": "crosslang_mark", "options": {"x": 1}}],
         "lbd": {"heatmap": {"axis_formats": {"x": "number"}, "plugins": {"crosslang": {"on": True}}}}} if places else {})}         and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style

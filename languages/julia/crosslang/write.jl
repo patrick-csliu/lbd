@@ -30,6 +30,7 @@ d.meta["vna"] = OrderedDict("ifbw_Hz" => 1000.0, "averages" => 4)
 # set without its version: saved with "lbd_view": 2; with the places added later (plan 30, 0f): a
 # drawing addition, an axis format, options of another part
 d.plot = Dict{String,Any}("kind" => "heatmap", "values" => ["M"],
+    "steps" => [Dict{String,Any}("op" => "subtract_mean", "along" => "x")],
     "plugins" => Dict("lbd-demo" => "1.2.0"),   # what the view records (plan 30)
     "drawings" => Any[Dict{String,Any}("type" => "crosslang_mark", "options" => Dict{String,Any}("x" => 1))],
     "lbd" => Dict{String,Any}("heatmap" => Dict{String,Any}("axis_formats" => Dict{String,Any}("x" => "number"),

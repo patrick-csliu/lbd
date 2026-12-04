@@ -30,7 +30,8 @@
     "kwargs",
     "lines",
     "calls",
-    "drawings"
+    "drawings",
+    "steps"
   ],
   "one_complex_mode": [
     "axes.ylim",
