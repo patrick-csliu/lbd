@@ -18,7 +18,15 @@ Plugin code never runs in the viewer's server and never in LBD's own drawing and
   `STOP_WAIT` s later has its worker ended. Either way the call raises `PluginStopped`.
 - A worker idle for `IDLE_AFTER` s (10 min) ends (`end_idle`, run every `REAP_EVERY` s); `end(id)`
   ends a plugin's workers at once (turned off, removed). A worker that crashed is replaced by a
-  new one on the next call.
+  new one on the next call. Ending a worker also ends the programs it started (psutil, theirs
+  too). A call whose worker LBD ended for its own reasons (a newer copy of the plugin, idle)
+  raises PluginStopped ("LBD ended its process"), never a crash with its question.
+- **Busy:** one call at a time per worker. A call with a limit waits for the one before (at most
+  its limit); long work never waits: `PluginBusy` at once (a page's call waiting would hold one of
+  the server's threads), cause *your action*.
+- **On only:** made with the viewer's plugins, the host finds a plugin through `get_on` (refused
+  when off) and checks its files before starting its process (`check_before_start`); a call whose
+  plugin was turned off between that check and its start doesn't run.
 - **Failures are the plugin's** (`PluginFailure`, cause *a plugin*): its own message
   (`PluginError`), a fault (any other exception, with its traceback), a crash (the process ended),
   a time limit, a failed import. Each names the plugin, its version and the contribution; the
@@ -161,8 +169,21 @@ class PluginStopped(PluginFailure):
     cause = lbd.io.YOUR_ACTION
 
 
+class PluginBusy(PluginFailure):
+    """The call didn't start: the plugin's process for it was busy with another call (long work: at
+    once; a call with a time limit: after waiting that long). Not the plugin's fault: try again."""
+
+    cause = lbd.io.YOUR_ACTION
+
+
 class UnknownContribution(LookupError):
     """The plugin has no such contribution (the page asked for one its manifest doesn't declare)."""
+
+    cause = lbd.io.YOUR_ACTION
+
+
+class CallRefused(ValueError):
+    """A call id that can't be used: not given by `new_call_id`, or used by a call running now."""
 
     cause = lbd.io.YOUR_ACTION
 
@@ -260,8 +281,13 @@ class CrashQuestions:
     def crashed(self, plugin: str, name: str, version: str, what: str) -> Optional[CrashQuestion]:
         """Count a crash and ask (None: muted). A question already waiting for this plugin is
         updated, not asked twice."""
-        count = self.book.crashed(plugin)
-        if self.book.muted(plugin):
+        try:
+            count = self.book.crashed(plugin)
+            muted = self.book.muted(plugin)
+        except Exception as e:                            # noqa: BLE001 - the crash is what the user must hear
+            count, muted = 0, False                       # (e.g. state.json can't be written): said, then asked
+            _said_elsewhere(f"the crash of {name} {version} couldn't be counted: {e}")
+        if muted:
             return None
         with self._lock:
             q = next((q for q in self._pending.values() if q.plugin == plugin), None)
@@ -319,6 +345,7 @@ class _Worker:
         self.process.start()
         child.close()
         self.ready = False
+        self.ended_why = ""                         # why LBD ended it (said to a call it was running)
         self.busy = threading.Lock()                # one call at a time
         self.send_lock = threading.Lock()
         self.last_used = 0.0
@@ -345,11 +372,20 @@ class _Worker:
         except (EOFError, OSError, BrokenPipeError):
             raise _Ended() from None
 
-    def end(self) -> Optional[int]:
-        """End the process now (also in the middle of a call); its exit code."""
+    def end(self, why: str = "") -> Optional[int]:
+        """End the process now (also in the middle of a call), and every program it started; its
+        exit code. `why`: said to a call it was running ("LBD ended its process: <why>")."""
+        if why and not self.ended_why:
+            self.ended_why = why
         self.ended = True
         try:
             if self.process.is_alive():
+                try:
+                    import psutil
+
+                    pw.end_children(psutil.Process(self.process.pid))
+                except Exception:                    # noqa: BLE001 - psutil missing or the process gone: end it all the same
+                    _log.debug("ending the programs a plugin started", exc_info=True)
                 self.process.terminate()
                 self.process.join(END_WAIT)
                 if self.process.is_alive():
@@ -373,6 +409,17 @@ class _Call:
     why: str = "stopped"                            # "stopped" (Stop) or "turned off"
 
 
+def _said_elsewhere(text: str) -> None:
+    """A problem of LBD's own bookkeeping beside a plugin's failure: into LBD's log, never in
+    place of the failure the user must hear."""
+    try:
+        from . import log
+
+        log.write("Error", text, cause=lbd.io.THE_COMPUTER)
+    except Exception:                                   # noqa: BLE001 - no log at all: Python's
+        _log.exception(text)
+
+
 def _default_cache_root() -> Path:
     from lbd.plugins.discovery import default_plugin_folder
 
@@ -390,13 +437,18 @@ class PluginHost:
                  warm: bool = True, clock: Callable[[], float] = time.monotonic,
                  idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
                  import_limit: float = IMPORT_LIMIT, start_limit: float = START_LIMIT,
-                 stop_wait: float = STOP_WAIT, quiet: float = QUIET):
+                 stop_wait: float = STOP_WAIT, quiet: float = QUIET,
+                 before_start: Optional[Callable[[Any], None]] = None):
         plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
         if plugins is not None:
-            find = plugins.get
+            find = getattr(plugins, "get_on", plugins.get)          # only a plugin that is on
+            before_start = before_start or getattr(plugins, "check_before_start", None)
             data_folders = data_folders or (lambda: [str(f) for f in plugins.data_folders()])
             questions = questions or CrashQuestions(StateBook(plugins))
             plugin_log = plugin_log if plugin_log is not None else getattr(plugins, "logs", None)
+            if cache_root is None and getattr(plugins, "folder", None) is not None:
+                cache_root = Path(plugins.folder).parent / "plugin-cache"     # beside its plugin folder
+        self.before_start = before_start                   # checks a plugin before its process starts
         self.find, self.data_folders, self.settings_of = find, data_folders or (lambda: []), settings_of
         self.plugin_log = plugin_log                       # plugin_log.PluginLogs, or None
         self.on_log = on_log if on_log is not None else (plugin_log.plugin_line if plugin_log is not None else _log_line)
@@ -411,6 +463,8 @@ class PluginHost:
         self._calls: Dict[int, _Call] = {}
         self._lock = threading.Lock()
         self._ids = itertools.count(1)
+        self._issued = 0                                  # the last call id given
+        self._ended: Dict[str, int] = {}                  # per plugin: how often `end` ended it
         self._closed = False
         self._reaper: Optional[threading.Thread] = None
         self._reap_every = reap_every
@@ -426,7 +480,15 @@ class PluginHost:
 
     def new_call_id(self) -> int:
         """A call id to give `call(..., call_id=)`, so the caller can `stop` it while it runs."""
-        return next(self._ids)
+        with self._lock:
+            self._issued = next(self._ids)
+            return self._issued
+
+    def running(self, call_id: int) -> Optional[str]:
+        """The plugin whose call `call_id` runs now, or None."""
+        with self._lock:
+            c = self._calls.get(call_id)
+            return c.plugin if c is not None else None
 
     def stop(self, call_id: int) -> bool:
         """Stop a running call: its cancel flag now, its worker ended after STOP_WAIT s. False if
@@ -442,6 +504,7 @@ class PluginHost:
         """End every process of the plugin now (turned off, removed, updated). Its running calls
         raise PluginStopped."""
         with self._lock:
+            self._ended[plugin_id] = self._ended.get(plugin_id, 0) + 1     # a call between its check and start sees it
             mine = [k for k in self._workers if k[0] == plugin_id]
             ended = [self._workers.pop(k) for k in mine]
             for c in self._calls.values():
@@ -449,17 +512,26 @@ class PluginHost:
                     c.why = "turned off"
                     c.stop.set()
         for w in ended:
-            w.end()
+            w.end("the plugin was turned off")
 
     def end_idle(self) -> List[str]:
-        """End the workers without a call for `idle_after` s; the plugin ids whose worker ended."""
+        """End the workers without a call for `idle_after` s; the plugin ids whose worker ended. A
+        worker is taken (its `busy` held) before it is taken out, so a call can't start in it
+        meanwhile: a call that was about to use it waits and then starts a new one."""
         now = self.clock()
+        ended = []
         with self._lock:
-            idle = [k for k, w in self._workers.items()
-                    if not w.busy.locked() and w.last_used and now - w.last_used >= self.idle_after]
-            ended = [self._workers.pop(k) for k in idle]
+            for k, w in list(self._workers.items()):
+                if w.last_used and now - w.last_used >= self.idle_after and w.busy.acquire(blocking=False):
+                    self._workers.pop(k)
+                    w.ended = True
+                    w.ended_why = "it had no calls for a while"
+                    ended.append(w)
         for w in ended:
-            w.end()
+            try:
+                w.end()
+            finally:
+                w.busy.release()
         return [w.found.id for w in ended]
 
     def close(self) -> None:
@@ -472,7 +544,7 @@ class PluginHost:
                 c.why = "turned off"
                 c.stop.set()
         for w in ended:
-            w.end()
+            w.end("the viewer is stopping")
 
     def processes(self) -> List[Dict[str, Any]]:
         """The plugin processes running now: plugin id, lane ("call" or "long"), process id, busy."""
@@ -492,7 +564,15 @@ class PluginHost:
         "settings": {…}}` (the page's calls, plugin_state.py), the settings then the context's. `limit`: seconds (None: no limit, the
         plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
         `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
-        about, for the plugin's log. Raises PluginFailure (or a subclass)."""
+        about, for the plugin's log. `call_id`: one `new_call_id` gave (to `stop` the call), not
+        used by a call running now (CallRefused). Raises PluginFailure (or a subclass); what
+        `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
+        with self._lock:
+            ended_before = self._ended.get(plugin_id, 0)
+            if call_id is not None and (not isinstance(call_id, int) or call_id < 1 or call_id > self._issued):
+                raise CallRefused(f"{call_id!r} isn't a call number the viewer gave; ask for one first")
+            if call_id is not None and call_id in self._calls:
+                raise CallRefused(f"the call {call_id} is running already; ask for a new call number")
         found = self.find(plugin_id)
         kind, c = self._contribution(found, contribution)
         settings = None
@@ -510,13 +590,18 @@ class PluginHost:
             if self._closed:
                 raise PluginStopped(f"{title} of {found.name} {found.version} didn't start: the viewer is stopping",
                                     kind="stopped", **named)
+            if self._ended.get(found.id, 0) != ended_before:     # turned off after `find` saw it on
+                raise PluginStopped(f"{title} of {found.name} {found.version} didn't start: the plugin was turned "
+                                    f"off", kind="stopped", **named)
+            if call.id in self._calls:
+                raise CallRefused(f"the call {call.id} is running already; ask for a new call number")
             self._calls[call.id] = call
         self._lbd_line(found, call.id, "Info", f"asked: {kind}/{c.name} ({title}){_asked(args, arrays, where)}")
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
                                settings)
-        except PluginStopped as e:
+        except (PluginStopped, PluginBusy) as e:
             self._lbd_line(found, call.id, "Info", f"{e.kind} after {time.monotonic() - started:.3g} s: {e}")
             raise
         except PluginFailure as e:
@@ -524,7 +609,10 @@ class PluginHost:
                            f"failed ({e.kind}) after {time.monotonic() - started:.3g} s: {e}", e.traceback)
             raise
         except BaseException as e:
-            self._lbd_line(found, call.id, "Error", f"LBD couldn't run it: {type(e).__name__}: {e}")
+            if getattr(e, "status", None) is not None:        # refused by the viewer's plugins (turned off: files changed)
+                self._lbd_line(found, call.id, "Warning", f"not run: {e}")
+            else:
+                self._lbd_line(found, call.id, "Error", f"LBD couldn't run it: {type(e).__name__}: {e}")
             raise
         finally:
             with self._lock:
@@ -548,6 +636,9 @@ class PluginHost:
 
     def _contribution(self, found: Any, contribution: str) -> Tuple[str, Any]:
         kind, _, name = contribution.partition("/")
+        if kind not in LIMITS:                             # never a name the manifest's model has besides kinds
+            raise UnknownContribution(f"{found} has no contribution {contribution!r}: {kind!r} isn't a kind of "
+                                      f"contribution that runs code ({', '.join(sorted(LIMITS))})")
         if found.manifest is None:
             raise UnknownContribution(f"{found}: its manifest can't be read")
         try:
@@ -565,6 +656,7 @@ class PluginHost:
                                   or not w.process.is_alive()):
                 self._workers.pop(key)
                 old, w = w, None
+                old.ended_why = old.ended_why or f"{found.name} {found.version} from {found.path_entry or found.where} replaced it"
             else:
                 old = None
             if w is None:
@@ -585,6 +677,13 @@ class PluginHost:
             except Exception:                             # noqa: BLE001 - the next round tries again
                 _log.exception("ending idle plugin workers")
 
+    def _needs_start(self, found: Any, lane: str) -> bool:
+        """The next call of `found` in `lane` starts a new process."""
+        with self._lock:
+            w = self._workers.get((found.id, lane))
+            return (w is None or w.ended or not w.process.is_alive() or w.found.version != found.version
+                    or w.found.path_entry != found.path_entry)
+
     def _forget(self, w: _Worker) -> Optional[int]:
         """End `w` and take it out (the next call starts a new one); its exit code."""
         with self._lock:
@@ -597,21 +696,32 @@ class PluginHost:
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
         # ended meanwhile (the call before crashed or ran over its limit) is replaced by a new one
-        waited = time.monotonic() + (limit if limit is not None else float("inf"))
+        # long work (no limit) never waits: the plugin's long process busy answers at once (a page
+        # call waiting would hold one of the server's threads for as long as the other call runs)
+        if self.before_start is not None and self._needs_start(found, lane):
+            self.before_start(found)                     # e.g. its files changed since it was turned on
+        waited = time.monotonic() + (limit or 0.0)
         while True:
             w = self._worker(found, lane)
-            while not w.busy.acquire(timeout=POLL):
+            got = w.busy.acquire(blocking=False)
+            while not got:
                 if call.stop.is_set():
                     raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
-                if time.monotonic() > waited:
-                    raise PluginFailure(f"{what} didn't start: {found.name} was busy with another call for "
-                                        f"{limit:g} s; try again in a moment", kind="busy", **named)
+                if not w.ended:                          # busy with another call (one being ended: wait)
+                    if limit is None:
+                        raise PluginBusy(f"{what} didn't start: {found.name} is busy with other long work. Wait "
+                                         f"for it to end, or stop it, then try again.", kind="busy", **named)
+                    if time.monotonic() > waited:
+                        raise PluginBusy(f"{what} didn't start: {found.name} was busy with another call for "
+                                         f"{limit:g} s; try again in a moment", kind="busy", **named)
+                got = w.busy.acquire(timeout=POLL)
             if not w.ended:
                 break
-            w.busy.release()
+            w.busy.release()                             # ended meanwhile: a new one on the next round
             if call.stop.is_set():                       # turned off while this call waited
                 raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
         kept: List[Any] = []
+
         started = time.monotonic()
         try:
             self._wait_ready(w, call, what, named)
@@ -634,7 +744,9 @@ class PluginHost:
             except (OSError, EOFError, ValueError) as e:
                 code = self._forget(w)
                 raise PluginCrashed(f"{found.name} {found.version} stopped unexpectedly before running "
-                                    f"{named['title']} (exit code {code}; {e})", kind="crash", **named) from None
+                                    f"{named['title']} (exit code {code}; {e}). LBD is fine and your data is "
+                                    f"unchanged; try again, or turn the plugin off in Settings → Plugins.",
+                                    kind="crash", **named) from None
             return self._answer(w, found, call, named, what, limit, on_progress, started)
         finally:
             pw.free(kept)
@@ -652,9 +764,12 @@ class PluginHost:
             try:
                 got = w.receive(POLL)
             except _Ended:
+                by_lbd = w.ended
                 code = self._forget(w)
                 if call.stop.is_set():
                     raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named) from None
+                if by_lbd:
+                    raise self._ended_by_lbd(w, what, named, "before it started") from None
                 raise PluginCrashed(f"{named['name']} {named['version']} couldn't start its process "
                                     f"(exit code {code}); try again, or turn the plugin off in Settings → Plugins",
                                     kind="crash", **named) from None
@@ -695,7 +810,10 @@ class PluginHost:
             if deadline is None and now >= loaded_by:
                 self._forget(w)
                 raise PluginFailure(f"{found.name} {found.version} failed to load: importing {named['title']}'s "
-                                    f"code took longer than {self.import_limit:g} s", kind="load", **named)
+                                    f"code took longer than {self.import_limit:g} s. Try again (a first start "
+                                    f"after an update can be slow); if it keeps failing, it is a problem in the "
+                                    f"plugin: tell its author, or turn it off in Settings → Plugins.",
+                                    kind="load", **named)
             if deadline is not None and limit is not None and now >= deadline:
                 self._forget(w)
                 q = self.questions.crashed(found.id, found.name, found.version,
@@ -715,6 +833,8 @@ class PluginHost:
                 code = self._forget(w)
                 if by_lbd and call.stop.is_set():       # ended by LBD: turned off, or the viewer stops
                     raise PluginStopped(f"{what} was {call.why}", kind="stopped", **named) from None
+                if by_lbd:                               # ended by LBD for another reason: not a crash, not asked
+                    raise self._ended_by_lbd(w, what, named, "") from None
                 q = self.questions.crashed(found.id, found.name, found.version,
                                            f"its process ended while running {named['title']} (exit code {code})")
                 raise PluginCrashed(f"{found.name} {found.version} stopped unexpectedly while running "
@@ -740,8 +860,9 @@ class PluginHost:
                     if on_progress is not None:
                         on_progress(Progress(call.id, float(p.get("done", 0)), float(p.get("total", 1)),
                                              str(p.get("text", ""))))
-                elif method == "warn":
-                    warned.append(f"{found.name}: {p.get('text', '')}")
+                elif method == "warn":                    # `named`: it names the plugin already (the file watcher's)
+                    text = str(p.get("text", ""))
+                    warned.append(text if p.get("named") else f"{found.name}: {text}")
                 continue
             if message.get("id") != call.id:
                 if shared:
@@ -755,7 +876,16 @@ class PluginHost:
             value = pw.decode(message["result"].get("value"), arrays)
             return Result(value, warned, call.id, took, found.id, found.version)
 
+    @staticmethod
+    def _ended_by_lbd(w: _Worker, what: str, named: Dict[str, Any], when: str) -> "PluginStopped":
+        """A call whose process LBD ended (a newer copy of the plugin replaced it, it was idle): not
+        the plugin's crash, so no crash question."""
+        why = f": {w.ended_why}" if w.ended_why else ""
+        return PluginStopped(f"{what} was stopped{(' ' + when) if when else ''}: LBD ended its process{why}. "
+                             f"Try again.", kind="stopped", **named)
+
     def _failure(self, error: Dict[str, Any], found, call, named, what, w) -> Exception:
+
         code, text = error.get("code"), str(error.get("message", ""))
         trace = (error.get("data") or {}).get("traceback", "")
         if code == pw.INTERNAL:                          # LBD's own part of the worker: a bug in LBD

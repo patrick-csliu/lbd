@@ -103,6 +103,26 @@ def ignore_stop():
     return "never"
 
 
+def sleep_then_exit(seconds):
+    time.sleep(seconds)
+    os._exit(4)
+
+
+def spawn(ctx, seconds):
+    # starts a program that starts another; writes both process ids, then waits
+    import subprocess
+    import sys
+
+    inner = "import time; time.sleep(120)"
+    outer = (f"import subprocess, sys, time; p = subprocess.Popen([sys.executable, '-c', {inner!r}]); "
+             "print(p.pid, flush=True); time.sleep(120)")
+    child = subprocess.Popen([sys.executable, "-c", outer], stdout=subprocess.PIPE, text=True)
+    grandchild = int(child.stdout.readline())
+    (ctx.cache_dir / "spawned.txt").write_text(f"{child.pid} {grandchild}")
+    time.sleep(seconds)
+    return "slept"
+
+
 def late_line(ctx):
     from lbd.plugins import Cancelled
 
@@ -116,7 +136,8 @@ def late_line(ctx):
 """
 
 NAMES = ("echo", "double", "pid", "settings", "warn", "quiet", "lines", "refuse", "odd", "exit_now", "sleep", "write_own",
-         "write_into", "read", "ignore_stop", "late_line")
+         "write_into", "read", "ignore_stop", "late_line", "sleep_then_exit", "spawn")
+
 
 
 @pytest.fixture(scope="module")
@@ -288,16 +309,21 @@ def test_an_import_over_its_limit_is_failed_to_load(plugins, tmp_path):
 # ---- time limits, Stop, crashes ------------------------------------------------------------------
 
 
+def _pids(host, plugin, lane="call"):
+    return [p["pid"] for p in host.processes() if p["plugin"] == plugin and p["lane"] == lane]
+
+
 def test_a_hanging_call_is_ended_at_its_limit_and_the_next_call_works(host):
-    first = host.call("lbd-crash", "commands/print", limit=10).value
-    pid_before = [p["pid"] for p in host.processes() if p["plugin"] == "lbd-crash" and p["lane"] == "call"]
+    host.call("lbd-crash", "commands/print", limit=10)
+    pid_before = _pids(host, "lbd-crash")
     t = time.monotonic()
     with pytest.raises(ph.PluginTimeout) as e:
         host.call("lbd-crash", "commands/hang", limit=1.5)
     assert time.monotonic() - t < 10
     assert str(e.value).startswith("LBD crash (failures) 0.1.0 (Hang) took longer than 1.5 s and was stopped.")
     assert not psutil.pid_exists(pid_before[0]) or psutil.Process(pid_before[0]).status() == psutil.STATUS_ZOMBIE
-    assert host.call("lbd-crash", "commands/print", limit=10).value == first   # a new process
+    assert host.call("lbd-crash", "commands/print", limit=10).value == "printed"
+    assert _pids(host, "lbd-crash") not in ([], pid_before)                    # in a new process
     host.questions.answer(e.value.question, keep_on=True)
 
 
@@ -409,13 +435,14 @@ def test_the_file_watcher_refuses_writing_into_a_measurement_file(host, data_fol
     before = _sha(target)
     r = host.call("lbd-crash", "commands/write_data", {"path": str(target)})
     assert len(r.value) == 2 and r.value[0].startswith("open: ") and r.value[1].startswith("h5py: ")
-    said = (f"LBD crash (failures) 0.1.0 tried to write into {target}. Plugins may not change measurement files; "
+    said = (f"LBD crash (failures) 0.1.0 tried to write into sweep.lbd. Plugins may not change measurement files; "
             f"nothing was written. {pw.WHAT_TO_DO}")
     assert r.value[0] == f"open: {said}" and r.value[1] == f"h5py: {said}"
-    assert r.warnings == [f"LBD crash (failures): {said}"] * 2
+    assert r.warnings == [said] * 2                          # the plugin named once, the file by its name
     assert _sha(target) == before
     lines = host.logs.of(r.call_id)
-    assert any(level == "Warning" and "refused open(..., 'a')" in text for level, text in lines)
+    assert any(level == "Warning" and text == f"the file watcher refused open(..., 'a') on {os.path.normpath(target)}"
+               for level, text in lines)                     # the full path, one spelling, in the log
     assert any(level == "Warning" and "refused h5py.File(..., 'r+')" in text for level, text in lines)
     with lbd.open(target) as d:                            # still a valid file
         assert d.values["y"].shape == (5,)
@@ -435,14 +462,14 @@ def test_the_file_watcher_refuses_deleting_moving_and_cutting_short(host, data_f
     todo = f" {pw.WHAT_TO_DO}"
     # shutil.move: its rename refused, it copies the file and then can't delete it
     for how in ("os.remove", "os.unlink", "Path.unlink", "shutil.move"):
-        assert refused[how] == f"{name} tried to delete {target}. {rule} nothing was deleted.{todo}"
+        assert refused[how] == f"{name} tried to delete {target.name}. {rule} nothing was deleted.{todo}"
     for how in ("os.rename", "os.replace", "Path.rename"):
-        assert refused[how] == f"{name} tried to rename or move {target}. {rule} nothing was moved.{todo}"
-    assert refused["replace over it"] == f"{name} tried to write into {target}. {rule} nothing was written.{todo}"
-    assert refused["os.truncate"] == f"{name} tried to cut short {target}. {rule} nothing was changed.{todo}"
+        assert refused[how] == f"{name} tried to rename or move {target.name}. {rule} nothing was moved.{todo}"
+    assert refused["replace over it"] == f"{name} tried to write into {target.name}. {rule} nothing was written.{todo}"
+    assert refused["os.truncate"] == f"{name} tried to cut short {target.name}. {rule} nothing was changed.{todo}"
     for how in ("os.rmdir", "os.removedirs", "shutil.rmtree"):
-        assert refused[how] == f"{name} tried to delete the folder {data_folder}. {folders} nothing was deleted.{todo}"
-    assert refused["shutil.rmtree of its parent"] == (f"{name} tried to delete the folder {data_folder.parent}. "
+        assert refused[how] == f"{name} tried to delete the folder {data_folder.name}. {folders} nothing was deleted.{todo}"
+    assert refused["shutil.rmtree of its parent"] == (f"{name} tried to delete the folder {data_folder.parent.name}. "
                                                        f"{folders} nothing was deleted.{todo}")
     assert len(refused) == 13 and len(r.warnings) == 14            # shutil.move: two refused (rename, delete)
     assert _sha(target) == before and sorted(p.name for p in data_folder.iterdir()) == listing
@@ -465,7 +492,7 @@ def test_the_file_watcher_refuses_copying_linking_low_level_hdf5_and_lbds_own_sa
     for how, said in refused.items():
         assert said.startswith("WriteRefused: LBD crash (failures) 0.1.0 tried to write into "), (how, said)
         assert "Plugins may not change" in said and "damaged" not in said, (how, said)
-    assert str(data_folder / "linked.lbd") in refused["os.link"]
+    assert "tried to write into linked.lbd." in refused["os.link"]
     assert _sha(target) == before and sorted(p.name for p in data_folder.iterdir()) == listing
 
 
@@ -571,27 +598,32 @@ folder = tempfile.mkdtemp()
 path = os.path.join(folder, "data.bin")
 with open(path, "wb") as f:
     f.write(b"x" * 4096)
-def best():
+written = os.path.join(tempfile.mkdtemp(), "out.bin")     # not in a data folder: checked, allowed
+def best(mode, where):
     times = []
     for _ in range(7):
         t = time.perf_counter()
         for _ in range(500):
-            with open(path, "rb") as f:
-                f.read()
+            with open(where, mode) as f:
+                f.read() if mode == "rb" else f.write(b"x")
         times.append((time.perf_counter() - t) / 500)
     return min(times)
-before = best()
-Watch("test", folders=[tempfile.gettempdir()]).install()
-after = best()
-print(before, after)
+before = best("rb", path), best("wb", written)
+Watch("test", folders=[folder]).install()
+after = best("rb", path), best("wb", written)
+print(*before, *after)
 """
 
 
 @pytest.mark.serial
 def test_the_file_watcher_costs_nothing_you_can_see_on_open_and_read():
+    """Reading isn't checked at all; opening for writing is (`protected()`: the path as written and
+    as it really is), and costs little beside the open itself."""
     out = subprocess.run([sys.executable, "-c", WATCH_COST], capture_output=True, text=True, timeout=120)
-    before, after = map(float, out.stdout.split())
-    assert after < before * 1.5 + 10e-6, (before, after)
+    read_before, write_before, read_after, write_after = map(float, out.stdout.split())
+    assert read_after < read_before * 1.5 + 10e-6, (read_before, read_after)
+    assert write_after < write_before * 2 + 100e-6, (write_before, write_after)
+
 
 
 # ---- the worker module ---------------------------------------------------------------------------
@@ -627,23 +659,22 @@ def test_no_plugin_process_is_left(host):
 def test_a_call_waiting_behind_a_crash_gets_a_new_process(plugins, tmp_path):
     h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
     try:
-        h.call("lbd-echo", "commands/pid", limit=10)
+        crashing = h.call("lbd-echo", "commands/pid", limit=10).value
         out = {}
 
         def first():
             try:
-                h.call("lbd-echo", "commands/sleep", {"seconds": 0.5}, limit=10)
-                h.call("lbd-echo", "commands/exit_now", limit=10)
+                h.call("lbd-echo", "commands/sleep_then_exit", {"seconds": 1.0}, limit=10)
             except ph.PluginCrashed as e:
                 out["first"] = e
 
         t = threading.Thread(target=first)
         t.start()
-        time.sleep(0.2)
-        out["second"] = h.call("lbd-echo", "commands/pid", limit=10).value      # waits, maybe behind the crash
+        assert _soon(lambda: any(p["busy"] for p in h.processes()))   # the crashing call runs
+        out["second"] = h.call("lbd-echo", "commands/pid", limit=10).value      # waits behind it
         t.join()
-        assert isinstance(out["first"], ph.PluginCrashed) and isinstance(out["second"], int)
-        assert h.call("lbd-echo", "commands/pid", limit=10).value > 0
+        assert isinstance(out["first"], ph.PluginCrashed) and "exit code 4" in str(out["first"])
+        assert out["second"] != crashing and psutil.pid_exists(out["second"])   # a new process
     finally:
         h.close()
 
@@ -696,5 +727,237 @@ def test_the_host_made_with_the_viewers_plugins(plugins, data_folder, tmp_path):
         assert viewer_plugins.state.entry("lbd-echo")["crashes"] == 1
         h.questions.answer(e.value.question, keep_on=False, dont_ask_again=True)
         assert viewer_plugins.state.entry("lbd-echo")["muted"] and viewer_plugins.off == ["lbd-echo"]
+    finally:
+        h.close()
+
+
+# ---- the host review's findings (plan 30c, p30-1fix) ----------------------------------------------
+
+
+def test_a_refusal_names_the_plugin_once_and_the_file_by_its_name(host, data_folder):
+    """The call's warning says the plugin once (not "<name>: <name> tried …"); the sentence says the
+    file's name; the plugin's log has the full path, spelled one way however the plugin wrote it."""
+    notes = data_folder / "notes.txt"
+    for spelling in (str(notes), notes.as_posix()):
+        r = host.call("lbd-crash", "commands/change_data", {"path": spelling})
+        delete = [w for w in r.warnings if "tried to delete notes.txt" in w]
+        assert delete and delete[0].startswith("LBD crash (failures) 0.1.0 tried to delete notes.txt. ")
+        assert all(w.count("LBD crash (failures)") == 1 for w in r.warnings), r.warnings
+        logged = [t for level, t in host.logs.of(r.call_id) if t.startswith("the file watcher refused os.remove on ")]
+        assert logged and set(logged) == {f"the file watcher refused os.remove on {os.path.normpath(notes)}"}
+    assert notes.read_text() == "notes"
+
+
+def test_zero_dimensional_and_structured_arrays_round_trip(host):
+    point = np.dtype([("x", "<f8"), ("n", "<i4"), ("tag", "S3"), ("pair", "<f4", (2,))])
+    structured = np.zeros(3, dtype=point)
+    structured["x"], structured["n"], structured["tag"] = [1.5, 2.5, 3.5], [1, 2, 3], [b"a", b"bc", b"def"]
+    big = np.zeros(200_000, dtype=point)                            # 4.4 MB: through shared memory
+    big["n"] = np.arange(200_000)
+    r = host.call("lbd-echo", "commands/echo", arrays={"zero": np.array(2.5), "s": structured, "big": big,
+                                                       "empty": np.zeros((0, 3))})
+    assert r.value["zero"].shape == () and r.value["zero"] == 2.5
+    assert r.value["s"].dtype == point and r.value["s"].dtype.names == ("x", "n", "tag", "pair")
+    np.testing.assert_array_equal(r.value["s"], structured)
+    assert r.value["big"].dtype == point and r.value["big"]["n"][-1] == 199_999
+    assert r.value["empty"].shape == (0, 3)
+
+
+def test_shared_memory_opened_from_the_other_side_isnt_unregistered(monkeypatch):
+    """Before Python 3.13 (POSIX) the plugin's process shares the viewer's resource tracker:
+    unregistering a block it only opened would take away its maker's registration."""
+    from multiprocessing import resource_tracker, shared_memory
+
+    taken = []
+    monkeypatch.setattr(resource_tracker, "unregister", lambda *a: taken.append(a))
+    made = shared_memory.SharedMemory(create=True, size=16)
+    try:
+        opened = pw._attach(made.name)
+        opened.close()
+    finally:
+        monkeypatch.undo()
+        made.close()
+        made.unlink()
+    assert taken == []
+
+
+def _alive(pid):
+    try:
+        return psutil.Process(pid).status() != psutil.STATUS_ZOMBIE
+    except psutil.NoSuchProcess:
+        return False
+
+
+def test_programs_a_plugin_started_end_with_its_process(plugins, tmp_path):
+    """A time limit, turning it off, the viewer stopping: the programs the plugin started (and
+    theirs) end too."""
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    spawned = tmp_path / "lbd-echo" / "spawned.txt"
+    try:
+        with pytest.raises(ph.PluginTimeout):
+            h.call("lbd-echo", "commands/spawn", {"seconds": 60}, limit=8)
+        pids = [int(p) for p in spawned.read_text().split()]
+        assert _soon(lambda: not any(_alive(p) for p in pids)), pids
+        h.questions.answer(h.questions.pending()[0].id, keep_on=True)
+
+        spawned.unlink()
+        threading.Thread(target=lambda: _soon(spawned.exists, 20) and h.end("lbd-echo"), daemon=True).start()
+        with pytest.raises(ph.PluginStopped, match="turned off"):
+            h.call("lbd-echo", "commands/spawn", {"seconds": 60}, limit=None)
+        pids = [int(p) for p in spawned.read_text().split()]
+        assert _soon(lambda: not any(_alive(p) for p in pids)), pids
+    finally:
+        h.close()
+
+
+def test_long_work_busy_answers_at_once(plugins, tmp_path):
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        h.call("lbd-echo", "commands/quiet", limit=None)                    # started and warm
+        t = threading.Thread(target=h.call, args=("lbd-echo", "commands/sleep", {"seconds": 3}), kwargs={"limit": None})
+        t.start()
+        assert _soon(lambda: any(p["busy"] for p in h.processes()))
+        started = time.monotonic()
+        with pytest.raises(ph.PluginBusy, match=r"Echo 0.1.0 \(Quiet\) didn't start: Echo is busy with other long "
+                                                r"work. Wait for it to end, or stop it, then try again.") as e:
+            h.call("lbd-echo", "commands/quiet", limit=None)
+        assert time.monotonic() - started < 1 and e.value.kind == "busy"
+        assert lbd.io.cause_of(e.value) == lbd.io.YOUR_ACTION
+        assert h.call("lbd-echo", "commands/pid", limit=10).value                # the other lane is free
+        t.join()
+    finally:
+        h.close()
+
+
+def test_a_worker_ended_by_lbd_is_stopped_not_a_crash(plugins, tmp_path):
+    """A newer copy of the plugin replaces a busy process: its call is stopped by LBD, never a crash
+    (no crash question, nothing counted)."""
+    import dataclasses
+
+    now = dict(plugins)
+    book = ph.MemoryBook()
+    h = ph.PluginHost(lambda pid: now[pid], warm=False, cache_root=tmp_path, reap_every=None,
+                      questions=ph.CrashQuestions(book))
+    out = {}
+    try:
+        h.call("lbd-echo", "commands/pid", limit=10)
+
+        def running():
+            try:
+                h.call("lbd-echo", "commands/sleep", {"seconds": 20}, limit=30)
+            except ph.PluginFailure as e:
+                out["e"] = e
+
+        t = threading.Thread(target=running)
+        t.start()
+        assert _soon(lambda: any(p["busy"] for p in h.processes()))
+        now["lbd-echo"] = dataclasses.replace(plugins["lbd-echo"], version="0.2.0")
+        def newer():
+            try:
+                out["newer"] = h.call("lbd-echo", "commands/pid", limit=10).value
+            except ph.PluginStopped:                    # h.close() below, if it hadn't started yet
+                pass
+
+        threading.Thread(target=newer, daemon=True).start()
+
+        t.join(20)
+        e = out["e"]
+        assert isinstance(e, ph.PluginStopped) and e.kind == "stopped" and e.question is None
+        assert "LBD ended its process: Echo 0.2.0 from" in str(e) and "replaced it" in str(e)
+        assert book.counts == {} and h.questions.pending() == []
+    finally:
+        h.close()
+
+
+def test_the_idle_reaper_never_takes_a_worker_a_call_is_starting_in(plugins, tmp_path):
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None, idle_after=0.0)
+    stop = threading.Event()
+
+    def reap():
+        while not stop.is_set():
+            h.end_idle()
+
+    try:
+        h.call("lbd-other", "commands/pid", limit=10)
+        t = threading.Thread(target=reap)
+        t.start()
+        for _ in range(15):                     # each may find its worker being ended: then a new one
+            assert h.call("lbd-other", "commands/pid", limit=10).value > 0
+        stop.set()
+        t.join()
+    finally:
+        stop.set()
+        h.close()
+
+
+def test_a_crash_that_cant_be_counted_is_still_said_as_the_crash(plugins, tmp_path):
+    class Unwritable(ph.MemoryBook):
+        def crashed(self, plugin_id):
+            raise OSError("state.json is read-only")
+
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None,
+                      questions=ph.CrashQuestions(Unwritable()))
+    try:
+        with pytest.raises(ph.PluginCrashed, match="stopped unexpectedly while running Exit_now") as e:
+            h.call("lbd-echo", "commands/exit_now", limit=10)
+        assert e.value.question is not None                      # asked all the same
+    finally:
+        h.close()
+
+
+def test_a_kind_that_isnt_one_is_an_unknown_contribution(host):
+    for asked in ("model_fields/x", "items/x", "themes/dark"):
+        with pytest.raises(ph.UnknownContribution, match="isn't a kind of contribution that runs code"):
+            host.call("lbd-echo", asked)
+
+
+def test_a_plugin_turned_off_while_its_call_starts_doesnt_run(plugins, tmp_path):
+    h = ph.PluginHost(lambda pid: (h.end(pid), plugins[pid])[1], warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        with pytest.raises(ph.PluginStopped, match=r"didn't start: the plugin was turned off"):
+            h.call("lbd-echo", "commands/pid", limit=10)
+        assert h.processes() == []
+    finally:
+        h.close()
+
+
+def test_call_numbers_come_from_the_host(host):
+    with pytest.raises(ph.CallRefused, match="isn't a call number the viewer gave"):
+        host.call("lbd-echo", "commands/quiet", call_id=10**9)
+    n = host.new_call_id()
+    assert host.call("lbd-echo", "commands/quiet", call_id=n).call_id == n
+
+
+def test_a_check_before_a_process_starts_can_refuse(plugins, tmp_path):
+    class Refused(Exception):
+        status = 409
+
+    checked = []
+
+    def before_start(found):
+        checked.append(found.id)
+        if found.id == "lbd-other":
+            raise Refused("LBD other was turned off: its files changed")
+
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None, before_start=before_start)
+    try:
+        h.call("lbd-echo", "commands/pid", limit=10)
+        h.call("lbd-echo", "commands/pid", limit=10)
+        assert checked == ["lbd-echo"]                            # once: before its process starts
+        with pytest.raises(Refused):
+            h.call("lbd-other", "commands/pid", limit=10)
+        assert {p["plugin"] for p in h.processes()} == {"lbd-echo"}
+    finally:
+        h.close()
+
+
+def test_the_plugin_cache_is_beside_the_viewers_plugin_folder(plugins, data_folder, tmp_path):
+    viewer_plugins = FakePlugins(plugins, [data_folder])
+    viewer_plugins.folder = tmp_path / "local" / "plugins"
+    h = ph.PluginHost(viewer_plugins, warm=False, reap_every=None)
+    try:
+        assert h.cache_root == tmp_path / "local" / "plugin-cache"
+        r = h.call("lbd-echo", "commands/write_own", {"parameters": {}, "settings": {}}, {}, 10, None)
+        assert r.value == ["results.lbd"] and (tmp_path / "local" / "plugin-cache" / "lbd-echo" / "results.lbd").exists()
     finally:
         h.close()

@@ -132,18 +132,41 @@ def decode(value: Any, arrays: List[Any]) -> Any:
 
 
 def _attach(name: str) -> Any:
-    """Open the shared memory `name` someone else made, without this process's resource tracker
-    taking it over (before Python 3.13 it would unlink it at exit, and warn)."""
+    """Open the shared memory `name` the other side made. Python 3.13+: without tracking it here
+    (`track=False`): its maker removes it. Before 3.13 (POSIX) opening it registers it with the
+    resource tracker once more; that is harmless, because the plugin's process (spawned) shares the
+    viewer's tracker, which holds each name once: the maker's `unlink` unregisters it, and a block
+    whose maker was ended before freeing it is removed by the tracker when the viewer ends.
+    Unregistering it here would take the maker's registration away (a KeyError on its unlink, and
+    a block left in /dev/shm if the viewer is killed)."""
     from multiprocessing import shared_memory
 
     if sys.version_info >= (3, 13):
         return shared_memory.SharedMemory(name=name, track=False)
-    shm = shared_memory.SharedMemory(name=name)
-    if os.name != "nt":                                      # pragma: no cover - POSIX only
-        from multiprocessing import resource_tracker
+    return shared_memory.SharedMemory(name=name)
 
-        resource_tracker.unregister(shm._name, "shared_memory")
-    return shm
+
+def _dtype_text(dtype: Any) -> Any:
+    """A dtype as JSON: its text (`<f8`), or for a structured dtype its fields as numpy's .npy
+    files keep them, so the field names come back."""
+    np = sys.modules["numpy"]
+    return np.lib.format.dtype_to_descr(dtype) if dtype.fields else dtype.str
+
+
+def _dtype_of(text: Any) -> Any:
+    """The dtype `_dtype_text` wrote (JSON made its tuples lists)."""
+    import numpy as np
+
+    if isinstance(text, str):
+        return np.dtype(text)
+
+    def field(f: List[Any]) -> Tuple[Any, ...]:     # [name or [title, name], descr, shape?]
+        name, descr, *shape = f
+        name = tuple(name) if isinstance(name, list) else name
+        descr = descr if isinstance(descr, str) else [field(x) for x in descr]
+        return (name, descr, tuple(shape[0])) if shape else (name, descr)
+
+    return np.lib.format.descr_to_dtype([field(f) for f in text])
 
 
 def free(blocks: List[Any]) -> None:
@@ -166,8 +189,8 @@ def send(conn: Any, message: Dict[str, Any], arrays: List[Any], kept: List[Any])
     descs, frames = [], []
     for a in arrays:
         np = sys.modules["numpy"]
-        a = np.ascontiguousarray(a)
-        desc = {"dtype": a.dtype.str, "shape": list(a.shape)}
+        a = np.ascontiguousarray(a).reshape(np.shape(a))     # ascontiguousarray makes a 0-d array 1-d
+        desc = {"dtype": _dtype_text(a.dtype), "shape": list(a.shape)}
         if a.nbytes > SMALL:
             from multiprocessing import shared_memory
 
@@ -183,8 +206,8 @@ def send(conn: Any, message: Dict[str, Any], arrays: List[Any], kept: List[Any])
         body["arrays"] = descs
     data = json.dumps(message, allow_nan=True).encode("utf-8")
     conn.send_bytes(data)
-    for a in frames:
-        conn.send_bytes(memoryview(a).cast("B") if a.nbytes else b"")
+    for a in frames:                                         # as bytes: also a structured dtype's
+        conn.send_bytes(memoryview(a.reshape(-1).view(sys.modules["numpy"].uint8)) if a.nbytes else b"")
 
 
 def receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any], List[str]]:
@@ -199,7 +222,7 @@ def receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any
     if descs:
         import numpy as np
     for desc in descs:
-        dtype, shape = np.dtype(desc["dtype"]), tuple(desc["shape"])
+        dtype, shape = _dtype_of(desc["dtype"]), tuple(desc["shape"])
         if "shm" in desc:
             shm = _attach(desc["shm"])
             try:
@@ -244,6 +267,17 @@ def _forms(path: str) -> List[str]:
     except (OSError, ValueError):
         real = written
     return [written] if real == written else [written, real]
+
+
+def _full_path(path: str) -> str:
+    """The path absolute, with the system's separators: one spelling of a file in the log."""
+    return os.path.normpath(os.path.abspath(_plain(path)))
+
+
+def _file_name(path: str) -> str:
+    """The file's (or folder's) name, as a refusal says it."""
+    full = _full_path(path)
+    return os.path.basename(full.rstrip("\\/")) or full
 
 
 def _inside(p: str, folders: List[str]) -> bool:
@@ -329,16 +363,21 @@ class Watch:
         return text if any(_inside(f, [p]) for f in self.folders for p in forms) else None
 
     def message(self, path: str, action: str = "write") -> str:
+        """The words of a refusal: the file (or folder) by its name; its full path goes to the
+        plugin's log (`refuse`)."""
         verb, done = ACTIONS[action]
         measured = _norm(path).lower().rstrip(". ").endswith(PROTECTED_SUFFIXES)
         what = ("measurement files" if measured else
                 "your data folders" if action == "delete folder" else "files in your data folders")
-        return f"{self.name} tried to {verb} {path}. Plugins may not change {what}; nothing was {done}. {WHAT_TO_DO}"
+        return (f"{self.name} tried to {verb} {_file_name(path)}. Plugins may not change {what}; "
+                f"nothing was {done}. {WHAT_TO_DO}")
 
     def refuse(self, path: str, how: str, action: str = "write") -> WriteRefused:
+        """The refusal raised in the plugin; `on_refused` gets the full path, spelled one way (the
+        system's separators), for the plugin's log."""
         message = self.message(path, action)
         if self.on_refused is not None:
-            self.on_refused(path, how, message)
+            self.on_refused(_full_path(path), how, message)
         return WriteRefused(message)
 
     def _check(self, path: Any, how: str, action: str, whole: bool = False) -> None:
@@ -469,10 +508,12 @@ class _Worker:
         except Exception:                                # the pipe is gone: the viewer is stopping
             pass
 
-    def warn(self, text: str) -> None:
+    def warn(self, text: str, named: bool = False) -> None:
+        """A warning of the call. `named`: its text names the plugin already (the file watcher's
+        refusals), so LBD doesn't put the plugin's name in front of it once more."""
         self.warned.append(text)
         try:
-            self.notify("warn", call=self.call, text=text)
+            self.notify("warn", call=self.call, text=text, **({"named": True} if named else {}))
         except Exception:
             pass
 
@@ -535,8 +576,40 @@ def _watch_parent(parent_pid: int) -> None:
     first = started()
     while True:
         if first is None or started() != first:
+            end_children(psutil.Process(), pause=False)  # what the plugin started goes with it
             os._exit(0)
         time.sleep(PARENT_CHECK)
+
+
+def end_children(process: Any, pause: bool = True) -> None:
+    """End every process `process` (a psutil.Process) started, and theirs: the programs a plugin
+    started don't outlive its process (the viewer ends it: a time limit, Stop, turned off, the
+    viewer stops; or the viewer is gone). `process` is paused while its children are listed and
+    ended (`pause`; never this process itself), so it can't start new ones meanwhile."""
+    import psutil
+
+    paused = False
+    if pause:
+        try:
+            process.suspend()
+            paused = True
+        except (psutil.Error, OSError):
+            pass
+    try:
+        children = process.children(recursive=True)
+    except (psutil.Error, OSError):
+        children = []
+    for child in children:
+        try:
+            child.kill()
+        except (psutil.Error, OSError):
+            pass                                          # ended already
+    psutil.wait_procs(children, timeout=2.0)
+    if paused:
+        try:
+            process.resume()
+        except (psutil.Error, OSError):
+            pass
 
 
 def _warm() -> None:
@@ -710,7 +783,7 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
     # the file watcher, before any of the plugin's code is imported
     worker.watch = Watch(worker.name, network=bool(setup.get("network")),
                          on_refused=lambda path, how, message: (
-                             worker.warn(message),
+                             worker.warn(message, named=True),
                              worker.log("Warning", f"the file watcher refused {how} on {path}")),
                          on_network=lambda address: worker.log(
                              "Warning", f"{worker.name} connected to {address} without declaring internet use "
