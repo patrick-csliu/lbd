@@ -1,7 +1,8 @@
 // **Jobs** in the status bar (plan 30 §3b decision 6, step 0d.5): LBD's one list of long work that
-// runs in the background (server: jobs.py, /api/jobs). Today that is Explore's Save as CSV (which
-// keeps its own progress display too); later a plugin's long work and updating files to a style
-// preset. The item shows only while the list has a job (running, or ended in the last two minutes,
+// runs in the background (server: jobs.py, /api/jobs): Explore's Save as CSV (which keeps its own
+// progress display too) and a plugin's long work (a command, a file action or an action on selected
+// files that runs for more than a second or reports progress: plugin_jobs.py), named by the plugin,
+// with Show in Output when it failed; later updating files to a style preset. The item shows only while the list has a job (running, or ended in the last two minutes,
 // as the server keeps them), so the status bar looks as before when nothing runs.
 //
 // The list is read when the page comes, again when the server says it changed (the long poll's
@@ -11,6 +12,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { api } from "./api";
+import { ShowInOutput } from "./OutputPanel";
+import { pluginsNow } from "./plugins/plugins";
 import type { JobInfo } from "./api";
 
 // ---- the store: the list of jobs, shared by every Jobs item of the page ----
@@ -78,6 +81,11 @@ function percent(j: JobInfo) {
   return Math.round(Math.max(0, Math.min(1, j.fraction)) * 100);
 }
 
+/** Whose job it is, as the page names it: a plugin by its name (its id when it is gone). */
+function ownerName(owner: string): string {
+  return pluginsNow().all.find((p) => p.id === owner)?.name ?? owner;
+}
+
 function JobRow({ job }: { job: JobInfo }) {
   const [asked, setAsked] = useState<string | null>(null);
   const stop = async () => {
@@ -96,7 +104,7 @@ function JobRow({ job }: { job: JobInfo }) {
       <div className="job-row">
         <span className="job-title">
           {job.title}
-          {job.owner !== "LBD" && <span className="muted small"> · {job.owner}</span>}
+          {job.owner !== "LBD" && <span className="muted small"> · {ownerName(job.owner)}</span>}
         </span>
         {job.state === "running" ? (
           <>
@@ -121,10 +129,20 @@ function JobRow({ job }: { job: JobInfo }) {
           {i.name}: {i.error}
         </div>
       ))}
-      {job.error && <div className="small job-error">{job.error}</div>}
+      {job.error && (
+        <div className="small job-error">
+          {job.error}{" "}
+          {job.owner !== "LBD" && job.call ? <ShowInOutput error={{ plugin: { id: job.owner, call: job.call } }} /> : null}
+        </div>
+      )}
       {asked && <div className="small muted">{asked}</div>}
     </div>
   );
+}
+
+/** The jobs now (running, or ended in the last two minutes), kept current. */
+export function useJobs(): JobInfo[] {
+  return useSyncExternalStore(subscribe, snapshot).jobs;
 }
 
 export function JobsButton() {

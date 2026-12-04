@@ -9,6 +9,7 @@
 import { Problem } from "./ui/messages";
 import { useEffect, useState } from "react";
 import { api, AppState, ScreenSize } from "./api";
+import type { FilesView } from "./api";
 import { APPROX_PX_PER_MM, calibration, CARD_MM, currentScreenKey, physicalPxPerMm, printLabel, usePrintScale, validPhysical } from "./printScale";
 import type { TabNames } from "./fileName";
 import { Segmented, Setting, SettingsGroup } from "./settingsUi";
@@ -38,7 +39,29 @@ function TabNamesSetting({ value, onSettings }: { value: TabNames; onSettings: (
   );
 }
 
-export function DisplaySettings({ tabNames, onSettings }: { tabNames: TabNames; onSettings: (s: AppState) => void }) {
+/** "Files view" (plan 30 §3b 3a.7): in a wide window, the Files view of Explore and Figure lies
+ * beside the page (as before) or over it; the pin in its header changes this setting too. */
+function FilesViewSetting({ value, onSettings }: { value: FilesView; onSettings: (s: AppState) => void }) {
+  const toast = useToast();
+  const choose = async (where: FilesView) => {
+    try {
+      onSettings(await api.setDisplay({ files_view: where }));
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+  return (
+    <Setting
+      id="display.files_view"
+      name="Files view"
+      help="Where the Files sidebar of Explore and Figure opens in a window 1280 pixels wide or more: beside the page, which makes room for it, or over the page, which keeps its place and closes it again when you click the page. A narrower window always shows it over the page. The pin in its header changes this too."
+    >
+      <Segmented<FilesView> name="files-view" label="Files view" value={value} onChange={choose} options={[["beside", "Beside the page"], ["over", "Over the page"]]} />
+    </Setting>
+  );
+}
+
+export function DisplaySettings({ tabNames, filesView, onSettings }: { tabNames: TabNames; filesView: FilesView; onSettings: (s: AppState) => void }) {
   const toast = useToast();
   const scale = usePrintScale();
   const [system, setSystem] = useState<ScreenSize | null | undefined>(undefined); // undefined: still asking
@@ -167,6 +190,9 @@ export function DisplaySettings({ tabNames, onSettings }: { tabNames: TabNames; 
       </SettingsGroup>
       <SettingsGroup title="File tabs">
         <TabNamesSetting value={tabNames} onSettings={onSettings} />
+      </SettingsGroup>
+      <SettingsGroup title="Side bars">
+        <FilesViewSetting value={filesView} onSettings={onSettings} />
       </SettingsGroup>
     </>
   );

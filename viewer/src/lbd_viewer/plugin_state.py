@@ -682,6 +682,9 @@ class Plugins:
                 now = self._used()
                 used = list(now.values())
                 gone = [pid for pid, f in was.items() if f.usable and not (pid in now and now[pid].usable)]
+                # said before another request sees the plugins found: the Output panel's first read
+                # (its cursor is by time) must not pass these lines by (plan 30d, 2c)
+                self._log_found()
             found = list(self._found)
         if fresh:
             for pid in gone:                       # now in a data folder (one was added): its processes end
@@ -689,8 +692,6 @@ class Plugins:
             changed = [f for f in used if f.usable and self._check_files(f)]
             if changed:
                 self._changed()
-            with self._lock:
-                self._log_found()
         return found
 
     def _check_files(self, found: Any) -> List[str]:
@@ -988,12 +989,13 @@ class Plugins:
                                 + "; ".join(problems), problems=problems)
         return out
 
-    def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None) -> Any:
+    def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None,
+             on_progress: Optional[Callable[..., None]] = None) -> Any:
         """A page's call of a plugin's contribution (`POST /api/plugins/{id}/call`): checked here,
         run by the plugin host in the plugin's own process. The host gets the contribution as
         `"<kind>/<name>"` and the args `{"parameters": …, "settings": …}` (no settings for
         operations and analyses). `call_id`: a number `new_call_id` gave, so the page can Stop
-        the call (`stop`). What the host raises (a plugin's failure, a time limit) goes on to the
+        the call (`stop`); `on_progress` hears its progress (plugin_jobs.py: a job in Jobs). What the host raises (a plugin's failure, a time limit) goes on to the
         server's answer unchanged."""
         from lbd.plugins.manifest import Contributions
 
@@ -1012,7 +1014,7 @@ class Plugins:
         try:
             return self.host.call(plugin_id, f"{kind}/{name}",
                                   {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
-                                  {}, DEFAULT, None, **({"call_id": call_id} if call_id is not None else {}))
+                                  {}, DEFAULT, on_progress, **({"call_id": call_id} if call_id is not None else {}))
         except CallRefused as e:
             raise PluginRefused(str(e), status=409) from None
 

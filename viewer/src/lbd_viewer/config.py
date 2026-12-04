@@ -106,8 +106,11 @@ UPDATES_DEFAULTS: Dict[str, Any] = {"last_check": None, "latest": None, "url": N
 # (28.19), so the browser's zoom and the display scaling cancel out there too.
 # `tab_names` (28.27): what the Explore and Figure pages' file tabs show, the file's title (the
 # file name when it has none, or beside it when two open files have the same title) or its file name.
+# `files_view` (plan 30d, 2c): where the work pages' Files view sits in a wide window, beside the
+# page (the page makes room, as before) or over it (as in a narrow window); its pin sets it too.
 TAB_NAMES = ("title", "file_name")
-DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}, "tab_names": "title"}
+FILES_VIEWS = ("beside", "over")
+DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}, "tab_names": "title", "files_view": "beside"}
 SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
 PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
 # ---- the settings group `plugins` (plan 30c, 1d) ----
@@ -129,7 +132,7 @@ SETTINGS_SECTIONS: Dict[str, List[str]] = {
     "memory": [f"memory.{k}" for k in MEMORY_DEFAULTS],
     "measurements": [f"measurements.{k}" for k in MEASUREMENTS_DEFAULTS],
     "explore": [f"explore.{k}" for k in EXPLORE_DEFAULTS],
-    "display": ["display.screens", "display.tab_names"],
+    "display": ["display.screens", "display.tab_names", "display.files_view"],
 }
 
 
@@ -192,7 +195,8 @@ class Config:
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
                     "first_start_done": False, "check_updates": None,
-                    "display": {"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"]}}
+                    "display": {"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"],
+                                "files_view": DISPLAY_DEFAULTS["files_view"]}}
         if not isinstance(data, dict):
             raise ConfigError(f"{self.settings_path} must contain a JSON object; fix or delete the file")
         roots = data.get("roots", [])
@@ -246,7 +250,7 @@ class Config:
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         try:
-            display = _check_display({"screens": {}, "tab_names": DISPLAY_DEFAULTS["tab_names"], **section("display")})
+            display = _check_display({**DISPLAY_DEFAULTS, **section("display")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
         # The first start's questions (18.8): asked until answered. Settings from before them with
@@ -458,7 +462,7 @@ class Config:
     def set_display(self, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Change the screens' calibrations for "100% (print size)": `{"screens": {key: physical px
         per mm, or None to forget that screen}}`, merged into those kept (other screens stay);
-        and/or `{"tab_names": one of TAB_NAMES}`; returns the display settings."""
+        and/or `{"tab_names": one of TAB_NAMES}`, `{"files_view": one of FILES_VIEWS}`; returns the display settings."""
         unknown = sorted(set(changes) - set(DISPLAY_DEFAULTS))
         if unknown:
             raise ConfigError(f"unknown display setting(s) {unknown}; known: {sorted(DISPLAY_DEFAULTS)}")
@@ -731,7 +735,10 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
     tab_names = d.get("tab_names", DISPLAY_DEFAULTS["tab_names"])
     if tab_names not in TAB_NAMES:
         raise ConfigError(f"display setting 'tab_names' must be one of {', '.join(TAB_NAMES)}, not {tab_names!r}")
-    return {"screens": out, "tab_names": tab_names}
+    files_view = d.get("files_view", DISPLAY_DEFAULTS["files_view"])
+    if files_view not in FILES_VIEWS:
+        raise ConfigError(f"display setting 'files_view' must be one of {', '.join(FILES_VIEWS)}, not {files_view!r}")
+    return {"screens": out, "tab_names": tab_names, "files_view": files_view}
 
 
 def _check_plugins(p: Any) -> Dict[str, Any]:

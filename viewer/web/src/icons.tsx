@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 
 export type IconName =
   | "reset" | "limits" | "cuts" | "download" | "folder" | "info" | "more" | "link" | "side" | "stacked"
-  | "copy" | "help" | "swap" | "close" | "files" | "tag" | "follow";
+  | "copy" | "help" | "swap" | "close" | "files" | "tag" | "follow" | "pin";
 
 const PATHS: Record<IconName, ReactNode> = {
   reset: (
@@ -71,6 +71,8 @@ const PATHS: Record<IconName, ReactNode> = {
   ),
   swap: <path d="M3 5h9.5M10 2.5 12.5 5 10 7.5M13 11H3.5M6 8.5 3.5 11 6 13.5" />,
   close: <path d="M4 4l8 8M12 4l-8 8" />,
+  // a pushpin: a side view kept beside the page (ActivityBar.tsx)
+  pin: <path d="M6 1.8h4M6.8 1.8 6.3 6.5 3.8 9h8.4L9.7 6.5 9.2 1.8M8 9v5.2" />,
   tag: (
     <>
       <path d="M2 2.5h5.5l6.5 6.5-5 5-6.5-6.5z" />

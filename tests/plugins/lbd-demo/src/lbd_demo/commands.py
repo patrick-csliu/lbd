@@ -36,3 +36,15 @@ def show_settings(ctx=None):
     """Its settings as the call got them: a setting saved in Settings → Plugins is read back."""
     settings = dict(ctx.settings) if ctx is not None else {}
     return f"LBD Demo: digits {settings.get('decimals')}, start from {settings.get('start_from')}"
+
+
+def count_slowly(ctx=None):
+    """Long work for the status bar's Jobs: counts to 20, one step every 0.2 s, saying how far it
+    is; Stop ends it at the next step (`ctx.progress` raises Cancelled)."""
+    import time
+
+    for i in range(20):
+        if ctx is not None:
+            ctx.progress(i, 20, f"step {i + 1} of 20")
+        time.sleep(0.2)
+    return "LBD Demo: counted to 20"

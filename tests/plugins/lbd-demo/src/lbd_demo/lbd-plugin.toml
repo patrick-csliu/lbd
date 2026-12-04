@@ -56,6 +56,11 @@ name = "show_settings"
 title = "Show its settings"
 function = "lbd_demo.commands:show_settings"
 
+[[contributions.commands]]       # long work: listed in the status bar's Jobs, with Stop
+name = "count_slowly"
+title = "Count slowly"
+function = "lbd_demo.commands:count_slowly"
+
 # ---- a file's right-click menu, and the selected file's actions box (Library) ----
 [[contributions.file_actions]]
 name = "convert"
@@ -99,6 +104,7 @@ side = "left"
 pages = ["explore", "library"]
 prefers = "push"
 function = "lbd_demo.views:runs"
+icon = "ui/runs.svg"           # an SVG in the package (the bar shows the title's first letter without one)
 
 [[contributions.views]]
 name = "results"

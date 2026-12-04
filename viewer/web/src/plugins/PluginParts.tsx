@@ -5,16 +5,16 @@
 // and again when the plugins change.
 
 import { useEffect, useState } from "react";
-import type { CSSProperties, ReactNode, RefObject } from "react";
+import type { ReactNode } from "react";
 
+import { ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import type { MenuEntry } from "../menu";
-import { ShowInOutput } from "../OutputPanel";
-import { useResizable } from "../resizable";
+import { useJobs } from "../JobsButton";
+import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
-import { CloseButton } from "../ui/buttons";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
 import { callPlugin, contributions, failureText, filesArgs, pluginsNow, runAndSay, usePlugins, valueText } from "./plugins";
@@ -24,9 +24,10 @@ import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, Vi
 
 type Answer = { value: Json; error: null } | { value: null; error: unknown } | null;
 
-/** Call the plugin's contribution while the part is shown; again when the plugins change, or the
- *  arguments LBD fills (a panel tab's file). */
-function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}): Answer {
+/** Call the plugin's contribution while the part is shown; again when the plugins change, the
+ *  arguments LBD fills (a panel tab's file), or `again` (a status item: when the plugin's jobs
+ *  start or end). */
+function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}, again = ""): Answer {
   const { revision } = usePlugins();
   // the answer with the arguments it was for: an answer about another file is never shown
   const [answer, setAnswer] = useState<{ key: string; answer: Answer }>({ key: "", answer: null });
@@ -41,7 +42,7 @@ function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: Jso
       live = false;
     };
     // the plugin object is new at each read of the list; its id and the list's revision say when to ask again
-  }, [plugin.id, kind, name, revision, argsKey]);
+  }, [plugin.id, kind, name, revision, argsKey, again]);
   return answer.key === argsKey ? answer.answer : null;
 }
 
@@ -100,88 +101,26 @@ function PluginList({ plugin, part, answer }: { plugin: Plugin; part: Contributi
 
 // ---- the bars of work pages, and their views -------------------------------------------------------
 
-export type WorkPage = "library" | "explore" | "figure";
-
 /** A plugin's view, with its plugin; its key: `<plugin id>/<view name>`. */
-export interface OpenView {
+export interface PluginView {
   key: string;
   plugin: Plugin;
   view: ViewPart;
 }
 
-/** The plugins' views for one side of a work page (only of plugins that are on). */
-export function useViews(side: "left" | "right", page: WorkPage): OpenView[] {
+/** The plugins' views for one side of a work page (`page`: "library", "explore", "figure", or a
+ * plugin's page key), of the plugins that are on. The bars themselves: ActivityBar.tsx. */
+export function useViews(side: "left" | "right", page: string): PluginView[] {
   const { on } = usePlugins();
   return contributions(on, "views")
     .filter(({ part }) => part.side === side && part.pages.includes(page))
     .map(({ plugin, part }) => ({ key: `${plugin.id}/${part.name}`, plugin, view: part }));
 }
 
-/** An open view by its key; null when its plugin is off now (off means gone). */
-export function findView(views: OpenView[], key: string | null): OpenView | null {
-  return key === null ? null : (views.find((v) => v.key === key) ?? null);
-}
-
-interface BarItem {
-  id: string;
-  icon: string;
-  title: string;
-  plugin?: string;
-}
-
-/** A column of view buttons at the page's edge (VS Code's activity bar): a click opens that view
- * in this side's bar; clicking the open one closes it. Left: LBD's Files, then the plugins' views;
- * right: the plugins' views only. Each icon's tooltip names its view and, for a plugin's, the plugin. */
-export function ActivityBar({ side, views, open, onOpen }: { side: "left" | "right"; views: OpenView[]; open: string | null; onOpen: (id: string | null) => void }) {
-  const own: BarItem[] = side === "left" ? [{ id: "files", icon: "▤", title: "Files" }] : [];
-  const plugins: BarItem[] = views.map((v) => ({ id: v.key, icon: v.view.title.charAt(0).toUpperCase(), title: v.view.title, plugin: v.plugin.name }));
-  const button = (b: BarItem) => (
-    <button
-      key={b.id}
-      className={"activity-item" + (open === b.id ? " active" : "")}
-      aria-pressed={open === b.id}
-      aria-label={b.title}
-      title={b.plugin ? `${b.title} (${b.plugin})` : b.title}
-      onClick={() => onOpen(open === b.id ? null : b.id)}
-    >
-      {b.icon}
-    </button>
-  );
-  return (
-    <nav className={`activity-bar ${side}`} aria-label={side === "left" ? "Left side bar views" : "Right side bar views"}>
-      {own.map(button)}
-      {own.length > 0 && plugins.length > 0 && <div className="activity-sep" role="separator" />}
-      {plugins.map(button)}
-    </nav>
-  );
-}
-
-/** A side bar holding a plugin's view; its width dragged at its inner edge (remembered per side). */
-export function PluginSideBar({ side, open, onClose, container }: { side: "left" | "right"; open: OpenView; onClose: () => void; container: RefObject<HTMLElement | null> }) {
-  const size = useResizable({ key: `lbd.pluginView.${side}`, initial: side === "left" ? 270 : 300, min: 180, maxShare: 0.5, side, container });
-  return (
-    <aside className={`side-bar ${side}`} aria-label={open.view.title} style={{ width: size.width } as CSSProperties}>
-      <PluginSideView open={open} onClose={onClose} />
-      <div className={`side-bar-handle ${side}`} aria-label={`Width of ${open.view.title}`} {...size.handle} />
-    </aside>
-  );
-}
-
-/** A plugin's view in a side bar: LBD draws the list its function returns. */
-function PluginSideView({ open, onClose }: { open: OpenView; onClose: () => void }) {
-  const { plugin, view } = open;
+/** A plugin's view in a side bar: LBD draws the list its function returns (asked while shown). */
+export function PluginViewBody({ plugin, view }: { plugin: Plugin; view: ViewPart }) {
   const answer = usePluginAnswer(plugin, "views", view.name);
-  return (
-    <div className="plugin-view">
-      <div className="plugin-view-head">
-        <strong>{view.title}</strong>
-        <span className="muted small">{plugin.name}</span>
-        <span className="spacer" />
-        <CloseButton what={view.title} onClick={onClose} />
-      </div>
-      <PluginList plugin={plugin} part={view} answer={answer} />
-    </div>
-  );
+  return <PluginList plugin={plugin} part={view} answer={answer} />;
 }
 
 // ---- Library ---------------------------------------------------------------------------------------
@@ -470,14 +409,26 @@ export function PluginStatusItems() {
 }
 
 function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; title?: string | null } }) {
-  const answer = usePluginAnswer(plugin, "status_items", part.name);
+  // asked again when one of the plugin's jobs starts or ends ("2 fits running")
+  const jobs = useJobs()
+    .filter((j) => j.owner === plugin.id)
+    .map((j) => `${j.id}:${j.state}`)
+    .join(" ");
+  const answer = usePluginAnswer(plugin, "status_items", part.name, {}, jobs);
   if (answer === null) return null;
-  if (answer.error !== null)
+  if (answer.error !== null) {
+    // the failure, said in the tooltip; a click shows the plugin's log for it (Show in Output)
+    const p = answer.error instanceof ApiError ? answer.error.plugin : undefined;
     return (
-      <span className="plugin-status small failed" title={failureText(plugin, part, answer.error)}>
+      <button
+        className="link plugin-status small failed"
+        title={`${failureText(plugin, part, answer.error)}${p ? " · Click: Show in Output" : ""}`}
+        onClick={() => p && showInOutput(p.id, p.call)}
+      >
         ⚠ {plugin.name}
-      </span>
+      </button>
     );
+  }
   return (
     <span className="plugin-status small" title={part.title ? `${part.title} (${plugin.name})` : plugin.name}>
       {valueText(answer.value)}

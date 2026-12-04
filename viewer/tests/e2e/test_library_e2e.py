@@ -221,11 +221,12 @@ def test_the_panes_are_dragged_wider_and_the_sidebar_hidden(viewer, new_page):
     expect(left).to_be_hidden()
     page.locator(".library-middle").get_by_role("button", name="Show the sidebar").click()
     expect(left).to_be_visible()
-    # the same in Explore: the Files sidebar hides with its own button, the tab row shows it again
+    # the same in Explore: the Files sidebar hides with its own button, the left bar's Files icon
+    # shows it again (plan 30 §3b 3a.5: the left bar replaced the tab bar's toggle)
     page.get_by_role("tab", name="Explore", exact=True).click()
     page.locator(".sidebar").get_by_role("button", name="Hide the sidebar").click()
     expect(page.locator(".sidebar")).to_be_hidden()
-    page.locator("main:not([hidden]) .tabbar").get_by_role("button", name="Show the sidebar").click()
+    page.get_by_role("navigation", name="Left side bar views").get_by_role("button", name="Files", exact=True).click()
     expect(page.locator(".sidebar")).to_be_visible()
 
 

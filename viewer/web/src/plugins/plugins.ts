@@ -36,8 +36,10 @@ export interface FileActionPart extends Contribution {
 }
 export interface ViewPart extends Contribution {
   side: "left" | "right";
-  pages: ("library" | "explore" | "figure")[];
+  /** the work pages it is on: "library", "explore", "figure" */
+  pages: string[];
   prefers: "float" | "push";
+  /** an SVG or PNG in the plugin's package (api.pluginIcon) */
   icon?: string | null;
 }
 export interface InspectorTabPart extends Contribution {
@@ -56,9 +58,15 @@ export interface AnalysisPart extends Contribution {
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {
+  /** a work page (with the left bar) or a settings-like page */
   kind: "work" | "settings";
+  /** in the top bar, or as a floating window (a later part of plan 30) */
+  opens?: "page" | "window";
+  /** LBD's Files view and the row of file tabs */
   files: boolean;
+  /** what its Files view lists: "lbd", "style", "image", or its own endings (".demo") */
   file_kinds: string[];
+  icon?: string | null;
 }
 
 /** The kinds of contribution the page draws, by the manifest's names. */
@@ -200,6 +208,48 @@ export function contributions<K extends PartKind>(plugins: Plugin[], kind: K): {
   return plugins.flatMap((plugin) => (plugin.parts[kind] as Parts[K][number][]).map((part) => ({ plugin, part })));
 }
 
+// ---- a plugin's own pages (plan 30d, 2c) --------------------------------------------------------
+
+/** A plugin's own page; its key (the page's name in the app): `plugin:<plugin id>/<page name>`. */
+export interface PluginPage {
+  key: string;
+  plugin: Plugin;
+  part: PagePart;
+}
+
+/** The pages the plugins that are on add to the top bar (floating windows come later in plan 30). */
+export function pluginPages(plugins: Plugin[]): PluginPage[] {
+  return contributions(plugins, "pages")
+    .filter(({ part }) => (part.opens ?? "page") === "page")
+    .map(({ plugin, part }) => ({ key: `plugin:${plugin.id}/${part.name}`, plugin, part }));
+}
+
+/** The pages with the Files view and file tabs (work pages declaring `files = true`). */
+export function filePages(plugins: Plugin[]): PluginPage[] {
+  return pluginPages(plugins).filter((p) => p.part.kind === "work" && p.part.files);
+}
+
+const IMAGE_ENDINGS = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg"];   // images.py IMAGE_SUFFIXES
+
+/** Whether a page's Files view lists this file: its `file_kinds` ("lbd", "style", "image", or its
+ * own endings such as ".demo"). */
+export function pageLists(part: PagePart, path: string): boolean {
+  const name = path.toLowerCase();
+  return part.file_kinds.some((k) =>
+    k === "lbd" ? name.endsWith(".lbd") || name.endsWith(".lbd.writing")
+    : k === "style" ? name.endsWith(".lbd.json")
+    : k === "image" ? IMAGE_ENDINGS.some((e) => name.endsWith(e))
+    : name.endsWith(k.toLowerCase()),
+  );
+}
+
+/** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's. */
+export function openInPageEntries(path: string, onOpenIn: (path: string, where: string) => void): { label: string; onClick: () => void; title: string }[] {
+  return filePages(pluginsNow().on)
+    .filter((p) => pageLists(p.part, path))
+    .map((p) => ({ label: `Open in ${p.part.title}`, title: `A page of ${p.plugin.name}`, onClick: () => onOpenIn(path, p.key) }));
+}
+
 // ---- turning on and off, calling ------------------------------------------------------------------
 
 /** Turn a plugin on or off; every page's parts follow (the server's "plugins_changed"). */
@@ -245,7 +295,9 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
     toast(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`);
     for (const w of r.warnings) toast(w, "warning");
   } catch (e) {
-    toast(failureText(plugin, part, e), "error", failureAction(e));
+    // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure
+    if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: “${part.title}” was stopped.`);
+    else toast(failureText(plugin, part, e), "error", failureAction(e));
   }
 }
 

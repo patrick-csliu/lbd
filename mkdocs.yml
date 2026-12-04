@@ -150,6 +150,7 @@ nav:
       - Figure: viewer/plotting.md
       - Saving views and exporting: viewer/saving-and-exporting.md
       - The Files sidebar: viewer/files-sidebar.md
+      - The side bars: viewer/side-bars.md
       - Tabs and browser tabs: viewer/tabs.md
       - Messages and the Output panel: viewer/output.md
       - Plugins: viewer/plugins.md

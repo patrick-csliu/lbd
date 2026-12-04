@@ -62,6 +62,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
+from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -1491,6 +1492,10 @@ class PluginStopBody(_Body):
     call: int = Field(ge=1)
 
 
+PLUGIN_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}   # a plugin's icons (the manifest's `icon`)
+PLUGIN_ICON_MAX = 64 * 1024
+
+
 class PluginSettingsBody(_Body):
     values: Dict[str, Any]
 
@@ -1553,7 +1558,8 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Call one of the plugin's contributions with its parameters, in the plugin's own
         process: {"result": {value, warnings, call_id, seconds, plugin, version}}. `call`: a
         number from /api/plugins/call-id, to Stop the call while it runs."""
-        result = state.plugins.call(plugin_id, body.kind, body.name, body.args, call_id=body.call)
+        # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
+        result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
         return {"result": jsonable(plugin_state.result_json(result))}
 
     @app.post("/api/plugins/{plugin_id}/stop")
@@ -1562,6 +1568,28 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         if it goes on. The call answers 409 "stopped"."""
         return state.plugins.stop(plugin_id, body.call)
 
+    @app.get("/api/plugins/{plugin_id}/icon")
+    def plugins_icon(plugin_id: str, kind: str = Query(""), name: str = Query("")):
+        """The icon of a plugin's view or page (`kind`, `name`; none: the plugin's own), an SVG or
+        PNG in its package, at most 64 KB (plan 30d, 2c: the bars draw it). Only while it is on."""
+        found = state.plugins.get_on(plugin_id)
+        manifest = found.manifest
+        try:
+            icon = getattr(manifest.contribution(kind, name), "icon", None) if kind else manifest.icon
+        except KeyError:
+            raise HTTPException(404, f"{found.name} has no {kind} named {name!r}") from None
+        if not icon:
+            raise HTTPException(404, f"{found.name}'s {name or 'manifest'} names no icon")
+        folder = Path(found.where).parent.resolve()
+        path = (folder / icon).resolve()
+        suffix = path.suffix.lower()
+        if folder not in path.parents or suffix not in PLUGIN_ICON_TYPES or not path.is_file():
+            raise HTTPException(404, f"{found.name}'s icon {icon!r} isn't an SVG or PNG file in its package; "
+                                     f"the plugin's author can fix its manifest (it is shown as a letter meanwhile)")
+        data = path.read_bytes()
+        if len(data) > PLUGIN_ICON_MAX:
+            raise HTTPException(400, f"{found.name}'s icon {icon!r} is larger than 64 KB; it is shown as a letter")
+        return Response(data, media_type=PLUGIN_ICON_TYPES[suffix])
 
     @app.delete("/api/plugins/{plugin_id}")
     def plugins_remove(plugin_id: str):
@@ -2160,11 +2188,17 @@ def create_app(state: AppState) -> FastAPI:
         return {"roots": roots}
 
     @app.get("/api/list")
-    def list_dir(path: str = Query(...)):
+    def list_dir(path: str = Query(...), also: str = Query("")):
+        """A folder's subfolders and files; `also`: endings of other files to list too, comma
+        separated (".demo,.txt": a plugin page's own kinds), typed "other"."""
         p = state.check_allowed(path)
         if not p.is_dir():
             raise HTTPException(404, f"not a folder: {path}")
-        return scan.list_dir(p)
+        endings = [e.strip() for e in also.split(",") if e.strip()]
+        bad = [e for e in endings if not e.startswith(".") or len(e) < 2 or any(c in e for c in "/\\")]
+        if bad:
+            raise HTTPException(400, f"{', '.join(bad)} isn't a file ending (such as .demo)")
+        return scan.list_dir(p, endings)
 
     @app.post("/api/changes")
     def changes(body: ChangesBody):
