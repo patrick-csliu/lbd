@@ -316,6 +316,15 @@ results = [
 ]
 
 [[contributions.analyses]]
+name = "noisy_mean"
+title = "Demo noisy mean"
+function = "lbd_demo.explore_calls:noisy_mean"
+per_trace = true
+offered_on = ["curve"]
+random = true
+results = [{ name = "mean", title = "Mean plus noise", unit_from = "value" }]
+
+[[contributions.analyses]]
 name = "slow_count"
 title = "Demo slow count"
 function = "lbd_demo.explore_calls:slow_count"

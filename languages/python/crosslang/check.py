@@ -334,7 +334,8 @@ def check_derived(path: Path) -> None:
     np.testing.assert_array_equal(d["curve"].data, [[0.5, 5, 0.5], [np.nan] * 3])
     df = d.meta["derived_from"]
     assert set(df) == {"layout", "plugin", "plugin_version", "contribution", "parameters", "files", "ids", "steps",
-                       "errors", "made", "lbd"}, sorted(df)
+                       "errors", "seed", "made", "lbd"}, sorted(df)
+    assert df["seed"] == 2 ** 53 - 1, df["seed"]
     assert df["layout"] == 1 and df["files"] == ["sweep.lbd"] and df["ids"] == [d.parent_id], df
     assert (df["plugin"], df["plugin_version"], df["contribution"]) == ("lbd-demo", "0.1.0", "analyses/peak_fit"), df
     assert json.loads(df["parameters"]) == {"background": "constant"}, df["parameters"]
@@ -344,7 +345,7 @@ def check_derived(path: Path) -> None:
     assert len(steps) == 3 and steps[0] == {"value": "S21", "form": None}, steps
     assert steps[1]["op"] == "lbd-demo:add_offset" and steps[1]["params"]["offset"] == 2, steps[1]
     assert steps[2]["analysis"] == "lbd-demo:peak_fit" and steps[2]["version"] == "0.1.0", steps[2]
-    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False, steps[2]
+    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False and steps[2]["seed"] == 2 ** 53 - 1, steps[2]
     assert d.meta["source_meta"] == {"sample": "chip – é"}, d.meta
 
 

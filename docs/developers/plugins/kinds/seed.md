@@ -23,5 +23,16 @@ numbers again.
 - A page's call may ask for a seed with `"seed"` in its arguments (when no parameter is named
   `seed`); its answer has `seed` beside `value`.
 
+Where LBD records the seed, so the same numbers come back:
+
+- **An operation** in Explore: its step in the panel's operations keeps a `seed`, chosen when the
+  step is added (the row shows it). The view remembers the step with it, so the plot is drawn with
+  the same numbers whenever it is drawn again; an analysis's **Save as .lbd** keeps the step, seed
+  included, in `steps` ([Where a file came from](../derived-from.md)). A step without a seed (written
+  by hand) isn't run: its row says so.
+- **An analysis**: each run has one seed (every row's call gets it), shown beside the results'
+  progress; **Save as .lbd** writes it as `derived_from.seed` and in the analysis's step.
+- **A summary file** (`ctx.save_summary`) of a call with `random = true`: `derived_from.seed`.
+
 Use only `ctx.rng` for random numbers: `numpy.random` or `random` without a seed give other
 numbers each time, and LBD can't record them.

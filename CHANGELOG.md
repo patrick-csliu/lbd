@@ -210,6 +210,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   its parts, its parameters, the source files (names and ids; a converted file's size, SHA-256 and
   time), when and by which program. Every language reads it; the developer docs describe it
   (Plugins → Where a file came from).
+- **A plugin's random numbers in Explore come back the same**: an operation that uses them keeps
+  its seed in its step (shown in its row, remembered with the panel), so the plot is drawn with the
+  same numbers each time; an analysis shows its run's seed, and **Save as .lbd** keeps it (and the
+  operations' seeds) in the new file.
 - **A plugin's long work in Jobs, file by file** (lane 3e): work on files lists one item per
   file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
   says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin

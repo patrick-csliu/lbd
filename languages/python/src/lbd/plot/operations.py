@@ -467,11 +467,13 @@ def _checked_param(p: Param, v: Any, where: str) -> Any:
 # A plugin's operation is a step of its own shape, named "<plugin id>:<name>" (LBD's own names have
 # no ":"), with the plugin and its version recorded and its parameters kept apart from the step's
 # own words: {"op": "lbd-demo:offset", "plugin": "lbd-demo", "version": "0.1.0", "on": true,
-# "along": "x", "params": {...}}. Its parameters are the plugin's (JSON Schema in its manifest):
+# "along": "x", "params": {...}}, and, for an operation that makes random numbers (`random = true`
+# in its manifest), the "seed" they are made with (so the same numbers come back). Its parameters are the plugin's (JSON Schema in its manifest):
 # checked where it is run, never here. `run` hands such a step to whoever can run it (`plugin`);
 # where nobody can (a figure drawn without the plugin), the step is said and skipped.
 
-PLUGIN_STEP_KEYS = ("op", "plugin", "version", "on", "along", "params")
+PLUGIN_STEP_KEYS = ("op", "plugin", "version", "on", "along", "params", "seed")
+SEED_MAX = 2 ** 53                   # a seed is a whole number below this (exact as a JSON number everywhere)
 
 
 def is_plugin_step(step: Any) -> bool:
@@ -499,8 +501,14 @@ def check_plugin_step(step: Dict[str, Any], where: str) -> Dict[str, Any]:
     params = step.get("params", {})
     if not isinstance(params, dict):
         raise BadOps(f"{where}: params are {{name: value}}")
-    return {"op": step["op"], "plugin": plugin, "version": version, "on": step.get("on", True) is not False,
-            "along": along, "params": dict(params)}
+    out = {"op": step["op"], "plugin": plugin, "version": version, "on": step.get("on", True) is not False,
+           "along": along, "params": dict(params)}
+    if "seed" in step:
+        seed = step["seed"]
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEED_MAX:
+            raise BadOps(f"{where}: a seed is a whole number from 0 to {SEED_MAX - 1}, not {seed!r}")
+        out["seed"] = seed
+    return out
 
 
 def check(ops: Any, plugins: bool = False) -> List[Dict[str, Any]]:

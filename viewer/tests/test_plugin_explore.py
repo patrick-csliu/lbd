@@ -131,6 +131,57 @@ def test_a_plugin_that_is_off_leaves_its_row_off_with_the_reason(viewer, sweep):
     assert state.explore.get(o["session"]).grid_shown(None).a[2, 0] == pytest.approx(20.0)
 
 
+NOISE = {"op": "lbd-demo:add_noise", "plugin": "lbd-demo", "version": "0.1.0", "params": {"scale": 1.0}}
+
+
+def test_a_random_operation_uses_the_seed_of_its_step(viewer, sweep):
+    """The same seed gives the same numbers (the view keeps the step's seed); another, others."""
+    client, state = viewer
+    shown = []
+    for seed in (7, 7, 8):
+        o = open_view(client, sweep)
+        meta = render(client, o, {"ops": [{**NOISE, "seed": seed}]})
+        assert meta["ops"]["notes"] == [None], meta["ops"]
+        shown.append(state.explore.get(o["session"]).grid_shown(None).a.copy())
+    expected = np.random.default_rng(7).standard_normal(shown[0].shape)
+    assert np.array_equal(shown[0], shown[1]) and not np.array_equal(shown[0], shown[2])
+    o = open_view(client, sweep)
+    render(client, o, {})
+    plain = state.explore.get(o["session"]).grid_shown(None).a
+    np.testing.assert_allclose(shown[0] - plain, expected, atol=1e-9)
+    # a step without its seed can't give the same numbers again: said at its row
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [NOISE]})
+    assert "has no seed" in meta["ops"]["notes"][0]
+    r = client.post(f"/api/explore/{o['session']}/render", json={"settings": {"ops": [{**NOISE, "seed": -1}]}})
+    assert r.status_code == 400 and "seed" in r.text
+
+
+def test_a_random_analysis_records_its_seed(viewer, sweep, data_dir):
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {"ops": [{**NOISE, "params": {"scale": 0.0}, "seed": 3}]})
+    first = finished(client, o, start(client, o, "noisy_mean", seed=11))
+    again = finished(client, o, start(client, o, "noisy_mean", seed=11))
+    other = finished(client, o, start(client, o, "noisy_mean"))
+    assert first["seed"] == 11 and isinstance(other["seed"], int)
+    means = [r["numbers"]["mean"][0] for r in first["rows"]]
+    assert means == [r["numbers"]["mean"][0] for r in again["rows"]]
+    noise = np.random.default_rng(11).standard_normal()
+    assert means[0] == pytest.approx(float(np.mean(2e-9 * (np.linspace(4e9, 6e9, 201) - 4e9))) + 50 / 201 + noise)
+    target = data_dir / "noisy.lbd"
+    target.unlink(missing_ok=True)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{first['run']}/save", json={"path": str(target)})
+    assert r.status_code == 200, r.text
+    df = lbd.load(target).meta["derived_from"]
+    steps = json.loads(df["steps"])
+    assert df["seed"] == 11 and steps[-1]["seed"] == 11                  # the analysis's
+    assert [s["seed"] for s in steps if s.get("op") == "lbd-demo:add_noise"] == [3]   # the operation's, in its step
+    # a seed is only for an analysis that makes random numbers
+    r = client.post(f"/api/explore/{o['session']}/analyses", json={"plugin": "lbd-demo", "name": "peak_fit", "seed": 1})
+    assert r.status_code == 400 and "takes no seed" in r.text
+
+
 def test_wrong_parameters_are_said_at_the_row(viewer, sweep):
     client, _ = viewer
     o = open_view(client, sweep)

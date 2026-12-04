@@ -7,7 +7,9 @@ is checked here before anything of it is shown or saved ("plugins hand results, 
 **Operations** (+ Add operation): `operation_descriptors` lists the operations of the plugins that
 are on, after LBD's own, for the page. A plugin's step has its own shape (lbd.plot.operations,
 `check_plugin_step`): `{"op": "<plugin id>:<name>", "plugin", "version", "on", "along", "params"}`,
-remembered with the Explore view. `StepRunner` runs such a step on the grid Explore made
+remembered with the Explore view; an operation that makes random numbers (`random = true`) has its
+`seed` in the step too (the page chooses it when the step is added), so the view gives the same
+numbers whenever it is drawn again. `StepRunner` runs such a step on the grid Explore made
 (`operations.grid_of`), in the plugin's process: the plugin always works along x (for "across
 traces" LBD turns the grid before and after the call); its answer must be a Grid with as many
 traces (or one), real numbers, one x per point. A plugin that is off or missing leaves its row off
@@ -105,7 +107,7 @@ def operation_descriptors(plugins: Any) -> List[Dict[str, Any]]:
                 continue                    # (not listed: see the module's docstring of this lane's hand-back)
             out.append({"name": f"{found.id}:{c.name}", "title": c.title, "tip": c.help or "", "group": "values",
                         "along": list(c.along), "params": [], "parameters": c.parameters,
-                        "kinds": [k for k in c.offered_on if k in EXPLORE_KINDS],
+                        "kinds": [k for k in c.offered_on if k in EXPLORE_KINDS], "random": c.random,
                         "plugin": {"id": found.id, "name": found.name, "version": found.version}})
     return out
 
@@ -181,12 +183,18 @@ class StepRunner:
         along = step.get("along", "x")
         if along not in c.along:
             raise plot_ops.OpError(f"{c.title} ({found.name}) runs {' or '.join(c.along)}, not {along}")
+        seed = None
+        if c.random:                                 # its random numbers: from the step's seed, the same each time
+            seed = step.get("seed")
+            if seed is None:
+                raise plot_ops.OpError(f"{c.title} ({found.name}) makes random numbers, and this step has no seed to "
+                                       f"make the same ones again: remove the step and add it again")
         grid = to_plugin_grid(g, along)
         call = self.plugins.host.new_call_id()
         self.on_call(call)
         try:
             result = self.plugins.host.call(found.id, f"operations/{name}", {"grid": grid, **params}, {},
-                                            call_id=call, where=self.where)
+                                            call_id=call, where=self.where, seed=seed)
         except hosting.PluginStopped:
             raise                                    # a newer picture asked for: this one is dropped
         except hosting.PluginFailure as e:
@@ -433,6 +441,7 @@ class Run:
     state: str = "running"                       # running, done, stopped, failed
     error: Optional[str] = None
     error_call: Optional[int] = None
+    seed: Optional[int] = None                   # `random = true`: the seed of every row's random numbers
     call: Optional[int] = None                   # the call running now
     stop: threading.Event = field(default_factory=threading.Event)
     started: float = field(default_factory=time.monotonic)
@@ -443,7 +452,8 @@ class Run:
         return {"run": self.id, "plugin": self.plugin, "version": self.version, "name": self.name, "title": self.title,
                 "state": self.state, "error": self.error, "error_call": self.error_call, "done": len(self.rows),
                 "total": self.total, "columns": self.columns, "since": since, "rows": [r.page(self.form, self.source["colors"]) for r in rows],
-                "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3)}
+                "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3),
+                **({"seed": self.seed} if self.seed is not None else {})}
 
 
 _RUN_IDS = itertools.count(1)
@@ -487,13 +497,24 @@ def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
 
 
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
-                   along: Optional[str] = None, trace: Optional[int] = None) -> Run:
+                   along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None) -> Run:
     """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
-    rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`)."""
+    rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`).
+    `seed`: for an analysis that makes random numbers (`random = true`), the seed to make them with
+    (None: LBD chooses one); every row's call gets it, and the run keeps it (its page, Save as .lbd)."""
     from lbd.plugins import api
+
+    from .plugin_host import check_seed, new_seed
 
     found, c = analysis_of(plugins, plugin_id, name)
     params = plugins.parameters(found, c, params)
+    if not c.random and seed is not None:
+        raise ExploreError(f"{c.title} ({found.name}) makes no random numbers, so it takes no seed")
+    if c.random:
+        try:
+            seed = new_seed() if seed is None else check_seed(seed)
+        except Exception as e:                       # noqa: BLE001 - a seed that isn't one: said
+            raise ExploreError(str(e)) from None
     along = along or c.along[0]
     if along not in c.along:
         raise ExploreError(f"{c.title} runs {' or '.join(c.along)}, not {along}")
@@ -545,7 +566,7 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
     source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind)
     run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
               title=c.title, params=params, along=along, columns=columns,
-              total=len(shown) if c.per_trace else 1, form=form, source=source)
+              total=len(shown) if c.per_trace else 1, form=form, source=source, seed=seed)
     _keep(s, run)
     threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api), name=f"analysis-{run.id}",
                      daemon=True).start()
@@ -613,7 +634,7 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             run.call = call
             try:
                 result = plugins.host.call(found.id, f"analyses/{run.name}", {"grid": grid, **run.params}, {},
-                                           call_id=call, where=where)
+                                           call_id=call, where=where, seed=run.seed)
             except hosting.PluginStopped as e:
                 run.call = None
                 if run.stop.is_set():
@@ -834,12 +855,13 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
             "title": run.title, "parameters": run.params, "along": run.along, "form": run.form,
             "points": {r.at: r.points for r in rows},
             "failed": {r.at: r.error for r in rows if r.error},
-            "stopped": run.state == "stopped"}
+            "stopped": run.state == "stopped", **({"seed": run.seed} if run.seed is not None else {})}
     from lbd.plugins import derived
 
     d.meta = {"derived_from": derived.note(
         plugin=run.plugin, plugin_version=run.version, contribution=f"analyses/{run.name}", parameters=run.params,
-        sources=[{"file": src["file"], "id": src["id"] or ""}], steps=src["steps"] + [step], errors=errors)}
+        sources=[{"file": src["file"], "id": src["id"] or ""}], steps=src["steps"] + [step], errors=errors,
+        seed=run.seed)}
     if src["meta"]:
         d.meta["source_meta"] = src["meta"]
     if saved and t_name:                             # the first result against the traces' coordinate

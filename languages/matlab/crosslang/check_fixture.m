@@ -421,6 +421,7 @@ df = d.Meta.derived_from;
 expect(df.layout == 1 && numel(df.files) == 1 && df.files(1) == "sweep.lbd" && df.ids(1) == d.ParentId, "derived_from files, ids");
 expect(df.plugin == "lbd-demo" && df.plugin_version == "0.1.0" && df.contribution == "analyses/peak_fit", "derived_from plugin");
 expect(string(jsondecode(char(df.parameters)).background) == "constant", "derived_from parameters");
+expect(isinteger(df.seed) && df.seed == int64(2)^53 - 1, "derived_from seed");
 expect(startsWith(df.lbd, "python lbd ") && ~isempty(regexp(df.made, '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$', 'once')), "derived_from lbd, made");
 expect(df.errors.centre == "centre_error" && df.errors.width == "width_error", "derived_from errors");
 steps = jsondecode(char(df.steps));

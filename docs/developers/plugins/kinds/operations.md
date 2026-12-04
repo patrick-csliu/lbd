@@ -63,7 +63,8 @@ print(shown.a, shown.value)      # [[3. 4. 5.]] Quantity(label='v + offset', uni
 
 - A step in the panel's list is `{"op": "<plugin id>:<name>", "plugin", "version", "params",
   "along", "on"}`: recorded with the plugin and its version, remembered with the panel (never in the
-  file).
+  file). An operation with `random = true` also has its `"seed"` in the step, chosen when it is
+  added, so the plot shows the same numbers each time it is drawn ([the seed](seed.md)).
 - The call has 10 seconds (`seconds` in the manifest, at most 60). A newer picture asked for while
   it runs (another operation, another parameter) stops it; only the newer picture is drawn.
 - What it returns is checked before it is drawn: a `Grid` of as many traces (or one), of real numbers.

@@ -326,6 +326,7 @@ let p = joinpath(root, "derived", "derived.lbd")
         @test df["layout"] == 1 && df["files"] == ["sweep.lbd"] && df["ids"] == [d.parent_id]
         @test (df["plugin"], df["plugin_version"], df["contribution"]) == ("lbd-demo", "0.1.0", "analyses/peak_fit")
         @test JSON3.read(df["parameters"])[:background] == "constant"
+        @test df["seed"] == 2^53 - 1
         @test startswith(df["lbd"], "python lbd ") && occursin(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$", df["made"])
         @test df["errors"]["centre"] == "centre_error" && df["errors"]["width"] == "width_error"
         steps = JSON3.read(df["steps"])

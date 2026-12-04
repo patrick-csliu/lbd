@@ -7,6 +7,8 @@ form and an analysis of complex values. Each gives results a test can know exact
   complex numbers, as its real and imaginary parts, and a flat complex curve at that mean.
 - `slow_count` (Processing → Analysis): one row per trace after a short wait, to see the progress
   and Stop on a large map.
+- `noisy_mean` (Processing → Analysis, `random = true`): the trace's mean plus one number from
+  `ctx.rng`, so the same seed gives the same result.
 """
 
 import time
@@ -33,6 +35,12 @@ def mean_point(grid: Grid) -> Analysis:
     return Analysis(numbers=[Number("re", m.real, unit=grid.value.unit), Number("im", m.imag, unit=grid.value.unit)],
                     curves=[Curve(grid.x, np.full(grid.x.shape, m), label="mean")],
                     notes=[f"shown as {grid.form}"])
+
+
+def noisy_mean(grid: Grid, *, ctx=None) -> Analysis:
+    """The trace's mean plus a standard normal number from `ctx.rng` (its seed recorded by LBD)."""
+    return Analysis(numbers=[Number("mean", float(np.nanmean(grid.a[0])) + float(ctx.rng.standard_normal()),
+                                    unit=grid.value.unit)])
 
 
 def slow_count(grid: Grid, *, wait: float = 0.01) -> Analysis:

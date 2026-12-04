@@ -251,6 +251,12 @@ function Results({ run }: { run: AnalysisPage }) {
       <div className="small" role="status">
         {STATES[run.state]}: {run.done} of {run.total} row{run.total === 1 ? "" : "s"}
         {errors ? `, ${errors} with an error` : ""}
+        {run.seed !== undefined && (
+          <span className="muted" title="Its random numbers were made from this seed (kept in Save as .lbd)">
+            {" "}
+            (seed {run.seed})
+          </span>
+        )}
         {run.state === "running" && <progress max={run.total} value={run.done} aria-label="Progress" />}
       </div>
       {run.error && (

@@ -113,12 +113,21 @@ function stepTitle(o: Op, k: OperationInfo | undefined): string {
 /** A new step of operation `k`: its default way and parameters. */
 function newStep(k: OperationInfo): Op {
   if (k.plugin) {
-    // a plugin's: recorded with its plugin and version; its parameters start empty (their defaults)
-    return { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, along: k.along.includes("x") ? "x" : "traces" };
+    // a plugin's: recorded with its plugin and version; its parameters start empty (their defaults);
+    // one with random numbers gets its seed now, kept with the step so the same numbers come back
+    const step: Op = { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, along: k.along.includes("x") ? "x" : "traces" };
+    if (k.random) step.seed = newSeed();
+    return step;
   }
   const step: Op = { op: k.name, ...Object.fromEntries(k.params.map((p) => [p.name, p.default])) };
   if (k.group !== "complex") step.along = k.along.includes("x") ? "x" : "traces";
   return step;
+}
+
+/** A seed for a plugin's random numbers: a whole number below 2^53 (exact as a JSON number). */
+export function newSeed(): number {
+  const [hi, lo] = crypto.getRandomValues(new Uint32Array(2));
+  return (hi % 2 ** 21) * 2 ** 32 + lo;
 }
 
 /** A parameter's range (for the number boxes), from the list. */
@@ -328,6 +337,11 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   </select>
                 ) : (
                   <span className="muted small">{alongText(o.along ?? k?.along[0] ?? "x")}</span>
+                )}
+                {o.seed !== undefined && (
+                  <span className="muted small" title="Its random numbers are made from this seed, so the same ones come back">
+                    seed {o.seed}
+                  </span>
                 )}
                 {o.op === "smooth" && (
                   <select aria-label="Smooth: method" value={o.method ?? "mean"} onChange={(e) => {

@@ -104,6 +104,8 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
 - What a call returns is checked: an `Analysis`; only declared numbers, each once; units as
   declared; curves and marks within their limits. Anything else makes that row's error, said as the
   plugin's problem with **Show in Output** for its call. A process that crashes ends the run.
+- With `random = true`, a run has one seed for all its rows, shown beside its progress and saved
+  by **Save as .lbd** ([the seed](seed.md)).
 - The panel remembers the analysis last run, with its plugin, version and form (never in the file).
   If its plugin is off or not installed, the card says so instead of running it.
 - **Save as .lbd** writes a new file next to the data (`<file> – <title>.lbd`, or where the Save
