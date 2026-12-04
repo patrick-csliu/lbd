@@ -1089,13 +1089,19 @@ class Plugins:
         return out
 
     def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None,
-             on_progress: Optional[Callable[..., None]] = None) -> Any:
+             on_progress: Optional[Callable[..., None]] = None, *, given: Optional[Dict[str, Any]] = None,
+             writable: Sequence[str] = (), where: Optional[str] = None) -> Any:
         """A page's call of a plugin's contribution (`POST /api/plugins/{id}/call`): checked here,
         run by the plugin host in the plugin's own process. The host gets the contribution as
         `"<kind>/<name>"` and the args `{"parameters": …, "settings": …}` (no settings for
         operations and analyses). `call_id`: a number `new_call_id` gave, so the page can Stop
         the call (`stop`); `on_progress` hears its progress (plugin_jobs.py: a job in Jobs). What the host raises (a plugin's failure, a time limit) goes on to the
-        server's answer unchanged."""
+        server's answer unchanged.
+
+        LBD's own part of a call (plan 30e, 3e): `given`, what LBD hands the function besides its
+        parameters (an exporter's target and data: never checked against the parameters, never
+        from the page); `writable`, paths the call may write although they are in a data folder
+        (an exporter's temporary file); `where`, the file it is about (the plugin's log)."""
         from lbd.plugins.manifest import Contributions
 
         found = self.get_on(plugin_id)
@@ -1108,12 +1114,24 @@ class Plugins:
             raise PluginRefused(f"{found.name} has no {kind} named {name!r}", status=404) from None
         if getattr(contribution, "function", None) is None:
             raise PluginRefused(f"{found.name}'s {contribution.title} isn't a function to call")
+        seed = None
+        if getattr(contribution, "random", False) and isinstance(args, dict) and "seed" in args \
+                and "seed" not in (getattr(contribution, "parameters", None) or {}):
+            args = dict(args)                      # `random = true`: the seed asked for (plan 30e, 3e), not a parameter
+            seed = args.pop("seed")
         parameters = self.parameters(found, contribution, args)
         from .plugin_host import DEFAULT, CallRefused     # the kind's time limit: plugin_host.LIMITS, or `seconds`
         try:
+            extra: Dict[str, Any] = {"call_id": call_id} if call_id is not None else {}
+            if writable:
+                extra["writable"] = list(writable)
+            if where:
+                extra["where"] = where
+            if seed is not None:
+                extra["seed"] = seed
             return self.host.call(plugin_id, f"{kind}/{name}",
                                   {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
-                                  {}, DEFAULT, on_progress, **({"call_id": call_id} if call_id is not None else {}))
+                                  dict(given or {}), DEFAULT, on_progress, **extra)
         except CallRefused as e:
             raise PluginRefused(str(e), status=409) from None
 

@@ -1,8 +1,21 @@
 <!DOCTYPE html>
 <html lang="en">
-<head><meta charset="utf-8"><title>Demo page</title></head>
+<head>
+<meta charset="utf-8">
+<title>Demo page</title>
+<link rel="stylesheet" href="screen.css">
+<!-- LBD's script first (lbd.call, lbd.selection, lbd.toast, lbd.theme), then the page's own.
+     Scripts come only from files: a screen runs no script written into its HTML. -->
+<script src="/plugin-ui/lbd-screen.js"></script>
+<script src="screen.js" defer></script>
+</head>
 <body>
-<!-- LBD's test plugin's own page (plan 30): shown sandboxed once plugin pages are built (30e). -->
 <p>LBD Demo: its own page.</p>
+<p>
+  <button id="hello">Say hello</button>
+  <button id="selection">Selection</button>
+  <button id="toast">Toast</button>
+</p>
+<output id="answer"></output>
 </body>
 </html>

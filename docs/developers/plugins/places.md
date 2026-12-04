@@ -226,7 +226,8 @@ seconds. A failed job keeps the plugin's words, with **Show in Output**.
 1. The page in the top bar, after LBD's pages.
 2. LBD's **Files** view, listing the kinds of file the page names.
 3. The page's own file tabs.
-4. The page's content (its own comes with a later version of LBD; until then LBD shows its frame).
+4. The page's content: its title, the file open on it, then the plugin's own screen
+   ([sandboxed](kinds/own-screen.md)).
 
 A plugin can add a page to the top bar's right group (beside Styles and Language modules; in a
 narrow window they fold into the **⋯** menu). Its pages are also in ☰ → Tools → the plugin.
@@ -246,7 +247,8 @@ file_kinds = ["lbd", "image", ".demo"]
 | `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
 | `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
 | `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
-| `ui` | the page's own content, shown sandboxed (a later version of LBD shows it; until then LBD shows the page's frame) |
+| `ui` | the page's own content: an HTML file in the package, shown sandboxed ([A plugin's own screen](kinds/own-screen.md)) |
+| `opens` | `"page"` (default): in the top bar; `"window"`: a floating window, opened from ☰ → Tools → the plugin |
 
 A work page with `files = true` follows LBD's rules for files:
 

@@ -6,7 +6,8 @@ It speaks **JSON-RPC 2.0** over a `multiprocessing` pipe:
 - LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`) and
   the notifications `cancel` (Stop) and `release` (LBD has copied the result's shared memory).
 - The worker sends the notifications `ready` (started and warmed), `started` (the plugin's module
-  is imported: the call's time limit starts), `progress`, `log` and `warn` while a call runs, and
+  is imported: the call's time limit starts), `progress`, `row` (one item of long work ended:
+  `ctx.row`), `log` and `warn` while a call runs, and
   then the response: `result` (`{"value", "arrays"}`) or `error` (`{"code", "message", "data"}`).
 
 Only JSON values and arrays cross the pipe, so a plugin can never hand LBD code. Each message is
@@ -55,6 +56,8 @@ INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part o
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
 TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "FileResults", "MetaProposal")
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
+# The kinds whose calls may ask LBD for a summary file (ctx.save_summary; plan 30e, 3e)
+SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")
 
 
 class Unsendable(TypeError):
@@ -530,7 +533,8 @@ class _Worker:
         with self.lock:
             send(self.conn, {"jsonrpc": "2.0", "method": method, "params": params}, [], [])
 
-    def respond(self, request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None) -> None:
+    def respond(self, request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None,
+                summaries: Optional[List[Any]] = None) -> None:
         with self.lock:
             if error is not None:
                 send(self.conn, {"jsonrpc": "2.0", "id": request_id, "error": error}, [], [])
@@ -538,11 +542,14 @@ class _Worker:
             arrays: List[Any] = []
             try:
                 value = encode(result, arrays, "the result")
+                answer = {"value": value}
+                if summaries:                            # ctx.save_summary: written by LBD after the call
+                    answer["summaries"] = encode(summaries, arrays, "a summary (ctx.save_summary)")
             except Unsendable as e:
                 send(self.conn, {"jsonrpc": "2.0", "id": request_id,
                                  "error": {"code": BAD_RESULT, "message": str(e)}}, [], [])
                 return
-            send(self.conn, {"jsonrpc": "2.0", "id": request_id, "result": {"value": value}}, arrays, self.kept)
+            send(self.conn, {"jsonrpc": "2.0", "id": request_id, "result": answer}, arrays, self.kept)
 
     def log(self, level: str, text: str) -> None:
         try:
@@ -859,7 +866,8 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     if cache:
         os.makedirs(cache, exist_ok=True)
     temp = tempfile.mkdtemp(prefix=f"call{p['call']}-", dir=_temp_root(worker, cache))
-    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []))
+    given = [str(w) for w in p.get("writable") or []]     # what LBD lets this call write (an exporter's file)
+    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []) + given)
     try:
         try:
             function = _function(worker, p["function"])
@@ -873,10 +881,19 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         def progress(done: float, total: float, text: str) -> None:
             worker.notify("progress", call=worker.call, done=done, total=total, text=text)
 
+        def row(item: str, status: str, text: str) -> None:
+            worker.notify("row", call=worker.call, item=item, status=status, text=text)
+
+        summaries: List[Dict[str, Any]] = []
+        kind = str(p.get("contribution", "")).partition("/")[0]
+        summary = ((lambda rows, name: summaries.append({"name": name, "rows": rows}))
+                   if kind in SUMMARY_KINDS else None)
+
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
                           temp_dir=temp, cache_dir=cache, on_progress=progress, on_warn=worker.warn,
-                          cancelled=worker.cancelled.is_set)
+                          cancelled=worker.cancelled.is_set, on_row=row, on_summary=summary,
+                          seed=p.get("seed"))
         kwargs = decode(p.get("args") or {}, arrays)
         if p["contribution"].partition("/")[0] in FILE_KINDS and isinstance(kwargs.get("path"), str):
             from pathlib import Path
@@ -910,7 +927,7 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         if error is not None:
             worker.respond(request["id"], error=error)
         else:
-            worker.respond(request["id"], result=value)
+            worker.respond(request["id"], result=value, summaries=summaries)
     finally:
         worker.cleaning = True                           # a refusal now is LBD's cleanup's, in the log only
         try:

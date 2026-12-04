@@ -192,6 +192,32 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **A plugin's long work in Jobs, file by file** (lane 3e): work on files lists one item per
+  file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
+  says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin
+  silent for 30 s says so in its job, beside Stop.
+- **A plugin's export formats work**: their buttons after LBD's in Figure → **Export**, and under
+  **Other formats** in Explore's Save as CSV dialog (the panel's numbers, or the whole file). You
+  choose where in the system's Save dialog; the plugin writes a temporary file beside it, which LBD
+  renames once the export worked, so a failed or stopped export leaves nothing behind. A data file
+  is never replaced by an export, and the plugin may write no other file there.
+- **A plugin's action on several selected files is a job over them** from its start, one item per
+  file. A plugin may ask for a **summary file** (`ctx.save_summary`): LBD writes a new `.lbd`
+  beside the first file (never over another file), with an axis *file* naming each file, a value
+  per result (with its error, if given), and in its metadata which plugin made it (`made_by`) and
+  from which files (`derived_from`); its path is said when it is saved.
+- **Random numbers that can be made again**: a contribution that declares `random = true` gets
+  `ctx.rng`, seeded with a seed LBD chooses (or the one asked for) and hands back with its result;
+  the same data, parameters and seed give the same numbers.
+- **Background automation**: a plugin's automation is off until you turn it on for a folder on its
+  card in Settings → **Plugins**, choosing the folder its results go into. Then each new file in
+  that folder (not its subfolders) is acted on once, as a job in Jobs: never while it is being
+  measured or still being copied, and never edited (it is only read); what the plugin makes is
+  written by LBD as new files into the folder you chose. The files there before are left alone.
+- **A plugin's own page shows its own content**, closed off from LBD (a sandboxed frame with an
+  origin of its own: no access to your session, LBD's page or the network); it asks LBD to run one
+  of the plugin's parts, for the selected files, for a message or for the colours. A page may also
+  open as a floating window from ☰ → **Tools**.
 - **Library columns from plugins** (plan 30e, 3d): a plugin may offer columns made from each file's
   header (right-click the column titles → **From plugins**). They sort, are found by the search
   (`plugins.<plugin-id>.<column>:`), are made again only when a file or the plugin changes, and

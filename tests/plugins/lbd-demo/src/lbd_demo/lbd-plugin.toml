@@ -95,6 +95,32 @@ function = "lbd_demo.commands:count_files"
   title = "The selected files"
 # --8<-- [end:action]
 
+# --- lane p30-3e ---
+# long work on several files: a job in the status bar's Jobs, one item per file (lbd_demo.long_work)
+# --8<-- [start:check_files]
+[[contributions.actions]]
+name = "check_files"
+title = "Check the selected files slowly"
+function = "lbd_demo.long_work:check_files"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"
+  title = "The selected files"
+# --8<-- [end:check_files]
+
+# a summary file of the selected files, written by LBD (ctx.save_summary)
+# --8<-- [start:summarize]
+[[contributions.actions]]
+name = "summarize"
+title = "Summary file of the selected files"
+function = "lbd_demo.long_work:summarize"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"
+  title = "The selected files"
+# --8<-- [end:summarize]
+# --- end p30-3e ---
+
 # ---- side bar views (left: beside the page, on Explore, the Library and its own page; right:
 # floating, on Figure). A view's pages may name the plugin's own work pages. ----
 [[contributions.views]]
@@ -128,6 +154,36 @@ title = "Demo text table"
 suffixes = [".demo.txt"]
 signature = { starts_with = "# demo-table 1" }
 function = "lbd_demo.converter:convert"
+
+# --- lane p30-3e ---
+# random numbers with a seed LBD records (random = true gives ctx.rng): an Explore operation
+# --8<-- [start:add_noise]
+[[contributions.operations]]
+name = "add_noise"
+title = "Demo noise"
+function = "lbd_demo.long_work:add_noise"
+random = true
+
+  [contributions.operations.parameters.scale]
+  type = "number"
+  title = "Size of the noise"
+  minimum = 0
+  default = 0.1
+# --8<-- [end:add_noise]
+
+# background automation: off until turned on for a folder in Settings → Plugins
+# --8<-- [start:note_new_file]
+[[contributions.automations]]
+name = "note_new_file"
+title = "Demo note of each new file"
+function = "lbd_demo.long_work:note_new_file"
+suffixes = [".lbd"]
+
+  [contributions.automations.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the new file
+  title = "The new file"
+# --8<-- [end:note_new_file]
+# --- end p30-3e ---
 
 # ---- Explore: an analysis (Processing → Analysis) ----
 [[contributions.analyses]]
@@ -176,6 +232,18 @@ suffix = ".csv"
 takes = "table"
 function = "lbd_demo.exporter:export"
 
+# --- lane p30-3e ---
+# an exporter of the whole data file (Figure → Export; Explore's Save as CSV dialog)
+# --8<-- [start:value_list]
+[[contributions.exporters]]
+name = "value_list"
+title = "Demo value list"
+suffix = ".txt"
+takes = "file"
+function = "lbd_demo.exporter:value_list"
+# --8<-- [end:value_list]
+# --- end p30-3e ---
+
 # ---- the status bar ----
 [[contributions.status_items]]
 name = "status"
@@ -189,6 +257,17 @@ ui = "ui/index.html"
 kind = "work"
 files = true
 file_kinds = ["lbd", "image", ".demo"]
+
+# --- lane p30-3e ---
+# the same screen in a floating window (☰ → Tools → LBD Demo → Demo window)
+# --8<-- [start:demo_window]
+[[contributions.pages]]
+name = "demo_window"
+title = "Demo window"
+ui = "ui/index.html"
+opens = "window"
+# --8<-- [end:demo_window]
+# --- end p30-3e ---
 
 # ---- a colour theme (colours only) ----
 [[contributions.themes]]

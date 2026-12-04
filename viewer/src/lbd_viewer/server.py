@@ -66,6 +66,8 @@ from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the cras
 from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
+from . import plugin_outputs  # noqa: E402  (plan 30e, 3e: what a plugin's long work makes, written by LBD)
+from . import plugin_automation  # noqa: E402  (plan 30e, 3e: background automation)
 from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
 from . import plugin_results  # noqa: E402  (plan 30e, 3d: results kept in a file, metadata proposals)
 from . import plugin_files  # noqa: E402  (plan 30e, 3b: converters and readers)
@@ -170,6 +172,7 @@ class AppState:
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
         self.updates = Updates(config)      # the check for a new version; automatic only at a real start (cli)
         self._plugins: Optional[plugin_state.Plugins] = None
+        self._automations: Optional[plugin_automation.Automations] = None
 
     @property
     def plugins(self) -> "plugin_state.Plugins":
@@ -189,6 +192,15 @@ class AppState:
     @plugins.setter
     def plugins(self, plugins: "plugin_state.Plugins") -> None:
         self._plugins = plugins
+
+    @property
+    def automations(self) -> "plugin_automation.Automations":
+        """The plugins' background automation (plugin_automation.py, plan 30e): made with the
+        plugins' list; it looks at folders only while one is turned on."""
+        if self._automations is None:
+            self._automations = plugin_automation.Automations(self.config, self.plugins, self.jobs)
+            self._automations.start()
+        return self._automations
 
     @property
     def catalog(self) -> Catalog:
@@ -285,6 +297,9 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+        if self._automations is not None:
+            self._automations.close()       # background automation stops looking (plan 30e, 3e)
+            self._automations = None
         if getattr(self, "_plugin_columns", None) is not None:
             self._plugin_columns.stop()     # the Library's columns from plugins (plugin_library.py)
         if self._plugins is not None:
@@ -581,6 +596,28 @@ class RenderBody(_Body):
     # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
     # preset and the file's own, so a setting removed from the preset shows as removed
     style_complete: bool = False
+
+
+# ---- plan 30e, lane 3e: a plugin's exporter (plugin_outputs.py) ----
+class PluginExportBody(_Body):
+    name: str                                # the exporter (the manifest's `name`)
+    path: str                                # the data file shown (Figure), or Explore's file
+    session: Optional[str] = None            # Explore's view: its numbers as shown (Save as CSV's dialog)
+    spec: Optional[Dict[str, Any]] = None    # Figure: the figure as shown (as /api/export/save)
+    preset: Optional[str] = None
+    style: Optional[Dict[str, Any]] = None
+    whole: bool = False
+    parameters: Dict[str, Any] = {}          # the exporter's own parameters (its form)
+    call: Optional[int] = Field(None, ge=1)  # a number from /api/plugins/call-id: Stop can name the call
+
+
+class AutomationBody(_Body):                 # background automation (plugin_automation.py)
+    plugin: str
+    name: str                                # the automation (the manifest's `name`)
+    folder: str                              # the folder watched
+    output: Optional[str] = None             # the folder its results go into (on: needed)
+    parameters: Dict[str, Any] = {}
+# ---- end of lane 3e's part
 
 
 class StylePreviewBody(_Body):
@@ -1532,6 +1569,62 @@ class PluginStopBody(_Body):
 
 PLUGIN_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}   # a plugin's icons (the manifest's `icon`)
 PLUGIN_ICON_MAX = 64 * 1024
+# ---- plan 30e, lane 3e: a plugin's own screen (/plugin-ui/<id>/…; PluginScreen.tsx) ----
+PLUGIN_SCREEN_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                       ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+                       ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+                       ".woff2": "font/woff2", ".json": "application/json"}
+PLUGIN_SCREEN_MAX = 4 * 1024 * 1024
+
+
+def plugin_screen_csp(base: str, plugin_id: str) -> str:
+    """A plugin screen's security header: sandboxed (scripts only: a unique origin, so no cookies,
+    storage or LBD's page), scripts, styles, pictures and fonts only from its own folder (and LBD's
+    lbd-screen.js), no connection anywhere, no form, no frame, no other page framing it."""
+    own = f"{base}/plugin-ui/{plugin_id}/"
+    return (f"sandbox allow-scripts; default-src 'none'; script-src {own} {base}/plugin-ui/lbd-screen.js; "
+            f"style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own}; connect-src 'none'; "
+            f"frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+
+
+# LBD's script in a plugin's screen: `lbd.call(contribution, args)`, `lbd.selection()`,
+# `lbd.toast(text)`, `lbd.theme()`, each a Promise answered by the page (PluginScreen.tsx) by
+# postMessage; `lbd.on("theme", f)` hears the theme change. Only messages from the page that shows it.
+PLUGIN_SCREEN_JS = """\
+(function () {
+  "use strict";
+  var pending = {}, next = 1, listeners = {};
+  function ask(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = next++;
+      pending[id] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ lbd: 1, id: id, method: method, params: params || {} }, "*");
+    });
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var m = e.data;
+    if (!m || m.lbd !== 1) return;
+    if (typeof m.event === "string") {
+      (listeners[m.event] || []).forEach(function (f) { f(m.data); });
+      return;
+    }
+    var p = pending[m.id];
+    if (!p) return;
+    delete pending[m.id];
+    if (typeof m.error === "string") p.reject(new Error(m.error));
+    else p.resolve(m.result);
+  });
+  window.lbd = Object.freeze({
+    call: function (contribution, args) { return ask("call", { contribution: contribution, args: args || {} }); },
+    selection: function () { return ask("selection"); },
+    toast: function (text) { return ask("toast", { text: String(text) }); },
+    theme: function () { return ask("theme"); },
+    on: function (event, f) { (listeners[event] = listeners[event] || []).push(f); }
+  });
+})();
+"""
+# ---- end of lane 3e's part
 # the viewer's icon, as the page's own (viewer/web/index.html), for a browser's GET /favicon.ico
 FAVICON_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' "
                "fill='#0072B2'/><path d='M6 22 L12 14 L17 18 L26 8' stroke='white' stroke-width='3' fill='none' "
@@ -1585,7 +1678,10 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_list():
         """Every plugin found (one per id): its manifest, where it comes from, on or off, why it
         can't be used, its crashes; `enabled` false with --no-plugins."""
-        return state.plugins.listing()
+        listing = state.plugins.listing()
+        if state.plugins.enabled and state.config.plugin_automations():
+            state.automations.start()               # automations turned on before: looking again (plan 30e, 3e)
+        return listing
 
     @app.post("/api/plugins/add")
     def plugins_add(body: PluginAddBody):
@@ -1625,6 +1721,8 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         number from /api/plugins/call-id, to Stop the call while it runs."""
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
         result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
+        # plan 30e, 3e: the files LBD wrote for it (a summary), a seed (kept before a value is replaced below)
+        extras = result.extras() if hasattr(result, "extras") else {}
         # results to keep in a file and metadata changes are asked first (plan 30e, 3d: proposals)
         proposals: List[Dict[str, Any]] = []
         if isinstance(result, plugin_host.Result) and body.kind in plugin_results.ASKING_KINDS:
@@ -1632,7 +1730,7 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
                                                                       body.args)
             if value is not result.value:
                 result = dataclasses.replace(result, value=value)
-        answer = {"result": jsonable(plugin_state.result_json(result))}
+        answer = {"result": jsonable({**plugin_state.result_json(result), **extras})}
         return {**answer, "proposals": proposals} if proposals else answer
 
     # -- plan 30e (3b): converters and readers (plugin_files.py)
@@ -3409,6 +3507,135 @@ def create_app(state: AppState) -> FastAPI:
         except OSError as e:
             raise HTTPException(400, f"couldn't save {target}: {e.strerror or e}")
         return {"path": str(target), "warnings": warns}
+
+    # -- a plugin's exporter (plan 30e, lane 3e): Figure → Export and Explore's Save as CSV dialog.
+    #    The data is made ready first (its errors show before the dialog); the plugin writes a
+    #    temporary file beside the target, renamed by LBD once the call worked (plugin_outputs.py).
+    @app.exception_handler(plugin_outputs.OutputRefused)
+    @app.exception_handler(plugin_outputs.ExportFailed)
+    async def _output_refused(request: Request, exc: ValueError):
+        return _answer(request, exc, 400, {"detail": str(exc)})
+
+    @app.post("/api/plugins/{plugin_id}/export")
+    def plugin_export(plugin_id: str, body: PluginExportBody):
+        """Export with one of a plugin's exporters: {"path": the file written, or null if the Save
+        dialog was cancelled; "warnings"; "result": the call's}. A long export is listed in Jobs."""
+        found = state.plugins.get_on(plugin_id)
+        try:
+            c = found.manifest.contribution("exporters", body.name)
+        except KeyError:
+            raise HTTPException(404, f"{found.name} has no export format named {body.name!r}") from None
+        s = _session(body.session) if body.session else None
+        p = s.path if s is not None else state.check_allowed(body.path)
+        given: Dict[str, Any] = {}
+        notes: List[str] = []
+        if c.takes == "file":
+            if scan.is_writing(p.name):
+                raise HTTPException(409, f"{p.name} is being measured; export it as {c.title} once it is finished")
+            given["source"] = str(p)
+        elif c.takes == "table":
+            if s is not None:
+                table = csv_export.session_table(s)
+            else:
+                refuse_figure(p)
+                from lbd.plot import api as lp_api, tables
+
+                rb = RenderBody(path=body.path, spec=body.spec, preset=body.preset, style=body.style, whole=body.whole)
+                with collect_warnings() as warns:
+                    style, _ = _style_for(rb, p, notes)
+                    spec = {k: v for k, v in (body.spec or {}).items() if k in lp_api.SPEC_KEYS}
+                    table = tables.table(p, style=style, file_style=False, **spec)
+                notes += warns
+            given["table"] = plugin_outputs.table_for_plugin(table)
+        else:                                            # "figure": the figure as Export draws it, as SVG
+            rb = RenderBody(path=body.path, spec=body.spec, preset=body.preset, style=body.style, whole=body.whole,
+                            format="svg")
+            _, _, data, _, warns = _export(rb)
+            notes += warns
+            given["figure"] = data.decode("utf-8")
+        chosen = native_save_dialog(p.parent, plugin_outputs.default_name(p, c.suffix), c.suffix.lstrip("."),
+                                    f"Export as {c.title}", "this export needs the system's Save dialog")
+        if chosen is None:
+            return {"path": None, "warnings": notes}
+        target = plugin_outputs.check_target(chosen, c.suffix, [p])
+        temp = plugin_outputs.temp_for(target)
+        given["target"] = str(temp)
+        try:
+            result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, "exporters", c.name, body.parameters,
+                                      call_id=body.call, files=[], title=f"Export as {c.title}: {target.name}",
+                                      given=given, writable=[str(temp)], where=str(p))
+            plugin_outputs.finish_export(temp, target, f"{found.name} {found.version} ({c.title})")
+        finally:
+            plugin_outputs.drop_temp(temp)
+        return {"path": str(target), "warnings": notes + list(result.warnings),
+                "result": jsonable({**plugin_state.result_json(result), **result.extras()})}
+
+    # -- background automation (plan 30e, lane 3e; plugin_automation.py): off until turned on per
+    #    folder in Settings → Plugins; the rules live in settings.json on this computer.
+    @app.exception_handler(plugin_automation.AutomationRefused)
+    async def _automation_refused(request: Request, exc: ValueError):
+        return _answer(request, exc, 400, {"detail": str(exc)})
+
+    @app.get("/api/plugin-automations")
+    def automations_list():
+        """The automations turned on: [{plugin, name, folder, output, parameters, last}]."""
+        return {"automations": state.automations.listing() if state.plugins.enabled else []}
+
+    @app.post("/api/plugin-automations/on")
+    def automations_on(body: AutomationBody):
+        """Turn an automation on for a folder (the files there now are left alone)."""
+        if not body.output:
+            raise HTTPException(400, "choose the folder the automation's results go into")
+        state.automations.turn_on(body.plugin, body.name, body.folder, body.output, body.parameters)
+        return {"automations": state.automations.listing()}
+
+    @app.post("/api/plugin-automations/pick-folder")
+    def automations_pick_folder(body: Dict[str, Any] = Body(...)):
+        """The system's folder dialog: the folder to watch ("watched") or for the results ("output")."""
+        what = body.get("what")
+        if what not in ("watched", "output"):
+            raise HTTPException(400, "what: \"watched\" or \"output\"")
+        return {"path": native_folder_dialog("Choose the folder to watch" if what == "watched"
+                                             else "Choose the folder for its results")}
+
+    # -- a plugin's own screen (plan 30e, lane 3e; 30-implementation §0.10): its page's files, shown
+    #    in an <iframe sandbox="allow-scripts"> (PluginScreen.tsx). Outside /api/: no token is
+    #    asked, and none is ever given; the answer's CSP is sandboxed too (a unique origin even if
+    #    opened directly), runs only scripts from the plugin's own folder and LBD's lbd-screen.js,
+    #    and may connect nowhere: the screen talks to LBD only by postMessage (lbd.call, …).
+    @app.get("/plugin-ui/lbd-screen.js")
+    def plugin_screen_script():
+        """LBD's script for a plugin's screen: `lbd.call`, `lbd.selection`, `lbd.toast`, `lbd.theme`."""
+        return Response(PLUGIN_SCREEN_JS, media_type="text/javascript",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
+    @app.get("/plugin-ui/{plugin_id}/{path:path}")
+    def plugin_screen_file(plugin_id: str, path: str, request: Request):
+        """A file of a plugin's screen: under the folder of one of its pages' `ui` in its package,
+        only while the plugin is on; HTML, scripts, styles, pictures and fonts only."""
+        try:
+            found = state.plugins.get_on(plugin_id)
+        except plugin_state.PluginRefused as e:
+            raise HTTPException(404, str(e)) from None
+        package = Path(found.where).parent.resolve()
+        folders = {(package / p.ui).resolve().parent for p in found.manifest.contributions.pages}
+        target = (package / path).resolve() if path and "\x00" not in path else package
+        suffix = target.suffix.lower()
+        if not any(f == target.parent or f in target.parents for f in folders) or suffix not in PLUGIN_SCREEN_TYPES \
+                or not target.is_file():
+            raise HTTPException(404, f"{found.name} has no screen file {path!r}")
+        if target.stat().st_size > PLUGIN_SCREEN_MAX:
+            raise HTTPException(400, f"{found.name}'s screen file {path!r} is larger than 4 MB")
+        base = str(request.base_url).rstrip("/")
+        return Response(target.read_bytes(), media_type=PLUGIN_SCREEN_TYPES[suffix],
+                        headers={"Content-Security-Policy": plugin_screen_csp(base, plugin_id),
+                                 "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
+                                 "Referrer-Policy": "no-referrer"})
+
+    @app.post("/api/plugin-automations/off")
+    def automations_off(body: AutomationBody):
+        state.automations.turn_off(body.plugin, body.name, body.folder)
+        return {"automations": state.automations.listing()}
 
     # -- styles
 

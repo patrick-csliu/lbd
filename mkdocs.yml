@@ -234,6 +234,16 @@ nav:
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md
+          # --- lane p30-3e: kinds pages ---
+          - "Kinds: jobs": developers/plugins/kinds/jobs.md
+          - "Kinds: exporters": developers/plugins/kinds/exporters.md
+          - "Kinds: commands": developers/plugins/kinds/commands.md
+          - "Kinds: file actions and actions on several files": developers/plugins/kinds/file-and-batch-actions.md
+          - "Kinds: background automation": developers/plugins/kinds/automation.md
+          - "Kinds: internet": developers/plugins/kinds/internet.md
+          - "Kinds: a plugin's own screen": developers/plugins/kinds/own-screen.md
+          - "Kinds: random numbers, the seed": developers/plugins/kinds/seed.md
+          # --- end p30-3e ---
           # --- lane p30-3d ---
           - Library columns: developers/plugins/kinds/library-columns.md
           - Results in the file: developers/plugins/kinds/results-in-the-file.md

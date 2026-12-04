@@ -59,12 +59,16 @@ export interface StatusItemPart {
 }
 export interface ExporterPart extends Contribution {
   suffix: string;
+  /** what it is handed: the data file, the numbers as shown, or the figure (as SVG) */
+  takes: "file" | "table" | "figure";
 }
 export interface AnalysisPart extends Contribution {
   offered_on: string[];
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {
+  /** its screen: an HTML file in the plugin's package, shown sandboxed (PluginScreen.tsx) */
+  ui: string;
   /** a work page (with the left bar) or a settings-like page */
   kind: "work" | "settings";
   /** in the top bar, or as a floating window (a later part of plan 30) */
@@ -91,6 +95,12 @@ export interface Parts {
   themes: Contribution[];
   converters: FilesPart[];
   readers: FilesPart[];
+  /** background automation (plan 30e, lane 3e): off until turned on for a folder */
+  automations: AutomationPart[];
+}
+export interface AutomationPart extends Contribution {
+  /** the files it acts on, by their endings */
+  suffixes: string[];
 }
 export type PartKind = keyof Parts;
 
@@ -107,7 +117,7 @@ export interface Plugin {
 
 const KINDS: PartKind[] = [
   "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
-  "status_items", "exporters", "analyses", "pages", "themes", "converters", "readers",
+  "status_items", "exporters", "analyses", "pages", "themes", "converters", "readers", "automations",
 ];
 
 function partsOf(manifest: JsonObject | null): Parts {
@@ -363,6 +373,7 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
       const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
       toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
     }
+    for (const path of r.saved ?? []) toast(`Saved ${path} (${plugin.name})`);
     for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
     askProposals(toast, proposals);
   } catch (e) {
@@ -419,7 +430,7 @@ export async function startWithoutPlugins(): Promise<void> {
 export function filledBy(kind: PartKind, schema: JsonObject): "file" | "files" | null {
   const k = schema["x-lbd-kind"];
   if (k === "files") return "files";
-  if (k === "file" && (kind === "file_actions" || kind === "inspector_tabs")) return "file";
+  if (k === "file" && (kind === "file_actions" || kind === "inspector_tabs" || kind === "automations")) return "file";
   return null;
 }
 

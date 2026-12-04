@@ -215,7 +215,7 @@ export interface JobInfo {
   seconds: number;
   error: string | null;
   /** each part of the work (a file written, a file changed) with its own state */
-  items: { name: string; state: "waiting" | "running" | "done" | "failed" | "stopped"; error: string | null }[];
+  items: { name: string; state: "waiting" | "running" | "done" | "skipped" | "failed" | "stopped"; error: string | null; text?: string }[];
   /** Stop was asked; the work ends at its next step */
   stopping: boolean;
   /** a plugin's job (plan 30d, 2c): the call's number, for Show in Output */
@@ -223,6 +223,39 @@ export interface JobInfo {
 }
 
 // ---- Plugins (server: plugin_state.py; keep in sync with add_plugin_routes in server.py) ----
+
+/** What a plugin's exporter is asked to export (server: PluginExportBody): Figure's figure as
+ *  shown (`spec`, `preset`, `style`, `whole`), or an Explore panel's numbers (`session`), or the
+ *  whole file (`path` alone). */
+/** An automation turned on for a folder (plan 30e, 3e; plugin_automation.py). */
+export interface PluginAutomation {
+  plugin: string;
+  name: string;
+  folder: string;
+  output: string;
+  parameters: JsonObject;
+  /** the last file it acted on and how that ended (null: none yet) */
+  last: { file: string; state: "done" | "failed"; text: string } | null;
+}
+export interface PluginAutomationBody {
+  plugin: string;
+  name: string;
+  folder: string;
+  output?: string;
+  parameters?: JsonObject;
+}
+
+export interface PluginExportBody {
+  name: string;
+  path: string;
+  session?: string | null;
+  spec?: PlotSpec | null;
+  preset?: string | null;
+  style?: JsonObject | null;
+  whole?: boolean;
+  parameters?: JsonObject;
+  call?: number;
+}
 
 /** A plugin the viewer found (one per id): where it comes from, on or off, why it can't be used. */
 export interface PluginInfo {
@@ -269,6 +302,10 @@ export interface PluginCallResult {
   seconds: number;
   plugin: string;
   version: string;
+  /** the files LBD wrote for it (a summary the plugin asked for: ctx.save_summary) */
+  saved?: string[];
+  /** the seed of a contribution with `random = true` (ctx.rng) */
+  seed?: number | null;
 }
 
 // ---- plan 30e, 3d: the Library's columns from plugins (plugin_library.py), a plugin's results kept
@@ -2210,6 +2247,17 @@ export const api = {
   pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}, callId?: number) =>
     call<{ result: PluginCallResult; proposals?: Proposal[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
       callId !== undefined ? { kind, name, args, call: callId } : { kind, name, args }),
+  /** Export with a plugin's format (plan 30e, 3e): the system's Save dialog, then the plugin's
+   *  call; `path` null if the dialog was cancelled. 501: no dialog on this computer. */
+  pluginExport: (id: string, body: PluginExportBody) =>
+    call<{ path: string | null; warnings: string[]; result?: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/export`, body),
+  /** Background automation (plan 30e, 3e): the automations turned on, on and off per folder. */
+  pluginAutomations: () => call<{ automations: PluginAutomation[] }>("GET", "/api/plugin-automations"),
+  pluginAutomationOn: (body: PluginAutomationBody) => call<{ automations: PluginAutomation[] }>("POST", "/api/plugin-automations/on", body),
+  pluginAutomationOff: (body: PluginAutomationBody) => call<{ automations: PluginAutomation[] }>("POST", "/api/plugin-automations/off", body),
+  /** The system's folder dialog for an automation: the folder it watches, or where its results go. */
+  pluginAutomationFolder: (what: "watched" | "output") =>
+    call<{ path: string | null }>("POST", "/api/plugin-automations/pick-folder", { what }),
   // -- plan 30e, 3d: the Library's columns from plugins, results in files, metadata proposals
   libraryPluginColumns: () => call<PluginColumns>("GET", "/api/library/plugin-columns"),
   /** The columns from plugins shown, in order (each with its width or null). */

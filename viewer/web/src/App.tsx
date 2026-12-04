@@ -40,6 +40,7 @@ import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
 import { PartShown, PluginViewBody, useViews } from "./plugins/PluginParts";
+import { PluginScreen, PluginWindows } from "./plugins/PluginScreen";
 import type { PluginView } from "./plugins/PluginParts";
 import { ActivityBar, PinButton, SideBackdrop, SideView, useViewPlaces } from "./ActivityBar";
 import type { BarItem, Place } from "./ActivityBar";
@@ -1754,6 +1755,7 @@ function Shell() {
       )}
       <StatusBar />
       <CrashQuestions />
+      <PluginWindows on={plugins.on} />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}
@@ -1778,26 +1780,30 @@ function barItem(v: PluginView): BarItem {
 
 /** A plugin page's content: its own (`ui`, shown sandboxed) comes with a later part of plan 30;
  * until then LBD shows the page's frame, naming the page, its plugin and the file shown. */
+/** A plugin's page: its title and the file open on it (a page with files), then the plugin's own
+ *  screen, sandboxed (PluginScreen.tsx, plan 30e). */
 function PluginPageBody({ page, file, onShowFiles }: { page: PluginPage; file: string | null; onShowFiles?: () => void }) {
   const lists = page.part.files;
   return (
-    <div className="empty plugin-page-body">
-      <h2>{page.part.title}</h2>
-      <p>A page of {page.plugin.name}. Its own content is shown here by a later version of LBD.</p>
-      {file ? (
-        <p>
-          Open here: <strong>{baseName(file)}</strong>
-        </p>
-      ) : lists ? (
-        <>
-          <p>No file open. Click a file in the Files sidebar to show it here, and double-click it to keep it open.</p>
-          {onShowFiles && (
-            <button className="primary" onClick={onShowFiles}>
-              Show files
-            </button>
-          )}
-        </>
-      ) : null}
+    <div className="plugin-page-body">
+      <div className="plugin-page-head">
+        <h2>{page.part.title}</h2>
+        {file ? (
+          <span>
+            Open here: <strong>{baseName(file)}</strong>
+          </span>
+        ) : lists ? (
+          <>
+            <span className="muted">No file open. Click a file in the Files sidebar to show it here, and double-click it to keep it open.</span>
+            {onShowFiles && (
+              <button className="primary" onClick={onShowFiles}>
+                Show files
+              </button>
+            )}
+          </>
+        ) : null}
+      </div>
+      <PluginScreen plugin={page.plugin} part={page.part} file={file} />
     </div>
   );
 }
