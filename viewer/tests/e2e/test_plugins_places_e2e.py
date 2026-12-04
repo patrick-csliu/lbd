@@ -1,0 +1,115 @@
+"""Plan 30d step 2d: the Library's and the file panel's places for plugins, with LBD's test plugin
+(tests/plugins/lbd-demo, loaded as with `--plugin-dev`). Files reach a plugin only through the
+parameter its manifest declares (`x-lbd-kind = "file"` / `"files"`): a file action on a
+right-clicked or selected file gets that file's path, an action on several selected files gets
+every path; any other parameter is asked in a form first. A Library section sits after Needs
+attention and starts folded; a panel tab shows on the pages the manifest names. Off means gone."""
+
+import re
+
+import httpx
+from pageui import open_settings, row, toast
+from playwright.sync_api import Page, expect
+from test_library_e2e import every_file, lib_row, shows
+
+DEMO = "LBD Demo"
+CALL_MS = 40_000   # a plugin's first call starts its process (seconds on a busy Windows machine)
+
+
+def detail(page: Page):
+    return page.locator(".library-detail")
+
+
+def context_menu(page: Page):
+    return page.locator(".context-menu")
+
+
+def form(page: Page):
+    return page.get_by_role("dialog", name=f"{DEMO}: Fit this file…")
+
+
+def turn(viewer, on: bool):
+    r = httpx.post(f"http://127.0.0.1:{viewer.port}/api/plugins/lbd-demo/{'on' if on else 'off'}", headers={"X-LBD-Token": viewer.state.token}, timeout=15)
+    r.raise_for_status()
+
+
+def test_a_file_action_gets_the_right_clicked_file_and_asks_its_other_parameters(demo_viewer, new_page):
+    page = new_page("Library")
+    shows(page, every_file(demo_viewer))
+    lib_row(page, "b.lbd").click(button="right")                         # the Library's right-click
+    entry = context_menu(page).get_by_role("menuitem", name="Fit this file…")
+    expect(entry).to_have_attribute("title", DEMO)                       # after LBD's own; named by its plugin
+    entry.click()
+    expect(form(page)).to_be_visible()                                   # its other parameter: a form
+    form(page).get_by_role("button", name="Cancel").click()              # Cancel: nothing runs
+    expect(form(page)).to_have_count(0)
+    expect(toast(page, "file action ran")).to_have_count(0)
+
+    lib_row(page, "b.lbd").click(button="right")
+    context_menu(page).get_by_role("menuitem", name="Fit this file…").click()
+    form(page).get_by_role("button", name="Run").click()
+    expect(toast(page, "LBD Demo: file action ran on b.lbd (peak)")).to_be_visible(timeout=CALL_MS)
+
+    page.get_by_role("tab", name="Explore", exact=True).click()           # the Files view's right-click
+    row(page, "c.lbd").click(button="right")
+    context_menu(page).get_by_role("menuitem", name="Fit this file…").click()
+    form(page).get_by_label("Model").select_option("line")
+    form(page).get_by_role("button", name="Run").click()
+    expect(toast(page, "LBD Demo: file action ran on c.lbd (line)")).to_be_visible(timeout=CALL_MS)
+
+
+def test_the_selected_files_actions_box_and_several_files(demo_viewer, new_page):
+    page = new_page("Library")
+    shows(page, every_file(demo_viewer))
+    lib_row(page, "a.lbd").click()
+    box = detail(page).get_by_role("group", name=DEMO)                   # the selected file's actions box
+    box.get_by_role("button", name="Fit this file…").click()
+    form(page).get_by_role("button", name="Run").click()
+    expect(toast(page, "LBD Demo: file action ran on a.lbd (peak)")).to_be_visible(timeout=CALL_MS)
+    expect(box.get_by_role("button", name="Count the selected files")).to_have_count(0)  # one file: its file actions
+
+    lib_row(page, "b.lbd").click(modifiers=["ControlOrMeta"])
+    lib_row(page, "c.lbd").click(modifiers=["ControlOrMeta"])
+    expect(detail(page).locator("h1")).to_have_text("3 files selected")
+    box = detail(page).get_by_role("group", name=DEMO)                   # several: the actions on them
+    expect(box.get_by_role("button", name="Fit this file…")).to_have_count(0)
+    box.get_by_role("button", name="Count the selected files").click()
+    expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
+    expect(toast(page, "LBD Demo: 3 files")).to_have_count(0)            # (gone, so the next one is told apart)
+
+    lib_row(page, "b.lbd").click(button="right")                         # the selection's right-click
+    context_menu(page).get_by_role("menuitem", name="Count the selected files").click()
+    expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
+    expect(toast(page, "LBD Demo: 3 files")).to_have_count(0)
+
+    page.get_by_role("button", name="App menu").click()                  # ☰ → Tools: the Library's selection
+    menu = page.get_by_role("menu", name="App menu")
+    menu.get_by_role("menuitem", name=DEMO).click()
+    menu.get_by_role("menuitem", name="Count the selected files").click()
+    expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
+
+
+def test_an_action_on_selected_files_with_none_selected_says_so(demo_viewer, new_page):
+    page = new_page("Explore")
+    page.get_by_role("button", name="App menu").click()
+    menu = page.get_by_role("menu", name="App menu")
+    menu.get_by_role("menuitem", name=DEMO).click()
+    menu.get_by_role("menuitem", name="Count the selected files").click()
+    expect(toast(page, "works on the selected files: select them in the Library first")).to_be_visible(timeout=CALL_MS)
+
+
+def test_without_plugins_the_library_and_panels_have_no_plugin_part(viewer, new_page):
+    page = new_page("Library")
+    shows(page, every_file(viewer))
+    expect(page.locator(".library-plugin-section")).to_have_count(0)
+    lib_row(page, "a.lbd").click()
+    lib_row(page, "b.lbd").click(modifiers=["ControlOrMeta"])
+    expect(detail(page).locator("h1")).to_have_text("2 files selected")
+    expect(detail(page).locator(".plugin-box")).to_have_count(0)
+    lib_row(page, "b.lbd").click(button="right")
+    expect(context_menu(page).get_by_role("menuitem", name="Count the selected files")).to_have_count(0)
+    page.keyboard.press("Escape")
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    row(page, "a.lbd").dblclick()
+    expect(page.locator(".explore-inspector").get_by_role("tab")).to_have_count(5)
+    expect(open_settings(page, "Plugins")).to_contain_text("No plugin is added.")

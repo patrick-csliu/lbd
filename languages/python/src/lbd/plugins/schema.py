@@ -5,7 +5,9 @@ written in TOML. LBD draws a form from it (the viewer's SchemaForm) and hands th
 values the schema accepts. LBD's own needs are a few extra keywords:
 
 - `x-lbd-kind`: `"range"` (two numbers, low and high, or nothing for "all"), `"point"` (one
-  number, chosen from a cursor or typed) or `"file"` (a path chosen in a file picker);
+  number, chosen from a cursor or typed), `"file"` (one file's path: the file a file action or a
+  panel tab is for, filled by LBD; elsewhere typed in the form) or `"files"` (a list of paths:
+  the selected files an action on several files works on, filled by LBD);
 - `x-lbd-unit-from`: `"x"`, `"value"` or `"t"`: the number has the unit of the data's x axis,
   of the value or of the traces' coordinate (so the form shows it with that unit and prefix);
 - `x-lbd-unit`: a fixed unit (stored units, no prefix: `"Hz"`, not `"GHz"`);
@@ -25,7 +27,7 @@ import re
 from typing import Any, Dict, List, Mapping
 
 JSON_TYPES = ("null", "boolean", "integer", "number", "string", "array", "object")
-LBD_KINDS = ("range", "point", "file")
+LBD_KINDS = ("range", "point", "file", "files")
 UNIT_FROM = ("x", "value", "t")
 LBD_DEFAULTS = {"range": ("all", "view", "cursors"), "point": ("cursor1",)}
 
@@ -161,13 +163,14 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
 
 def _check_kind(schema: Mapping[str, Any], kind: str, where: str) -> List[str]:
     """An LBD kind fixes the JSON type: a range is a list of two numbers (or null), a point a
-    number, a file a text. The type may be left out; if given it must agree."""
+    number, a file a text, files a list of texts. The type may be left out; if given it must agree."""
     t = schema.get("type")
     types = set(t if isinstance(t, list) else [t]) if t is not None else None
     expected = {"range": ({"array"}, {"array", "null"}), "point": ({"number"}, {"number", "null"}),
-                "file": ({"string"}, {"string", "null"})}[kind]
+                "file": ({"string"}, {"string", "null"}), "files": ({"array"}, {"array"})}[kind]
+    what = {"range": "list of two numbers", "point": "number", "file": "text", "files": "list of texts"}[kind]
     if types is not None and types not in expected:
-        return [f"{where}: x-lbd-kind = \"{kind}\" is a {'list of two numbers' if kind == 'range' else 'number' if kind == 'point' else 'text'}; "
+        return [f"{where}: x-lbd-kind = \"{kind}\" is a {what}; "
                 f"its 'type' should be {sorted(expected[0])[0]!r} (or left out), not {t!r}"]
     return []
 
@@ -186,6 +189,9 @@ def full_schema(schema: Mapping[str, Any]) -> Dict[str, Any]:
         out.setdefault("type", "number")
     elif kind == "file":
         out.setdefault("type", "string")
+    elif kind == "files":
+        out.setdefault("type", "array")
+        out.setdefault("items", {"type": "string"})
     return out
 
 

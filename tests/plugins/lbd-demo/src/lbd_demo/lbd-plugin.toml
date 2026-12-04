@@ -57,16 +57,34 @@ name = "convert"
 title = "Convert to .lbd…"
 converter = "demo_table"
 
+# --8<-- [start:file_action]
 [[contributions.file_actions]]
 name = "fit_file"
-title = "Fit this file"
+title = "Fit this file…"
 function = "lbd_demo.commands:fit_file"
 
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the right-clicked or selected file
+  title = "The file"
+
+  [contributions.file_actions.parameters.model]
+  type = "string"                      # any other parameter: set in a form before the call
+  title = "Model"
+  enum = ["peak", "line"]
+  default = "peak"
+# --8<-- [end:file_action]
+
 # ---- several selected files (the Library's selection; ☰ → Tools) ----
+# --8<-- [start:action]
 [[contributions.actions]]
 name = "count_files"
 title = "Count the selected files"
 function = "lbd_demo.commands:count_files"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"                 # LBD fills it: the selected files
+  title = "The selected files"
+# --8<-- [end:action]
 
 # ---- side bar views (left: beside the page, on Explore and the Library; right: floating, on Figure) ----
 [[contributions.views]]

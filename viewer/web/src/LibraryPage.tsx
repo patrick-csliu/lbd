@@ -1,4 +1,5 @@
-import { LibraryPluginSections, SelectedFilePluginBox } from "./plugins/PluginParts";
+import { LibraryPluginSections, PluginActionsBox } from "./plugins/PluginParts";
+import { setLibrarySelection } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
 import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -474,6 +475,8 @@ export default function LibraryPage(props: Props) {
   /** How many of the selected files the search leaves out of the list (they stay selected). */
   const leftOut = chosen.length > 1 ? chosen.filter((p) => outside.leftOut.has(p)).length : selected && outside.leftOut.has(selected) ? 1 : 0;
   const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
+  // the selected files, for a plugin's action on them started from ☰ → Tools (plan 30d)
+  useEffect(() => setLibrarySelection(chosen.length > 1 ? chosen : selected ? [selected] : []), [chosen, selected]);
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
     setShowMissing(false); // a file clicked is shown, as always, even over the missing files (plan 28, item 4)
     if (e.ctrlKey || e.metaKey) {
@@ -1329,6 +1332,7 @@ export default function LibraryPage(props: Props) {
               </p>
             )}
             <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
+            <PluginActionsBox paths={chosen} />
           </div>
         ) : selected ? (
           <SelectedFile
@@ -1347,7 +1351,7 @@ export default function LibraryPage(props: Props) {
               selectedRow && !selectedRow.error ? (
                 <>
                   <LabelsEditor compact rows={[selectedRow]} facets={facets} login={state.login} onChange={(c) => label([selectedRow.path], c)} />
-                  <SelectedFilePluginBox path={selectedRow.path} />
+                  <PluginActionsBox paths={[selectedRow.path]} />
                 </>
               ) : undefined
             }

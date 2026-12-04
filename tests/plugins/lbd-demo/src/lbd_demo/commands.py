@@ -1,6 +1,9 @@
 """The demo's commands (☰ → Tools), file actions (a file's right-click, the selected file's box) and
-its action on several files: each returns a fixed text naming its place. The real API they will
-receive (`ctx`: files, progress, Stop, LBD's save) is settled by plan 30."""
+its action on several files: each returns a fixed text naming its place. Files reach a function only
+through a parameter its manifest declares with `x-lbd-kind = "file"` (one path) or `"files"` (a
+list of paths); LBD fills it with the right-clicked or selected files."""
+
+from pathlib import Path
 
 
 def convert_folder(ctx=None):
@@ -15,9 +18,15 @@ def summary(ctx=None):
     return "LBD Demo: command “Make a summary” ran"
 
 
-def fit_file(ctx=None):
-    return "LBD Demo: file action ran"
+# --8<-- [start:fit_file]
+def fit_file(path, model="peak", ctx=None):
+    """A file action: `path` is the file it was chosen on, `model` comes from its form."""
+    return f"LBD Demo: file action ran on {Path(path).name} ({model})"
+# --8<-- [end:fit_file]
 
 
-def count_files(paths=(), ctx=None):
+# --8<-- [start:count_files]
+def count_files(paths, ctx=None):
+    """An action on several files: `paths` holds every selected file."""
     return f"LBD Demo: {len(paths)} files"
+# --8<-- [end:count_files]

@@ -227,23 +227,35 @@ function offeredOn(suffixes: string[], path: string | undefined): boolean {
   return suffixes.length === 0 ? name.endsWith(".lbd") : suffixes.some((s) => name.endsWith(s.toLowerCase()));
 }
 
-/** The plugins' actions for the selected file, under its details: one box per plugin. */
-export function SelectedFilePluginBox({ path }: { path: string }) {
+/** What the plugins offer for `paths`: one file, its file actions; several, the actions on
+ *  selected files. Each with its plugin, in the plugins' order. */
+function offeredFor(on: Plugin[], paths: string[]): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
+  const one = paths.length === 1;
+  return on
+    .map((plugin) =>
+      one
+        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, paths[0])) }
+        : { plugin, kind: "actions" as const, parts: plugin.parts.actions as Contribution[] },
+    )
+    .filter((b) => b.parts.length > 0);
+}
+
+/** The plugins' actions for the selected files, under their details in the Library: one box per
+ * plugin. One file: its file actions (they get its path); several: the actions on selected files
+ * (they get every path). */
+export function PluginActionsBox({ paths }: { paths: string[] }) {
   const { on } = usePlugins();
   const toast = useToast();
-  const boxes = on
-    .map((plugin) => ({ plugin, actions: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, path)) }))
-    .filter((b) => b.actions.length > 0);
   return (
     <>
-      {boxes.map(({ plugin, actions }) => (
+      {offeredFor(on, paths).map(({ plugin, kind, parts }) => (
         <div key={plugin.id} className="plugin-box" role="group" aria-label={plugin.name}>
           <div className="plugin-box-head">
             <strong>{plugin.name}</strong>
           </div>
           <div className="plugin-box-actions">
-            {actions.map((a) => (
-              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, "file_actions", a)}>
+            {parts.map((a) => (
+              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, kind, a, {}, paths)}>
                 {a.title}
               </button>
             ))}
@@ -256,15 +268,17 @@ export function SelectedFilePluginBox({ path }: { path: string }) {
 
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
-/** The plugins' entries for a file's right-click menu, after LBD's own, behind a line. */
-export function pluginFileEntries(toast: Toast, path?: string): MenuEntry[] {
-  const entries: MenuEntry[] = contributions(pluginsNow().on, "file_actions")
-    .filter(({ part }) => offeredOn(part.suffixes, path))
-    .map(({ plugin, part }) => ({
+/** The plugins' entries for the right-click menu of a file (`paths`: it alone) or of several
+ * selected files, after LBD's own, behind a line. The tooltip names the plugin. */
+export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuEntry[] {
+  const files = typeof paths === "string" ? [paths] : paths;
+  const entries: MenuEntry[] = offeredFor(pluginsNow().on, files).flatMap(({ plugin, kind, parts }) =>
+    parts.map((part) => ({
       label: part.title,
       title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
-      onClick: () => void runAndSay(toast, plugin, "file_actions", part),
-    }));
+      onClick: () => void runAndSay(toast, plugin, kind, part, {}, files),
+    })),
+  );
   return entries.length ? ["-", ...entries] : [];
 }
 

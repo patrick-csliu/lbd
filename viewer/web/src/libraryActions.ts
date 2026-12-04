@@ -168,6 +168,8 @@ export function useFileActions(ctx: FileActionsContext) {
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(r.path), danger: true },
         ...pluginFileEntries(toast, r.path), // plan 30: a plugin's entries, after all of LBD's
       );
+    // several files: the plugins' actions on selected files, after all of LBD's (plan 30d)
+    else items.push(...pluginFileEntries(toast, paths));
     return items;
   };
 

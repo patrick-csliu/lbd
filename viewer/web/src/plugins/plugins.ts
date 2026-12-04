@@ -22,6 +22,8 @@ export interface Contribution {
   title: string;
   help?: string | null;
   function?: string | null;
+  /** its parameters (JSON Schema per parameter), for the kinds that have them */
+  parameters?: Record<string, JsonObject>;
 }
 
 export interface CommandPart extends Contribution {
@@ -218,13 +220,25 @@ export function valueText(value: Json): string {
 
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
-/** Run a contribution chosen by the user (a command, a file action) and say what it answered,
- *  named by the plugin; a failure says what happened, with **Show in Output** for its log. */
-export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, part: Contribution, args: JsonObject = {}): Promise<void> {
+/** Run a contribution chosen by the user (a command, a file action, an action on selected files)
+ *  and say what it answered, named by the plugin; a failure says what happened, with **Show in
+ *  Output** for its log. `files`: the files it was chosen on (a right-clicked file, the selected
+ *  ones); LBD puts them in the parameter the manifest declares for them (`filesArgs`), and asks
+ *  for the other parameters in a form first (`askParameters`); without `files`, a parameter for
+ *  the selected files gets the Library's selection. */
+export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, part: Contribution, args: JsonObject = {}, files?: string[]): Promise<void> {
   if (!part.function) {
     toast(`${plugin.name}: “${part.title}” can't be run from here yet: this version of LBD doesn't run converters from a menu. Convert the file from a script with lbd.plugins.`, "warning");
     return;
   }
+  const filled = filesArgs(kind, part, files ?? librarySelection());
+  if (typeof filled === "string") {
+    toast(`${plugin.name}: “${part.title}” ${filled}`, "warning");
+    return;
+  }
+  const asked = await askParameters(plugin, part, formParameters(kind, part));
+  if (asked === null) return; // cancelled
+  args = { ...asked, ...args, ...filled };
   try {
     const r = await callPlugin(plugin, kind, part.name, args);
     const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
@@ -245,4 +259,97 @@ export function failureText(plugin: Plugin, part: { title?: string | null; name:
 export function failureAction(e: unknown): { label: string; onClick: () => void } | undefined {
   const p = e instanceof ApiError ? e.plugin : undefined;
   return p ? { label: "Show in Output", onClick: () => showInOutput(p.id, p.call) } : undefined;
+}
+
+// ---- files given to a plugin, and the form for its other parameters (plan 30d, 2d) -------------------
+
+/**
+ * Files reach a plugin only through a parameter its manifest declares (lbd/plugins/manifest.py
+ * checks it): `x-lbd-kind = "file"` in a file action or a panel tab gets that file's path;
+ * `"files"` in an action on selected files (or a command on them) gets the selected files' paths.
+ * LBD fills it; the plugin is never handed anything it didn't declare. Elsewhere a "file"
+ * parameter is typed in the form like any other.
+ */
+export function filledBy(kind: PartKind, schema: JsonObject): "file" | "files" | null {
+  const k = schema["x-lbd-kind"];
+  if (k === "files") return "files";
+  if (k === "file" && (kind === "file_actions" || kind === "inspector_tabs")) return "file";
+  return null;
+}
+
+/** The arguments LBD fills with `paths` (the file chosen, or the selected files), or what is
+ *  missing, in words, when the contribution needs files and has none. */
+export function filesArgs(kind: PartKind, part: Contribution, paths: string[]): JsonObject | string {
+  const out: JsonObject = {};
+  for (const [name, schema] of Object.entries(part.parameters ?? {})) {
+    const by = filledBy(kind, schema);
+    if (by === null) continue;
+    if (paths.length === 0)
+      return by === "files" ? "works on the selected files: select them in the Library first." : "works on a file: choose one first.";
+    out[name] = by === "files" ? paths : paths[0];
+  }
+  return out;
+}
+
+/** The parameters the user sets in a form (every one LBD doesn't fill). */
+export function formParameters(kind: PartKind, part: Contribution): Record<string, JsonObject> {
+  return Object.fromEntries(Object.entries(part.parameters ?? {}).filter(([, schema]) => filledBy(kind, schema) === null));
+}
+
+// The Library's selected files (one, or several chosen), for an action on selected files started
+// from elsewhere (☰ → Tools). Set by the Library page; empty when nothing is selected there.
+let selection: string[] = [];
+
+export function setLibrarySelection(paths: string[]) {
+  selection = paths;
+}
+
+export function librarySelection(): string[] {
+  return selection;
+}
+
+/** A question for a contribution's parameters, shown by `PluginParametersDialog`. */
+export interface ParametersQuestion {
+  plugin: Plugin;
+  part: Contribution;
+  parameters: Record<string, JsonObject>;
+  answer: (values: JsonObject | null) => void;
+}
+
+let question: ParametersQuestion | null = null;
+const questionListeners = new Set<() => void>();
+
+/** The values of `parameters`, set by the user in a form (null: cancelled); no form when there are
+ *  none. One question at a time: a new one cancels the one shown. */
+export function askParameters(plugin: Plugin, part: Contribution, parameters: Record<string, JsonObject>): Promise<JsonObject | null> {
+  if (Object.keys(parameters).length === 0) return Promise.resolve({});
+  return new Promise((resolve) => {
+    question?.answer(null);
+    const asked: ParametersQuestion = {
+      plugin,
+      part,
+      parameters,
+      answer: (values) => {
+        if (question === asked) question = null;
+        questionListeners.forEach((f) => f());
+        resolve(values);
+      },
+    };
+    question = asked;
+    questionListeners.forEach((f) => f());
+  });
+}
+
+/** The question shown now (for the dialog). */
+export function useParametersQuestion(): ParametersQuestion | null {
+  return useSyncExternalStore(
+    (f) => {
+      questionListeners.add(f);
+      return () => {
+        questionListeners.delete(f);
+      };
+    },
+    () => question,
+    () => question,
+  );
 }
