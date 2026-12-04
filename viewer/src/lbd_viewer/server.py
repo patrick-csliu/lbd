@@ -2159,11 +2159,17 @@ def create_app(state: AppState) -> FastAPI:
         return {"roots": roots}
 
     @app.get("/api/list")
-    def list_dir(path: str = Query(...)):
+    def list_dir(path: str = Query(...), also: str = Query("")):
+        """A folder's subfolders and files; `also`: endings of other files to list too, comma
+        separated (".demo,.txt": a plugin page's own kinds), typed "other"."""
         p = state.check_allowed(path)
         if not p.is_dir():
             raise HTTPException(404, f"not a folder: {path}")
-        return scan.list_dir(p)
+        endings = [e.strip() for e in also.split(",") if e.strip()]
+        bad = [e for e in endings if not e.startswith(".") or len(e) < 2 or any(c in e for c in "/\\")]
+        if bad:
+            raise HTTPException(400, f"{', '.join(bad)} isn't a file ending (such as .demo)")
+        return scan.list_dir(p, endings)
 
     @app.post("/api/changes")
     def changes(body: ChangesBody):

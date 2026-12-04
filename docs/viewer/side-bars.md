@@ -32,3 +32,12 @@ window too, choose *Over the page* in [Settings → Display → Files view](sett
 or use the pin in its header, which changes that setting.
 
 A view over the page closes when you click the page beside it, or press Esc.
+
+## A plugin's own pages
+
+A plugin can add a page of its own, after Styles and Language modules in the top bar (in the
+**⋯** menu of a narrow window) and in ☰ → Tools. A work page has the left bar too; when it works
+with files, its bar holds **Files**, listing the kinds of file the page uses, and it has a row of
+file tabs. Those tabs work as Figure's: a click shows a file in a preview tab, a double-click keeps
+it open, and a tab's right-click menu closes it or moves it to another browser tab. A file is open
+in one browser tab at a time. Right-click a file anywhere (**Open in …**) to open it on such a page.

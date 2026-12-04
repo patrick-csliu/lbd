@@ -8,7 +8,7 @@ import type { ReactNode, RefObject } from "react";
 import { useOutsideClose } from "../menu";
 import { useToast } from "../toast";
 import { setOutputOpen } from "../OutputPanel";
-import { runAndSay, setPluginOn, usePlugins } from "./plugins";
+import { pluginPages, runAndSay, setPluginOn, usePlugins } from "./plugins";
 
 interface Item {
   label: string;
@@ -21,7 +21,8 @@ interface Item {
 type Entry = Item | "-";
 
 export function AppMenu(props: {
-  onPage: (page: "styles" | "sdk") => void;
+  /** "styles", "sdk", or a plugin page's key (plugins.ts pluginPages) */
+  onPage: (page: string) => void;
   onSettings: (section?: string) => void;
   docsUrl: string;
 }) {
@@ -42,12 +43,13 @@ export function AppMenu(props: {
     void setPluginOn(id, on).catch((e: unknown) => toast(`${name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error"));
   // ☰ → Tools: one submenu per plugin that is on: its commands, its actions on selected files
   const tools: Entry[] = plugins.on
-    .filter((p) => p.parts.commands.length + p.parts.actions.length > 0)
+    .filter((p) => p.parts.commands.length + p.parts.actions.length + pluginPages([p]).length > 0)
     .map((p) => ({
       label: p.name,
       items: [
         ...p.parts.commands.map((c) => ({ label: c.title, onClick: () => void runAndSay(toast, p, "commands", c) })),
         ...p.parts.actions.map((a) => ({ label: a.title, onClick: () => void runAndSay(toast, p, "actions", a) })),
+        ...pluginPages([p]).map((page) => ({ label: page.part.title, hint: "page", onClick: () => props.onPage(page.key) })),   // plan 30d, 2c
         ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings("plugins") }] : []),
       ],
     }));

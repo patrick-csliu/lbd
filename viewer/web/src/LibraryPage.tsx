@@ -99,7 +99,7 @@ interface Props {
   onSelect: (path: string | null) => void;
   onRootsChanged: (roots: string[]) => void;
   onLibrarySettings: (s: AppState) => void;
-  onOpenIn: (path: string, where: "explore" | "figure") => void;
+  onOpenIn: (path: string, where: string) => void;
   onOpenInNewBrowserTab: (path: string) => void;
   onRenamed: (oldPath: string, newPath: string) => void;
   onDeleted: (path: string) => void;
@@ -1981,7 +1981,7 @@ function SelectedFile({
   path: string;
   row: LibraryRow | null;
   generation: number;
-  onOpenIn: (path: string, where: "explore" | "figure") => void;
+  onOpenIn: (path: string, where: string) => void;
   /** show its preview (not in the picture view: the list shows the pictures) */
   preview?: boolean;
   /** its star, as a button in front of the title */

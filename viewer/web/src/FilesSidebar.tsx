@@ -1,4 +1,5 @@
 import { pluginFileEntries } from "./plugins/PluginParts";
+import { openInPageEntries } from "./plugins/plugins";
 import { CSSProperties, KeyboardEvent, MouseEvent, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import type React from "react";
 import { api, AppState, baseName, isLive, LibraryColumn, LibraryQuery, LibraryRow, LibrarySettings, LIVE_FIGURE_TIP, SidebarScope } from "./api";
@@ -44,6 +45,10 @@ interface Props {
   /** the button that hides the sidebar (in its heading) */
   hideButton?: ReactNode;
   workspace: "explore" | "figure";
+  /** the kinds of file it lists (FolderPanel's kinds; default: Explore data files, Figure data,
+   *  style and image files). A plugin's page names its own (plan 30d): without "lbd" it offers only
+   *  Folders and its own Recent. */
+  kinds?: string[];
   state: AppState;
   /** this browser tab's Library filters */
   query: LibraryQuery;
@@ -57,16 +62,20 @@ interface Props {
   onOpen: (path: string) => void;
   /** go to the Library, to change its filters (or its folders) */
   onEditInLibrary: () => void;
-  onOpenIn: (path: string, where: "explore" | "figure") => void;
+  onOpenIn: (path: string, where: string) => void;
   onOpenInNewBrowserTab: (path: string) => void;
   onRenamed: (oldPath: string, newPath: string) => void;
   onDeleted: (path: string) => void;
 }
 
+/** A data file (Explore and Figure open it), not another kind a plugin's page lists. */
+const lbdFile = (path: string) => /\.lbd(\.writing)?$/i.test(path);
+
 export default function FilesSidebar(props: Props) {
   const { workspace, state, query, recent } = props;
-  const offered = state.library.sidebar_scopes;
-  const scope = offered.includes(props.scope) ? props.scope : "library";
+  const lbdListed = !props.kinds || props.kinds.includes("lbd");
+  const offered: SidebarScope[] = lbdListed ? state.library.sidebar_scopes : ["folders", "recent"];
+  const scope = offered.includes(props.scope) ? props.scope : offered[0];
   return (
     <div className="files-sidebar">
       <div className="panel-head">
@@ -96,7 +105,7 @@ export default function FilesSidebar(props: Props) {
           onRenamed={props.onRenamed}
           onDeleted={props.onDeleted}
           onOpenIn={props.onOpenIn}
-          kinds={workspace === "explore" ? ["lbd"] : undefined}
+          kinds={props.kinds ?? (workspace === "explore" ? ["lbd"] : undefined)}
         />
       ) : scope === "recent" ? (
         <RecentList {...props} paths={recent} />
@@ -528,8 +537,12 @@ function RecentList(props: Props & { paths: string[] }) {
   const rowMenu = (e: MouseEvent | KeyboardEvent, path: string) => {
     e.preventDefault();
     const items: MenuEntry[] = [
-      { label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") },
-      { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
+      // a plugin page's own Recent may hold its own kinds of file: Explore and Figure only for LBD's
+      ...(lbdFile(path) ? [
+        { label: "Open in Explore", onClick: () => props.onOpenIn(path, "explore") },
+        { label: "Open in Figure", onClick: () => props.onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
+      ] : []),
+      ...openInPageEntries(path, props.onOpenIn),
       "-",
       ...fileEntries(path, state.platform, toast),
       { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },

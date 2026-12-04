@@ -113,6 +113,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   that runs longer than a second, or reports progress, is listed in the status bar's **Jobs** with
   its progress and **Stop**; a failed one has **Show in Output**. A plugin's status item that
   fails shows ⚠ with the plugin's name; a click shows its log in Output.
+- **A plugin's own pages** in the top bar (after Styles and Language modules; in the ⋯ menu of a
+  narrow window) and in ☰ → Tools. A work page with files has the left bar's **Files**, listing
+  the kinds of file it names (its own endings too, `GET /api/list?also=`), and its own file tabs,
+  which follow Figure's rules (one browser tab per file, Move to another page). Every file
+  list's right-click offers **Open in** the page. Its own content comes in a later version.
 
 ## 3.1.1 (2026-12-03)
 

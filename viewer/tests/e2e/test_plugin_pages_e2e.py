@@ -1,0 +1,89 @@
+"""Plan 30d step 2c: a plugin's own page (plan 30 §3b 3a.8), with LBD's test plugin
+(tests/plugins/lbd-demo, `demo_viewer`): its "Demo page" is a work page with Files, listing data
+files, images and its own `.demo` files. It is in the top bar after LBD's pages and in ☰ → Tools;
+switching to it with no file open opens Files; its tabs follow Figure's rule (a file is open in
+one browser tab at a time): a click previews, a double-click keeps, Move takes a tab to another
+browser tab, which shows it on the same page. Without plugins the top bar is as before."""
+
+from pageui import menu, row, tab
+from playwright.sync_api import Page, expect
+
+PAGE = "Demo page"
+
+
+def page_button(page: Page):
+    return page.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE)
+
+
+def page_tabs(page: Page):
+    return page.get_by_role("tablist", name=f"Files in {PAGE}")
+
+
+def test_without_plugins_the_top_bar_has_no_plugin_page(viewer, new_page):
+    page = new_page("Library")
+    expect(page.get_by_role("navigation", name="Settings pages").get_by_role("button")).to_have_count(2)
+
+
+def test_a_plugin_page_lists_its_kinds_and_opens_files_in_its_tabs(demo_viewer, new_page):
+    (demo_viewer.data / "run.demo").write_text("demo", encoding="utf-8")
+    page = new_page("Library")
+    page_button(page).click()
+    expect(page_button(page)).to_have_attribute("aria-current", "page")
+    sidebar = page.locator("aside.sidebar")
+    expect(sidebar).to_be_visible()                                           # no file open: Files opens
+    expect(page.locator(".plugin-page-body h2", has_text=PAGE)).to_be_visible()
+    expect(row(page, "run.demo")).to_be_visible()                              # its own kind is listed
+    expect(row(page, "curve.lbd")).to_be_visible()
+    row(page, "run.demo").click()                                              # a preview tab
+    expect(page_tabs(page).locator('.tab.preview[data-file="run.demo"]')).to_be_visible()
+    row(page, "curve.lbd").dblclick()                                          # kept; replaces the preview
+    expect(page_tabs(page).locator('.tab[data-file="curve.lbd"]:not(.preview)')).to_be_visible()
+    expect(page_tabs(page).locator(".tab")).to_have_count(1)
+    expect(page.locator(".plugin-page-body", has_text="Open here: curve.lbd")).to_be_visible()
+    # the file is this browser tab's: Figure in another one offers to show it here
+    other = new_page("Figure")
+    row(other, "curve.lbd").dblclick()
+    expect(other.get_by_role("dialog").get_by_text("Already open in Page 1")).to_be_visible()
+    other.keyboard.press("Escape")
+    # Close gives it back
+    page_tabs(page).locator('.tab[data-file="curve.lbd"]').get_by_role("button", name="Close curve.lbd").click()
+    expect(page_tabs(page).locator(".tab")).to_have_count(0)
+    row(other, "curve.lbd").dblclick()
+    expect(tab(other, "curve.lbd")).to_be_visible()
+
+
+def test_open_in_the_page_and_move_to_another_browser_tab(demo_viewer, new_page):
+    page = new_page("Explore")
+    expect(page_button(page)).to_be_visible()                                  # the plugins are read
+    row(page, "curve.lbd").click(button="right")
+    menu(page, f"Open in {PAGE}").click()
+    expect(page_button(page)).to_have_attribute("aria-current", "page")
+    expect(page_tabs(page).locator('.tab[data-file="curve.lbd"]')).to_be_visible()
+    other = new_page("Library")                                                # Page 2
+    page.bring_to_front()
+    page_tabs(page).locator('.tab[data-file="curve.lbd"]').click(button="right")
+    menu(page, "Move to Page 2").click()
+    expect(page_tabs(page).locator(".tab")).to_have_count(0)
+    expect(other.get_by_role("tablist", name=f"Files in {PAGE}").locator('.tab[data-file="curve.lbd"]')).to_be_visible()
+    expect(other.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE)).to_have_attribute("aria-current", "page")
+
+
+def test_the_page_is_in_the_app_menu_and_closes_when_its_plugin_is_turned_off(demo_viewer, new_page):
+    page = new_page("Library")
+    page.get_by_role("button", name="App menu").click()
+    app_menu = page.get_by_role("menu", name="App menu")
+    app_menu.get_by_role("menuitem", name="LBD Demo").first.click()             # ☰ → Tools → LBD Demo
+    app_menu.get_by_role("menuitem", name=PAGE).click()
+    expect(page_button(page)).to_have_attribute("aria-current", "page")
+    demo_viewer.state.plugins.turn_off("lbd-demo")
+    expect(page_button(page)).to_have_count(0)
+    expect(page.get_by_role("tab", name="Library", exact=True)).to_have_attribute("aria-selected", "true")
+
+
+def test_in_a_narrow_window_the_page_is_in_the_more_menu(demo_viewer, new_page):
+    page = new_page("Library")
+    page.set_viewport_size({"width": 640, "height": 760})
+    page.get_by_role("button", name="More pages").click()
+    menu(page, PAGE).click()
+    expect(page.get_by_role("button", name="More pages")).to_have_class("top-more active")
+    expect(page.locator(".plugin-page-body h2", has_text=PAGE)).to_be_visible()

@@ -6,6 +6,7 @@ import { useDiskVersion } from "./watch";
 import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { NO_FILTERS } from "./libraryQuery";
 import { FilterBox } from "./ui/FilterBox";
+import { openInPageEntries } from "./plugins/plugins";
 
 interface Props {
   roots: string[];
@@ -19,14 +20,26 @@ interface Props {
   onOpenInNewBrowserTab: (path: string) => void;
   onRenamed: (oldPath: string, newPath: string) => void;
   onDeleted: (path: string) => void;
-  /** Open a data file in a chosen workspace (its right-click menu). */
-  onOpenIn?: (path: string, where: "explore" | "figure") => void;
-  /** the kinds of file listed (default: all; Explore lists data files only) */
-  kinds?: FileKind[];
+  /** Open a file in a chosen workspace (its right-click menu): Explore, Figure or a plugin's page. */
+  onOpenIn?: (path: string, where: string) => void;
+  /** the kinds of file listed (default: data, style and image files; Explore lists data files
+   *  only; a plugin's page its `file_kinds`, which may name endings of its own, such as ".demo") */
+  kinds?: string[];
 }
 
 /** The kinds of file the tree lists (Props.kinds), for the folders deep inside it. */
-const KindsContext = createContext<FileKind[] | null>(null);
+const KindsContext = createContext<string[] | null>(null);
+
+/** The endings among `kinds` (a plugin page's own file types): the folder listing adds them. */
+const endingsOf = (kinds: string[] | null) => (kinds ?? []).filter((k) => k.startsWith("."));
+
+/** Whether a listed file is one of `kinds` (null: every kind LBD lists). */
+function listed(kinds: string[] | null, f: { name: string; type: string }): boolean {
+  if (!kinds) return f.type !== "other";
+  if (f.type !== "other") return kinds.includes(f.type);
+  const name = f.name.toLowerCase();
+  return endingsOf(kinds).some((e) => name.endsWith(e.toLowerCase()));
+}
 /** Star or unstar a data file (Space, as in every list: F-1912), for the rows deep inside the tree. */
 const StarContext = createContext<((path: string) => void) | null>(null);
 
@@ -148,8 +161,11 @@ export default function FolderPanel(props: Props) {
       items.unshift(
         { label: "Open in Explore", onClick: () => onOpenIn(path, "explore") },
         { label: "Open in Figure", onClick: () => onOpenIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
+        ...openInPageEntries(path, onOpenIn),
         "-",
       );
+    else if (kind === "file" && onOpenIn && openInPageEntries(path, onOpenIn).length)
+      items.unshift(...openInPageEntries(path, onOpenIn), "-");   // a plugin page's own kind of file
     if (kind === "file")
       items.push(
         { label: "Open in a new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
@@ -291,19 +307,19 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
   useEffect(() => {
     let cancelled = false;
     api
-      .list(path)
+      .list(path, endingsOf(kinds))
       .then((l) => !cancelled && (setListing(l), setError(null)))
       .catch((e) => !cancelled && setError((e as Error).message));
     return () => {
       cancelled = true;
     };
-  }, [path, refreshKey, reloads]);
+  }, [path, refreshKey, reloads, endingsOf(kinds).join("|")]);
 
   if (error) return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>{error}</div>;
   if (!listing) return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>Loading…</div>;
-  const files = kinds ? listing.files.filter((f) => kinds.includes(f.type)) : listing.files;
+  const files = listing.files.filter((f) => listed(kinds, f));
   if (!listing.dirs.length && !files.length && !listing.errors.length)
-    return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>{kinds?.length === 1 && kinds[0] === "lbd" ? "No data files here" : "No data, style or image files here"}</div>;
+    return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>{kinds?.length === 1 && kinds[0] === "lbd" ? "No data files here" : !kinds || kinds.every((k) => ["lbd", "style", "image"].includes(k)) ? "No data, style or image files here" : "No files of the kinds listed here"}</div>;
 
   return (
     <>
@@ -354,17 +370,18 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
   );
 }
 
-const KIND_ICON: Record<FileKind, string> = { lbd: "◧", style: "✎", image: "▣" };
-const KIND_HINT: Record<FileKind, string> = {
+const KIND_ICON: Record<FileKind | "other", string> = { lbd: "◧", style: "✎", image: "▣", other: "▢" };
+const KIND_HINT: Record<FileKind | "other", string> = {
   lbd: "Click: details · Double-click or Enter: keep open · Space: star · Ctrl+click: new browser tab",
   style: "Style file · Click: preview",
   image: "Image · Click: view",
+  other: "A file of a plugin's page · Click: show · Double-click: keep open",
 };
 
 function FileRow(props: {
   path: string;
   label: string;
-  kind?: FileKind;
+  kind?: FileKind | "other";
   active: boolean;
   depth: number;
   onSelect: (p: string) => void;

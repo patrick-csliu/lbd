@@ -4,6 +4,7 @@ import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
 import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { useToast } from "./toast";
+import { openInPageEntries } from "./plugins/plugins";
 
 /**
  * What can be done to Library rows, shared by the Library page and the Files sidebar: labels
@@ -17,7 +18,8 @@ export interface FileActionsContext {
   refresh: () => void;
   /** shows a confirmation or text dialog (the caller renders ConfirmDialog) */
   setConfirm: Dispatch<SetStateAction<ConfirmRequest | null>>;
-  onOpenIn: (path: string, where: "explore" | "figure") => void;
+  /** "explore", "figure", or a plugin page's key (plan 30d: its pages that list the file) */
+  onOpenIn: (path: string, where: string) => void;
   onSaveCsv: (path: string) => void;
   onOpenInNewBrowserTab: (path: string) => void;
   onRenamed: (oldPath: string, newPath: string) => void;
@@ -159,6 +161,7 @@ export function useFileActions(ctx: FileActionsContext) {
           disabled: isLive(r.path) || !!r.away,
           title: r.away ? AWAY_TIP : isLive(r.path) ? LIVE_FIGURE_TIP : undefined,
         },
+        ...(r.away ? [] : openInPageEntries(r.path, ctx.onOpenIn)),
         { label: "Save as CSV…", onClick: () => ctx.onSaveCsv(r.path) },
         "-",
         ...fileEntries(r.path, ctx.platform, toast),

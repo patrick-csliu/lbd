@@ -633,7 +633,8 @@ export interface TabState {
 export interface DirListing {
   path: string;
   dirs: string[];
-  files: { name: string; type: FileKind; size: number; mtime: number }[];
+  /** "other": a file with one of the endings asked for (`api.list`'s `endings`: a plugin page's own kinds) */
+  files: { name: string; type: FileKind | "other"; size: number; mtime: number }[];
   errors: { name: string; error: string }[];
   /** Changes when the listing changes (a file added, removed or rewritten); see watch.ts. */
   signature: string;
@@ -2008,7 +2009,8 @@ export const api = {
   removeRoot: (path: string) => call<{ roots: string[] }>("DELETE", "/api/roots", undefined, { path }),
   rootSummary: (path: string) => call<RootSummary>("GET", "/api/roots/summary", undefined, { path }),
   pickFolder: () => call<{ path: string | null }>("POST", "/api/pick-folder"),
-  list: (path: string) => call<DirListing>("GET", "/api/list", undefined, { path }),
+  list: (path: string, endings: string[] = []) =>
+    call<DirListing>("GET", "/api/list", undefined, endings.length ? { path, also: endings.join(",") } : { path }),
   /** What changed on disk: see watch.ts. Reads only sizes and times; never opens a file. */
   changes: (files: string[], dirs: string[]) => call<Changes>("POST", "/api/changes", { files, dirs }),
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),

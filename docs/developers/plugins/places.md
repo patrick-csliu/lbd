@@ -10,12 +10,12 @@ own items, only while the plugin is on. Turning the plugin off removes all its p
 A part whose content comes from the plugin (a view's list, a status item's text) calls the
 plugin's function when it is shown, and again when the plugins change.
 
-This page lists the places of the window's side bars and status bar. Each manifest part
+This page lists the places of the window's side bars, status bar and pages. Each manifest part
 below is taken from LBD's test plugin (`tests/plugins/lbd-demo`).
 
 ## Views in the side bars
 
-The **work pages** (Library, Explore, Figure) have a left bar of
+The **work pages** (Library, Explore, Figure, and a plugin's own work page) have a left bar of
 icons, and a right bar when a plugin has a view for the page. A view is a list drawn by LBD from
 what its function returns.
 
@@ -81,3 +81,38 @@ The job shows the contribution's title, the plugin's name, the progress and its 
 **Stop**. Stop sets the call's cancel flag: the plugin's next `ctx.progress()` or
 `ctx.check_cancel()` raises `Cancelled`, and LBD ends the plugin's process if it goes on for 5 more
 seconds. A failed job keeps the plugin's words, with **Show in Output**.
+
+## Pages of its own
+
+A plugin can add a page to the top bar's right group (beside Styles and Language modules; in a
+narrow window they fold into the **⋯** menu). Its pages are also in ☰ → Tools → the plugin.
+
+```toml
+[[contributions.pages]]
+name = "demo_page"
+title = "Demo page"
+ui = "ui/index.html"
+kind = "work"
+files = true
+file_kinds = ["lbd", "image", ".demo"]
+```
+
+| Key | Means |
+|---|---|
+| `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
+| `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
+| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` |
+| `ui` | the page's own content, shown sandboxed (a later version of LBD shows it; until then LBD shows the page's frame) |
+
+A work page with `files = true` follows LBD's rules for files:
+
+- Switching to it with no file open there opens **Files**, as Explore and Figure do.
+- Its file tabs work as Figure's: a click shows a file in a preview tab, a double-click keeps it
+  open; a tab's menu closes it or moves it to another browser tab. A file is open in one browser
+  tab at a time, so its changes can't conflict.
+- Every file list's **Open in …** offers the page for the files it lists.
+- Without `"lbd"` in `file_kinds`, its Files view offers only **Folders** and its own **Recent**:
+  the Library and Starred list data files.
+- A file of its own kinds (an ending such as `.demo`) added to a folder shows when the folder is
+  opened again: LBD watches folders for the kinds of file it knows.
+- When its plugin is turned off, the page closes and its files are given back.

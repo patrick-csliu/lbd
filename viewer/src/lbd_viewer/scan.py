@@ -8,7 +8,7 @@ import json
 import os
 import re
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 from lbd.plot.style import STYLE_SUFFIX
 
@@ -66,12 +66,17 @@ def _skip_dir(name: str) -> bool:
     return name in SKIP_DIRS or name.startswith(".")
 
 
-def list_dir(path: Path) -> Dict[str, Any]:
+def list_dir(path: Path, also: Sequence[str] = ()) -> Dict[str, Any]:
     """Direct subfolders and shown files of one folder (lazy tree loading).
 
     Entries that can't be read (no permission, a broken link) are not dropped silently: they
     are listed under "errors" with the reason, so the folder panel can show them.
+
+    `also`: endings of other files to list too, with the type "other" (a plugin's page lists its
+    own kinds, plan 30d). They are left out of the signature, so it is the folder's one signature
+    (`POST /api/changes` compares it, watch.ts).
     """
+    endings = tuple(e.lower() for e in also)
     dirs: List[str] = []
     files: List[Dict[str, Any]] = []
     errors: List[Dict[str, str]] = []
@@ -82,7 +87,7 @@ def list_dir(path: Path) -> Dict[str, Any]:
                     if not _skip_dir(e.name):
                         dirs.append(e.name)
                 elif e.is_file():
-                    t = file_type(e.name)
+                    t = file_type(e.name) or ("other" if endings and e.name.lower().endswith(endings) else None)
                     if t:
                         st = e.stat()
                         files.append({"name": e.name, "type": t, "size": st.st_size, "mtime": st.st_mtime})
@@ -93,7 +98,8 @@ def list_dir(path: Path) -> Dict[str, Any]:
     dirs.sort(key=str.lower)
     files.sort(key=lambda f: f["name"].lower())
     listing = {"path": str(path), "dirs": dirs, "files": files, "errors": errors}
-    return {**listing, "signature": signature(listing)}
+    own = {**listing, "files": [f for f in files if f["type"] != "other"]}
+    return {**listing, "signature": signature(own)}
 
 
 def signature(listing: Dict[str, Any]) -> str:

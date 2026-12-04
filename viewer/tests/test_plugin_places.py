@@ -52,3 +52,17 @@ def test_an_icon_outside_its_package_is_refused(viewer, tmp_path):
     object.__setattr__(view, "icon", outside)
     r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
     assert r.status_code == 404 and "isn't an SVG or PNG file in its package" in r.json()["detail"]
+
+
+# ---- a plugin page's own kinds of file in its Files view (GET /api/list?also=)
+
+def test_a_listing_can_add_other_endings_without_changing_its_signature(viewer, data_dir):
+    client, _ = viewer
+    (data_dir / "run.demo").write_text("demo", encoding="utf-8")
+    plain = client.get("/api/list", params={"path": str(data_dir)}).json()
+    assert "run.demo" not in [f["name"] for f in plain["files"]]
+    more = client.get("/api/list", params={"path": str(data_dir), "also": ".demo"}).json()
+    assert {"name": "run.demo", "type": "other"} in [{k: f[k] for k in ("name", "type")} for f in more["files"]]
+    assert more["signature"] == plain["signature"]          # the folder's one signature (POST /api/changes)
+    r = client.get("/api/list", params={"path": str(data_dir), "also": "demo"})
+    assert r.status_code == 400 and "isn't a file ending" in r.json()["detail"]

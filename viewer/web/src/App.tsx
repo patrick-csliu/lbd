@@ -30,7 +30,8 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, 
 import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
-import { pluginsChanged } from "./plugins/plugins";
+import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
+import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
@@ -44,8 +45,11 @@ import type { BarItem, Place } from "./ActivityBar";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
-// The three workspaces (find files, explore data, make figures), and two pages of settings.
-type Page = Workspace | "styles" | "sdk";
+// The three workspaces (find files, explore data, make figures), two pages of settings, and the
+// plugins' own pages (plan 30d, 2c: `plugin:<plugin id>/<page name>`, plugins.ts pluginPages).
+type PluginKey = `plugin:${string}`;
+type Page = Workspace | "styles" | "sdk" | PluginKey;
+const isPluginKey = (p: string): p is PluginKey => p.startsWith("plugin:");
 /** The settings pages, on the right of the top bar (in its ⋯ menu when the window is narrow). */
 const SETTINGS_PAGES: [Page, string][] = [
   ["styles", "Styles"],
@@ -67,7 +71,7 @@ const WORKSPACE_KEY = "lbd-workspace";
 function loadPage(): Page {
   try {
     const p = sessionStorage.getItem(WORKSPACE_KEY);
-    if (p === "library" || p === "explore" || p === "figure" || p === "styles" || p === "sdk") return p;
+    if (p === "library" || p === "explore" || p === "figure" || p === "styles" || p === "sdk" || (p && isPluginKey(p))) return p;
   } catch {
     /* storage unavailable: from the address */
   }
@@ -213,6 +217,16 @@ function Shell() {
   const figureStrip = useRef<HTMLDivElement>(null);
   const [libraryPath, setLibraryPath] = useState<string | null>(null);
   const [tabs, setTabs] = useState<Tab[]>([]);
+  // A plugin's page with files (plan 30d, 2c): its own row of tabs, by page key. Its files follow
+  // Figure's rule: a file is open in one browser tab at a time (acquired, released, moved). A file
+  // open both here and in Figure (or on two plugin pages) of this browser tab is released when the
+  // last of them closes it.
+  const [pageTabs, setPageTabs] = useState<Record<string, Tab[]>>({});
+  const pageTabsRef = useRef(pageTabs);
+  pageTabsRef.current = pageTabs;
+  const [pageActive, setPageActive] = useState<Record<string, string | null>>({});
+  const [pageRecent, setPageRecent] = useState<Record<string, string[]>>({});
+  const [pageMenu, setPageMenu] = useState<{ x: number; y: number; key: string; path: string | null } | null>(null);
   // the tabs' texts: one rule for both pages, chosen in ⚙ Settings → Display (28.27): the title
   // (tabs of equal titles told apart by their file names) or the file name; the other one is in
   // the tooltip. Every browser tab follows the setting (it is the viewer's).
@@ -305,6 +319,12 @@ function Shell() {
   tabsRef.current = tabs;
   const locksRef = useRef(locks);
   locksRef.current = locks;
+  /** Whether a place of this browser tab other than `except` ("figure", or a plugin page's key)
+   * holds the file: then closing it there doesn't give it back to the viewer. */
+  const heldHere = useCallback((path: string, except: string) => {
+    if (except !== "figure" && tabsRef.current.some((t) => t.path === path)) return true;
+    return Object.entries(pageTabsRef.current).some(([k, ts]) => k !== except && ts.some((t) => t.path === path));
+  }, []);
   // Unsaved settings of each data tab (reported by FileView), and the ones moved-in tabs start with.
   const tabStates = useRef(new Map<string, TabState>());
   const initialStates = useRef(new Map<string, TabState>());
@@ -474,10 +494,10 @@ function Shell() {
       if (moving.length) toast(`${plural(moving.length, "file")} being moved to another page can't be closed right now.`, "error");
       const page = pageInfo.current;
       const closable = paths.filter((p) => !moving.includes(p));
-      for (const p of closable) if (page) await api.release(page.id, p).catch(() => undefined);
+      for (const p of closable) if (page && !heldHere(p, "figure")) await api.release(page.id, p).catch(() => undefined);
       dropTabs(closable);
     },
-    [dropTabs, toast],
+    [dropTabs, heldHere, toast],
   );
 
   /** "Already open in Page N": offer to show it there instead of opening a second copy. */
@@ -535,6 +555,75 @@ function Shell() {
     [toast],
   );
 
+  // ---- a plugin's page with files (plan 30d, 2c): its tabs follow Figure's rules -------------------
+
+  /** Add tabs to a plugin's page locally (the viewer already agreed this browser tab owns them). */
+  const addPageTabs = (key: PluginKey, paths: string[], pinned: boolean) => {
+    if (!paths.length) return;
+    setPageNow(key);
+    setPageTabs((all) => {
+      let next = all[key] ?? [];
+      if (!pinned) next = next.filter((t) => t.pinned || paths.includes(t.path));
+      for (const path of paths)
+        next = next.some((t) => t.path === path) ? next.map((t) => (t.path === path ? { ...t, pinned: t.pinned || pinned } : t)) : [...next, newTab(path, pinned)];
+      return { ...all, [key]: next };
+    });
+    setPageActive((a) => ({ ...a, [key]: paths[paths.length - 1] }));
+    setPageRecent((all) => {
+      const r = all[key] ?? [];
+      const p = paths[paths.length - 1];
+      return { ...all, [key]: [p, ...r.filter((x) => x !== p)].slice(0, RECENT_MAX) };
+    });
+  };
+
+  /** Remove tabs from every plugin page locally (moved away, trashed, their plugin turned off). */
+  const dropPageTabs = (paths: string[], only?: string) => {
+    const gone = new Set(paths);
+    setPageTabs((all) => {
+      const next = Object.fromEntries(Object.entries(all).map(([k, ts]) => [k, only && k !== only ? ts : ts.filter((t) => !gone.has(t.path))]));
+      setPageActive((a) =>
+        Object.fromEntries(Object.entries(a).map(([k, p]) => [k, p && gone.has(p) && (!only || k === only) ? (next[k]?.at(-1)?.path ?? null) : p])),
+      );
+      return next;
+    });
+  };
+
+  /** Close tabs of a plugin page: the viewer is told unless another place here holds the file. */
+  const closePageTabs = async (key: string, paths: string[]) => {
+    const moving = paths.filter((p) => locksRef.current.get(p)?.transfer);
+    if (moving.length) toast(`${plural(moving.length, "file")} being moved to another page can't be closed right now.`, "error");
+    const closable = paths.filter((p) => !moving.includes(p));
+    const page = pageInfo.current;
+    // the others of this page first, so the file counts as held here no more
+    dropPageTabs(closable, key);
+    pageTabsRef.current = { ...pageTabsRef.current, [key]: (pageTabsRef.current[key] ?? []).filter((t) => !closable.includes(t.path)) };
+    for (const p of closable) if (page && !heldHere(p, key)) await api.release(page.id, p).catch(() => undefined);
+  };
+
+  /** Open a file on a plugin's page (a click: the preview tab; a double-click, Open in: kept). A
+   * file being measured opens in Explore, as for Figure. */
+  const openPageTab = async (key: PluginKey, path: string, pinned: boolean) => {
+    if (isLive(path)) {
+      showInExplore([path], pinned);
+      toast(`${baseName(path)} is a measurement that hasn't finished: it opens in Explore.`);
+      return;
+    }
+    if ((pageTabsRef.current[key] ?? []).some((t) => t.path === path) || heldHere(path, key)) return addPageTabs(key, [path], pinned);
+    await pageReady.promise;
+    const page = pageInfo.current!;
+    try {
+      const r = await api.acquire(page.id, path);
+      if (r.owner !== undefined) return askShowElsewhere(r.path, r.owner);
+      if (!pinned) {
+        const previews = (pageTabsRef.current[key] ?? []).filter((t) => !t.pinned && t.path !== r.path).map((t) => t.path);
+        await closePageTabs(key, previews);
+      }
+      addPageTabs(key, [r.path], pinned);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+
   // ---- Explore tabs ------------------------------------------------------------------------------
 
   /** Show data files in Explore (a single click: the preview tab; a double-click: kept). Other
@@ -588,8 +677,9 @@ function Shell() {
     [openTab],
   );
   const openIn = useCallback(
-    (path: string, where: "explore" | "figure", handover?: Handover) => {
-      if (where === "explore") openExplore([path], true);
+    (path: string, where: string, handover?: Handover) => {
+      if (isPluginKey(where)) void openPageTab(where, path, true);
+      else if (where === "explore") openExplore([path], true);
       else if (isLive(path)) openTab(path, true); // goes to Explore, saying why
       else if (handover) setHanding({ path, handover });
       else {
@@ -597,6 +687,7 @@ function Shell() {
         openTab(path, true);
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [openExplore, openTab],
   );
   const figureUnsaved = (path: string) => {
@@ -646,6 +737,10 @@ function Shell() {
     setLibraryPath((a) => (a === oldPath ? newPath : a));
     setTabs((prev) => prev.map((t) => (t.path === oldPath ? { ...t, path: newPath } : t)));
     setActive((a) => (a === oldPath ? newPath : a));
+    const renamedIn = <T,>(all: Record<string, T>, f: (v: T) => T) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, f(v)]));
+    setPageTabs((all) => renamedIn(all, (ts) => ts.map((t) => (t.path === oldPath ? { ...t, path: newPath } : t))));
+    setPageActive((all) => renamedIn(all, (a) => (a === oldPath ? newPath : a)));
+    setPageRecent((all) => renamedIn(all, (r) => r.map((p) => (p === oldPath ? newPath : p))));
     setSelected((prev) => new Set([...prev].map((p) => (p === oldPath ? newPath : p))));
     setLocks((prev) => new Map([...prev].map(([p, l]) => [p === oldPath ? newPath : p, l])));
     // A Figure tab stays as it is (its key is the tab's id, F-2001): its open windows and Undo
@@ -694,7 +789,7 @@ function Shell() {
   }, []);
 
   const moveTabs = useCallback(
-    async (paths: string[], to: { page: string; number: number } | null) => {
+    async (paths: string[], to: { page: string; number: number } | null, where?: PluginKey) => {
       const page = pageInfo.current;
       if (!page || !paths.length) return;
       if (to && !otherPagesRef.current.some((p) => p.page === to.page)) {
@@ -709,7 +804,8 @@ function Shell() {
       }
       const states: { [path: string]: TabState } = {};
       for (const p of paths) {
-        const s = tabStates.current.get(p);
+        // a plugin page's tab travels with its page's key: the receiving browser tab shows it there
+        const s = where ? ({ where } as unknown as TabState) : tabStates.current.get(p);
         if (s) states[p] = s;
       }
       // Lock first: the other page may take the files before the request below even returns.
@@ -748,8 +844,11 @@ function Shell() {
       try {
         const claimed = await retryOnce(() => api.claimTransfer(id, page.id));
         await retryOnce(() => api.completeTransfer(id, page.id)); // asking again gives the same answer
-        for (const [p, s] of Object.entries(claimed.states)) initialStates.current.set(p, s);
-        addTabs(claimed.paths, true);
+        const whereOf = (p: string) => (claimed.states[p] as unknown as { where?: string } | undefined)?.where;
+        const toPages = claimed.paths.filter((p) => isPluginKey(whereOf(p) ?? ""));
+        for (const [p, s] of Object.entries(claimed.states)) if (!toPages.includes(p)) initialStates.current.set(p, s);
+        for (const p of toPages) addPageTabs(whereOf(p) as PluginKey, [p], true);
+        addTabs(claimed.paths.filter((p) => !toPages.includes(p)), true);
         const from = claimed.from ? ` from Page ${claimed.from}` : "";
         toast(`${plural(claimed.paths.length, "file")} arrived${from}.`);
         attention(`${plural(claimed.paths.length, "file")} arrived`);
@@ -757,6 +856,7 @@ function Shell() {
         toast(`The files couldn't be moved here: ${(e as Error).message}`, "error");
       }
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [addTabs, toast],
   );
 
@@ -797,7 +897,12 @@ function Shell() {
         case "show": {
           const path = data.path as string | null;
           if (path) {
-            addTabs([path], true);
+            // a plugin page's file: shown on that page (plan 30d, 2c)
+            const onPage = Object.entries(pageTabsRef.current).find(([, ts]) => ts.some((t) => t.path === path));
+            if (onPage && !tabsRef.current.some((t) => t.path === path)) {
+              setPageNow(onPage[0] as PluginKey);
+              setPageActive((a) => ({ ...a, [onPage[0]]: path }));
+            } else addTabs([path], true);
             setDrawerOpen(false);
           }
           attention(path ? `${baseName(path)}` : "LBD Viewer");
@@ -814,12 +919,13 @@ function Shell() {
           // The other page took the files: close them here (no release: they belong there now).
           const moved = data.paths as string[];
           dropTabs(moved);
+          dropPageTabs(moved);
           toast(`Moved ${plural(moved.length, "file")} to Page ${data.to}.`);
           return;
         }
         case "transfer_cancelled": {
           // Not taken in time, or the other page closed: the files stay here, usable again.
-          const kept = (data.paths as string[]).filter((p) => tabsRef.current.some((t) => t.path === p));
+          const kept = (data.paths as string[]).filter((p) => tabsRef.current.some((t) => t.path === p) || heldHere(p, "figure"));
           lockTabs(kept, null);
           if (kept.length) toast(`The move was cancelled (${data.reason}); the files stay here.`, "error");
           return;
@@ -829,9 +935,10 @@ function Shell() {
           else if (data.event === "trashed") {
             // its Figure tab and its Explore tab alike (F-2002: an Explore tab stayed open)
             const path = data.path as string;
-            const open = tabsRef.current.some((t) => t.path === path) || exploreTabsRef.current.some((t) => t.path === path);
+            const open = tabsRef.current.some((t) => t.path === path) || exploreTabsRef.current.some((t) => t.path === path) || heldHere(path, "figure");
             closeExplore([path]);
             dropTabs([path]);
+            dropPageTabs([path]);
             if (open) toast(`${baseName(path)} was moved to the Recycle Bin / Trash; its tab was closed.`);
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
@@ -843,7 +950,8 @@ function Shell() {
           }
       }
     },
-    [addTabs, closeExplore, dropTabs, fileRenamed, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [addTabs, closeExplore, dropTabs, fileRenamed, heldHere, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
   );
 
   // Registered as a page: open what the address asks for, or (after sleep) re-check the tabs.
@@ -855,7 +963,8 @@ function Shell() {
         // Dropped while asleep: the plugins may have changed meanwhile (read again), and another
         // page may have opened some of these files.
         pluginsChanged();
-        for (const t of tabsRef.current) {
+        const held = [...tabsRef.current, ...Object.values(pageTabsRef.current).flat()];
+        for (const t of held.filter((t, i) => held.findIndex((x) => x.path === t.path) === i)) {
           try {
             const r = await api.acquire(page.id, t.path);
             if (r.owner !== undefined)
@@ -1010,8 +1119,57 @@ function Shell() {
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
   const filesOpen = filesFloat ? drawerOpen : foldersShown;
-  const hasFiles = page === "explore" || page === "figure";
-  const isWork = page === "library" || hasFiles;
+  // a plugin's page (plan 30d, 2c): a work page with the left bar, with Files when it says so
+  const plugins = usePlugins();
+  const myPages = pluginPages(plugins.on);
+  const pluginPage: PluginPage | null = myPages.find((p) => p.key === page) ?? null;
+  const filesPage = pluginPage && pluginPage.part.kind === "work" && pluginPage.part.files ? pluginPage : null;
+  const hasFiles = page === "explore" || page === "figure" || filesPage !== null;
+  const isWork = page === "library" || hasFiles || pluginPage?.part.kind === "work";
+
+  // A plugin turned off (or gone): its pages close; their files are given back (plan 30d, 2c).
+  const pageKeys = myPages.map((p) => p.key).join("|");
+  useEffect(() => {
+    if (plugins.revision < 0 || plugins.problem !== null) return; // not read yet: nothing to judge
+    const known = new Set(pageKeys.split("|"));
+    for (const [key, ts] of Object.entries(pageTabsRef.current))
+      if (!known.has(key) && ts.length) void closePageTabs(key, ts.map((t) => t.path));
+    if (isPluginKey(page) && !known.has(page)) setPageNow("library");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageKeys, plugins.revision, plugins.problem, page]);
+
+  // A plugin page's tab menu: Close, Close others, Close all, Move (one file at a time in one
+  // browser tab: a file also open in Figure or on another page here moves from there).
+  const pageMenuShown = useMemo<MenuAt | null>(() => {
+    if (!pageMenu) return null;
+    const { key, path } = pageMenu;
+    const all = (pageTabs[key] ?? []).map((t) => t.path);
+    if (!all.length) return null;
+    const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
+      const shared = chosen.find((p) => heldHere(p, key));
+      const moving = chosen.some((p) => locks.get(p)?.transfer);
+      const why = shared ? `${baseName(shared)} is open in another place of this page too: close it there first.` : undefined;
+      return [
+        ...otherPages.map((o): MenuEntry => ({ label: `Move ${what ? `${what} ` : ""}to Page ${o.number}`, onClick: () => moveTabs(chosen, o, key as PluginKey), disabled: moving || !!shared, title: why })),
+        { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null, key as PluginKey), disabled: moving || !!shared, title: why },
+      ];
+    };
+    const allTabs: MenuEntry[] = [{ label: "Close all", onClick: () => void closePageTabs(key, all) }, ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab")];
+    if (path === null) return { x: pageMenu.x, y: pageMenu.y, items: allTabs };
+    const items: MenuEntry[] = [
+      { label: "Close", onClick: () => void closePageTabs(key, [path]) },
+      { label: "Close others", onClick: () => void closePageTabs(key, all.filter((p) => p !== path)), disabled: all.length < 2 },
+      ...moveEntries([path], ""),
+      "-",
+      ...(pageLists({ ...myPages.find((p) => p.key === key)!.part, file_kinds: ["lbd"] }, path)
+        ? [{ label: "Open in Explore", onClick: () => openIn(path, "explore") }]
+        : []),
+      ...fileEntries(path, state?.platform ?? "", toast, () => setConfirm(renameRequest(path, (n) => fileRenamed(path, n), toast))),
+    ];
+    if (all.length > 1) items.push("-", ...allTabs);
+    return { x: pageMenu.x, y: pageMenu.y, items };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pageMenu, pageTabs, otherPages, locks, pageKeys, state?.platform, toast]);
   // the plugins' views for this page (from their manifests; a view whose plugin is turned off is
   // gone at once). One view open at a time per bar: a plugin's view on the left replaces Files.
   const leftViews = useViews("left", page);
@@ -1091,7 +1249,10 @@ function Shell() {
   /** Go to a page; a page with Files and no file open there shows Files, to choose one (16.15).
    * Hiding it again works until the next switch. */
   const goTo = (p: Page) => {
-    const empty = (p === "explore" && exploreTabs.length === 0) || (p === "figure" && tabs.length === 0);
+    const empty =
+      (p === "explore" && exploreTabs.length === 0) ||
+      (p === "figure" && tabs.length === 0) ||
+      (isPluginKey(p) && filePages(plugins.on).some((x) => x.key === p) && !(pageTabs[p]?.length));
     if (empty && p !== page) {
       setLeftView(null);
       if (filesFloat) drawerOnSwitch.current = true;
@@ -1105,6 +1266,7 @@ function Shell() {
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
   const topMenuItems: MenuEntry[] = [
     ...SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })),
+    ...myPages.map((p) => ({ label: page === p.key ? `${p.part.title} (shown)` : p.part.title, title: `A page of ${p.plugin.name}`, onClick: () => goTo(p.key as PluginKey) })),
     "-",
     { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
   ];
@@ -1181,6 +1343,7 @@ function Shell() {
       { label: "Close all", onClick: () => closeExplore(all) },
       "-",
       { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
+      ...openInPageEntries(path, openIn),
       {
         label: "Open in a new browser tab",
         onClick: () => {
@@ -1217,7 +1380,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
-        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
+        <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">
@@ -1249,7 +1412,7 @@ function Shell() {
           // a narrow window (21.5j): the settings pages and Help in a menu, so the bar fits
           <nav className="pages secondary" aria-label="Settings pages">
             <button
-              className={"top-more" + (page === "styles" || page === "sdk" ? " active" : "")}
+              className={"top-more" + (page === "styles" || page === "sdk" || pluginPage ? " active" : "")}
               aria-label="More pages"
               title="Styles, Language modules, Help"
               aria-haspopup="menu"
@@ -1266,9 +1429,16 @@ function Shell() {
                 {label}
               </button>
             ))}
+            {/* the plugins' own pages, after LBD's (plan 30d, 2c) */}
+            {myPages.map((p) => (
+              <button key={p.key} aria-current={page === p.key ? "page" : undefined} className={page === p.key ? "active" : ""} title={`A page of ${p.plugin.name}`} onClick={() => goTo(p.key as PluginKey)}>
+                {p.part.title}
+              </button>
+            ))}
           </nav>
         )}
-        {topMenu && <ContextMenu menu={topMenu} onClose={() => setTopMenu(null)} />}
+        {/* drawn from the pages now: a plugin page that comes or goes while it is open shows */}
+        {topMenu && <ContextMenu menu={{ ...topMenu, items: topMenuItems }} onClose={() => setTopMenu(null)} />}
         {state && (
           <div className="settings">
             <button className="icon" title={`Settings (${state.platform === "darwin" ? "⌘," : "Ctrl+,"})`} aria-label="Settings" aria-haspopup="dialog" aria-expanded={settingsSection !== null} onClick={() => openSettings()}>
@@ -1359,15 +1529,19 @@ function Shell() {
               }
               onSettings={setState}
               workspace={page === "explore" ? "explore" : "figure"}
+              kinds={filesPage?.part.file_kinds}
               state={state}
               query={libraryQuery}
               scope={sidebarScope}
               onScope={setSidebarScope}
-              recent={recent}
-              activePath={page === "explore" ? exploreActive : active}
-              onSelect={page === "explore" ? (path) => openExplore([path], false) : selectFile}
+              recent={filesPage ? (pageRecent[filesPage.key] ?? []) : recent}
+              activePath={filesPage ? (pageActive[filesPage.key] ?? null) : page === "explore" ? exploreActive : active}
+              onSelect={
+                filesPage ? (path) => void openPageTab(filesPage.key as PluginKey, path, false) : page === "explore" ? (path) => openExplore([path], false) : selectFile
+              }
               onOpen={(path) => {
-                if (page === "explore") openExplore([path], true);
+                if (filesPage) void openPageTab(filesPage.key as PluginKey, path, true);
+                else if (page === "explore") openExplore([path], true);
                 else openFile(path);
                 setDrawerOpen(false); // kept open as a tab: the drawer has done its job
               }}
@@ -1377,6 +1551,7 @@ function Shell() {
               onDeleted={(path) => {
                 closeExplore([path]);
                 closeTabs([path]);
+                dropPageTabs([path]);
               }}
               onOpenIn={openIn}
             />
@@ -1563,7 +1738,36 @@ function Shell() {
               </div>
             ))}
         </main>
+        {filesPage && (
+          <main className="main" key={filesPage.key}>
+            <PageTabRow
+              tabs={pageTabs[filesPage.key] ?? []}
+              active={pageActive[filesPage.key] ?? null}
+              locks={locks}
+              label={`Files in ${filesPage.part.title}`}
+              onActivate={(path) => setPageActive((a) => ({ ...a, [filesPage.key]: path }))}
+              onKeep={(path) => void openPageTab(filesPage.key as PluginKey, path, true)}
+              onClose={(path) => void closePageTabs(filesPage.key, [path])}
+              onMenu={(e, path) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setPageMenu({ ...menuAt(e, []), key: filesPage.key, path });
+              }}
+            />
+            {pageMenuShown && <ContextMenu menu={pageMenuShown} onClose={() => setPageMenu(null)} />}
+            {!(pageTabs[filesPage.key]?.length) ? (
+              <PluginPageBody page={filesPage} file={null} onShowFiles={sidebarShown ? undefined : toggleFolders} />
+            ) : (
+              <PluginPageBody page={filesPage} file={pageActive[filesPage.key] ?? null} />
+            )}
+          </main>
+        )}
       </div>
+      {pluginPage && !filesPage && pluginPage.part.kind === "work" && (
+        <div className="page single plugin-page">
+          <PluginPageBody page={pluginPage} file={null} />
+        </div>
+      )}
       {/* the right bar: plugins' views only, always floating over the page (plan 30 §3b 3a.6);
           the file panel of Explore and Figure then sits just inside its icons */}
       {rightPluginView && <SideBackdrop onClose={closeRightView} />}
@@ -1597,6 +1801,11 @@ function Shell() {
           <SdkPage />
         </div>
       )}
+      {pluginPage && pluginPage.part.kind === "settings" && (
+        <div className="page single plugin-page">
+          <PluginPageBody page={pluginPage} file={null} />
+        </div>
+      )}
       <StatusBar />
       {handing && (
         <OpenInFigureDialog
@@ -1618,6 +1827,78 @@ function Shell() {
 /** A plugin's view as an icon of a bar. */
 function barItem(v: PluginView): BarItem {
   return { id: v.key, title: v.view.title, plugin: v.plugin, iconOf: v.view.icon ? { kind: "views", name: v.view.name } : null };
+}
+
+/** A plugin page's row of file tabs: Figure's look (a preview tab in italics, × to close,
+ * right-click for the tab's menu). */
+function PageTabRow(props: {
+  tabs: Tab[];
+  active: string | null;
+  locks: Map<string, Lock>;
+  label: string;
+  onActivate: (path: string) => void;
+  onKeep: (path: string) => void;
+  onClose: (path: string) => void;
+  onMenu: (e: MouseEvent | KeyboardEvent, path: string | null) => void;
+}) {
+  return (
+    <div className="tabbar" onContextMenu={(e) => props.tabs.length > 0 && !(e.target as HTMLElement).closest(".tab") && props.onMenu(e, null)}>
+      <div className="tabs" role="tablist" aria-label={props.label}>
+        {props.tabs.map((t) => {
+          const lock = props.locks.get(t.path);
+          return (
+            <div
+              key={t.id}
+              data-file={baseName(t.path)}
+              className={"tab" + (t.path === props.active ? " active" : "") + (t.pinned ? "" : " preview") + (lock ? " locked" : "")}
+              title={`${t.path}${lock ? `\n${lock.reason}` : ""}${t.pinned ? "" : "\nPreview: double-click to keep it open"}\nRight-click: close, move to another page`}
+              onContextMenu={(e) => props.onMenu(e, t.path)}
+              onKeyDown={(e) => isMenuKey(e) && props.onMenu(e, t.path)}
+            >
+              <button role="tab" aria-selected={t.path === props.active} className="tab-label" onClick={() => props.onActivate(t.path)} onDoubleClick={() => props.onKeep(t.path)}>
+                {lock ? (lock.transfer ? "⇢ " : "🔒 ") : ""}
+                {baseName(t.path)}
+              </button>
+              <button className="tab-close" aria-label={`Close ${baseName(t.path)}`} title="Close this tab" onClick={() => props.onClose(t.path)}>
+                <Icon name="close" />
+              </button>
+            </div>
+          );
+        })}
+      </div>
+      {props.tabs.length > 0 && (
+        <button className="tabs-more" title="All tabs: close, move to another page" aria-label="Menu for all tabs" aria-haspopup="menu" onClick={(e) => props.onMenu(e, null)}>
+          <Icon name="more" />
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** A plugin page's content: its own (`ui`, shown sandboxed) comes with a later part of plan 30;
+ * until then LBD shows the page's frame, naming the page, its plugin and the file shown. */
+function PluginPageBody({ page, file, onShowFiles }: { page: PluginPage; file: string | null; onShowFiles?: () => void }) {
+  const lists = page.part.files;
+  return (
+    <div className="empty plugin-page-body">
+      <h2>{page.part.title}</h2>
+      <p>A page of {page.plugin.name}. Its own content is shown here by a later version of LBD.</p>
+      {file ? (
+        <p>
+          Open here: <strong>{baseName(file)}</strong>
+        </p>
+      ) : lists ? (
+        <>
+          <p>No file open. Click a file in the Files sidebar to show it here, and double-click it to keep it open.</p>
+          {onShowFiles && (
+            <button className="primary" onClick={onShowFiles}>
+              Show files
+            </button>
+          )}
+        </>
+      ) : null}
+    </div>
+  );
 }
 
 function EmptyMain({ hasRoots, where, onShowFiles }: { hasRoots: boolean; where: "explore" | "figure"; onShowFiles?: () => void }) {
