@@ -8,7 +8,7 @@ import zipfile
 import pytest
 
 from lbd_viewer import plugin_install
-from plugin_wheels import HELLO, plugin_wheel, write_wheel
+from plugin_wheels import HELLO, add_shown, plugin_wheel, shown_body, write_wheel
 
 from test_plugin_routes import _plugin, viewer  # noqa: F401  (the fixture)
 
@@ -40,7 +40,7 @@ def test_a_wheel_is_shown_first_then_added_off_and_nothing_of_it_runs(viewer, tm
     plugins = state.plugins.folder
     assert not (plugins / "lbd-hello").exists() and not list((plugins.parent / "plugin-staging").glob("*"))
 
-    r = client.post("/api/plugins/add", json={"path": str(wheel), "packages": {"lbd-hello": []}})
+    r = client.post("/api/plugins/add", json=shown_body(shown, wheel))
     assert r.status_code == 200, r.text
     assert r.json()["added"] == ["lbd-hello"] and r.json()["refused"] == []
     listed = _plugin(client, "lbd-hello")
@@ -54,7 +54,7 @@ def test_a_wheel_is_shown_first_then_added_off_and_nothing_of_it_runs(viewer, tm
 
 def test_turned_on_its_files_are_hashed_and_a_changed_file_turns_it_off(viewer, tmp_path):
     client, state, *_ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     client.post("/api/plugins/lbd-hello/on").raise_for_status()
     entry = state.plugins.state.entry("lbd-hello")
     assert entry["source"] == "folder" and entry["version"] == "0.1.0"
@@ -72,7 +72,7 @@ def test_a_folder_of_wheels_is_copied_and_a_project_folder_is_still_added_for_de
     plugin_wheel(HELLO, folder)
     r = client.post("/api/plugins/preview", json={"path": str(folder)})
     assert r.status_code == 200 and r.json()["kind"] == "unpacked bundle"
-    client.post("/api/plugins/add", json={"path": str(folder)}).raise_for_status()
+    add_shown(client, folder).raise_for_status()
     assert _plugin(client, "lbd-hello")["source"] == "folder"
     assert list(folder.glob("*.whl"))                                           # the folder stays as it was
     r = client.post("/api/plugins/preview", json={"path": str(HELLO)})
@@ -81,12 +81,12 @@ def test_a_folder_of_wheels_is_copied_and_a_project_folder_is_still_added_for_de
 
 def test_the_same_or_an_older_version_is_refused(viewer, tmp_path):
     client, *_ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path, version="0.2.0"))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path, version="0.2.0")).raise_for_status()
     for version, words in (("0.2.0", "is the same version"), ("0.1.0", "is an older version")):
         wheel = plugin_wheel(HELLO, tmp_path / version, version=version)
         [shown] = client.post("/api/plugins/preview", json={"path": str(wheel)}).json()["plugins"]
         assert not shown["usable"] and words in shown["error"] and "remove Hello first" in shown["error"]
-        r = client.post("/api/plugins/add", json={"path": str(wheel)})
+        r = add_shown(client, wheel)
         assert r.status_code == 409 and words in r.json()["detail"] and r.json()["cause"] == "a plugin"
     assert _plugin(client, "lbd-hello")["version"] == "0.2.0"
 
@@ -99,13 +99,20 @@ def test_a_wheel_with_a_name_outside_its_folder_is_refused_whole(viewer, tmp_pat
                             entry_points={"lbd-hello": "lbd_hello:lbd-plugin.toml"}, extra_entries={name: b"x"})
         r = client.post("/api/plugins/preview", json={"path": str(wheel)})
         assert r.status_code == 400 and "outside its folder" in r.json()["detail"], (name, r.text)
-        assert client.post("/api/plugins/add", json={"path": str(wheel)}).status_code == 400
+        assert add_shown(client, wheel).status_code == 400
     assert not escape.exists() and not (state.plugins.folder / "lbd-hello").exists()
 
 
 def _hello_files():
     return {f"lbd_hello/{p.relative_to(HELLO / 'src' / 'lbd_hello').as_posix()}": p.read_bytes()
             for p in (HELLO / "src" / "lbd_hello").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+
+
+def _unread_body(path):
+    """Add's body for a file whose preview is refused: its checksum, no packages."""
+    import hashlib
+
+    return {"path": str(path), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "packages": {}}
 
 
 def _nothing_written(root, state):
@@ -129,7 +136,7 @@ def test_a_plugin_id_that_isnt_a_plain_id_is_refused_and_nothing_is_written(view
     wheel = write_wheel(tmp_path / "wheels", "lbd-hello", "0.1.0", _hello_files(),
                         entry_points={make_id(tmp_path): "lbd_hello:lbd-plugin.toml"})
     for route in ("preview", "add"):
-        r = client.post(f"/api/plugins/{route}", json={"path": str(wheel)})
+        r = client.post(f"/api/plugins/{route}", json=_unread_body(wheel) if route == "add" else {"path": str(wheel)})
         assert r.status_code == 400 and "isn't an LBD plugin id" in r.json()["detail"], r.text
         assert r.json()["cause"] == "a plugin"
     _nothing_written(tmp_path, state)
@@ -144,7 +151,7 @@ def test_a_version_that_isnt_plain_or_differs_from_the_file_name_is_refused(view
     wheel = write_wheel(tmp_path / "wheels", "lbd-hello", "0.1.0", _hello_files(),
                         entry_points={"lbd-hello": "lbd_hello:lbd-plugin.toml"}, metadata_version=version)
     for route in ("preview", "add"):
-        r = client.post(f"/api/plugins/{route}", json={"path": str(wheel)})
+        r = client.post(f"/api/plugins/{route}", json=_unread_body(wheel) if route == "add" else {"path": str(wheel)})
         assert r.status_code == 400, r.text
         assert "isn't a plain version number matching the 0.1.0 in its file name" in r.json()["detail"]
     _nothing_written(tmp_path, state)
@@ -175,7 +182,7 @@ def test_a_changed_file_in_a_wheel_is_refused(viewer, tmp_path):
         for info in src.infolist():
             data = src.read(info)
             dst.writestr(info, data + b"# changed\n" if info.filename.endswith("commands.py") else data)
-    r = client.post("/api/plugins/add", json={"path": str(damaged)})
+    r = add_shown(client, damaged)
     assert r.status_code == 400 and "doesn't match its checksum" in r.json()["detail"]
     assert not (state.plugins.folder / "lbd-hello").exists()
 
@@ -209,7 +216,7 @@ def test_zip_entries_are_checked(name, safe):
 
 def test_a_newer_version_replaces_the_old_one_and_keeps_its_settings(viewer, tmp_path):
     client, state, events, hosts, _ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "Ann"}}).raise_for_status()
     client.post("/api/plugins/lbd-hello/on").raise_for_status()
     client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
@@ -218,7 +225,7 @@ def test_a_newer_version_replaces_the_old_one_and_keeps_its_settings(viewer, tmp
     [shown] = client.post("/api/plugins/preview", json={"path": str(newer)}).json()["plugins"]
     assert shown["usable"] and shown["update_from"] == "0.1.0"
     assert _plugin(client, "lbd-hello")["version"] == "0.1.0" and _plugin(client, "lbd-hello")["on"]   # nothing yet
-    r = client.post("/api/plugins/add", json={"path": str(newer)})
+    r = add_shown(client, newer)
     assert r.status_code == 200 and r.json()["updated"] == {"lbd-hello": "0.1.0"}
     hello = _plugin(client, "lbd-hello")
     assert (hello["version"], hello["on"], hello["changed"], hello["others"]) == ("0.2.0", False, None, [])
@@ -232,12 +239,12 @@ def test_a_newer_version_replaces_the_old_one_and_keeps_its_settings(viewer, tmp
 
 def test_a_newer_version_that_cant_be_used_leaves_the_old_one_working(viewer, tmp_path):
     client, state, *_ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     client.post("/api/plugins/lbd-hello/on").raise_for_status()
     manifest = (HELLO / "src" / "lbd_hello" / "lbd-plugin.toml").read_text(encoding="utf-8")
     broken = plugin_wheel(HELLO, tmp_path / "broken", version="0.2.0",
                           change={"lbd-plugin.toml": manifest.replace("lbd_plugin_api = 1", "lbd_plugin_api = 99")})
-    r = client.post("/api/plugins/add", json={"path": str(broken)})
+    r = add_shown(client, broken)
     assert r.status_code == 409 and "0.2.0" in r.json()["detail"] and "plugin API" in r.json()["detail"]
     hello = _plugin(client, "lbd-hello")
     assert (hello["version"], hello["on"], hello["usable"]) == ("0.1.0", True, True)
@@ -251,7 +258,7 @@ def test_a_newer_version_that_cant_be_used_leaves_the_old_one_working(viewer, tm
 @pytest.mark.parametrize("settings", [False, True])
 def test_removing_deletes_its_folder_and_log_and_its_settings_only_when_asked(viewer, tmp_path, settings):
     client, state, events, hosts, _ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "Ann"}}).raise_for_status()
     client.post("/api/plugins/lbd-hello/on").raise_for_status()
     client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
@@ -263,7 +270,7 @@ def test_removing_deletes_its_folder_and_log_and_its_settings_only_when_asked(vi
     assert not (state.plugins.folder / "lbd-hello").exists()                 # every version, its log too
     assert client.get("/api/plugins").json()["plugins"] == []
     assert state.plugins.settings.path("lbd-hello").exists() is not settings
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     assert client.get("/api/plugins/lbd-hello/settings").json()["values"] == {"name": "world" if settings else "Ann"}
 
 
@@ -271,7 +278,7 @@ def test_removing_waits_for_a_file_open_for_a_moment(viewer, tmp_path, monkeypat
     """Windows: a file of the plugin still open elsewhere for a moment (its process ending, an
     antivirus scan) is waited for, as files.py does."""
     client, state, *_ = viewer
-    client.post("/api/plugins/add", json={"path": str(_hello_wheel(tmp_path))}).raise_for_status()
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
     import shutil
 
     real, tries = shutil.rmtree, []

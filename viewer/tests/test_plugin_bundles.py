@@ -13,7 +13,7 @@ from lbd_viewer.pages import Pages
 from lbd_viewer.plugin_state import Plugins
 from lbd_viewer.server import AppState, create_app
 from plugin_helpers import commands, make_plugin
-from plugin_wheels import HELLO, bundle, package_wheel, plugin_wheel
+from plugin_wheels import HELLO, add_shown, bundle, package_wheel, plugin_wheel, shown_body
 
 from test_plugin_routes import _plugin
 
@@ -63,7 +63,7 @@ def test_a_bundle_adds_offline_with_the_packages_it_includes(viewer, tmp_path):
     assert second["usable"], second["error"]
     assert second["packages"] == [{"name": "lbd-test-dep", "version": "1.0", "source": "included",
                                    "size": dep.stat().st_size}] and second["download"] == 0
-    r = client.post("/api/plugins/add", json={"path": str(file), "packages": {"lbd-second": ["lbd-test-dep==1.0"]}})
+    r = client.post("/api/plugins/add", json=shown_body(shown, file))
     assert r.status_code == 200, r.text
     folder = state.plugins.folder / "lbd-second" / "0.1.0"
     assert (folder / "lbd_test_dep" / "__init__.py").read_text() == "VALUE = 7\n"
@@ -79,7 +79,7 @@ def test_a_pack_adds_each_plugin_off_and_each_works_alone(viewer, tmp_path):
     shown = client.post("/api/plugins/preview", json={"path": str(file)}).json()
     assert [(p["id"], p["usable"], [x["name"] for x in p["packages"]]) for p in shown["plugins"]] == \
         [("lbd-hello", True, []), ("lbd-second", True, ["lbd-test-dep"])]
-    r = client.post("/api/plugins/add", json={"path": str(file)})
+    r = add_shown(client, file)
     assert r.status_code == 200 and sorted(r.json()["added"]) == ["lbd-hello", "lbd-second"]
     assert [_plugin(client, pid)["on"] for pid in ("lbd-hello", "lbd-second")] == [False, False]
     assert not (state.plugins.folder / "lbd-hello" / "0.1.0" / "lbd_test_dep").exists()   # each plugin's own packages

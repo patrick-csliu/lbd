@@ -111,3 +111,19 @@ def installed_wheel(name: str, out: Path) -> Path:
             record.append(f"{rel},{_digest(data)},{len(data)}\n")
         zf.writestr(f"{info}/RECORD", "".join(record) + f"{info}/RECORD,,\n")
     return path
+
+
+def shown_body(shown: dict, path) -> dict:
+    """The body of `POST /api/plugins/add` the page sends after `shown` (the preview's answer):
+    the path, the checksum it was shown and each plugin's packages as shown."""
+    return {"path": str(path), "sha256": shown["sha256"],
+            "packages": {p["id"]: [f"{x['name']}=={x['version']}" for x in p["packages"]] for p in shown["plugins"]}}
+
+
+def add_shown(client, path, **change):
+    """Add a plugin file as the page does: read it first (preview), then Add with what was shown
+    (`change`: parts of the body sent otherwise). A file whose preview is refused: that answer."""
+    r = client.post("/api/plugins/preview", json={"path": str(path)})
+    if r.status_code != 200:
+        return r
+    return client.post("/api/plugins/add", json={**shown_body(r.json(), path), **change})

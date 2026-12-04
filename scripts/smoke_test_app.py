@@ -193,10 +193,11 @@ def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[
 
     def plugin():
         file = smoke_bundle(app.config / "bundle")
-        [shown] = json.loads(app.request("POST", "/api/plugins/preview", {"path": str(file)}))["plugins"]
+        preview = json.loads(app.request("POST", "/api/plugins/preview", {"path": str(file)}))
+        [shown] = preview["plugins"]
         assert shown["usable"], shown["error"]
         assert [(p["name"], p["source"]) for p in shown["packages"]] == [("lbd-test-dep", "included")], shown["packages"]
-        added = json.loads(app.request("POST", "/api/plugins/add", {"path": str(file),
+        added = json.loads(app.request("POST", "/api/plugins/add", {"path": str(file), "sha256": preview["sha256"],
                                                                      "packages": {"lbd-smoke": ["lbd-test-dep==1.0"]}}))
         assert added["added"] == ["lbd-smoke"], added
         folder = app.config / "plugins" / "lbd-smoke" / "0.1.0"

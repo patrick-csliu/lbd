@@ -1660,6 +1660,8 @@ class PluginAddBody(_Body):
     # per plugin id the packages the page showed (`name==version`, plan 30f): a plugin whose
     # packages differ now isn't added
     packages: Optional[Dict[str, List[str]]] = None
+    # a file's checksum as the preview gave it: a file changed since it was shown isn't added
+    sha256: Optional[str] = None
 
 
 def native_plugin_file_dialog() -> Optional[str]:
@@ -1702,7 +1704,7 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Add a plugin from its project folder (development), or from a wheel, a .lbdplugin
         bundle or a folder of wheels into LBD's plugin folder with the packages it needs (30f);
         off until turned on. {"added", "updated": {id: old version}, "refused": [{id, error}]}."""
-        return state.plugins.add(body.path, body.packages)
+        return state.plugins.add(body.path, body.packages, body.sha256)
 
     @app.post("/api/plugins/{plugin_id}/on")
     def plugins_on(plugin_id: str):
@@ -1824,6 +1826,11 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_preview(body: PathBody):
         """What adding the folder would add, read from its manifests: nothing is added or run."""
         return state.plugins.preview(body.path)
+
+    @app.post("/api/plugins/preview-stop")
+    def plugins_preview_stop():
+        """The Add dialog's Stop while a file is read (its packages looked up online): {"stopped": n}."""
+        return state.plugins.stop_preview()
 
     @app.post("/api/plugins/start-without")
     def plugins_start_without():

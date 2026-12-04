@@ -14,7 +14,7 @@ from lbd_viewer import plugin_install
 from lbd_viewer.pages import Pages
 from lbd_viewer.plugin_state import Plugins
 from lbd_viewer.server import AppState, create_app
-from plugin_wheels import REPO, bundle, installed_wheel, plugin_wheel
+from plugin_wheels import REPO, bundle, installed_wheel, plugin_wheel, shown_body
 
 PEAKS = REPO / "examples" / "plugins" / "lbd-peaks"
 TEXTDATA = REPO / "examples" / "plugins" / "lbd-textdata"
@@ -36,6 +36,8 @@ def viewer(cfg, monkeypatch):
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
     pins = {k: v for k, v in plugin_install.lbd_pins().items() if k != "scipy"}
     monkeypatch.setattr(plugin_install, "lbd_pins", lambda: dict(pins))
+    modules = plugin_install.lbd_modules() - {"scipy"}
+    monkeypatch.setattr(plugin_install, "lbd_modules", lambda: modules)
     state = AppState(cfg, token="t", pages=Pages(offline_grace=600))
     state.plugins = Plugins(cfg.dir, environment=False, on_change=lambda r: None)
     client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
@@ -50,8 +52,7 @@ def add(client, file):
     assert shown.status_code == 200, shown.text
     plugins = shown.json()["plugins"]
     assert all(p["usable"] for p in plugins), [p["error"] for p in plugins]
-    packages = {p["id"]: [f"{x['name']}=={x['version']}" for x in p["packages"]] for p in plugins}
-    r = client.post("/api/plugins/add", json={"path": str(file), "packages": packages})
+    r = client.post("/api/plugins/add", json=shown_body(shown.json(), file))
     assert r.status_code == 200, r.text
     return plugins, r.json()
 

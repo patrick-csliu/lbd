@@ -864,13 +864,18 @@ class Plugins:
 
     # -- adding and removing
 
-    def add(self, path: str, packages: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+    def add(self, path: str, packages: Optional[Dict[str, List[str]]] = None,
+            sha256: Optional[str] = None) -> Dict[str, Any]:
         """Add a plugin from a folder: a plugin project (development); or from a wheel, a bundle
         (`.lbdplugin`) or a folder of wheels (plugin_install.py, 30f), into LBD's plugin folder.
-        It is off until turned on. `packages`: per plugin id the packages the page showed."""
+        It is off until turned on. For a file: `sha256` and `packages` (per plugin id the packages
+        the page showed) as `preview` gave them, needed: what is added is what was shown."""
         installing = self._install_source(path)
         if installing is not None:
-            return self._add_from_file(installing, packages)
+            if packages is None or sha256 is None:
+                raise PluginRefused(f"{installing.name} is added only after it was shown: read it first (Add a plugin → "
+                                    "Read it), then Add", cause=lbd.io.YOUR_ACTION)
+            return self._add_from_file(installing, packages, sha256)
         p, results = self._project_folder(path)
         folder = str(p.resolve())
         with self._lock:
@@ -907,12 +912,12 @@ class Plugins:
                                 status=404)
         return p if is_install_source(p) else None
 
-    def _add_from_file(self, path: Path, packages: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
+    def _add_from_file(self, path: Path, packages: Dict[str, List[str]], sha256: str) -> Dict[str, Any]:
         """Add the plugins of a file: each into `<id>/<version>/`, off until turned on. An update
         (a newer version than the one added) replaces the older one once the new one is found
         usable; its settings stay. Refused whole when none could be added."""
         with self._add_lock:                       # one add at a time: two would race for the same folder
-            added, refused = self.adding.add(path, packages)
+            added, refused = self.adding.add(path, packages, sha256)
             with self._lock:
                 self._found = None
             self.found()
@@ -924,10 +929,17 @@ class Plugins:
                 if used is None or not used.usable:
                     from .plugin_install import remove_tree
 
-                    remove_tree(self.folder / item.id / item.found.version)      # the old one stays as it was
                     why = used.error if used is not None and used.error else "LBD didn't find it where it was put"
                     item.error = f"{item.found.name} {item.found.version} wasn't added: {why}"
                     refused.append(item)
+                    new = self.folder / item.id / item.found.version
+                    try:
+                        remove_tree(new)                   # the old one stays as it was
+                    except OSError as e:
+                        from . import log
+
+                        log.write("Warning", f"{new} (a plugin that wasn't added) couldn't be removed ({e.strerror or e}); "
+                                  "it isn't used. Remove it by hand.", cause=lbd.io.THE_COMPUTER)
                     continue
                 if item.update_from is not None:
                     self._end(item.id)             # its process runs the old version: ended before its folder goes
@@ -1196,6 +1208,12 @@ class Plugins:
              "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None,
              "packages": [], "download": 0, "update_from": None}      # a project uses LBD's Python as it is
             for f in results]}
+
+    def stop_preview(self) -> Dict[str, Any]:
+        """Stop looking up the packages of a file being read (the Add dialog's Stop): its `uv`
+        runs end, and that preview answers that it was stopped."""
+        self._refuse_when_off()
+        return {"stopped": self.adding.stop_preview()}
 
     def check(self, plugin_id: str) -> Dict[str, Any]:
         """Check (Settings → Plugins): the plugins are looked for again, so the plugin's manifest,

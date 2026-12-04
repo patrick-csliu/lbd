@@ -417,6 +417,8 @@ export interface PluginPreview {
   folder: string;
   /** "project" (added for development), "wheel", "bundle", "unpacked bundle" */
   kind: "project" | "wheel" | "bundle" | "unpacked bundle";
+  /** a file's (or a folder of wheels') checksum as it was read: sent back with Add (not for a project) */
+  sha256?: string;
   plugins: PluginPreviewItem[];
 }
 
@@ -2365,10 +2367,10 @@ export const api = {
       { question, keep_on: keepOn, dont_ask_again: dontAskAgain }),
 
   /** Add a plugin from its project folder (development), a wheel, a bundle or a folder of wheels;
-   *  off until turned on. `packages`: per plugin the packages shown (`name==version`): a plugin
-   *  whose packages changed since is refused. */
-  addPlugin: (path: string, packages?: Record<string, string[]>) =>
-    call<PluginAdded>("POST", "/api/plugins/add", packages ? { path, packages } : { path }),
+   *  off until turned on. For a file, `shown`: the preview's checksum and per plugin the packages
+   *  shown (`name==version`): a file or packages changed since, or a plugin not shown, is refused. */
+  addPlugin: (path: string, shown?: { sha256: string; packages: Record<string, string[]> }) =>
+    call<PluginAdded>("POST", "/api/plugins/add", shown ? { path, ...shown } : { path }),
   /** Remove a plugin; `settings`: its settings file too. */
   removePlugin: (id: string, settings = false) =>
     call<{ removed: string; revision: number; settings_removed: boolean }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`, undefined, settings ? { settings: "true" } : undefined),
@@ -2379,6 +2381,8 @@ export const api = {
   pluginPickFile: () => call<{ path: string | null }>("POST", "/api/plugins/pick-file"),
   /** What adding the folder would add, read from its manifests: nothing is added or run. */
   pluginPreview: (path: string) => call<PluginPreview>("POST", "/api/plugins/preview", { path }),
+  /** Stop reading a file: its packages' lookup (online) ends, and that preview is answered as stopped. */
+  pluginPreviewStop: () => call<{ stopped: number }>("POST", "/api/plugins/preview-stop"),
   /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */
   pluginCheck: (id: string) => call<PluginCheck>("POST", `/api/plugins/${encodeURIComponent(id)}/check`),
   /** The crash question's Don't ask again for this plugin: set, or undone (`muted` false). */
