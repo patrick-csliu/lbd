@@ -1777,8 +1777,21 @@ def create_app(state: AppState) -> FastAPI:
     # -- plugins: failures and the crash question (plan 30, 1b; plugin_host.py) ---------------------
     # A plugin's failure is the plugin's (cause "a plugin"), never "a bug in LBD": its words name the
     # plugin, its version and the contribution; the answer says which plugin and call (Show in Output
-    # filters the plugin's log to it) and the crash question to show. The host is `state.plugin_host`
-    # (made with the plugins' state, its questions sent to the pages with `PluginHost.tell`).
+    # filters the plugin's log to it) and the crash question to show. The host is `state.plugin_host`,
+    # or the one the viewer's plugins make (`state.plugins`, 1c); its questions go to every page.
+
+    def _plugin_host() -> Optional[plugin_host.PluginHost]:
+        host = getattr(state, "plugin_host", None)
+        plugins = getattr(state, "plugins", None)
+        return host if host is not None else getattr(plugins, "_host", None)
+
+    if getattr(state, "plugins", None) is not None and getattr(state.plugins, "host_factory", 0) is None:
+        def _told_host(plugins: Any) -> plugin_host.PluginHost:
+            host = plugin_host.PluginHost(plugins)
+            host.tell(state.pages.broadcast)
+            return host
+
+        state.plugins.host_factory = _told_host
 
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
@@ -1793,7 +1806,7 @@ def create_app(state: AppState) -> FastAPI:
         question, keep_on, mute = body.get("question"), body.get("keep_on"), body.get("dont_ask_again", False)
         if not isinstance(question, int) or not isinstance(keep_on, bool) or not isinstance(mute, bool):
             raise HTTPException(400, 'give {"question": <its number>, "keep_on": true or false, "dont_ask_again": true or false}')
-        host = getattr(state, "plugin_host", None)
+        host = _plugin_host()
         asked = [q for q in host.questions.pending() if q.id == question] if host is not None else []
         try:
             if not asked or asked[0].plugin != plugin_id:

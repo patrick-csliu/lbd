@@ -31,7 +31,9 @@ The host learns about plugins through `find(plugin_id) -> lbd.plugins.Found` (th
 are on: LBD's plugin state decides), the data folders through `data_folders()` (the file watcher
 refuses writing into them), a plugin's settings through `settings_of(plugin_id)` (analyses and
 operations never get them, 05-A5), and writes the plugin's log lines through
-`on_log(plugin_id, version, call_id, level, text)` (the plugin logs, 1d).
+`on_log(plugin_id, version, call_id, level, text)` (the plugin logs, 1d). Made with the viewer's
+plugins instead (`PluginHost(plugins)`, plugin_state.Plugins), it takes all of these from them:
+`plugins.get`, their data folders, and their `state.json` for crash counts and mutes (`StateBook`).
 """
 
 from __future__ import annotations
@@ -194,6 +196,29 @@ class MemoryBook:
         self.off.append(plugin_id)
 
 
+class StateBook:
+    """The CrashBook of the viewer's plugins (plugin_state.Plugins): counts and mutes in
+    `state.json`; "turn it off" as the page's Turn off does."""
+
+    def __init__(self, plugins: Any):
+        self.plugins = plugins
+
+    def crashed(self, plugin_id: str) -> int:
+        return int(self.plugins.state.record_crash(plugin_id)["crashes"])
+
+    def muted(self, plugin_id: str) -> bool:
+        try:
+            return bool(self.plugins.state.entry(plugin_id)["muted"])
+        except (KeyError, LookupError):
+            return False
+
+    def mute(self, plugin_id: str, muted: bool) -> None:
+        self.plugins.state.set_muted(plugin_id, muted)
+
+    def turn_off(self, plugin_id: str) -> None:
+        self.plugins.turn_off(plugin_id)
+
+
 @dataclass
 class CrashQuestion:
     """"<name> stopped working: keep it on / turn it off", with Don't ask again for this plugin."""
@@ -349,7 +374,7 @@ def _default_cache_root() -> Path:
 class PluginHost:
     """The plugins' processes, one per plugin (and a second for its long work)."""
 
-    def __init__(self, find: Callable[[str], Any], *, data_folders: Callable[[], List[str]] = lambda: [],
+    def __init__(self, find: Any, *, data_folders: Optional[Callable[[], List[str]]] = None,
                  settings_of: Optional[Callable[[str], Dict[str, Any]]] = None,
                  on_log: Optional[Callable[[str, str, Optional[int], str, str], None]] = None,
                  questions: Optional[CrashQuestions] = None, cache_root: Optional[Path] = None,
@@ -357,7 +382,12 @@ class PluginHost:
                  idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
                  import_limit: float = IMPORT_LIMIT, start_limit: float = START_LIMIT,
                  stop_wait: float = STOP_WAIT, quiet: float = QUIET):
-        self.find, self.data_folders, self.settings_of = find, data_folders, settings_of
+        plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
+        if plugins is not None:
+            find = plugins.get
+            data_folders = data_folders or (lambda: [str(f) for f in plugins.data_folders()])
+            questions = questions or CrashQuestions(StateBook(plugins))
+        self.find, self.data_folders, self.settings_of = find, data_folders or (lambda: []), settings_of
         self.on_log = on_log if on_log is not None else _log_line
         self.questions = questions if questions is not None else CrashQuestions()
         if self.questions.on_turn_off is None:
@@ -446,11 +476,15 @@ class PluginHost:
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None) -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
-        keyword arguments (and `ctx`, if it takes one). `limit`: seconds (None: no limit, the
+        keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
+        "settings": {…}}` (the page's calls, plugin_state.py), the settings then the context's. `limit`: seconds (None: no limit, the
         plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
         `on_progress(Progress)`: each report of the call. Raises PluginFailure (or a subclass)."""
         found = self.find(plugin_id)
         kind, c = self._contribution(found, contribution)
+        settings = None
+        if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
+            args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
         function = getattr(c, "function", None)
         if not function:
             raise UnknownContribution(f"{found} {contribution} runs no function of its own")
@@ -465,7 +499,8 @@ class PluginHost:
                                     kind="stopped", **named)
             self._calls[call.id] = call
         try:
-            return self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress)
+            return self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
+                             settings)
         finally:
             with self._lock:
                 self._calls.pop(call.id, None)
@@ -516,7 +551,7 @@ class PluginHost:
                 self._workers.pop((w.found.id, w.lane))
         return w.end()
 
-    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress) -> Result:
+    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -539,7 +574,10 @@ class PluginHost:
         started = time.monotonic()
         try:
             self._wait_ready(w, call, what, named)
-            settings = {} if kind in NO_SETTINGS or self.settings_of is None else self.settings_of(found.id)
+            if kind in NO_SETTINGS:
+                settings = {}
+            elif settings is None:
+                settings = self.settings_of(found.id) if self.settings_of is not None else found.manifest.default_settings()
             payload = dict(args)
             for k, v in arrays.items():
                 payload[k] = v

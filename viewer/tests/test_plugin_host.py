@@ -42,6 +42,10 @@ def pid():
     return os.getpid()
 
 
+def settings(ctx):
+    return dict(ctx.settings)
+
+
 def warn(ctx):
     ctx.warn("a warning of this call")
     warnings.warn("a library's warning", RuntimeWarning)
@@ -99,7 +103,7 @@ def ignore_stop():
     return "never"
 """
 
-NAMES = ("echo", "double", "pid", "warn", "quiet", "lines", "refuse", "odd", "exit_now", "sleep", "write_own",
+NAMES = ("echo", "double", "pid", "settings", "warn", "quiet", "lines", "refuse", "odd", "exit_now", "sleep", "write_own",
          "write_into", "read", "ignore_stop")
 
 
@@ -511,5 +515,57 @@ def test_a_call_waiting_behind_a_crash_gets_a_new_process(plugins, tmp_path):
         t.join()
         assert isinstance(out["first"], ph.PluginCrashed) and isinstance(out["second"], int)
         assert h.call("lbd-echo", "commands/pid", limit=10).value > 0
+    finally:
+        h.close()
+
+
+class FakePlugins:
+    """The viewer's plugins as plugin_state.Plugins gives them to the host (1c): get, data folders,
+    state.json's crash counts and mutes, turn_off."""
+
+    def __init__(self, plugins, folders):
+        self.plugins, self.folders, self.off = plugins, folders, []
+        outer = self
+
+        class State:
+            entries = {}
+
+            def entry(self, plugin_id):
+                return self.entries.setdefault(plugin_id, {"crashes": 0, "muted": False})
+
+            def record_crash(self, plugin_id):
+                self.entry(plugin_id)["crashes"] += 1
+                return self.entry(plugin_id)
+
+            def set_muted(self, plugin_id, muted):
+                self.entry(plugin_id)["muted"] = muted
+
+        self.state = State()
+
+    def get(self, plugin_id):
+        return self.plugins[plugin_id]
+
+    def data_folders(self):
+        return self.folders
+
+    def turn_off(self, plugin_id):
+        self.off.append(plugin_id)
+
+
+def test_the_host_made_with_the_viewers_plugins(plugins, data_folder, tmp_path):
+    viewer_plugins = FakePlugins(plugins, [data_folder])
+    h = ph.PluginHost(viewer_plugins, warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        r = h.call("lbd-echo", "commands/echo", {"parameters": {"n": 1}, "settings": {"s": 2}}, {}, 10, None)
+        assert r.value == {"n": 1}
+        assert h.call("lbd-echo", "commands/settings", {"parameters": {}, "settings": {"s": 2}}, {}, 10, None).value == {"s": 2}
+        with pytest.raises(ph.PluginFailure, match="tried to write into"):
+            h.call("lbd-echo", "commands/write_into", {"parameters": {"path": str(data_folder / "notes.txt")},
+                                                       "settings": {}}, {}, 10, None)
+        with pytest.raises(ph.PluginCrashed) as e:
+            h.call("lbd-echo", "commands/exit_now", {}, {}, 10, None)
+        assert viewer_plugins.state.entry("lbd-echo")["crashes"] == 1
+        h.questions.answer(e.value.question, keep_on=False, dont_ask_again=True)
+        assert viewer_plugins.state.entry("lbd-echo")["muted"] and viewer_plugins.off == ["lbd-echo"]
     finally:
         h.close()

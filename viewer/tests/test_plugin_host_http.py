@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from lbd.io import A_PLUGIN, YOUR_ACTION
 from lbd_viewer import log
 from lbd_viewer import plugin_host as ph
+from lbd_viewer.pages import Pages
 from lbd_viewer.server import AppState, create_app
 
 from plugin_helpers import TEST_PLUGINS, commands, found, make_plugin
@@ -33,7 +34,7 @@ def viewer(cfg, tmp_path):
     exits = make_plugin(tmp_path, "lbd-exits", "import os\ndef exit_now():\n    os._exit(5)\n", commands("exit_now"),
                         name="Exits")
     plugins = {f.id: f for f in (found(TEST_PLUGINS / "lbd-crash"), found(exits))}
-    state = AppState(cfg, token="t")
+    state = AppState(cfg, token="t", pages=Pages(offline_grace=600))   # a page here never polls
     book = ph.MemoryBook()
     state.plugin_host = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path / "cache", reap_every=None,
                                       questions=ph.CrashQuestions(book))
@@ -103,3 +104,28 @@ def test_a_stopped_call_is_your_action_and_not_logged_as_an_error(viewer, cfg):
     r = client.post("/api/test-stopped")
     assert r.status_code == 409 and r.json()["cause"] == YOUR_ACTION and r.json()["call"] == 7
     assert not [x for x in log.read(log.path_of(cfg.dir)) if "was stopped" in x["text"]]
+
+
+def test_the_viewers_plugins_make_a_host_whose_questions_reach_the_pages(cfg, tmp_path):
+    """With the viewer's plugins (`state.plugins`, plugin_state.py), the host they make sends its
+    crash questions to every page, and the crash route finds it."""
+    from types import SimpleNamespace
+
+    from test_plugin_host import FakePlugins
+
+    exits = make_plugin(tmp_path, "lbd-exits", "import os\ndef exit_now():\n    os._exit(5)\n", commands("exit_now"),
+                        name="Exits")
+    state = AppState(cfg, token="t", pages=Pages(offline_grace=600))   # a page here never polls
+    state.plugins = SimpleNamespace(host_factory=None, _host=None)
+    create_app(state)
+    host = state.plugins.host_factory(FakePlugins({"lbd-exits": found(exits)}, []))
+    state.plugins._host = host
+    page = state.pages.register()
+    try:
+        with pytest.raises(ph.PluginCrashed) as e:
+            host.call("lbd-exits", "commands/exit_now", limit=10)
+        assert [x["event"] for x in events(state.pages, page.id)[0]] == ["plugin_crashed"]
+        assert e.value.question is not None
+    finally:
+        host.close()
+        state.close()
