@@ -64,6 +64,7 @@ from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the cras
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from . import plugin_outputs  # noqa: E402  (plan 30e, 3e: what a plugin's long work makes, written by LBD)
+from . import plugin_automation  # noqa: E402  (plan 30e, 3e: background automation)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -165,6 +166,7 @@ class AppState:
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
         self.updates = Updates(config)      # the check for a new version; automatic only at a real start (cli)
         self._plugins: Optional[plugin_state.Plugins] = None
+        self._automations: Optional[plugin_automation.Automations] = None
 
     @property
     def plugins(self) -> "plugin_state.Plugins":
@@ -179,6 +181,15 @@ class AppState:
     @plugins.setter
     def plugins(self, plugins: "plugin_state.Plugins") -> None:
         self._plugins = plugins
+
+    @property
+    def automations(self) -> "plugin_automation.Automations":
+        """The plugins' background automation (plugin_automation.py, plan 30e): made with the
+        plugins' list; it looks at folders only while one is turned on."""
+        if self._automations is None:
+            self._automations = plugin_automation.Automations(self.config, self.plugins, self.jobs)
+            self._automations.start()
+        return self._automations
 
     @property
     def catalog(self) -> Catalog:
@@ -271,6 +282,9 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+        if self._automations is not None:
+            self._automations.close()       # background automation stops looking (plan 30e, 3e)
+            self._automations = None
         if self._plugins is not None:
             self._plugins.close()           # every plugin's process ends
 
@@ -567,6 +581,14 @@ class PluginExportBody(_Body):
     whole: bool = False
     parameters: Dict[str, Any] = {}          # the exporter's own parameters (its form)
     call: Optional[int] = Field(None, ge=1)  # a number from /api/plugins/call-id: Stop can name the call
+
+
+class AutomationBody(_Body):                 # background automation (plugin_automation.py)
+    plugin: str
+    name: str                                # the automation (the manifest's `name`)
+    folder: str                              # the folder watched
+    output: Optional[str] = None             # the folder its results go into (on: needed)
+    parameters: Dict[str, Any] = {}
 # ---- end of lane 3e's part
 
 
@@ -1543,7 +1565,10 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_list():
         """Every plugin found (one per id): its manifest, where it comes from, on or off, why it
         can't be used, its crashes; `enabled` false with --no-plugins."""
-        return state.plugins.listing()
+        listing = state.plugins.listing()
+        if state.plugins.enabled and state.config.plugin_automations():
+            state.automations.start()               # automations turned on before: looking again (plan 30e, 3e)
+        return listing
 
     @app.post("/api/plugins/add")
     def plugins_add(body: PathBody):
@@ -3261,6 +3286,39 @@ def create_app(state: AppState) -> FastAPI:
             plugin_outputs.drop_temp(temp)
         return {"path": str(target), "warnings": notes + list(result.warnings),
                 "result": jsonable({**plugin_state.result_json(result), **result.extras()})}
+
+    # -- background automation (plan 30e, lane 3e; plugin_automation.py): off until turned on per
+    #    folder in Settings → Plugins; the rules live in settings.json on this computer.
+    @app.exception_handler(plugin_automation.AutomationRefused)
+    async def _automation_refused(request: Request, exc: ValueError):
+        return _answer(request, exc, 400, {"detail": str(exc)})
+
+    @app.get("/api/plugin-automations")
+    def automations_list():
+        """The automations turned on: [{plugin, name, folder, output, parameters, last}]."""
+        return {"automations": state.automations.listing() if state.plugins.enabled else []}
+
+    @app.post("/api/plugin-automations/on")
+    def automations_on(body: AutomationBody):
+        """Turn an automation on for a folder (the files there now are left alone)."""
+        if not body.output:
+            raise HTTPException(400, "choose the folder the automation's results go into")
+        state.automations.turn_on(body.plugin, body.name, body.folder, body.output, body.parameters)
+        return {"automations": state.automations.listing()}
+
+    @app.post("/api/plugin-automations/pick-folder")
+    def automations_pick_folder(body: Dict[str, Any] = Body(...)):
+        """The system's folder dialog: the folder to watch ("watched") or for the results ("output")."""
+        what = body.get("what")
+        if what not in ("watched", "output"):
+            raise HTTPException(400, "what: \"watched\" or \"output\"")
+        return {"path": native_folder_dialog("Choose the folder to watch" if what == "watched"
+                                             else "Choose the folder for its results")}
+
+    @app.post("/api/plugin-automations/off")
+    def automations_off(body: AutomationBody):
+        state.automations.turn_off(body.plugin, body.name, body.folder)
+        return {"automations": state.automations.listing()}
 
     # -- styles
 

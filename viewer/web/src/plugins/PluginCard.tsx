@@ -17,6 +17,7 @@ import { Switch } from "../settingsUi";
 import { useToast } from "../toast";
 import { Note, Problem, TextDialog } from "../ui/messages";
 import { AddPluginDialog } from "./AddPluginDialog";
+import { PluginAutomations } from "./Automations";
 import { readPlugins, setPluginOn, startWithoutPlugins, usePlugins, valueText } from "./plugins";
 import type { Contribution, Plugin } from "./plugins";
 
@@ -40,6 +41,7 @@ export function addsOf(plugin: Plugin): string[] {
   if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
   if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
   if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
+  if (p.automations.length) out.push(`Background automation, off until turned on for a folder here: ${titles(p.automations)}`);
   if (Object.keys(plugin.settings).length) out.push(`Settings here: ${Object.keys(plugin.settings).length}`);
   return out;
 }
@@ -241,6 +243,7 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
         </Note>
       )}
       <PluginFacts plugin={plugin} />
+      {info.on && plugin.parts.automations.length > 0 && <PluginAutomations plugin={plugin} />}
       {Object.keys(plugin.settings).length > 0 && info.usable && (
         <details>
           <summary>Its settings</summary>

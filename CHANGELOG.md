@@ -209,6 +209,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Random numbers that can be made again**: a contribution that declares `random = true` gets
   `ctx.rng`, seeded with a seed LBD chooses (or the one asked for) and hands back with its result;
   the same data, parameters and seed give the same numbers.
+- **Background automation**: a plugin's automation is off until you turn it on for a folder on its
+  card in Settings → **Plugins**, choosing the folder its results go into. Then each new file in
+  that folder (not its subfolders) is acted on once, as a job in Jobs: never while it is being
+  measured or still being copied, and never edited (it is only read); what the plugin makes is
+  written by LBD as new files into the folder you chose. The files there before are left alone.
 
 ## 3.1.1 (2026-12-03)
 

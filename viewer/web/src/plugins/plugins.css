@@ -131,3 +131,7 @@
 
 /* ---- the plugins' export formats in Explore's Save as CSV dialog (plan 30e, 3e) ---- */
 .plugin-exports { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }
+/* background automation on a plugin's card (plan 30e, lane 3e) */
+.plugin-automation { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin: 6px 0; }
+.plugin-automation-rule { display: flex; gap: 6px; align-items: center; }
+.plugin-automation-failed { color: var(--danger); }

@@ -39,3 +39,14 @@ def add_noise(grid, scale=0.1, ctx=None):
     records, so the same seed gives the same numbers."""
     return grid.with_values(grid.a + scale * ctx.rng.standard_normal(grid.a.shape))
 # --8<-- [end:add_noise]
+
+
+# --8<-- [start:note_new_file]
+def note_new_file(path, ctx=None):
+    """A background automation: run by itself on each new file in a folder it is turned on for.
+    It only reads the file; LBD writes the summary it asks for into the output folder chosen when
+    it was turned on (fixed result: the length of the file's name)."""
+    name = Path(path).name
+    ctx.save_summary([{"file": path, "letters": len(name)}], name=f"{name} (demo note)")
+    return f"LBD Demo: noted {name}"
+# --8<-- [end:note_new_file]

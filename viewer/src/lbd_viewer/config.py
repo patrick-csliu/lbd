@@ -318,11 +318,43 @@ class Config:
             self._save_settings({"plugins": {"debug": debug}})      # the rest of the file stays as it is
             return debug
 
+    # -- background automation (plan 30e, lane 3e): `plugins.automations`, checked alone too
+
+    def _plugin_automations(self) -> tuple:
+        """(the automations turned on, checked; a note when they were set aside, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None
+        group = data.get("plugins") if isinstance(data, dict) else None
+        value = group.get("automations") if isinstance(group, dict) else None
+        if value is None:
+            return [], None
+        try:
+            return _check_automations(value), None
+        except ConfigError as e:
+            return [], (f"{self.settings_path}: {e}; no background automation runs until one is turned on again "
+                        "(Settings → Plugins)")
+
+    def plugin_automations(self) -> List[Dict[str, Any]]:
+        """The plugins' automations turned on: [{"plugin", "name", "folder", "output",
+        "parameters"}]; none when the setting is wrong (said once in `problems`)."""
+        return self._plugin_automations()[0]
+
+    def set_plugin_automations(self, rules: List[Dict[str, Any]]) -> None:
+        """Store the automations turned on (plugin_automation.py checks each before)."""
+        with self._lock:
+            self._save_settings({"plugins": {"automations": _check_automations(rules)}})
+
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
         out = []
         stored = self._stored()
         note = self._plugins_group()[1]
+        if note:
+            out.append(note)
+        note = self._plugin_automations()[1]
         if note:
             out.append(note)
         if stored["default_style"] and stored["default_style"] not in self.style_names():
@@ -750,6 +782,23 @@ def _check_plugins(p: Any) -> Dict[str, Any]:
     if not isinstance(debug, list) or not all(isinstance(x, str) and PLUGIN_ID.match(x) for x in debug):
         raise ConfigError(f"plugin setting 'debug' must be a list of plugin ids, not {debug!r}")
     return {"debug": sorted(set(debug))}
+
+
+def _check_automations(value: Any) -> List[Dict[str, Any]]:
+    """The setting `plugins.automations` (plan 30e, lane 3e), or ConfigError saying what is wrong:
+    a list of {"plugin", "name", "folder", "output" (texts), "parameters" (an object)}."""
+    if not isinstance(value, list):
+        raise ConfigError(f"plugin setting 'automations' must be a list, not {type(value).__name__}")
+    out = []
+    for i, r in enumerate(value):
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r.get(k)
+                                              for k in ("plugin", "name", "folder", "output")) \
+                or not isinstance(r.get("parameters", {}), dict) or not PLUGIN_ID.match(r["plugin"]):
+            raise ConfigError(f"plugin setting 'automations', item {i + 1}, needs a plugin id, a name, a folder and an "
+                              f"output folder (texts) and parameters (an object)")
+        out.append({"plugin": r["plugin"], "name": r["name"], "folder": r["folder"], "output": r["output"],
+                    "parameters": dict(r.get("parameters", {}))})
+    return out
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

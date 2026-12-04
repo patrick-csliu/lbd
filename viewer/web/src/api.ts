@@ -183,6 +183,24 @@ export interface JobInfo {
 /** What a plugin's exporter is asked to export (server: PluginExportBody): Figure's figure as
  *  shown (`spec`, `preset`, `style`, `whole`), or an Explore panel's numbers (`session`), or the
  *  whole file (`path` alone). */
+/** An automation turned on for a folder (plan 30e, 3e; plugin_automation.py). */
+export interface PluginAutomation {
+  plugin: string;
+  name: string;
+  folder: string;
+  output: string;
+  parameters: JsonObject;
+  /** the last file it acted on and how that ended (null: none yet) */
+  last: { file: string; state: "done" | "failed"; text: string } | null;
+}
+export interface PluginAutomationBody {
+  plugin: string;
+  name: string;
+  folder: string;
+  output?: string;
+  parameters?: JsonObject;
+}
+
 export interface PluginExportBody {
   name: string;
   path: string;
@@ -2022,6 +2040,13 @@ export const api = {
    *  call; `path` null if the dialog was cancelled. 501: no dialog on this computer. */
   pluginExport: (id: string, body: PluginExportBody) =>
     call<{ path: string | null; warnings: string[]; result?: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/export`, body),
+  /** Background automation (plan 30e, 3e): the automations turned on, on and off per folder. */
+  pluginAutomations: () => call<{ automations: PluginAutomation[] }>("GET", "/api/plugin-automations"),
+  pluginAutomationOn: (body: PluginAutomationBody) => call<{ automations: PluginAutomation[] }>("POST", "/api/plugin-automations/on", body),
+  pluginAutomationOff: (body: PluginAutomationBody) => call<{ automations: PluginAutomation[] }>("POST", "/api/plugin-automations/off", body),
+  /** The system's folder dialog for an automation: the folder it watches, or where its results go. */
+  pluginAutomationFolder: (what: "watched" | "output") =>
+    call<{ path: string | null }>("POST", "/api/plugin-automations/pick-folder", { what }),
   /** A call number for the next pluginCall, given before it so it can be stopped. */
   pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */

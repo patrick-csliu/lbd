@@ -164,6 +164,17 @@ random = true
   title = "Size of the noise"
   minimum = 0
   default = 0.1
+
+# background automation: off until turned on for a folder in Settings → Plugins
+[[contributions.automations]]
+name = "note_new_file"
+title = "Demo note of each new file"
+function = "lbd_demo.long_work:note_new_file"
+suffixes = [".lbd"]
+
+  [contributions.automations.parameters.path]
+  x-lbd-kind = "file"
+  title = "The new file"
 # --- end p30-3e ---
 
 # ---- Explore: an analysis (Processing → Analysis) ----

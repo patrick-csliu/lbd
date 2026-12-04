@@ -86,6 +86,12 @@ export interface Parts {
   pages: PagePart[];
   themes: Contribution[];
   converters: Contribution[];
+  /** background automation (plan 30e, lane 3e): off until turned on for a folder */
+  automations: AutomationPart[];
+}
+export interface AutomationPart extends Contribution {
+  /** the files it acts on, by their endings */
+  suffixes: string[];
 }
 export type PartKind = keyof Parts;
 
@@ -102,7 +108,7 @@ export interface Plugin {
 
 const KINDS: PartKind[] = [
   "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
-  "status_items", "exporters", "analyses", "pages", "themes", "converters",
+  "status_items", "exporters", "analyses", "pages", "themes", "converters", "automations",
 ];
 
 function partsOf(manifest: JsonObject | null): Parts {
@@ -382,7 +388,7 @@ export async function startWithoutPlugins(): Promise<void> {
 export function filledBy(kind: PartKind, schema: JsonObject): "file" | "files" | null {
   const k = schema["x-lbd-kind"];
   if (k === "files") return "files";
-  if (k === "file" && (kind === "file_actions" || kind === "inspector_tabs")) return "file";
+  if (k === "file" && (kind === "file_actions" || kind === "inspector_tabs" || kind === "automations")) return "file";
   return null;
 }
 
