@@ -32,6 +32,8 @@ import threading
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
+import lbd.io
+
 from . import workers
 from .summaries import Cancelled
 from .summaries import Job as _Progress
@@ -45,7 +47,10 @@ __all__ = ["Cancelled", "Failed", "Item", "Job", "Jobs", "KEEP_DONE"]
 
 class Failed(Exception):
     """Work that failed, with words already written for the user (a plugin's failure, said in the
-    plugin's name): the job's error is these words as they are."""
+    plugin's name): the job's error is these words as they are. Only a plugin's work fails so
+    (plugin_jobs.py), so its cause is a plugin."""
+
+    cause = lbd.io.A_PLUGIN
 
 
 class Item:
