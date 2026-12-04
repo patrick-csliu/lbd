@@ -29,7 +29,7 @@ LBD's built-in style):
   plugin's settings.
 - A file saved with it carries the style whole (as with every preset), so it looks the same where
   the plugin isn't.
-- With its plugin turned off or removed it is not listed. A preset file of yours with its name (it
-  was changed) stays on disk, so the changes come back with the plugin.
+- With its plugin turned off or removed it is not listed; if you changed it, your changed copy is
+  (a preset of yours, kept as it is), and it is the plugin's again, changed, when the plugin is on.
 - A file that can't be used (not found, not JSON, a style of an older LBD, a setting this LBD
   can't take, outside the package) is not offered, and LBD's log says why.

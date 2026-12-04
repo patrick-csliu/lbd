@@ -86,7 +86,8 @@ back when it is on again.
 
 A plugin's style presets are listed on the Styles page with the plugin's name where LBD's own say
 **built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
-changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed.
+changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed
+(one you changed stays, as a preset of yours).
 <!-- end p30-3c -->
 
 ## Start without plugins
