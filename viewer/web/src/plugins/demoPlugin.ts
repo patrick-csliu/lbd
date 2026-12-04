@@ -166,9 +166,9 @@ const listeners = new Set<() => void>();
 
 function read(): boolean {
   try {
-    return localStorage.getItem(KEY) !== "off";
+    return localStorage.getItem(KEY) === "on"; // off until turned on: LBD as without plugins (plan 30 §3b)
   } catch {
-    return true; // storage unavailable: on, so the layout can be seen
+    return false; // storage unavailable: off
   }
 }
 

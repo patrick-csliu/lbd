@@ -37,7 +37,7 @@ import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
 import { DEMO, useDemoPlugin } from "./plugins/demoPlugin";
-import { ActivityBar, DetailsView, PluginSideView } from "./plugins/PluginParts";
+import { ActivityBar, PluginSideView } from "./plugins/PluginParts";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
@@ -995,13 +995,14 @@ function Shell() {
   }, [drawerOpen]);
   const sidebarShown = drawerMode ? drawerOpen : foldersShown;
   // plan 30 (layout experiment): the activity bars. Left: Files (the sidebar above) or a plugin's
-  // view in its place; right: a separate side bar with LBD's Details or a plugin's view.
+  // view in its place; right: a plugin's view, floating (plan 30 §3b 3a.6).
   const demoPlugin = useDemoPlugin();
   const [leftPlugin, setLeftPlugin] = useState<string | null>(null);
   const [rightView, setRightView] = useState<string | null>(null);
   const leftPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "left" && v.id === leftPlugin) ?? null) : null;
   const rightPluginView = demoPlugin ? (DEMO.views.find((v) => v.side === "right" && v.id === rightView) ?? null) : null;
-  const rightOpen = rightView === "details" ? "details" : rightPluginView ? rightPluginView.id : null;
+  // the right bar is for plugins only (LBD has no view there) and hidden when no view is for the page (plan 30 §3b 3a.6)
+  const rightBarShown = demoPlugin && DEMO.views.some((v) => v.side === "right");
   useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
   useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
 
@@ -1269,7 +1270,7 @@ function Shell() {
         }}
       />
       {leftPluginView && (
-        <aside className="side-panel left" aria-label={leftPluginView.title}>
+        <aside className="side-bar left" aria-label={leftPluginView.title}>
           <PluginSideView view={leftPluginView} onClose={() => setLeftPlugin(null)} />
         </aside>
       )}
@@ -1493,16 +1494,12 @@ function Shell() {
             ))}
         </main>
       </div>
-      {rightOpen && (
-        <aside className="side-panel right" aria-label={rightOpen === "details" ? "Details" : rightPluginView!.title}>
-          {rightOpen === "details" ? (
-            <DetailsView path={page === "explore" ? exploreActive : active} onClose={() => setRightView(null)} />
-          ) : (
-            <PluginSideView view={rightPluginView!} onClose={() => setRightView(null)} />
-          )}
+      {rightPluginView && (
+        <aside className="side-bar right" aria-label={rightPluginView.title}>
+          <PluginSideView view={rightPluginView} onClose={() => setRightView(null)} />
         </aside>
       )}
-      <ActivityBar side="right" open={rightOpen} onOpen={setRightView} />
+      {rightBarShown && <ActivityBar side="right" open={rightPluginView ? rightPluginView.id : null} onOpen={setRightView} />}
       </div>
 
       {page === "styles" && state && (
