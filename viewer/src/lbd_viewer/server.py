@@ -60,6 +60,7 @@ from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
@@ -1242,18 +1243,26 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
       dropped first (F-213).
     The worker's warnings are returned (the third item), not given to the request's
     collect_warnings: the caller merges them with its own."""
+    plugin_draw.declare()                              # the parts of the plugins that are on (plan 30, 3c)
     with collect_warnings() as early:                  # the header's notes (said again by the worker)
         names = _figure_values(p, spec, style, saved)
-        nbytes = memory.values_bytes(lbd.info(p), names)
+        header = lbd.info(p)
+        nbytes = memory.values_bytes(header, names)
     m = memory.shared().memory
     whole = m.fits(nbytes)
     if not whole and m.cache is not None:
         m.cache.make_room(nbytes)
     budget = {"maximum": m.under_maximum(), "free": m.free(), "always_whole": m.always_whole,
               "permitted": memory.is_permitted()}
+    # a view with parts of plugins that are on: drawn by their drawing worker (plan 30, 3c)
+    drawing = plugin_draw.for_figure(spec, header.plot if saved else None)
     try:
-        r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
-                                 budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        if drawing:
+            r = plugin_draw.shared().run(drawing, workers.draw_figure, str(p), spec, style, fmt, display, CREATOR,
+                                         saved, whole, budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        else:
+            r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
+                                     budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
     except workers.MemoryRefused as e:
         if e.ask:
             raise AskFirst(str(e), e.need, e.free) from None
@@ -1965,6 +1974,7 @@ def create_app(state: AppState) -> FastAPI:
             return host
 
         state.plugins.host_factory = _told_host
+    plugin_draw.attach(getattr(state, "plugins", None))     # plugins' drawing parts (plan 30, 3c)
 
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
@@ -2781,6 +2791,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
+        plugin_draw.declare()                           # the plot types of plugins that are on (plan 30, 3c)
         with collect_warnings() as warns:               # the header's notes, as /api/file says them
             d = rnd.flat(lbd.info(p))
         names = list(d.values)
@@ -2803,6 +2814,7 @@ def create_app(state: AppState) -> FastAPI:
         """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
         registered later: the value forms (the Complex values list), the drawing additions, the axis
         formats (the axis settings' Labels) and the plot options declared by others."""
+        plugin_draw.declare()                           # those of the plugins that are on (plan 30, 3c)
         return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
                 "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 

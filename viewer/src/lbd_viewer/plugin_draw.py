@@ -95,6 +95,8 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
                     folders.add(os.path.normcase(os.path.abspath(p)))
         using._HOOKS.update(hooks)               # where lp.plot finds them, as after lbd.plugins.use
         using._USED[f.id] = f
+        if hooks:
+            using.register_parts(f)              # and its parts in lbd.plot's places (plan 30, 3c)
         _loaded[f.id] = f
         _folders[f.id] = sorted(folders)
     importlib.invalidate_caches()
@@ -227,3 +229,139 @@ class DrawWorkers:
             self._pools.clear()
         for pool in pools:
             pool.close()
+
+
+# ---- the viewer: which figures go to a drawing worker (plan 30, 3c) --------------------------------
+#
+# The server never runs a plugin's code, but it resolves views (the Figure page's controls, the
+# values a figure reads): the drawing parts of the plugins that are on are put into lbd.plot's places
+# from their manifests (`lbd.plot.plugin_parts.add`, no code), and taken out when a plugin is turned
+# off. A figure whose view uses parts of plugins that are on is drawn by `shared()`'s drawing worker
+# of exactly those plugins; any other figure by LBD's own workers (a part of a plugin that isn't on
+# is then said and not drawn).
+
+_viewer: Dict[str, Any] = {"plugins": None, "declared": {}, "key": None}
+_viewer_lock = threading.RLock()
+_shared: Optional[DrawWorkers] = None
+
+
+def attach(plugins: Any) -> None:
+    """The viewer's plugins (plugin_state.Plugins): their drawing parts are declared in this process
+    as they are turned on and off; their drawing workers end with their other processes."""
+    from lbd.plot import plugin_parts
+
+    plugin_parts.in_viewer()
+    forget()
+    with _viewer_lock:
+        _viewer.update(plugins=plugins, key=None)
+    if plugins is not None:
+        plugins.on_end.append(end)
+        plugins.on_close.append(lambda: (forget(), close_shared()))
+
+
+def forget() -> None:
+    """The parts declared in this process taken out (the viewer stops, or another one starts here)."""
+    from lbd.plot import plugin_parts
+
+    with _viewer_lock:
+        for pid in list(_viewer["declared"]):
+            plugin_parts.remove(pid)
+        _viewer.update(plugins=None, declared={}, key=None)
+
+
+def end(plugin_id: str) -> None:
+    """A plugin's processes end (turned off, removed): its drawing workers too."""
+    with _viewer_lock:
+        pool = _shared
+    if pool is not None:
+        pool.end(plugin_id)
+
+
+def _drawing(found: Any) -> bool:
+    from lbd.plugins.manifest import DRAWING_KINDS
+
+    return found.usable and any(getattr(found.manifest.contributions, k) for k in DRAWING_KINDS)
+
+
+def declare() -> Dict[str, Any]:
+    """The drawing parts of the plugins that are on, put into lbd.plot's places in this process (and
+    those of plugins no longer on taken out). Returns the plugins declared, by id. Cheap when
+    nothing changed (the plugins' revision and their list)."""
+    from lbd.plot import plugin_parts
+
+    with _viewer_lock:
+        plugins = _viewer["plugins"]
+        if plugins is None or not plugins.enabled:
+            on: Dict[str, Any] = {}
+        else:
+            found = plugins.found()
+            key = (plugins.revision, id(getattr(plugins, "_found", None)))
+            if key == _viewer["key"]:
+                return dict(_viewer["declared"])
+            on = {}
+            for pid in dict.fromkeys(f.id for f in found):
+                f = plugins.get(pid)
+                if plugins.is_on(f) and _drawing(f):
+                    on[pid] = f
+            _viewer["key"] = key
+        declared = _viewer["declared"]
+        for pid, f in list(declared.items()):
+            if pid not in on or (on[pid].version, on[pid].where) != (f.version, f.where):
+                plugin_parts.remove(pid)
+                del declared[pid]
+                end(pid)
+        for pid, f in on.items():
+            if pid not in declared:
+                for note in plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions):
+                    import lbd
+
+                    from . import log
+
+                    log.write("Warning", note, cause=lbd.io.A_PLUGIN)
+                declared[pid] = f
+        return dict(declared)
+
+
+def for_figure(*views: Any) -> List[Any]:
+    """The plugins (on, usable) whose drawing parts the views use: a figure that has some is drawn in
+    their drawing worker. The views: the one asked for and the file's saved view."""
+    from lbd.plot import plugin_parts
+
+    declared = declare()
+    wanted: Dict[str, None] = {}
+    for view in views:
+        if isinstance(view, dict):
+            wanted.update(dict.fromkeys(plugin_parts.parts_of(view)))
+    return [declared[pid] for pid in wanted if pid in declared]
+
+
+def shared() -> DrawWorkers:
+    """The viewer's plugin drawing workers (made on first use; idle ones end after IDLE_AFTER)."""
+    global _shared
+    with _viewer_lock:
+        if _shared is None:
+            plugins = _viewer["plugins"]
+            folders = (lambda: plugins._data_folders()) if plugins is not None else (lambda: [])
+            # a crash of a figure with one plugin asks the crash question, as its own process does
+            host = plugins.host if plugins is not None and plugins.enabled else None
+            _shared = DrawWorkers(data_folders=folders, questions=getattr(host, "questions", None))
+            threading.Thread(target=_end_idle, args=(_shared,), daemon=True, name="lbd-plugin-draw-idle").start()
+        return _shared
+
+
+def _end_idle(pool: DrawWorkers) -> None:
+    while True:
+        time.sleep(60)
+        with _viewer_lock:
+            if _shared is not pool:
+                return
+        pool.end_idle()
+
+
+def close_shared() -> None:
+    """The viewer stops: every drawing worker ends."""
+    global _shared
+    with _viewer_lock:
+        pool, _shared = _shared, None
+    if pool is not None:
+        pool.close()

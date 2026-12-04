@@ -192,6 +192,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **Plot types and drawing from plugins** (plan 30, 3c). A plugin's plot type is in the Figure
+  page's **Plot type** menu; its drawing additions, axis formats and options on LBD's plot types
+  are drawn in pictures, exports and by `lp.plot` after `lbd.plugins.use`, the same figure each
+  time. Such a figure is drawn by a process that loads only the plugins it uses. A saved view
+  records the plugins and versions it uses (`plugins`); where a plugin isn't on, the figure says
+  so once and is drawn without that part (without its plot type: without the saved view), and the
+  file is not changed; another version of the plugin draws it and says so. Library previews never
+  run a plugin: a file whose saved view uses one is previewed without its saved view. Python:
+  `lbd.plugins.PlotData` is what a drawing part gets.
 
 ## 3.1.1 (2026-12-03)
 

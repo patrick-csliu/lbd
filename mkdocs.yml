@@ -234,6 +234,12 @@ nav:
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md
+          # --- lane p30-3c ---
+          - Plot types: developers/plugins/kinds/plot-types.md
+          - Drawing additions: developers/plugins/kinds/drawing-additions.md
+          - Axis formats: developers/plugins/kinds/axis-formats.md
+          - Plot options: developers/plugins/kinds/plot-options.md
+          # --- end p30-3c ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md
