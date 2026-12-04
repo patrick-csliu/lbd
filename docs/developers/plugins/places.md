@@ -168,7 +168,7 @@ icon = "ui/runs.svg"
 | `side` | `"left"` (default) or `"right"` |
 | `pages` | the work pages it is on: `"library"`, `"explore"`, `"figure"`, or the `name` of one of the plugin's own work pages (`"demo_page"`; see [Pages of its own](#pages-of-its-own)). Default: Explore and Figure. A bar with no view for the page is hidden |
 | `prefers` | `"float"` (default: over the page) or `"push"` (beside it, the page makes room). In a window narrower than 1280 px every view floats; a right bar's view always floats. The user's pin in the view's header overrides it in a wide window |
-| `icon` | an SVG or PNG in the package (at most 64 KB) for the bar; without one the bar shows the title's first letter |
+| `icon` | an SVG or PNG in the package (a plain path with `/`, no `..`; at most 64 KB) for the bar; without one the bar shows the title's first letter |
 
 The function returns a list. Each item is a text, or a table with `label` and optionally `count`
 and `detail`:

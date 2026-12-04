@@ -531,6 +531,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   its groups (`title` → `axes.title`, `y_label` → `axes.ylabel`, `colour` → `color`); a name close
   to none gets no hint. Reading such a file no longer guesses that another LBD wrote the names: it
   says they are kept but not used, and what to do if a program or a newer LBD wrote them.
+- **A plugin's own screen that loads another page in its place is closed**: LBD says it once,
+  writes a Warning in the plugin's log, and **Open again** shows it afresh. A screen's address
+  has a key that is new each time LBD starts; a screen takes at most 5 `lbd.call` and 5
+  `lbd.toast` a second; `lbd.call` runs only the kinds a page calls, with files from your folders,
+  read-only for the call. A manifest's `ui`, icons and preset files must be plain paths in the
+  plugin's package.
+- **Background automations** watch and write only inside your folders, and one can't be turned on
+  where it would feed another (its output watched by another, or the reverse). They make summary
+  files only (no edits proposed to a file); what they make is never acted on again; a run with
+  warnings shows them in the automations card and in Jobs. The automations card says when it
+  couldn't read them, instead of showing none.
+- **Jobs** lists the words of items that finished with something to say, and at most 10000 items
+  (with how many more).
+- **Exporting**: a name typed without the ending is refused when the file with the ending exists
+  (the dialog asked only about the name typed); a temporary file that couldn't be removed is said.
+  A plugin's batch summaries are each written without replacing a file made meanwhile; when one
+  fails, the message names those written.
 
 **Measured data is protected** (plan 31)
 

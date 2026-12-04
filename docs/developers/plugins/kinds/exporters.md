@@ -16,7 +16,8 @@ LBD's own formats, and in Explore's Save as CSV dialog under **Other formats**.
 - `suffix`: the format's ending, with its dot. The Save dialog suggests the data file's name
   with it.
 - `takes`: what the function is handed besides `target`:
-    - `"file"`: `source`, the data file's path. It is read-only for the plugin.
+    - `"file"`: `source`, the data file's path. It is read-only for the plugin: its process
+      refuses writing, renaming or deleting it, whatever kind of file it is.
     - `"table"`: `table`, the numbers as shown, one data point per row:
       `{"columns": [{"name", "label", "unit"}, …], "rows": array (points × columns), "comments": [...]}`.
     - `"figure"`: `figure`, the figure as shown, as SVG text.
