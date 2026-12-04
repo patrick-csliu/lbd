@@ -157,6 +157,37 @@ them back. Use it to see whether a problem comes from a plugin.
   connects without declaring it is let through, and each connection is written in its log as a
   warning.
 <!-- end p30-3e -->
+## Columns from plugins
+
+A plugin may offer columns for the Library's list, made from what the Library knows of each file
+(its title, date, metadata, axes and values; nothing is read from the file for them). Right-click
+the column titles: they are listed under **From plugins**, each with the plugin's name; tick one
+to show it after LBD's own columns. It sorts, can be moved among the other plugin columns and made
+wider like any column, and the search finds by it (`plugins.<plugin-id>.<column>:`, see
+[Searching the Library](search.md#columns-from-plugins)).
+
+- Its values are made in the background while it is shown, and made again only when a file
+  changes or the plugin is updated.
+- A cell with ⚠ is a file the plugin couldn't give a value for; its tooltip says why, and the
+  plugin's log in the Output panel has more.
+- When the plugin is off or removed, its columns aren't shown and the Library says so once; they
+  come back when the plugin is on again.
+
+## Results and metadata from plugins
+
+A plugin's file action may offer to keep its results in the file, or propose changes to the
+file's metadata. LBD asks first, and writes nothing unless you confirm:
+
+- **Results:** the dialog names the plugin, the file and what will be kept; **Keep** writes them
+  into the file's part for that plugin (replacing its earlier results there). The file's details
+  list them under **Plugins' results**, with **Remove**.
+- **Metadata:** each key is shown with its value now and the proposed one, each with a tick box;
+  **Write ticked** writes only the ticked ones.
+
+Your data, labels and saved views are never changed, and a file being measured is never written.
+If the file changed after the plugin looked at it, nothing is written and LBD says so: run the
+action again. The plugin's log in the Output panel records what was written.
+
 ## Other programs' files
 
 A plugin can bring a converter or a reader for another program's data files:

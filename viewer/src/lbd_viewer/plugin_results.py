@@ -1,0 +1,622 @@
+"""A plugin's results kept in a data file, and its metadata proposals (plan 30e, steps 3d.10–11).
+
+**Plugins hand results, LBD writes** (plan 30 §2), and only after you confirm. A call that was
+given a file (a file action, an action on selected files) may return, alone or in a list:
+
+- `lbd.plugins.FileResults(file, results, text)`: results to keep in that file's part
+  `/plugins/<plugin-id>/` (spec §1.10). Only a plugin whose manifest declares
+  `extra = { writes = true }`. LBD writes the group whole (replacing the plugin's earlier one),
+  with the attributes `plugin`, `version`, `written` (UTC, milliseconds, `Z`) and `from` (JSON:
+  the contribution and its parameters).
+- `lbd.plugins.MetaProposal(file, changes, why)`: changes to the file's `/meta`. LBD shows each
+  key old → new with a tick box and writes only the ticked keys.
+
+`Proposals.collect` takes them out of the call's answer (the page gets the rest of the value as
+before) and checks each before anything is shown: the file is one the call was given, in the open
+folders, a finished `.lbd` (never `.lbd.writing`), every value storable (as metadata is, or an
+array). Each is kept here, with the file's version at that moment, until the page answers
+(`apply` with the ticked keys, or `drop`), at most `KEEP_FOR` seconds.
+
+`apply` writes through `files.edit_data_file` (in place or copy and swap, by the setting; one
+writer per file; a file being written refused), with `expect` = that version: a file changed since
+it was shown is refused with the reason and nothing is written. Neither is measured data (spec
+§7.1): no request to change measured data is needed and no `edited` entry is added. Measured data,
+labels, saved views and every other part of the file are never touched: the change opens only
+`/plugins/<plugin-id>` or the ticked `/meta` entries. The plugin's log records what was written.
+
+`parts(path)` lists the plugin parts a file has (the file's details show them, with Remove);
+`remove(path, plugin_id, version)` deletes one, the same careful way.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+import numpy as np
+
+KEEP_FOR = 3600.0          # seconds a proposal waits for the page's answer
+KEEP_MOST = 50             # proposals kept at most (the oldest dropped first)
+ATTRIBUTES = ("plugin", "version", "written", "from")   # spec §1.10: LBD's own, never a result's name
+TEXT_MAX = 200             # characters of a value shown old → new
+# the calls the user starts and whose answer the page says (runAndSay): only their answers are asked
+ASKING_KINDS = ("commands", "file_actions", "actions")
+
+
+class Refused(ValueError):
+    """What LBD couldn't take from a plugin, or can't write now: the words say why and what to do."""
+
+
+@dataclass
+class Proposal:
+    id: int
+    kind: str                       # "results" or "meta"
+    plugin: str
+    plugin_name: str
+    version: str
+    call_id: Optional[int]
+    path: Path
+    file_version: str
+    made: float
+    payload: Dict[str, Any]         # results: {name: value}; meta: {key: new value}
+    text: str                       # the plugin's words (FileResults.text, MetaProposal.why)
+    origin: Dict[str, Any] = field(default_factory=dict)       # `from`: what made the results
+    olds: Dict[str, Any] = field(default_factory=dict)         # meta: each key's value now (or absent)
+
+    def page(self) -> Dict[str, Any]:
+        out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
+               "version": self.version, "path": str(self.path), "name": self.path.name}
+        if self.kind == "results":
+            return {**out, "text": self.text, "contents": contents_text(self.payload),
+                    "replaces": bool(self.olds.get("replaces"))}
+        return {**out, "why": self.text,
+                "changes": [{"key": k, "old_text": value_text(self.olds[k]) if k in self.olds else None,
+                             "new_text": value_text(v)} for k, v in self.payload.items()]}
+
+
+# ---- what a value is, in words
+
+def value_text(v: Any) -> str:
+    """A metadata value as the dialog shows it (cut at TEXT_MAX characters)."""
+    if isinstance(v, np.ndarray):
+        v = v.tolist()
+    if isinstance(v, (list, tuple)):
+        text = ", ".join(str(x) for x in v)
+    elif isinstance(v, bool):
+        text = "true" if v else "false"
+    else:
+        text = str(v)
+    return text if len(text) <= TEXT_MAX else text[:TEXT_MAX - 1] + "…"
+
+
+def contents_text(results: Dict[str, Any]) -> str:
+    """What results hold, in words: "2 numbers, 1 text, 1 array of 401 numbers" (true and false are kept as the numbers 1 and 0,
+    as metadata keeps them)."""
+    counts: Dict[str, int] = {}
+    arrays: List[int] = []
+
+    def walk(d: Dict[str, Any]) -> None:
+        for v in d.values():
+            if isinstance(v, dict):
+                counts["group"] = counts.get("group", 0) + 1
+                walk(v)
+            elif isinstance(v, np.ndarray):
+                arrays.append(int(v.size))
+            elif isinstance(v, str):
+                counts["text"] = counts.get("text", 0) + 1
+            elif isinstance(v, (list, tuple)):
+                counts["list"] = counts.get("list", 0) + 1
+            else:
+                counts["number"] = counts.get("number", 0) + 1
+
+    walk(results)
+    parts = [f"{n} {word}{'s' if n != 1 else ''}" for word, n in
+             (("number", counts.get("number", 0)), ("text", counts.get("text", 0)), ("list", counts.get("list", 0)),
+              ("group", counts.get("group", 0))) if n]
+    if arrays:
+        size = f"{arrays[0]} numbers" if len(arrays) == 1 else f"{sum(arrays)} numbers in all"
+        parts.append(f"{len(arrays)} array{'s' if len(arrays) != 1 else ''} of {size}")
+    return ", ".join(parts) or "nothing"
+
+
+# ---- checking what a plugin handed back
+
+def _name_problem(name: Any, top: bool) -> Optional[str]:
+    from lbd.io import _NAME_RE
+
+    if not isinstance(name, str) or not _NAME_RE.match(name):
+        return (f"{name!r} isn't a name the file format allows (spec §4: a letter, then letters, digits or _, "
+                "at most 63)")
+    if top and name in ATTRIBUTES:
+        return f"'{name}' is LBD's own attribute of the part ({', '.join(ATTRIBUTES)}); use another name"
+    return None
+
+
+def checked_results(results: Any, where: str = "results", top: bool = True) -> Dict[str, Any]:
+    """The results as they will be written: arrays as numpy arrays of numbers, attributes as
+    metadata holds them (checked as metadata is, at most 64 KB each), groups as dicts. Raises
+    Refused naming the first problem."""
+    import lbd
+    from lbd.io import _meta_to_attr, _normalize_dtype
+
+    if not isinstance(results, dict):
+        raise Refused(f"{where} should be a dict {{name: value}}, not a {type(results).__name__}")
+    out: Dict[str, Any] = {}
+    for name, v in results.items():
+        problem = _name_problem(name, top)
+        if problem:
+            raise Refused(f"{where}: {problem}")
+        here = f"{where}/{name}"
+        if isinstance(v, dict):
+            out[name] = checked_results(v, here, top=False)
+        elif isinstance(v, np.ndarray) and v.ndim > 0:
+            if v.dtype.kind not in "biufc":
+                raise Refused(f"{here}: an array of {v.dtype} can't be kept; arrays hold numbers (texts go in a list)")
+            out[name] = _normalize_dtype(v.astype(np.uint8) if v.dtype.kind == "b" else v, here, quiet=True)
+            if v.dtype.kind == "b":
+                out[name] = (out[name], "bool")
+        else:
+            try:
+                _meta_to_attr(v.item() if isinstance(v, np.ndarray) else v, here)
+            except lbd.LBDError as e:
+                raise Refused(str(e)) from None
+            out[name] = v.item() if isinstance(v, np.ndarray) else v
+    return out
+
+
+def _meta_key_problem(key: Any) -> Optional[str]:
+    if not isinstance(key, str) or not key or any(p in ("", ".", "..") for p in key.split("/")):
+        return f"{key!r} isn't a metadata key (text; a nested key's parts joined by '/', e.g. \"fridge/T_mxc\")"
+    return None
+
+
+def _old_value(meta: Dict[str, Any], key: str) -> Tuple[bool, Any]:
+    """(whether the file has the entry, its value); Refused when the key can't hold a value: a
+    group of entries there, or a value where a group of entries would be."""
+    node: Any = meta
+    parts = key.split("/")
+    for i, part in enumerate(parts):
+        if not isinstance(node, dict):
+            raise Refused(f"metadata '{'/'.join(parts[:i])}' is a value, not a group of entries, so '{key}' can't be "
+                          "made under it")
+        if part not in node:
+            return False, None
+        node = node[part]
+    if isinstance(node, dict):
+        raise Refused(f"metadata '{key}' is a group of entries; propose its entries one by one ('{key}/<entry>')")
+    return True, node
+
+
+def _same(a: Any, b: Any) -> bool:
+    """Whether a proposed value is what the file holds already (then nothing is asked)."""
+    a = a.tolist() if isinstance(a, np.ndarray) else a
+    b = b.tolist() if isinstance(b, np.ndarray) else b
+    if isinstance(a, (list, tuple)) or isinstance(b, (list, tuple)):
+        return isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == len(b)             and all(_same(x, y) for x, y in zip(a, b))
+    if isinstance(a, str) or isinstance(b, str):
+        return isinstance(a, str) and isinstance(b, str) and a == b
+    if isinstance(a, bool) != isinstance(b, bool):
+        return False
+    try:
+        x, y = np.asarray(a), np.asarray(b)
+        return x.shape == y.shape and x.dtype.kind not in "OUS" and y.dtype.kind not in "OUS"             and bool(np.array_equal(x, y))
+    except Exception:                                  # noqa: BLE001 - different kinds: not the same
+        return False
+
+
+# ---- the proposals waiting for the page
+
+class Proposals:
+    """The proposals waiting for the user's answer (one store per viewer; `for_state`)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: Dict[int, Proposal] = {}
+        self._next = 1
+
+    def _keep(self, p: Proposal) -> None:
+        with self._lock:
+            now = time.monotonic()
+            for k in [k for k, q in self._items.items() if now - q.made > KEEP_FOR]:
+                del self._items[k]
+            while len(self._items) >= KEEP_MOST:
+                del self._items[min(self._items)]
+            p.id = self._next
+            self._next += 1
+            self._items[p.id] = p
+
+    def take(self, proposal_id: int) -> Proposal:
+        """The proposal, no longer waiting (an answer is given once)."""
+        with self._lock:
+            p = self._items.pop(proposal_id, None)
+        if p is None or time.monotonic() - p.made > KEEP_FOR:
+            raise LookupError(f"there is no proposal {proposal_id} waiting: it was answered already, or it waited "
+                              "over an hour. Run the plugin's action again.")
+        return p
+
+    def drop(self, proposal_id: int) -> bool:
+        with self._lock:
+            return self._items.pop(proposal_id, None) is not None
+
+    # -- from a call's answer
+
+    def collect(self, state: Any, result: Any, plugin_id: str, kind: str, name: str,
+                args: Dict[str, Any]) -> Tuple[Any, List[Dict[str, Any]]]:
+        """(the call's value without its FileResults and MetaProposals, the page's entries: each
+        proposal kept, or `{"kind": "refused", text}` for one LBD couldn't take, said with the
+        plugin's name, also in its log)."""
+        from lbd.plugins.api import FileResults, MetaProposal
+
+        value = result.value
+        items = [value] if isinstance(value, (FileResults, MetaProposal)) else \
+            [v for v in value if isinstance(v, (FileResults, MetaProposal))] if isinstance(value, list) else []
+        if not items:
+            return value, []
+        rest = None if not isinstance(value, list) else [v for v in value if not isinstance(v, (FileResults, MetaProposal))]
+        if isinstance(rest, list) and len(rest) == 1:
+            rest = rest[0]
+        elif rest == []:
+            rest = None
+        found = state.plugins.get(plugin_id)
+        contribution = found.manifest.contribution(kind, name)
+        title = getattr(contribution, "title", name)
+        given = _given_files(contribution, args)
+        out = []
+        for item in items:
+            try:
+                p = self._proposal(state, found, item, given, kind, name, args, contribution, result.call_id)
+            except Refused as e:
+                text = f"{found.name} {found.version} ({title}): {e}"
+                _log(state, found, result.call_id, "Warning", f"LBD didn't take what it handed back: {e}")
+                out.append({"kind": "refused", "plugin": found.id, "version": found.version, "text": text,
+                            "call": result.call_id})
+                continue
+            if p is None:
+                continue
+            self._keep(p)
+            _log(state, found, result.call_id, "Info",
+                 f"handed back {'results to keep in' if p.kind == 'results' else 'metadata changes for'} "
+                 f"{p.path}: shown to the user (proposal {p.id})")
+            out.append(p.page())
+        return rest, out
+
+    def _proposal(self, state: Any, found: Any, item: Any, given: List[str], kind: str, name: str,
+                  args: Dict[str, Any], contribution: Any, call_id: Optional[int]) -> Optional[Proposal]:
+        from lbd.plugins.api import FileResults
+
+        from . import versions
+
+        what = "results to keep in" if isinstance(item, FileResults) else "metadata changes for"
+        if not isinstance(item.file, str) or not item.file:
+            raise Refused(f"its {what} a file name no file: give the path of the file it was given")
+        path = Path(item.file).resolve()
+        if os.path.normcase(str(path)) not in given:
+            raise Refused(f"it handed back {what} {path.name}, a file this call wasn't given; LBD writes only into "
+                          "a file the call was given (its parameter with x-lbd-kind \"file\" or \"files\")")
+        try:
+            state.check_allowed(str(path))
+        except Exception as e:                         # noqa: BLE001 - the HTTP refusal's words
+            raise Refused(f"{path.name}: {getattr(e, 'detail', e)}") from None
+        if path.name.lower().endswith(".writing"):
+            raise Refused(f"{path.name} is being measured: LBD never writes into a file being measured")
+        if path.suffix.lower() != ".lbd" or not path.is_file():
+            raise Refused(f"{path.name} isn't a finished .lbd data file: only those keep results and metadata")
+        version = versions.content(path)
+        origin = {"kind": kind, "contribution": name,
+                  "parameters": {k: v for k, v in args.items() if k not in _file_parameters(contribution)}}
+        common = dict(id=0, plugin=found.id, plugin_name=found.name, version=found.version, call_id=call_id,
+                      path=path, file_version=version, made=time.monotonic(), origin=origin)
+        if isinstance(item, FileResults):
+            if not found.manifest.declares.extra.writes:
+                raise Refused("it handed back results to keep in the file, but its manifest declares "
+                              "extra = { writes = false }; its author can declare writes = true")
+            results = checked_results(dict(item.results) if hasattr(item.results, "items") else item.results)
+            if not results:
+                raise Refused("it handed back no results to keep (an empty dict)")
+            return Proposal(kind="results", payload=results, text=str(item.text or ""),
+                            olds={"replaces": found.id in {p["plugin"] for p in parts(path)}}, **common)
+        import lbd
+        from lbd.io import _meta_to_attr
+
+        changes = dict(item.changes) if hasattr(item.changes, "items") else None
+        if not changes:
+            raise Refused("it proposed no metadata change (give {key: new value})")
+        meta = _file_meta(path)
+        olds, new = {}, {}
+        for key, v in changes.items():
+            problem = _meta_key_problem(key)
+            if problem:
+                raise Refused(problem)
+            try:
+                _meta_to_attr(v.item() if isinstance(v, np.ndarray) and v.ndim == 0 else v, f"meta/{key}")
+            except lbd.LBDError as e:
+                raise Refused(str(e)) from None
+            has, old = _old_value(meta, key)
+            if has and _same(old, v):
+                continue                                # already so: nothing to ask
+            if has:
+                olds[key] = old
+            new[key] = v
+        if not new:
+            _log(state, found, call_id, "Info", f"proposed metadata for {path} that it has already: nothing to ask")
+            return None
+        return Proposal(kind="meta", payload=new, text=str(item.why or ""), olds=olds, **common)
+
+    # -- the page's answer
+
+    def apply(self, state: Any, proposal_id: int, keys: Optional[List[str]] = None) -> Dict[str, Any]:
+        """Write the proposal (a metadata proposal: only `keys`, the ticked ones) through
+        `files.edit_data_file`, expecting the version it was shown with. Raises LookupError (no
+        such proposal), Refused (nothing ticked, a key not proposed), files.DataEditError (the
+        file changed since, is being written, can't be written: nothing was written) or
+        PageError (the file is being moved between pages)."""
+        from . import files
+
+        p = self.take(proposal_id)
+        if p.kind == "meta":
+            keys = list(p.payload) if keys is None else list(keys)
+            unknown = [k for k in keys if k not in p.payload]
+            if unknown:
+                raise Refused(f"'{unknown[0]}' isn't one of the proposed keys ({', '.join(p.payload)})")
+            if not keys:
+                raise Refused("no change is ticked: nothing was written")
+        state.pages.check_unlocked(str(p.path))
+        found_name = f"{p.plugin_name} {p.version}"
+        if p.kind == "results":
+            change = _results_change(p)
+        else:
+            change = _meta_change(p, keys)
+        files.edit_data_file(p.path, change, state.config.settings()["library"]["data_file_edits"],
+                             expect=p.file_version)
+        if p.kind == "results":
+            _log_by_id(state, p, "Info", f"LBD wrote its results into {p.path} (/plugins/{p.plugin}: "
+                                         f"{contents_text(p.payload)}), as the user confirmed")
+            written = [f"/plugins/{p.plugin}"]
+        else:
+            lines = [f"{k}: {value_text(p.olds[k]) if k in p.olds else '(none)'} → {value_text(p.payload[k])}"
+                     for k in keys]
+            _log_by_id(state, p, "Info", f"LBD wrote {len(keys)} metadata change{'s' if len(keys) != 1 else ''} "
+                                         f"into {p.path}, as the user ticked them", "\n".join(lines))
+            written = [f"/meta/{k}" for k in keys]
+        _refresh(state, p.path)
+        return {"path": str(p.path), "written": written, "plugin": found_name}
+
+
+# ---- writing (inside files.edit_data_file: the file open for writing)
+
+def _now_text() -> str:
+    t = datetime.now(timezone.utc)
+    return t.strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
+def _results_change(p: Proposal):
+    def write(group: Any, results: Dict[str, Any]) -> None:
+        for name, v in results.items():
+            if isinstance(v, dict):
+                write(group.create_group(name), v)
+            elif isinstance(v, tuple):                  # a boolean array: uint8 with lbd_bool (spec §3)
+                ds = group.create_dataset(name, data=v[0])
+                ds.attrs["lbd_bool"] = np.int64(1)
+            elif isinstance(v, np.ndarray):
+                group.create_dataset(name, data=v)
+            else:
+                from lbd.io import _meta_to_attr
+
+                group.attrs[name] = _meta_to_attr(v, f"/plugins/{p.plugin}/{name}")
+
+    def change(f: Any) -> None:
+        import h5py
+        from lbd.io import _check_editable
+
+        _check_editable(f, p.path)
+        top = f.get("plugins")
+        if top is not None and not isinstance(top, h5py.Group):
+            raise Refused(f"{p.path.name} has /plugins as a dataset, not a group (spec §1.10): LBD leaves it as it "
+                          "is and writes nothing")
+        if top is not None and p.plugin in top and not isinstance(top[p.plugin], h5py.Group):
+            raise Refused(f"{p.path.name} has /plugins/{p.plugin} as a dataset, not a group: LBD writes nothing")
+        top = f.require_group("plugins")
+        if p.plugin in top:
+            del top[p.plugin]                           # replaced whole (spec §1.10)
+        g = top.create_group(p.plugin)
+        g.attrs["plugin"] = p.plugin
+        g.attrs["version"] = p.version
+        g.attrs["written"] = _now_text()
+        g.attrs["from"] = json.dumps(p.origin, ensure_ascii=False, default=str)
+        write(g, p.payload)
+    return change
+
+
+def _meta_change(p: Proposal, keys: List[str]):
+    def change(f: Any) -> None:
+        import h5py
+        from lbd.io import _check_editable, _meta_to_attr
+
+        _check_editable(f, p.path)
+        meta = f.get("meta")
+        if meta is not None and not isinstance(meta, h5py.Group):
+            raise Refused(f"{p.path.name} has /meta as a dataset: LBD writes nothing")
+        # every key checked before anything is written: a refusal leaves the file as it was
+        for key in keys:
+            parts = key.split("/")
+            node = meta
+            for i, part in enumerate(parts[:-1]):
+                if node is None:
+                    break
+                if part in node.attrs:
+                    raise Refused(f"metadata '{'/'.join(parts[:i + 1])}' became a value since it was shown: nothing "
+                                  "was written")
+                sub = node.get(part)
+                if sub is not None and not isinstance(sub, h5py.Group):
+                    raise Refused(f"{p.path.name} has meta/{'/'.join(parts[:i + 1])} as a dataset: nothing was written")
+                node = sub
+            if node is not None and node.get(parts[-1]) is not None:
+                raise Refused(f"metadata '{key}' became a group of entries since it was shown: nothing was written")
+        meta = f.require_group("meta")
+        for key in keys:
+            parts = key.split("/")
+            g = meta
+            for part in parts[:-1]:
+                g = g.require_group(part)
+            g.attrs[parts[-1]] = _meta_to_attr(p.payload[key], f"meta/{key}")
+    return change
+
+
+def _file_meta(path: Path) -> Dict[str, Any]:
+    """The file's metadata now ({} without /meta), nested as dicts; nothing else is read."""
+    import h5py
+    from lbd.io import _read_meta
+
+    import warnings
+
+    import lbd
+
+    with h5py.File(path, "r") as f, warnings.catch_warnings():
+        # a problem of the file's own metadata is said where the file is read (Explore, Library)
+        warnings.simplefilter("ignore", lbd.LBDWarning)
+        g = f.get("meta")
+        return dict(_read_meta(g, path, "meta")) if isinstance(g, h5py.Group) else {}
+
+
+# ---- a file's plugin parts
+
+def parts(path: Path) -> List[Dict[str, Any]]:
+    """The plugin parts of a data file (`/plugins/<plugin-id>/`), read without their data:
+    [{plugin, version, written, from, contents}]. A part that isn't a group is listed with what it is."""
+    import h5py
+
+    out: List[Dict[str, Any]] = []
+    with h5py.File(path, "r") as f:
+        top = f.get("plugins")
+        if not isinstance(top, h5py.Group):
+            return out
+        for pid in sorted(top):
+            g = top[pid]
+            if not isinstance(g, h5py.Group):
+                out.append({"plugin": pid, "version": "", "written": "", "from": None,
+                            "contents": "a dataset, not a group (spec §1.10): it is left as it is"})
+                continue
+
+            def attr(name: str) -> str:
+                v = g.attrs.get(name)
+                return v.decode("utf-8", "replace") if isinstance(v, bytes) else "" if v is None else str(v)
+
+            origin: Any = attr("from")
+            try:
+                origin = json.loads(origin) if origin else None
+            except json.JSONDecodeError:
+                pass                                     # shown as its text
+            out.append({"plugin": pid, "version": attr("version"), "written": attr("written"), "from": origin,
+                        "contents": contents_text(_shape_of(g))})
+    return out
+
+
+def parts_named(state: Any, path: Path) -> List[Dict[str, Any]]:
+    """`parts(path)`, each with `plugin_name`: the plugin's name when it is in this viewer, else None
+    (a part stays in the file whether or not its plugin is here)."""
+    out = parts(path)
+    for part in out:
+        try:
+            part["plugin_name"] = state.plugins.get(part["plugin"]).name if state.plugins.enabled else None
+        except Exception:                              # noqa: BLE001 - not in this viewer: shown by its id
+            part["plugin_name"] = None
+    return out
+
+
+def _shape_of(g: Any, top: bool = True) -> Dict[str, Any]:
+    """A group's contents for `contents_text`, without reading its datasets' data."""
+    import h5py
+
+    out: Dict[str, Any] = {k: v for k, v in g.attrs.items() if not (top and k in ATTRIBUTES)}
+    out = {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in out.items()}
+    for k, sub in g.items():
+        out[k] = _shape_of(sub, False) if isinstance(sub, h5py.Group) else np.empty(sub.shape or (1,), dtype=np.uint8)
+    return out
+
+
+def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> None:
+    """Delete one plugin's part of a data file (the file's details: Remove), through
+    `files.edit_data_file` expecting `version`; `/plugins` itself goes when it is left empty.
+    Nothing else in the file is touched."""
+    import h5py
+
+    from . import files
+
+    def change(f: Any) -> None:
+        from lbd.io import _check_editable
+
+        _check_editable(f, path)
+        top = f.get("plugins")
+        if not isinstance(top, h5py.Group) or plugin_id not in top:
+            raise Refused(f"{path.name} has no results of {plugin_id} (any more): nothing was removed")
+        del top[plugin_id]
+        if len(top) == 0 and len(top.attrs) == 0:
+            del f["plugins"]
+
+    state.pages.check_unlocked(str(path))
+    files.edit_data_file(path, change, state.config.settings()["library"]["data_file_edits"], expect=version)
+    try:
+        found = state.plugins.get(plugin_id) if state.plugins.enabled else None
+    except Exception:                                  # noqa: BLE001 - a plugin not in this viewer: LBD's log only
+        found = None
+    if found is not None:
+        _log(state, found, None, "Info", f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
+    _refresh(state, path)
+
+
+# ---- helpers
+
+def _file_parameters(contribution: Any) -> List[str]:
+    return [k for k, s in (getattr(contribution, "parameters", None) or {}).items()
+            if isinstance(s, dict) and s.get("x-lbd-kind") in ("file", "files")]
+
+
+def _given_files(contribution: Any, args: Dict[str, Any]) -> List[str]:
+    """The files a call was given (its parameters LBD fills), as normalized full paths."""
+    out: List[str] = []
+    for k in _file_parameters(contribution):
+        v = args.get(k)
+        for p in (v if isinstance(v, list) else [v]):
+            if isinstance(p, str) and p:
+                out.append(os.path.normcase(str(Path(p).resolve())))
+    return out
+
+
+def _log(state: Any, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
+    try:
+        state.plugins.logs.lbd_line(found.id, found.version, call_id, level, text, detail)
+    except Exception:                                  # noqa: BLE001 - a log that fails mustn't stop the write
+        import logging
+
+        logging.getLogger("lbd_viewer.plugins").warning("%s: %s", found.id, text)
+
+
+def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "") -> None:
+    class _Named:
+        id, version = p.plugin, p.version
+    _log(state, _Named, p.call_id, level, text, detail)
+
+
+def _refresh(state: Any, path: Path) -> None:
+    """The Library reads the file again now (its metadata changed), when it runs."""
+    lib = getattr(state, "_library", None)
+    if lib is not None:
+        try:
+            lib.refresh(str(path))
+        except Exception:                              # noqa: BLE001 - the next scan reads it anyway
+            pass
+
+
+def for_state(state: Any) -> Proposals:
+    """The viewer's one store of proposals (made on first use)."""
+    p = getattr(state, "_plugin_proposals", None)
+    if p is None:
+        p = Proposals()
+        state._plugin_proposals = p
+    return p

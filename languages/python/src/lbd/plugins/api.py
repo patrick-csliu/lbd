@@ -6,7 +6,9 @@ months and one major LBD release after a new API number appears.
 
 - Data handed to a plugin: `Grid` (traces × points, as Explore shows them) with its `Quantity`s.
 - What a plugin hands back: `Number`, `Curve`, `Mark` (an analysis's results), `Output` (a
-  converter's new file). LBD draws and writes them; a plugin never writes a measurement file.
+  converter's new file), `FileResults` (results to keep in a file) and `MetaProposal` (changes to
+  a file's metadata). LBD draws and writes them, the last two after the user confirms; a plugin
+  never writes a measurement file.
 - `Context`: what a call gets besides its data: the plugin's settings (read-only), a temporary
   and a cache folder, progress and Stop, warnings.
 - `PluginError`: a failure the user should read ("fewer than 3 points in the fit range"); any
@@ -180,6 +182,39 @@ class Output:
     """A converter's new file: an `lbd.Dataset` LBD saves, with a suggested name ("run 12")."""
     dataset: Any
     name: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class FileResults:
+    """Results to keep in a data file, in its part `/plugins/<plugin-id>/` (spec §1.10): returned
+    by a call that was given the file (a file action, an action on selected files). LBD shows what
+    will be written; only after the user confirms does it write them, replacing the plugin's
+    earlier results in that file. The file's data, metadata, labels and saved views stay as they are.
+
+    - `file`: the path of the file (one the call was given).
+    - `results`: {name: value}: a number, a text, a list of numbers or of texts (kept as
+      attributes, as metadata is), a numpy array (a dataset), or a dict of the same (a group).
+    - `text`: a few words saying what they are ("3 peaks found"), shown when asking.
+
+    The plugin's manifest must declare `extra = { writes = true }`."""
+    file: str
+    results: Mapping[str, Any]
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class MetaProposal:
+    """Changes to a data file's metadata (`/meta`) that the plugin proposes: returned by a call
+    that was given the file. LBD shows each key old → new with a tick box; only the keys the user
+    ticks are written, by LBD. A file changed since the call is refused, with the reason.
+
+    - `file`: the path of the file (one the call was given).
+    - `changes`: {key: new value}; a nested key is written with `/` (`"fridge/T_mxc"`). A value is
+      a number, a text, a boolean or a list of numbers or of texts, as metadata holds.
+    - `why`: a few words saying why, shown when asking."""
+    file: str
+    changes: Mapping[str, Any]
+    why: str = ""
 
 
 class Context:

@@ -244,6 +244,11 @@ nav:
           - "Kinds: a plugin's own screen": developers/plugins/kinds/own-screen.md
           - "Kinds: random numbers, the seed": developers/plugins/kinds/seed.md
           # --- end p30-3e ---
+          # --- lane p30-3d ---
+          - Library columns: developers/plugins/kinds/library-columns.md
+          - Results in the file: developers/plugins/kinds/results-in-the-file.md
+          - Metadata proposals: developers/plugins/kinds/metadata-proposals.md
+          # --- end p30-3d ---
           # --- lane p30-3c ---
           - Plot types: developers/plugins/kinds/plot-types.md
           - Drawing additions: developers/plugins/kinds/drawing-additions.md
