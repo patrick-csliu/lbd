@@ -82,6 +82,9 @@ for found in lbd.plugins.discover():
 - A figure that uses a plugin's plot type is drawn in a separate drawing process that loads exactly
   the plugins the figure names.
 
+Time limits, **Stop**, how failures are said and the file watcher: [How they run, and the
+rules](rules.md).
+
 A plugin is **off until you turn it on**, and a data file can name a plugin but never bring or turn
 one on.
 
