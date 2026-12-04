@@ -46,7 +46,7 @@ def test_the_demo_manifest_reads():
 def test_the_crash_manifest_reads():
     m = mf.read(CRASH / "src" / "lbd_crash" / "lbd-plugin.toml")
     assert [c.name for c in m.contributions.commands] == ["crash", "hang", "slow", "print", "write_data", "net",
-                                                         "change_data", "overwrite_data"]
+                                                         "change_data", "overwrite_data", "exit"]
     assert m.declares.network.uses is False
 
 

@@ -157,3 +157,10 @@ def overwrite_data(path, ctx=None):
         except Exception as e:                          # noqa: BLE001 - not refused: said for the test
             failed.append(f"{name}: {type(e).__name__}: {e}")
     return {"refused": refused, "done": done, "failed": failed}
+
+
+def exit_now(ctx=None):
+    """Its process ends at once, as a crash does: LBD asks whether to keep it on."""
+    import os
+
+    os._exit(3)

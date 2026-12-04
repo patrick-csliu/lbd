@@ -37,6 +37,8 @@ import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
+import { crashAnswered, crashAsked, CrashQuestions } from "./plugins/CrashQuestion";
+import type { CrashAsk } from "./plugins/CrashQuestion";
 import { ActivityBar, findView, PluginSideBar, useViews } from "./plugins/PluginParts";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
@@ -834,6 +836,8 @@ function Shell() {
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
           else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
+          else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
+          else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);
@@ -1544,6 +1548,7 @@ function Shell() {
         </div>
       )}
       <StatusBar />
+      <CrashQuestions />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}

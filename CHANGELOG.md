@@ -109,6 +109,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (the Files view), *Check folders now* and *Rebuild the Library…*. ☰ → Plugins has *Add a
   plugin…* and *Start without plugins…*; ☰ → Help → *Report a problem* opens the docs' page on
   reporting a problem.
+- **When a plugin stops working**, every open browser tab asks *<plugin> stopped working*: **Keep
+  it on** or **Turn it off**, with **Don't ask again for this plugin** and **Show in Output**;
+  answered in one tab, the question leaves the others. LBD's test plugin for failures gains a
+  command that ends its own process.
 
 ## 3.1.1 (2026-12-03)
 
