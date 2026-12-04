@@ -1538,15 +1538,26 @@ async def _dropped(request: Request) -> bool:
     return event.is_set() if event is not None else await request.is_disconnected()
 
 
+# The page's security header (Content-Security-Policy): the page runs only the viewer's own
+# scripts, from this server (none written into the page, none from elsewhere: the viewer works
+# offline), and talks only to this server. Inline styles stay allowed (React's style attributes,
+# the stopped page's banner); pictures may also be data: (the page's icon) and blob: URLs (figures,
+# previews, exports made in the page). Nothing may be framed from elsewhere, nor frame the page.
+UI_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+          "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
+          "frame-ancestors 'self'")
+
+
 class _UiFiles(StaticFiles):
     """The built web UI. Its page (index.html) is checked again on every load, so a browser never
     keeps showing an older viewer after an update; the scripts it names have a content hash in
-    their file names, so they may be kept."""
+    their file names, so they may be kept. Every answer carries the page's security header (UI_CSP)."""
 
     async def get_response(self, path: str, scope):
         response = await super().get_response(path, scope)
         if not path.replace("\\", "/").startswith("assets/"):
             response.headers["Cache-Control"] = "no-cache"
+        response.headers["Content-Security-Policy"] = UI_CSP
         return response
 
 

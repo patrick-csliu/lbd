@@ -35,6 +35,8 @@ Reference of each language (for example [MATLAB](../docs/reference/matlab.md)).
 ├── measured/           (group, optional)  one uint8 mask per integer / boolean value not fully measured
 ├── plot/               (group, optional)  attrs: spec, style, style_name [, style_base, matplotlib]
 ├── labels/             (group, optional, since 1.3)  attrs: star, project, users, tags, comment, written
+├── plugins/            (group, optional)  one group per plugin of LBD Viewer: its results
+│   └── <plugin-id>/    attrs: plugin, version, written, from; below: the results
 └── extra/              (group, optional)  anything; ignored by LBD readers
 ```
 
@@ -184,7 +186,8 @@ own settings by matplotlib's names. Each carries its version as a JSON key:
 **The names of a view.** A view of version 2 has these top-level names: `lbd_view`; LBD's data
 choices `kind`, `values`, `x`, `y`, `series`, `color`, `index`, `all`, `complex`, `right`,
 `select`; matplotlib's groups `axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`,
-`lbd`. Their meaning is LBD's (the "Plot settings" page).
+`lbd`; and what the view records, `plugins` (the plugins of LBD Viewer its parts come from, each
+with its version). Their meaning is LBD's (the "Plot settings" page).
 
 Writers:
 
@@ -210,6 +213,7 @@ Readers:
 ### 1.6 Extra — `/extra` (optional)
 
 Any additional HDF5 content. LBD readers ignore it. Use it for data that does not fit the axes/values model.
+It is free space for people and other programs; a plugin's results go in `/plugins` (§1.10).
 
 ### 1.7 Measured — `/measured/<value name>` (optional)
 
@@ -278,6 +282,36 @@ file goes (a copy, a move to another computer).
   the change, and raises `lbd_version` to `1.3` (from 1.0 to 1.2) or `2.1` (from 2.0); a 3.0 file has them already.
 - A reader that can't read one attribute (wrong type, not a JSON list of strings) ignores it with
   a warning and reads the others.
+
+### 1.10 Plugins — `/plugins/<plugin-id>/` (optional)
+
+Results that a plugin of LBD Viewer made from the file, kept with it: one group per plugin,
+named by the plugin's id (for example `/plugins/lbd-peaks`). LBD Viewer writes such a group
+when the user confirms it; a plugin never writes the file itself.
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `plugin` | string | The plugin's id: the group's name. |
+| `version` | string | The version of the plugin that made the results, e.g. `"1.2.0"`. |
+| `written` | string, ISO-8601 in UTC with milliseconds and `Z`, e.g. `2026-12-04T09:30:00.125Z` | When the results were written. |
+| `from` | JSON string: an object | What made them: the plugin's contribution and its parameters, e.g. `{"contribution": "find-peaks", "parameters": {"height": 0.5}}`. The meaning of its keys is LBD's, not this spec's. |
+
+Below these, the results: attributes (as in `/meta`, §1.4: text, numbers, lists of them),
+datasets (arrays, in the dimension order of §2, complex numbers as in §3) and groups holding the
+same, named as §4 says. An attribute and a dataset or group of one group don't share a name.
+
+- **Readers** loading a file ignore `/plugins` (§6). Each language module reads one plugin's group
+  whole when asked, with its plugin-data function (named in its Reference, e.g. Python's
+  `lbd.plugin_data`): the attributes, `from` read as an object, the datasets as arrays, the groups
+  the same way; nothing when the file has no group of that plugin. A `from` that isn't valid JSON
+  is given as its text, with a warning.
+- **Writers** keep `/plugins` when they save a dataset read from a file, also to another file, as
+  every part they don't know (§6).
+- **Not measured data** (§7.1): writing, replacing or removing a plugin's group needs no request
+  to change measured data and adds no `edited` entry. A program writing it changes only that
+  plugin's group, and replaces it whole.
+- **No format version of its own:** `/plugins` is optional content that every reader already
+  ignores, so a file with it keeps the version the rest of its content needs (§6).
 
 ---
 
@@ -361,7 +395,8 @@ Writers may store datasets chunked and gzip-compressed. Readers must handle this
   Readers of 1.x refuse 2.0 files with "please update". **1.3** and **2.1** added the labels
   (§1.9). **3.0** stores a data point's shape on its value (§1.3: `point_shape`,
   `point_elements`, `point_labels`) instead of as axes; readers of 2.x refuse 3.0 files with
-  "please update". **1.4**, **2.2** and **3.0** have a value's `categories` (§1.3).
+  "please update". **1.4**, **2.2** and **3.0** have a value's `categories` (§1.3). A plugin's results
+  (`/plugins`, §1.10, LBD 3.2) came without a version: readers of every version ignore them.
 
 ---
 
@@ -473,7 +508,8 @@ when complete.
   mask). Not counted, so allowed without the request: filling points not measured yet, adding a
   value, adding points to an axis after its old ones (the points already there, and their data,
   unchanged; an axis's `elements` may gain names with them), and changing the title, description,
-  metadata (§1.4), display names (`label`), saved view (§1.5) and labels (§1.9). A writer
+  metadata (§1.4), display names (`label`), saved view (§1.5), labels (§1.9) and a plugin's
+  results (§1.10). A writer
   compares the file it would put in place with the existing one, as a reader sees both, and refuses with a message naming what would change and
   the two ways out (a new name, or the request). When it changes measured data on request, it
   appends an entry to `edited` (§1.1). Replacing a file with a new measurement (a Writer told to

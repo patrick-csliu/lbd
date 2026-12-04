@@ -35,6 +35,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   running any plugin code; `lbd.plugins.use("<plugin id>")` lets a script ask for an installed
   plugin's drawing. Install with `pip install "lbd[plugins]"`. The developer docs have a new
   part, Plugins (overview, the manifest, versions).
+- **A plugin's results in the file.** The file format gains an optional part, `/plugins/<plugin-id>/`
+  (spec §1.10): what a plugin of LBD Viewer made from the file, with the plugin's version, when it
+  was written and what made it. It is not measured data, every save keeps it, and it needs no new
+  format version. Every language module reads it (Python's `lbd.plugin_data`; the others' in their
+  Reference). `/extra` stays free space for people and other programs.
+- A saved view may record the plugins its parts come from, `plugins` (`{plugin id: version}`):
+  every language module accepts the name when a program sets a view.
 
 ## 3.1.1 (2026-12-03)
 

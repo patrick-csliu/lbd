@@ -2377,6 +2377,66 @@ function read_meta(g, where="/meta")
     return out
 end
 
+"""
+    LBD.plugin_data(path, plugin_id) -> OrderedDict or nothing
+
+The results a plugin of LBD Viewer saved in a file (its group `/plugins/<plugin_id>`, spec §1.10),
+or `nothing` if the file has none from that plugin. Everything in the group: `"plugin"`,
+`"version"`, `"written"` (texts) and `"from"` (what made the results: the JSON object read as a
+Dict), then the results: attributes as metadata are read, datasets as arrays (in Julia's order,
+as values are), groups as dicts of the same. Reads only that group, not the file's data.
+
+    LBD.plugin_data("sweep.lbd", "lbd-peaks")["version"]
+"""
+function plugin_data(path::AbstractString, plugin_id::AbstractString)
+    (isempty(plugin_id) || occursin('/', plugin_id) || plugin_id in (".", "..")) && throw(LBDError(
+        "plugin_id must be a plugin's id, such as \"lbd-peaks\" (no '/'), not \"$plugin_id\""))
+    isfile(path) || throw(LBDError("no such file: $path"))
+    why = marked_error(path)                   # HDF5's "open for writing" mark (spec §7.1)
+    why === nothing || throw(why)
+    h5open(path, "r") do f
+        attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
+        check_version(attr_str(f, "lbd_version"), path)
+        where = "/plugins/$plugin_id"
+        (haskey(f, "plugins") && haskey(f["plugins"], plugin_id)) || return nothing
+        g = f["plugins"][plugin_id]
+        g isa HDF5.Group || throw(LBDError("$(basename(path)): $where is a dataset, not a group, so it isn't a " *
+                                           "plugin's results (spec §1.10); it is left as it is"))
+        out = read_plugin_group(g, "$(basename(path)): $where")
+        from = get(out, "from", nothing)
+        if from isa AbstractString
+            try
+                out["from"] = to_plain(JSON3.read(from))
+            catch e
+                e isa ArgumentError || rethrow()   # JSON3 reports invalid JSON as ArgumentError
+                @warn "$(basename(path)): $where@from is not valid JSON; it is given as its text"
+            end
+        end
+        return out
+    end
+end
+
+# A group of a plugin's results (spec §1.10): attributes as metadata are read, datasets as arrays,
+# groups the same way.
+function read_plugin_group(g, where)
+    out = OrderedDict{String,Any}()
+    for k in keys(attributes(g))
+        val = read_attribute(g, k)
+        if val isa HDF5.EmptyArray || (val isa AbstractArray && isempty(val))
+            @warn "$where@$k holds no value (an empty HDF5 attribute); it is skipped"
+            continue
+        end
+        out[k] = val isa AbstractArray && !(eltype(val) <: AbstractString) ? from_file(val) : val
+    end
+    for k in keys(g)
+        obj = g[k]
+        kind = obj isa HDF5.Group ? "group" : "dataset"
+        haskey(out, k) && @warn "$where has an attribute and a $kind both named \"$k\"; the $kind is given"
+        out[k] = obj isa HDF5.Group ? read_plugin_group(obj, "$where/$k") : from_file(read(obj))
+    end
+    return out
+end
+
 function attr_str(obj, key, default="")
     haskey(attributes(obj), key) || return default
     val = read_attribute(obj, key)

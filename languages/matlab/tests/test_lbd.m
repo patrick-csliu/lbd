@@ -2242,3 +2242,21 @@ catch err
     t = string(err.identifier) + ": " + err.message;
 end
 end
+
+% ---- a plugin's results (plan 30, spec section 1.10) -----------------------------------------------
+
+function testPluginData(tc)
+% read whole in the cross-language tests; here: none, a wrong id, a group that isn't one, a bad from
+p = makeSweep().save(fullfile(tc.TestData.dir, "plugins.lbd"));
+tc.verifyEmpty(lbd.pluginData(p, "lbd-demo"));                  % no /plugins at all
+tc.verifyError(@() lbd.pluginData(p, "a/b"), 'lbd:invalid');
+tc.verifyError(@() lbd.pluginData(p, ""), 'lbd:invalid');
+h5create(p, '/plugins/lbd-flat', 2);                             % a dataset, not a group
+h5create(p, '/plugins/lbd-demo/x', 2);
+h5writeatt(p, '/plugins/lbd-demo', 'from', '{not json');
+tc.verifyEmpty(lbd.pluginData(p, "lbd-other"));                 % another plugin's only
+tc.verifyError(@() lbd.pluginData(p, "lbd-flat"), 'lbd:invalid');
+r = tc.verifyWarning(@() lbd.pluginData(p, "lbd-demo"), 'lbd:pluginFrom');
+tc.verifyEqual(r.from, "{not json");
+tc.verifyEqual(r.x, [0; 0]);
+end

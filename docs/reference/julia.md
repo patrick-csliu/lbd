@@ -18,7 +18,7 @@ using LBD
 `add_group!`, `write!`, `coords`, `rows`, `to_dense`, `new_id!`, `add_tags!`, `set_style!`,
 `Writer`, `writing_status`, `recover`, `LBDError` and `LBDVersionError`. The file functions are
 called with the module's name (`LBD.save`, `LBD.load`, `LBD.info`, `LBD.open`, `LBD.check`,
-`LBD.labels`, `LBD.set_labels`, `LBD.remove_labels`, `LBD.version`), so they don't clash with
+`LBD.labels`, `LBD.set_labels`, `LBD.remove_labels`, `LBD.plugin_data`, `LBD.version`), so they don't clash with
 other packages. Indices count from 1.
 
 ## `Dataset`
@@ -460,6 +460,21 @@ Read or change an existing file's [labels](../programs/labels.md) without touchi
 changes only what is given; `tags` and `users` are added, or with `replace=true` replace the
 file's. `remove_labels` ignores a label the file doesn't have. Every label is checked before the
 file is opened (`LBDError`).
+
+## `LBD.plugin_data`
+
+<!-- no-check -->
+```julia
+LBD.plugin_data(path, plugin_id) -> OrderedDict or nothing
+```
+
+The results a plugin of LBD Viewer saved in the file, in its group `/plugins/<plugin_id>`
+([the format](../format.md#110-plugins-pluginsplugin-id-optional)), or `nothing` if the file has
+none from that plugin. Everything in the group: `"plugin"`, `"version"`, `"written"` (texts) and
+`"from"` (what made the results, as a Dict), then the results: attributes as metadata are read,
+datasets as arrays (in Julia's order, as values are), groups as dicts of the same. Reads only
+that group. `LBDError` for a `plugin_id` with `/` (or empty), and for a `/plugins/<plugin_id>`
+that is a dataset.
 
 ## `LBD.version`
 

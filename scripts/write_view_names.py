@@ -8,8 +8,8 @@ was probably meant (spec §1.5; plan 29 item 7). So that every module says the s
 reads the same list from a file of its own (`view-names.json`, named by `view_names` in its
 `language.toml`):
 
-- `names`: the view's top-level names (spec §1.5): `lbd_view`, LBD's data choices, then
-  matplotlib's groups. Python's `lbd.io.PLOT_SPEC_KEYS`.
+- `names`: the view's top-level names (spec §1.5): `lbd_view`, LBD's data choices,
+  matplotlib's groups, then what the view records (`plugins`). Python's `lbd.io.PLOT_SPEC_KEYS`.
 - `paths`: the names inside the groups that hold named settings, written as paths
   (`axes.title`, `mappable.clim`), from Python's `lbd.plot.view` (the Axes properties come from
   matplotlib). Only used for the "did you mean" of an unknown name.
@@ -40,7 +40,7 @@ def view_names() -> Dict[str, object]:
     """The data every copy holds: the top-level names, then the group members as paths."""
     from lbd.plot import view
 
-    names = ["lbd_view", *view.DATA_KEYS, *view.GROUPS]
+    names = ["lbd_view", *view.DATA_KEYS, *view.GROUPS, *view.RECORDS]
     paths = ([f"axes.{p}" for p in view.axes_properties()]
              + [f"right_axes.{p}" for p in view.axes_properties(right=True)]
              + [f"mappable.{p}" for p in view.MAPPABLE_KEYS]

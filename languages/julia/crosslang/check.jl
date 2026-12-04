@@ -15,6 +15,22 @@ function plot_attrs(path)
     end
 end
 
+# A plugin's results (spec §1.10), in plugins/ only (README.md, "Plugins fixture definition").
+function check_plugin_data(path, there)
+    r = LBD.plugin_data(path, "lbd-demo")
+    if !there
+        @test r === nothing
+        return
+    end
+    @test (r["plugin"], r["version"], r["written"]) == ("lbd-demo", "1.2.0", "2026-12-04T09:30:00.125Z")
+    @test r["from"] == Dict("contribution" => "find-peaks", "parameters" => Dict("height" => 0.5))
+    @test r["count"] == 2
+    @test r["positions"] == [1.0, 3.0]
+    @test r["table"] == [0.0 1 2; 10 11 12]
+    @test r["names"] == ["first", "zweite – ü"]
+    @test r["details"]["method"] == "local maxima" && r["details"]["widths"] == [0.1, 0.2]
+end
+
 function check(path)
     d = LBD.load(path)
     @test d.title == "Fixture – ünïcode"
@@ -23,6 +39,8 @@ function check(path)
     LBD.save(again, LBD.load(path))
     @test LBD.load(again).created == "2025-03-01T23:30:00+08:00"
     @test plot_attrs(again) == plot_attrs(path)           # /plot kept as written after saving again
+    check_plugin_data(path, basename(dirname(path)) == "plugins")
+    check_plugin_data(again, basename(dirname(path)) == "plugins")   # kept by the save
     # the id: a UUID version 7; saved to another file: a new one, made from this one
     @test d.id !== nothing && occursin(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", d.id)
     @test LBD.load(again).id != d.id && LBD.load(again).parent_id == d.id
@@ -68,6 +86,7 @@ function check(path)
     end
     # the writer's view and style, with their versions (spec §1.5)
     @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
+    @test d.plot["plugins"] == Dict("lbd-demo" => "1.2.0")
     @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
 end
 

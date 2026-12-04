@@ -483,6 +483,23 @@ ignores a label the file doesn't have. Errors with `lbd:labels` for an invalid l
 given (checked before the file is opened), `lbd:writing` for a file being written,
 `lbd:notFound`, `lbd:invalid`, `lbd:marked` as `lbd.load`.
 
+## `lbd.pluginData`
+
+<!-- no-check -->
+```matlab
+r = lbd.pluginData(path, pluginId)
+```
+
+The results a plugin of LBD Viewer saved in the file, in its group `/plugins/<pluginId>`
+([the format](../format.md#110-plugins-pluginsplugin-id-optional)), or `[]` if the file has none
+from that plugin. A struct of everything in the group: `plugin`, `version`, `written` (texts) and
+`from` (what made the results, as a struct), then the results: attributes as metadata are read,
+datasets as arrays (in MATLAB's order, as values are), groups as structs of the same. A name that
+isn't a valid MATLAB field name gets one of its own, with the warning `lbd:metaKey`. Reads only
+that group. Errors with `lbd:invalid` for a `pluginId` with `/` (or empty) and for a
+`/plugins/<pluginId>` that is a dataset; `lbd:notFound`, `lbd:marked` as `lbd.load`. A `from` that
+isn't valid JSON is given as its text, with the warning `lbd:pluginFrom`.
+
 ## `lbd.version`
 
 ```matlab
@@ -521,6 +538,7 @@ Every error and warning has an identifier, to tell them apart in a `catch` (`err
 | `lbd:extension` | warning | Saving to a name that doesn't end in `.lbd`. |
 | `lbd:metaKey` | warning | A metadata key isn't a valid MATLAB field name: read under a field name of its own, saved back under its key. |
 | `lbd:json` | warning | Stored plot or style JSON can't be parsed; it is ignored. |
+| `lbd:pluginFrom`, `lbd:pluginName` | warning | `lbd.pluginData`: a plugin's `from` isn't valid JSON (given as its text); an attribute and a dataset or group with the same name (the dataset or group is given). |
 | `lbd:created` | warning | The file's `created` isn't a date and time; it is kept as that text. |
 | `lbd:changed` | warning | `save` kept both: the file changed since the dataset was loaded, so it was saved as `name (2).lbd`. |
 | `lbd:writing` | warning | Reading a file that is still being written, or whose writer stopped before finishing. |

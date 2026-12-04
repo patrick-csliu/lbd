@@ -304,6 +304,9 @@ mkdir(fileparts(again));
 lbd.load(p).save(again);
 expect(lbd.load(again).Created == "2025-03-01T23:30:00+08:00", "created after saving again");
 expect(isequal(plotAttrs(again), plotAttrs(p)), "/plot kept as written after saving again");
+[~, folder] = fileparts(fileparts(p));
+checkPluginData(p, folder == "plugins");
+checkPluginData(again, folder == "plugins");             % kept by the save
 % the identity: a UUID version 7; saved to another file: a new one, the fixture's as its parent
 expect(~isempty(d.Id) && ~isempty(regexp(d.Id, '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$', 'once')), ...
     "id: " + strjoin(string(d.Id), ""));
@@ -345,7 +348,6 @@ expect(isequal(double(m.mat), [0 1 2; 3 4 5]), "meta mat");
 expect(m.vna.ifbw_Hz == 1000 && m.vna.averages == 4, "meta vna");
 expect(d.StyleName == "thesis", "style_name");
 expect(isscalar(d.Matplotlib) && strlength(d.Matplotlib) > 0, "matplotlib version");
-[~, folder] = fileparts(fileparts(p));
 if folder == "plotolder"                         % an older LBD's view and styles: not read (spec 1.5)
     expect(isempty(d.Plot) && isempty(d.Style) && isempty(d.StyleBase), "an older view and styles are not read");
     expect(d.PlotOlder && d.StyleOlder && d.StyleBaseOlder, "flagged as older");
@@ -353,7 +355,24 @@ if folder == "plotolder"                         % an older LBD's view and style
 end
 % the writer's view and style, with their versions (spec 1.5)
 expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
+expect(isequal(fieldnames(d.Plot.plugins), {'lbd_demo'}) && d.Plot.plugins.lbd_demo == "1.2.0", "plot plugins");
 expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
+end
+
+function checkPluginData(p, there)
+% A plugin's results (spec 1.10), in plugins/ only (README.md, "Plugins fixture definition").
+r = lbd.pluginData(p, "lbd-demo");
+if ~there
+    expect(isempty(r), "pluginData of a file without /plugins");
+    return
+end
+expect(r.plugin == "lbd-demo" && r.version == "1.2.0" && r.written == "2026-12-04T09:30:00.125Z", "plugin attributes");
+expect(isstruct(r.from) && string(r.from.contribution) == "find-peaks" && r.from.parameters.height == 0.5, "plugin from");
+expect(r.count == 2, "plugin count");
+expect(isequal(r.positions, [1; 3]), "plugin positions");
+expect(isequal(r.table, [0 1 2; 10 11 12]), "plugin table");
+expect(isequal(r.names(:)', ["first" "zweite – ü"]), "plugin names");
+expect(r.details.method == "local maxima" && isequal(r.details.widths, [0.1; 0.2]), "plugin details");
 end
 
 function expect(cond, what)
