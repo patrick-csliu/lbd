@@ -9,6 +9,7 @@ import { useState } from "react";
 
 import type { PlotSpec } from "./api";
 import { unflatten, viewAt } from "./figureState";
+import { usePlaces } from "./places";
 
 type Range = [number | null, number | null];
 
@@ -90,6 +91,7 @@ function SetByLbdRow({ name, label, texts }: { name: string; label: string; text
 /** `lbdSets(path)`: what the plot type in view sets itself ("set by LBD for Matrix: …", from the
  *  catalogue's Kind.set_by_lbd); such a row shows that instead of inputs. */
 export function AxesRanges({ spec, update, lbdSets = () => [] }: { spec: PlotSpec; update: (p: PlotSpec) => void; lbdSets?: (path: string) => string[] }) {
+  const places = usePlaces();
   const shown = spec.shown ?? {};
   const axes = ["x", "y", "right", "color"].filter((a) => shown[a]);
   if (!axes.length) return null;
@@ -172,7 +174,43 @@ export function AxesRanges({ spec, update, lbdSets = () => [] }: { spec: PlotSpe
           </div>
         );
       })}
+      {(places?.axis_formats.length ?? 0) > 1 && spec.kind && <AxisLabels spec={spec} axes={axes} formats={places?.axis_formats ?? []} update={update} />}
     </div>
+  );
+}
+
+/** How each axis writes its numbers (plan 30, 0f: axis formats), stored as the plot type's
+ *  `lbd.<kind>.axis_formats.<axis>`; LBD's own ("number", today's numbers with the unit prefix) is
+ *  stored as nothing. Shown only when there is more than LBD's own to choose. */
+function AxisLabels({ spec, axes, formats, update }: { spec: PlotSpec; axes: string[]; formats: { name: string; title: string }[]; update: (p: PlotSpec) => void }) {
+  const OWN = "number";
+  return (
+    <>
+      <div className="ranges-head">
+        <strong>Labels</strong>
+        <span className="muted small">how the tick numbers are written</span>
+      </div>
+      {axes.map((a) => {
+        const path = `lbd.${spec.kind}.axis_formats.${a}`;
+        const stored = viewAt(spec, path);
+        const now = typeof stored === "string" ? stored : OWN;
+        const known = formats.some((f) => f.name === now);
+        return (
+          <div key={a} className="range-row" role="group" aria-label={`Labels ${NAMES[a]}`}>
+            <span className="range-name">{NAMES[a]}</span>
+            <select aria-label={`${NAMES[a]} labels`} value={now} onChange={(e) => update(pathPatch({ [path]: e.target.value === OWN ? null : e.target.value }))}>
+              {formats.map((f) => (
+                <option key={f.name} value={f.name}>
+                  {f.title}
+                </option>
+              ))}
+              {!known && <option value={now}>{now} (not available here)</option>}
+            </select>
+            <Chip kind={now !== OWN ? "this plot" : "automatic"} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 

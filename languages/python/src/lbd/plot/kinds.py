@@ -75,6 +75,37 @@ class Kind:
     in_figures: bool = True
 
 
+@dataclass(frozen=True)
+class PlotOption:
+    """Options on plot type `kind` declared by another part (`owner`, e.g. a plugin's id), stored in
+    a view at `lbd.<kind>.plugins.<owner>`. `check(options)`: the options checked and completed
+    (raise ValueError or TypeError saying what is wrong); `draw(fig, ax, model, d, spec, style,
+    options)`: right after the type has drawn, before LBD's ticks and the view's groups."""
+
+    owner: str
+    kind: str
+    title: str
+    check: Callable[[Dict[str, Any]], Dict[str, Any]]
+    draw: Callable[..., None]
+
+
+PLOT_OPTIONS: Dict[Tuple[str, str], PlotOption] = {}
+
+
+def register_option(option: PlotOption) -> None:
+    """Add options on a registered plot type (one set per type and owner)."""
+    if option.kind not in KINDS:
+        raise ValueError(f"no plot type {option.kind!r} to add options to; the types: {', '.join(KINDS)}")
+    if (option.kind, option.owner) in PLOT_OPTIONS:
+        raise ValueError(f"options of {option.owner!r} on plot type {option.kind!r} are registered twice")
+    PLOT_OPTIONS[(option.kind, option.owner)] = option
+
+
+def listed_options() -> List[Dict[str, Any]]:
+    """The plot options for the page: owner, title and the plot type each is for."""
+    return [{"name": o.owner, "title": o.title, "kinds": [o.kind]} for o in PLOT_OPTIONS.values()]
+
+
 def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:
     """(path, message) for each of a view's `paths` that `kind` sets itself (Kind.set_by_lbd); an
     entry for a whole group ("right_axes") covers its paths."""

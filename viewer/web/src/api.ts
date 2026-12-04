@@ -1130,8 +1130,12 @@ export interface PlaceEntry {
 export interface Places {
   /** The Complex values list. */
   value_forms: PlaceEntry[];
-  /** The drawing additions (the view's `additions`): none of LBD's own. */
+  /** The drawing additions (the view's `drawings`): none of LBD's own. */
   additions: PlaceEntry[];
+  /** How an axis writes its numbers (the axis settings' Labels; `lbd.<kind>.axis_formats`): LBD's own first. */
+  axis_formats: PlaceEntry[];
+  /** Options on a plot type declared by others (`lbd.<kind>.plugins.<name>`); `kinds`: its type. */
+  plot_options: PlaceEntry[];
 }
 
 /** A plot type's page row as the server knows it (`kinds.page_row`). */

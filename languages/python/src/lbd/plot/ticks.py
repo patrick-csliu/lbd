@@ -37,12 +37,53 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Callable, Iterable, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 import matplotlib
 import numpy as np
 from matplotlib import cbook
 from matplotlib import ticker as mticker
+
+# ---- axis formats: how an axis writes its tick numbers (plan 30, 0f) ---------------------------
+
+
+@dataclass(frozen=True)
+class AxisFormat:
+    """How an axis writes its tick numbers (the axis settings' Labels; a view's
+    `lbd.<kind>.axis_formats`). `formatter(axis, prefix)`: a matplotlib Formatter for `axis`, given
+    LBD's mark of its unit (`prefix_of(axis)`, None: none); None: LBD's own, the number with the
+    unit prefix (`use_prefixes`). An axis with another format writes the file's numbers its way, so
+    its automatic label shows the stored unit (as for a call's `set_major_formatter`)."""
+
+    name: str
+    title: str
+    formatter: Optional[Callable[[Any, Optional["Prefix"]], Any]] = None
+
+
+AXIS_FORMATS: Dict[str, AxisFormat] = {}
+OWN_FORMAT = "number"          # LBD's own: today's numbers with the unit prefix
+
+
+def register_format(f: AxisFormat) -> None:
+    """Add an axis format (a name can be registered once)."""
+    if f.name in AXIS_FORMATS:
+        raise ValueError(f"the axis format {f.name!r} is registered twice")
+    AXIS_FORMATS[f.name] = f
+
+
+def listed_formats() -> List[Dict[str, Any]]:
+    """The axis formats for the page: name and title (LBD's own first)."""
+    return [{"name": f.name, "title": f.title, "kinds": None} for f in AXIS_FORMATS.values()]
+
+
+def use_format(axis: Any, name: str) -> None:
+    """Axis format `name` (registered) on `axis`; LBD's own changes nothing."""
+    f = AXIS_FORMATS[name]
+    if f.formatter is not None:
+        axis.set_major_formatter(f.formatter(axis, prefix_of(axis)))
+
+
+register_format(AxisFormat(OWN_FORMAT, "Number with unit prefix"))
 
 # Neighbouring tick labels need at least this much room between them (a fraction of their font
 # size): less, and they read as one number.

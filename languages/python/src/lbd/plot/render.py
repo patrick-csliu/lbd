@@ -569,8 +569,104 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
 
+    shared = _take_shared(out, kind)               # LBD's places in lbd.<kind>: checked here, not by the type
     out = kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
+    out = _put_shared(d, out, kind, shared, spec, quiet)
     return _without_set_by_lbd(d, out, spec, quiet)
+
+
+# Places of LBD's inside a plot type's own choices (lbd.<kind>), for entries added later (plan 30,
+# 0f): `axis_formats` {axis: format name} (ticks.AXIS_FORMATS) and `plugins` {owner: options}
+# (kinds.PLOT_OPTIONS). The type's own check never sees them.
+SHARED_OWN = ("axis_formats", "plugins")
+FORMAT_AXES = ("x", "y", "right", "color")
+
+
+def _take_shared(out: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    own = own_choices(out, kind)
+    taken = {k: own[k] for k in SHARED_OWN if k in own}
+    if taken:
+        out["lbd"] = {**out["lbd"], kind: {k: v for k, v in own.items() if k not in SHARED_OWN}}
+    return taken
+
+
+def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: Dict[str, Any],
+                quiet: bool) -> Dict[str, Any]:
+    """`taken` (_take_shared) checked entry by entry and put back: a wrong entry given is refused,
+    from a saved view left out with a note; an entry nothing registered gives (its plugin is
+    missing) is kept, said, and not drawn."""
+    given = own_choices(spec, kind)
+    checked: Dict[str, Any] = {}
+    for key in SHARED_OWN:
+        if key not in taken:
+            continue
+        path = f"lbd.{kind}.{key}"
+        entries = taken[key]
+        if not isinstance(entries, dict):
+            text = f"{path} must be an object, not {type(entries).__name__}"
+            if key in given:
+                raise RenderError(text)
+            if not quiet:
+                _warn(f"{_where(d)}saved view: {text}; left out", RenderWarning)
+            continue
+        kept = {}
+        for name, value in entries.items():
+            try:
+                kept[name] = (_axis_format if key == "axis_formats" else _plot_option)(d, kind, f"{path}.{name}", name, value)
+            except RenderError as e:
+                if name in (given.get(key) or {}):
+                    raise
+                if not quiet:
+                    _warn(f"{_where(d)}saved view: {e}; left out", RenderWarning)
+        if kept:
+            checked[key] = kept
+    if checked:
+        out["lbd"] = {**(out.get("lbd") or {}), kind: {**own_choices(out, kind), **checked}}
+    return out
+
+
+def _axis_format(d, kind: str, path: str, axis: str, name: Any) -> str:
+    if axis not in FORMAT_AXES:
+        raise RenderError(f"{path}: no axis {axis!r}; the axes: {', '.join(FORMAT_AXES)}")
+    if not isinstance(name, str):
+        raise RenderError(f"{path} must be the name of an axis format, not {name!r}")
+    if name not in ticks.AXIS_FORMATS:
+        _warn(f"{_where(d)}{path}: the axis format {name!r} isn't available here (no plugin gives it); the axis "
+              "shows LBD's numbers", RenderWarning)
+    return name
+
+
+def _plot_option(d, kind: str, path: str, owner: str, options: Any) -> Dict[str, Any]:
+    if not isinstance(options, dict):
+        raise RenderError(f"{path} must be an object of options, not {type(options).__name__}")
+    option = kinds.PLOT_OPTIONS.get((kind, owner))
+    if option is None:
+        _warn(f"{_where(d)}{path}: no options of {owner!r} on {kinds.KINDS[kind].title} here (no plugin gives "
+              "them); the plot is drawn without them", RenderWarning)
+        return options
+    try:
+        return option.check(dict(options))
+    except (ValueError, TypeError) as e:
+        raise RenderError(f"{path} ({option.title}): {e}") from None
+
+
+def _draw_plot_options(fig, ax, model, d, spec: Dict[str, Any], style: Style, kind: str) -> None:
+    """The registered plot options of the view (lbd.<kind>.plugins), each after the type's drawing."""
+    for owner, options in (own_choices(spec, kind).get("plugins") or {}).items():
+        option = kinds.PLOT_OPTIONS.get((kind, owner))
+        if option is not None:
+            option.draw(fig, ax, model, d, spec, style, options)
+
+
+def _use_axis_formats(fig, ax, drawn_axes: List[Any], spec: Dict[str, Any], kind: str) -> None:
+    """The view's axis formats (lbd.<kind>.axis_formats) on the axes they name (registered ones)."""
+    chosen = own_choices(spec, kind).get("axis_formats") or {}
+    rax = right_axis(ax)
+    bar = next((a._colorbar.long_axis for a in drawn_axes if getattr(a, "_colorbar", None) is not None), None)
+    where = {"x": ax.xaxis, "y": ax.yaxis, "right": rax.yaxis if rax is not None else None, "color": bar}
+    for axis, name in chosen.items():
+        if name in ticks.AXIS_FORMATS and where.get(axis) is not None:
+            ticks.use_format(where[axis], name)
 
 
 def _without_set_by_lbd(d, out: Dict[str, Any], spec: Dict[str, Any], quiet: bool) -> Dict[str, Any]:
@@ -1451,7 +1547,9 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
 
     2. LBD draws: the scales (`axes.xscale` …) and the colours (`mappable`) are set once, when the
        artists are made; the colour bar after the norm; the automatic labels; LBD's ticks; last,
-       the unit prefix on the tick labels (where the settings give no formatter);
+       the unit prefix on the tick labels (where the settings give no formatter); the type's
+       options declared by others (`lbd.<kind>.plugins`) right after it draws, the axis formats
+       (`lbd.<kind>.axis_formats`) after the prefix;
     3. `axes`, then `right_axes`: aspect, ticks with their labels, limits, title and labels, the
        other properties;
     4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`); then the
@@ -1478,9 +1576,11 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     #    (plan 28 item 16) and the unit prefix on the tick labels (D1)
     before = list(fig.axes)
     drawn = kind.draw(fig, ax, model, d, {**spec, "calls": []}, style)
+    _draw_plot_options(fig, ax, model, d, spec, style, kind.name)       # options declared by others (0f)
     drawn_axes = ticks.lbd_axes(fig, ax, before)
     ticks.use_lbd_ticks(drawn_axes)
     ticks.use_prefixes(drawn_axes)
+    _use_axis_formats(fig, ax, drawn_axes, spec, kind.name)              # then the axes' Labels (0f)
     _quick_dense_points(ax)
     for a in ax.artists:                                  # numbers that don't fit: a note in a figure (F-1421)
         if hasattr(a, "say") and hasattr(a, "fit"):

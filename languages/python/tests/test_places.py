@@ -10,7 +10,7 @@ import pytest
 
 import lbd
 import lbd.plot as lp
-from lbd.plot import additions, render, value_forms
+from lbd.plot import additions, kinds, render, ticks, value_forms
 
 
 def complex_file(tmp_path=None):
@@ -187,3 +187,153 @@ def test_a_drawing_addition_for_some_plot_types(mark):
                                                           kinds=("heatmap",))
     with pytest.raises(render.RenderError, match="isn't drawn on this plot type"):
         render.resolve_spec(curve_file(), {"drawings": [{"type": "test_mark", "options": {"x": 2}}]})
+
+
+# ---- axis formats -------------------------------------------------------------------------------
+
+
+@pytest.fixture()
+def stars():
+    """An axis format registered later: every tick written as stars."""
+    import matplotlib.ticker as mticker
+
+    ticks.register_format(ticks.AxisFormat("test_stars", "Stars (test)",
+                                           lambda axis, prefix: mticker.FuncFormatter(lambda x, pos: "*")))
+    yield
+    ticks.AXIS_FORMATS.pop("test_stars", None)
+
+
+def tick_texts(fig, axis="x"):
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    return [t.get_text() for t in getattr(ax, f"get_{axis}ticklabels")() if t.get_text()]
+
+
+def ghz_file():
+    d = lbd.Dataset(title="t")
+    d.add_axis("f", [7.0e9, 7.1e9, 7.2e9], unit="Hz", label="Frequency")
+    d.add_value("v", [1.0, 4.0, 2.0], axes="f", unit="V")
+    return d
+
+
+def test_lbds_own_axis_format_is_todays_numbers():
+    assert ticks.listed_formats() == [{"name": "number", "title": "Number with unit prefix", "kinds": None}]
+    plain = lp.plot(ghz_file())
+    own = lp.plot(ghz_file(), lbd={"curve": {"axis_formats": {"x": "number"}}})
+    assert tick_texts(own) == tick_texts(plain) and plain.axes[0].get_xlabel() == own.axes[0].get_xlabel() == "Frequency (GHz)"
+
+
+def test_an_axis_format_registered_later_is_listed_drawn_saved_and_read_back(stars, tmp_path):
+    assert {"name": "test_stars", "title": "Stars (test)", "kinds": None} in ticks.listed_formats()
+    d = ghz_file()
+    d.plot = {"kind": "curve", "values": ["v"], "lbd": {"curve": {"axis_formats": {"x": "test_stars"}}}}
+    again = lbd.load(d.save(tmp_path / "x.lbd"))
+    assert again.plot["lbd"] == {"curve": {"axis_formats": {"x": "test_stars"}}}
+    fig = lp.plot(again)
+    assert set(tick_texts(fig)) == {"*"} and set(tick_texts(fig, "y")) != {"*"}
+    assert fig.axes[0].get_xlabel() == "Frequency (Hz)"          # the file's numbers: the stored unit
+
+
+def test_a_missing_axis_format_is_said_once_kept_and_drawn_with_lbds_numbers(stars, tmp_path):
+    d = ghz_file()
+    d.plot = {"kind": "curve", "values": ["v"], "lbd": {"curve": {"axis_formats": {"x": "test_stars"}}}}
+    path = d.save(tmp_path / "x.lbd")
+    ticks.AXIS_FORMATS.pop("test_stars")
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        again = lbd.load(path)
+        resolved = render.resolve_spec(again, None)
+        fig = lp.plot(again)
+    assert resolved["lbd"]["curve"]["axis_formats"] == {"x": "test_stars"}
+    said = [w for w in render_warnings(record) if "test_stars" in w]
+    assert len(set(said)) == 1 and "LBD's numbers" in said[0]
+    assert tick_texts(fig) == tick_texts(lp.plot(ghz_file()))
+
+
+def test_a_wrong_axis_format_is_refused_given_and_left_out_saved():
+    with pytest.raises(render.RenderError, match="lbd.curve.axis_formats.z: no axis 'z'"):
+        render.resolve_spec(ghz_file(), {"lbd": {"curve": {"axis_formats": {"z": "number"}}}})
+    d = ghz_file()
+    d.plot = {"lbd_view": 2, "kind": "curve", "values": ["v"], "lbd": {"curve": {"axis_formats": {"x": 3, "y": "number"}}}}
+    with pytest.warns(render.RenderWarning, match="saved view: lbd.curve.axis_formats.x must be the name"):
+        out = render.resolve_spec(d, None)
+    assert out["lbd"]["curve"]["axis_formats"] == {"y": "number"}
+
+
+# ---- plot options -------------------------------------------------------------------------------
+
+
+def _check_band(options):
+    width = options.get("width", 1.0)
+    if isinstance(width, bool) or not isinstance(width, (int, float)) or width <= 0:
+        raise ValueError(f"width must be a number above 0, not {width!r}")
+    return {"width": float(width)}
+
+
+def _draw_band(fig, ax, model, d, spec, style, options):
+    ax.axhspan(0, options["width"], gid="test-band")
+
+
+@pytest.fixture()
+def band():
+    """Options on curves declared by another part (as a plugin's), stored at lbd.curve.plugins.test_owner."""
+    kinds.register_option(kinds.PlotOption("test_owner", "curve", "Band (test)", _check_band, _draw_band))
+    yield
+    kinds.PLOT_OPTIONS.pop(("curve", "test_owner"), None)
+
+
+def bands(fig):
+    return [p for p in fig.axes[0].patches if p.get_gid() == "test-band"]
+
+
+def test_plot_options_are_listed_drawn_saved_and_read_back(band, tmp_path):
+    assert kinds.listed_options() == [{"name": "test_owner", "title": "Band (test)", "kinds": ["curve"]}]
+    d = curve_file()
+    d.plot = {"kind": "curve", "values": ["v"], "lbd": {"curve": {"plugins": {"test_owner": {"width": 2}}}}}
+    again = lbd.load(d.save(tmp_path / "x.lbd"))
+    assert again.plot["lbd"] == {"curve": {"plugins": {"test_owner": {"width": 2}}}}
+    assert render.resolve_spec(again, None)["lbd"]["curve"]["plugins"] == {"test_owner": {"width": 2.0}}
+    assert len(bands(lp.plot(again))) == 1
+    assert not bands(lp.plot(curve_file()))
+
+
+def test_plot_options_with_a_types_own_choices(band):
+    """A type that checks its own choices (bars) never sees the options declared by others."""
+    kinds.PLOT_OPTIONS[("bars", "test_owner")] = kinds.PlotOption("test_owner", "bars", "Band (test)", _check_band, _draw_band)
+    try:
+        d = curve_file()
+        fig = lp.plot(d, "bars", lbd={"bars": {"layout": "stacked", "plugins": {"test_owner": {"width": 1}}}})
+        assert len(bands(fig)) == 1
+    finally:
+        kinds.PLOT_OPTIONS.pop(("bars", "test_owner"), None)
+
+
+def test_missing_plot_options_are_said_once_kept_and_drawn_without(band, tmp_path):
+    d = curve_file()
+    d.plot = {"kind": "curve", "values": ["v"], "lbd": {"curve": {"plugins": {"test_owner": {"width": 2}}}}}
+    path = d.save(tmp_path / "x.lbd")
+    kinds.PLOT_OPTIONS.pop(("curve", "test_owner"))
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        again = lbd.load(path)
+        resolved = render.resolve_spec(again, None)
+        fig = lp.plot(again)
+    assert resolved["lbd"]["curve"]["plugins"] == {"test_owner": {"width": 2}}
+    said = [w for w in render_warnings(record) if "test_owner" in w]
+    assert len(set(said)) == 1 and "drawn without them" in said[0]
+    assert not bands(fig)
+
+
+def test_wrong_plot_options_are_refused_given_and_left_out_saved(band):
+    with pytest.raises(render.RenderError, match=r"lbd.curve.plugins.test_owner \(Band \(test\)\): width must be"):
+        render.resolve_spec(curve_file(), {"lbd": {"curve": {"plugins": {"test_owner": {"width": -1}}}}})
+    d = curve_file()
+    d.plot = {"lbd_view": 2, "kind": "curve", "values": ["v"], "lbd": {"curve": {"plugins": {"test_owner": {"width": 0}}}}}
+    with pytest.warns(render.RenderWarning, match="saved view: lbd.curve.plugins.test_owner"):
+        out = render.resolve_spec(d, None)
+    assert "plugins" not in out["lbd"]["curve"]
+
+
+def test_options_need_a_registered_type():
+    with pytest.raises(ValueError, match="no plot type 'pie'"):
+        kinds.register_option(kinds.PlotOption("x", "pie", "X", _check_band, _draw_band))
