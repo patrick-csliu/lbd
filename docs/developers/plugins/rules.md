@@ -37,6 +37,7 @@ this call (deleted after it), its cache folder (kept), progress, **Stop** and wa
 LBD a plugin's function is an ordinary function: a test can make the context itself.
 
 ```python
+import lbd
 from lbd.plugins import Cancelled, Context
 
 
@@ -49,11 +50,11 @@ def count_to(n, ctx):
 
 
 said = []
-ctx = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version="3.2.0",
+ctx = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version=lbd.__version__,
               on_progress=lambda done, total, text: said.append(text), on_warn=said.append)
 print(count_to(3, ctx), said)
 
-stopped = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version="3.2.0",
+stopped = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version=lbd.__version__,
                   cancelled=lambda: True)
 try:
     count_to(3, stopped)

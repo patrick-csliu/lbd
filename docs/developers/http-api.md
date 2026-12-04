@@ -21,6 +21,8 @@ per area:
   {: #pages }
 - [Explore](http-api-explore.md): the Explore workspace's views, cursors, cuts and CSV.
   {: #explore }
+- [Plugins](http-api-plugins.md): the plugins found, on and off, their settings, a call.
+  {: #plugins }
 
 `web/src/api.ts` is the typed client of these routes; keep it in step with `server.py`.
 `viewer/tests/test_http_api_page.py` checks that the area pages name every route the server has,

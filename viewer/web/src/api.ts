@@ -171,6 +171,50 @@ export interface JobInfo {
   stopping: boolean;
 }
 
+// ---- Plugins (server: plugin_state.py; keep in sync with add_plugin_routes in server.py) ----
+
+/** A plugin the viewer found (one per id): where it comes from, on or off, why it can't be used. */
+export interface PluginInfo {
+  id: string;
+  name: string;
+  version: string;
+  source: "development" | "folder" | "environment";
+  /** given with `lbd-view --plugin-dev`: on for that run, marked "development" */
+  plugin_dev: boolean;
+  where: string;
+  found_by: string;
+  usable: boolean;
+  /** why it can't be used (it is listed, never loaded) */
+  error: string | null;
+  on: boolean;
+  /** the files that changed since it was turned on (it was turned off because of them) */
+  changed: string[] | null;
+  crashes: number;
+  /** its crash question is muted ("Don't ask again for this plugin") */
+  muted: boolean;
+  metadata: Record<string, string>;
+  /** its manifest as read (lbd/plugins/manifest.py), null when it couldn't be read */
+  manifest: JsonObject | null;
+  /** the same id found elsewhere, not used */
+  others: { version: string; source: string; where: string; error: string | null }[];
+}
+
+/** GET /api/plugins; `revision` grows with each change (the long poll's "plugins_changed").
+ *  `enabled` false: the viewer was started with --no-plugins. */
+export interface PluginList {
+  enabled: boolean;
+  revision: number;
+  plugins: PluginInfo[];
+}
+
+/** A plugin's settings: every value (stored, else its default), notes on values set aside, and
+ *  each setting's JSON Schema. */
+export interface PluginSettings {
+  values: JsonObject;
+  notes: string[];
+  schema: Record<string, JsonObject>;
+}
+
 // ---- Library (server: library.py; keep in sync with /api/library in server.py) ----
 
 /** One part of a search text (GET /api/library/parse; the rules: search.py). */
@@ -1847,6 +1891,19 @@ export const api = {
   /** The one list of jobs; `revision` grows with each change (the long poll's "jobs_changed"). */
   jobs: () => call<{ revision: number; jobs: JobInfo[] }>("GET", "/api/jobs"),
   stopJob: (job: string) => call<{ ok: boolean }>("POST", "/api/jobs/stop", { job }),
+  plugins: () => call<PluginList>("GET", "/api/plugins"),
+  pluginOn: (id: string, on: boolean) =>
+    call<{ on: boolean; revision: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/${on ? "on" : "off"}`),
+  pluginSettings: (id: string) => call<PluginSettings>("GET", `/api/plugins/${encodeURIComponent(id)}/settings`),
+  /** Save some or all settings; a wrong value is refused naming it. */
+  setPluginSettings: (id: string, values: JsonObject) =>
+    call<PluginSettings>("PUT", `/api/plugins/${encodeURIComponent(id)}/settings`, { values }),
+  /** Call a contribution (`kind`: the manifest's, e.g. "commands") in the plugin's own process. */
+  pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}) =>
+    call<{ result: Json }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`, { kind, name, args }),
+  /** Add a plugin from its project folder (development); off until turned on. */
+  addPlugin: (path: string) => call<{ added: string[]; revision: number }>("POST", "/api/plugins/add", { path }),
+  removePlugin: (id: string) => call<{ removed: string; revision: number }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`),
   /** The Explore view LBD remembers for a file (its database, never the file); `note` says why
    *  a remembered view no longer fits. */
   remembered: (path: string) => call<{ state: JsonObject | null; note: string | null }>("GET", "/api/explore/remembered", undefined, { path }),

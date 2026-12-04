@@ -28,7 +28,7 @@ import platformdirs
 import lbd
 
 from . import VERSION, VERSION_SHOWN
-from . import library, scan, updates, workers
+from . import library, plugin_state, scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -252,6 +252,22 @@ def _open_tabs(port: int, token: str, files: List[str], no_browser: bool) -> Non
             webbrowser.open(u)
 
 
+def _plugin_options(args: argparse.Namespace) -> Optional[str]:
+    """--no-plugins and --plugin-dev (plan 30): checked, and both start a new viewer (a running
+    one has its own plugins). --no-plugins also turns plugins off for the viewer's processes and
+    scripts it starts (LBD_NO_PLUGINS=1). Returns what is wrong, or None."""
+    if args.no_plugins and args.plugin_dev:
+        return "--no-plugins and --plugin-dev can't be used together"
+    for folder in args.plugin_dev:
+        if not Path(folder).is_dir():
+            return f"--plugin-dev {folder}: not a folder; give a plugin's project folder (with its pyproject.toml)"
+    if args.no_plugins:
+        os.environ[plugin_state.NO_PLUGINS_ENV] = "1"
+    if args.no_plugins or args.plugin_dev:
+        args.new = True
+    return None
+
+
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="lbd-view", description="LBD Viewer")
     ap.add_argument("paths", nargs="*", help=".lbd files to open, or folders to add to the folder panel")
@@ -264,6 +280,12 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--new", action="store_true", help="always start a new server")
     ap.add_argument("--stop", action="store_true",
                     help="stop the running viewer (labels waiting are written first) and exit")
+    # plugins (plan 30): both start a new viewer, so a running one never ignores them
+    ap.add_argument("--no-plugins", action="store_true",
+                    help="start a new viewer with plugins turned off: none is looked for, listed or run")
+    ap.add_argument("--plugin-dev", action="append", default=[], metavar="FOLDER",
+                    help="load the plugin project in FOLDER, on for this run and marked development "
+                         "(repeatable); starts a new viewer")
     ap.add_argument("--version", action="version", version=f"LBD Viewer {VERSION_SHOWN}")
     return ap
 
@@ -407,6 +429,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.paths and not files and not dirs:
         print("lbd-view: none of the given files or folders exist", file=sys.stderr)
         return 2
+    problem = _plugin_options(args)
+    if problem:
+        print(f"lbd-view: {problem}", file=sys.stderr)
+        return 2
 
     # Reuse a running viewer: hand it the files and folders. Files open in the viewer page that is
     # already open (setting "open_files_in": "viewer"), else in new browser tabs. Without files
@@ -468,6 +494,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     if args.port or args.dev:
         _check_port(port, chosen=bool(args.port))
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
+    state.plugins.use_options(no_plugins=getattr(args, "no_plugins", False), dev_folders=getattr(args, "plugin_dev", []))
     for f in list(files):
         try:
             state.open_file(f)

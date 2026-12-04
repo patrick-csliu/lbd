@@ -220,11 +220,13 @@ nav:
           - The Library: developers/http-api-library.md
           - Pages: developers/http-api-pages.md
           - Explore: developers/http-api-explore.md
+          - Plugins: developers/http-api-plugins.md
       - Library label file: developers/library-sidecar.md
       - Extending LBD: developers/extending.md
       - UI parts: developers/ui-parts.md
       - Plugins:
           - developers/plugins/index.md
+          - Your first plugin: developers/plugins/first-plugin.md
           - The manifest: developers/plugins/manifest.md
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md

@@ -109,15 +109,13 @@ def test_a_stopped_call_is_your_action_and_not_logged_as_an_error(viewer, cfg):
 def test_the_viewers_plugins_make_a_host_whose_questions_reach_the_pages(cfg, tmp_path):
     """With the viewer's plugins (`state.plugins`, plugin_state.py), the host they make sends its
     crash questions to every page, and the crash route finds it."""
-    from types import SimpleNamespace
-
     from test_plugin_host import FakePlugins
 
     exits = make_plugin(tmp_path, "lbd-exits", "import os\ndef exit_now():\n    os._exit(5)\n", commands("exit_now"),
                         name="Exits")
     state = AppState(cfg, token="t", pages=Pages(offline_grace=600))   # a page here never polls
-    state.plugins = SimpleNamespace(host_factory=None, _host=None)
-    create_app(state)
+    create_app(state)                                                  # sets the viewer's plugins' host factory
+    assert state.plugins.host_factory is not None
     host = state.plugins.host_factory(FakePlugins({"lbd-exits": found(exits)}, []))
     state.plugins._host = host
     page = state.pages.register()
