@@ -660,7 +660,8 @@ class PluginHost:
     def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
-             where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None) -> Result:
+             where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None,
+             run: str = "function") -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
         keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
@@ -671,7 +672,8 @@ class PluginHost:
         used by a call running now (CallRefused). `writable`: paths the call may write although they
         are in a data folder (an exporter's temporary file, plugin_outputs.py). `seed`: for a
         contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
-        result's `seed` says which was used. Raises PluginFailure (or a subclass); what
+        result's `seed` says which was used. `run`: which of the contribution's functions
+        (`"function"`; a converter's `"probe"`, plan 30e). Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
             ended_before = self._ended.get(plugin_id, 0)
@@ -684,9 +686,9 @@ class PluginHost:
         settings = None
         if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
             args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
-        function = getattr(c, "function", None)
+        function = getattr(c, run, None) if run in ("function", "probe") else None
         if not function:
-            raise UnknownContribution(f"{found} {contribution} runs no function of its own")
+            raise UnknownContribution(f"{found} {contribution} runs no {run} of its own")
         if limit is DEFAULT:
             limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
         title = getattr(c, "title", None) or c.name
@@ -885,7 +887,9 @@ class PluginHost:
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
                                   "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
-                                  "writable": list(writable), "seed": seed}}
+                                  "writable": list(writable), "seed": seed,
+                                  # a converter's or reader's datasets come back as .lbd files (plan 30e)
+                                  "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:

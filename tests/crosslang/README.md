@@ -73,6 +73,28 @@ step: every writer keeps the group); every other `fixture.lbd` has none (Python 
 | datasets | `positions` float64 `[1, 3]`; `table` float64 2 × 3, `10·i + j` (`[[0, 1, 2], [10, 11, 12]]`); `names` texts `["first", "zweite – ü"]` |
 | group `details` | attribute `method="local maxima"`, dataset `widths` float64 `[0.1, 0.2]` |
 
+## Converted file definition (plan 30e)
+
+`run_all.py` writes `converted/converted.demo.txt` (the text below, `\n` line ends) and converts it
+with LBD's test plugin (`tests/plugins/lbd-demo`, its converter `demo_table`) as `lbd convert`
+does: the plugin hands a dataset, LBD writes `converted/converted.lbd`. Every **check** reads it.
+
+```text
+# demo-table 1
+# created 2026-01-02T03:04:05+00:00
+0 1.5
+1 2.5
+2 4.0
+```
+
+| Item | Definition |
+|---|---|
+| title, created | `Demo table`; `2026-01-02T03:04:05+00:00` |
+| axis `time` | float64 `[0, 1, 2]`, unit `s`, label `Time` |
+| value `signal(time)` | float64 `[1.5, 2.5, 4]`, unit `V`, label `Signal` |
+| metadata | `rows = 3` (an integer); the group `converted_from`: `file = "converted.demo.txt"`, `size = 69` (bytes), `sha256` (64 hexadecimal digits), `modified` (a time), `converter = "lbd-demo:demo_table"`, `converter_version = "0.1.0"`, `parameters = "{}"`, `converted` (a time), `lbd` (starts with `python lbd`) |
+| ids | an `id`, no `parent_id` |
+
 ## Live fixture definition (written with the Writer; 0-based indices)
 
 | Item | Definition |

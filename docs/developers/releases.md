@@ -100,8 +100,9 @@ build)". There are no release candidates.
 
 `scripts/smoke_test_app.py --exe <app>/lbd-view[.exe] [--release]` also checks a build on your own
 computer: it starts the viewer with empty settings and the example data, then checks the version,
-the folder listing, a plot, PDF and PNG export, and with `--release` the Help pages and that every
-language module is complete.
+the folder listing, a plot, PDF and PNG export, a plugin added from a bundle and run in its own
+process, and with `--release` the Help pages and that every language module is complete.
+`LBD_BUILT_APP=<app>/lbd-view[.exe] uv run pytest tests/packaging` runs the plugin check as a test.
 
 ## Building locally
 
@@ -150,7 +151,11 @@ The scripts run the same steps:
 2. `uv sync --all-packages --group docs` into a build environment inside the output folder;
 3. build the web UI;
 4. make the icons;
-5. run PyInstaller (`packaging/lbd-view.spec`, entry `packaging/entry.py`);
+5. run PyInstaller (`packaging/lbd-view.spec`, entry `packaging/entry.py`). For plugins the app
+   also holds `uv` (`_internal/uv/`, which installs the packages a plugin needs into the plugin's
+   folder), the list of LBD's own packages and versions (`lbd_viewer/_pins.txt`: a plugin never
+   replaces one), Python's whole standard library and all of numpy (a plugin's process is this
+   program started again, so it can import only what the app holds);
 6. stage the SDK (`packaging/stage_sdk.py`);
 7. build the documentation (`mkdocs build --strict`) into `<app>/docs`, the viewer's Help;
 8. package.

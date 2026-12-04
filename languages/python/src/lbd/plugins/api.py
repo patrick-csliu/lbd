@@ -118,6 +118,25 @@ class Grid:
 
 
 @dataclass(frozen=True)
+class PlotData:
+    """What a plugin's drawing part gets (a plot type, a drawing addition, a plot option): each value
+    the view draws, as a `Grid` by value name, in the view's order, with the view's choices applied
+    (the slider positions, the chosen curves). `kind` is the plot type drawn.
+
+    The numbers are the file's (stored units). A plot type that takes complex values (`values.complex`
+    "allowed" or "required") gets them as stored; every other part gets the numbers shown (the view's
+    complex form applied). A value drawn against another value (a variable sweep's x) has the first
+    trace's x as `Grid.x`."""
+    values: Mapping[str, Grid]
+    kind: str = "curve"
+
+    @property
+    def first(self) -> Grid:
+        """The first value's grid."""
+        return next(iter(self.values.values()))
+
+
+@dataclass(frozen=True)
 class Number:
     """One number of an analysis's results: its declared `name`, its value, optionally its error
     (one standard deviation) and unit (stored units). NaN is allowed, with a note saying why."""

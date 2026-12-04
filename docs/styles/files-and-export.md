@@ -63,7 +63,8 @@ still drawn as saved, and you are told:
   on this computer …"). `lp.plot(d, style="thesis")` draws with this computer's;
   `lp.style_differences(d)` lists the differences.
 - *LBD Viewer:* a ⚠ in the Figure page's View line; click it to see each difference and choose
-  which draws.
+  which draws. Its link **Files using it…** opens the Styles page with every file in your Library
+  saved with that preset, grouped by their settings.
 
 To give files this computer's version of the preset, or another preset, see
 [Moving files to another preset](index.md#moving-files-to-another-preset).

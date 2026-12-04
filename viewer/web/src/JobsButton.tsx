@@ -2,7 +2,7 @@
 // runs in the background (server: jobs.py, /api/jobs): Explore's Save as CSV (which keeps its own
 // progress display too) and a plugin's long work (a command, a file action or an action on selected
 // files that runs for more than a second or reports progress: plugin_jobs.py), named by the plugin,
-// with Show in Output when it failed; later updating files to a style preset. The item shows only while the list has a job (running, or ended in the last two minutes,
+// with Show in Output when it failed; updating files to a style preset (StyleUsers.tsx). The item shows only while the list has a job (running, or ended in the last two minutes,
 // as the server keeps them), so the status bar looks as before when nothing runs.
 //
 // The list is read when the page comes, again when the server says it changed (the long poll's

@@ -25,6 +25,10 @@ plugins = [
     "platformdirs>=4.0",
 ]
 
+# `lbd convert` (plan 30e): a plugin's converter from the command line (needs the plugins extra)
+[project.scripts]
+lbd = "lbd.cli:main"
+
 [project.urls]
 Source = "https://github.com/patrick-csliu/lbd"
 Issues = "https://github.com/patrick-csliu/lbd/issues"

@@ -84,7 +84,24 @@ def use(plugin_id: str) -> Found:
             hooks[f"{kind}/{found.id}:{c.name}"] = _load(found, c.function)
     _HOOKS.update(hooks)
     _USED[plugin_id] = found
+    if hooks or found.manifest.contributions.style_presets:     # its presets too (lp.plot(style=...))
+        register_parts(found)
     return found
+
+
+def register_parts(found: Found) -> None:
+    """The plugin's drawing parts put into lbd.plot's places (plot types, drawing additions, axis
+    formats, plot options), so views that use them are checked and drawn (lbd.plot.plugin_parts).
+    A part that can't be offered here is said (a PluginWarning)."""
+    import warnings
+
+    from lbd.plot import plugin_parts
+
+    from .api import PluginWarning
+
+    for note in plugin_parts.add(found.id, found.name, found.version, found.manifest.contributions,
+                                 found.where.parent):
+        warnings.warn(note, PluginWarning, stacklevel=3)
 
 
 def used() -> Dict[str, Found]:

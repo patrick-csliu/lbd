@@ -28,8 +28,10 @@ you trust. Writing one: [Plugins for developers](../developers/plugins/index.md)
 - **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
   version, your system and the last lines of its log. Nothing is sent: copy it into your report.
 - **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
-  plugin folder is deleted from it. Its settings are kept. A plugin given with `--plugin-dev` or
-  installed in LBD's Python is removed where it came from instead.
+  plugin folder is deleted from it, with the packages it installed there and its log. **Its
+  settings**: *Keep them* (adding the plugin again brings them back) or *Remove them too*. A
+  plugin given with `--plugin-dev` or installed in LBD's Python is removed where it came from
+  instead.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
   the files; turn it on again to use it as it is now.
 
@@ -38,13 +40,39 @@ plugin that is on, with its commands.
 
 ## Adding a plugin
 
-**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) asks for the plugin's project folder, the
-folder with its `pyproject.toml`: **Browse…**, or paste its path and **Read it**. Before anything
-is added, the dialog lists what each plugin in the folder adds and declares, read from its
-manifest; nothing of it runs. **Add** adds it, off. Turn it on in its card when you are ready.
+**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) adds a plugin from what its author gives
+you:
 
-A folder inside one of your data folders is never added: data can't bring code with it. A plugin
-packed as a single file can't be added by this version yet.
+- a plugin file: a `.whl` file (a Python wheel), or a `.lbdplugin` file (a plugin bundle,
+  which can also hold the packages the plugin needs, and even several plugins);
+- a folder: a plugin's project folder (the folder with its `pyproject.toml`, for a plugin
+  you are writing), or a folder holding a plugin's `.whl` files.
+
+**Choose file…** or **Choose folder…**, or paste its path and **Read it**. Before anything is
+added, the dialog lists for each plugin what it adds, what it declares and the packages it
+installs: each with its version and size, and whether it comes in the plugin's file or is
+downloaded when you add it. Nothing of the plugin runs. **Add** adds it; **Cancel** adds and
+installs nothing.
+
+- A plugin is off until you turn it on in its card.
+- Its packages go into its own folder only, in LBD's plugin folder. LBD's own packages are
+  never replaced: a plugin that needs another version of one (for example another numpy) isn't
+  added, and the dialog says which package and which versions. A plugin made for another Python
+  or system is refused with the reason too.
+- A file holding several plugins (a pack) adds each of them on its own: each has its own card
+  and is turned on on its own. One that can't be added says why; the others are added.
+- Updates come only from you: LBD never updates a plugin by itself. Adding a newer version of
+  a plugin replaces the older one (the dialog says *Updates … to …*): its settings are kept, and
+  it is off until you turn it on again. The older version stays until the newer one is in place,
+  so a newer version that can't be used leaves the older one working. The same or an older
+  version is refused; to go back to an older one, remove the plugin first.
+- A project folder inside one of your data folders is never added: data can't bring code with
+  it. A plugin file can be added from anywhere: it is copied into LBD's plugin folder.
+
+A plugin is a program: it runs with your rights on this computer, and LBD can't fence it
+in. What LBD does: a plugin stays off until you turn it on, runs in its own process, is turned
+off when its files change, and shows what it declares before you add it. Add a plugin only if
+you trust where it comes from.
 
 ## When a plugin stops working
 
@@ -57,6 +85,38 @@ browser tab, the question leaves the others. **Show in Output** opens the plugin
 
 Any failure of a plugin is said as the plugin's, with its name, never as a bug in LBD, and has
 **Show in Output** for that call's lines.
+
+## Plot types and drawing from plugins
+
+<!-- lane p30-3c -->
+A plugin can add a **plot type** (in the Figure page's **Plot type** menu, after LBD's own), and
+parts a figure draws besides its data: **drawing additions** (marks, bands, notes), **axis
+formats** (another way to write an axis's tick numbers, in the axis settings' **Labels**) and
+options on LBD's own plot types.
+
+- A figure that uses them is drawn by a process of its own that loads only the plugins that figure
+  uses; the picture, the export and a Python script give the same figure.
+- **Save view** records which plugins the view uses, with their versions. Opened where a plugin
+  isn't on (not added, turned off, or another computer), the figure says so once and is drawn
+  without that part (without a plugin's plot type: without the saved view). The file is not
+  changed: with the plugin on again, the figure is drawn whole. With another version of the plugin,
+  the figure is drawn with it and says so once.
+- Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
+  saved view uses a plugin's drawing is previewed without it.
+- In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
+  installed in that Python); without it, `lp.plot` says what is missing.
+
+A plugin can also bring colours for LBD's pages: choose them in Settings → General → **Colours**
+(shown when a plugin that is on has some). They go on top of **Theme**: its light colours in Light,
+its dark ones in Dark, and System picks as your system does; figures keep their own colours. With
+the plugin turned off or removed, LBD's own colours come back with a note, and the plugin's come
+back when it is on again.
+
+A plugin's style presets are listed on the Styles page with the plugin's name where LBD's own say
+**built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
+changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed
+(one you changed stays, as a preset of yours).
+<!-- end p30-3c -->
 
 ## Start without plugins
 
@@ -97,6 +157,22 @@ them back. Use it to see whether a problem comes from a plugin.
   connects without declaring it is let through, and each connection is written in its log as a
   warning.
 <!-- end p30-3e -->
+## Other programs' files
+
+A plugin can bring a converter or a reader for another program's data files:
+
+- **Convert to .lbd…** (a file's right-click menu, or **Convert…** on the Library's status line
+  when it says "N files can be converted to .lbd") makes new `.lbd` files from them, next to each
+  file. The plugin reads; LBD writes, under a temporary name first, and never over another file.
+  The files themselves aren't changed. Each new file notes where it came from (the file's name,
+  size and checksum, the converter and its version), in its metadata. A file converted before is
+  said, with **Convert it again** to make new files beside the earlier ones (their labels aren't
+  carried over). The conversion runs as a job: status bar → **Jobs**, with **Stop**.
+- **Open in Explore** on such a file (where a plugin page lists it) shows it read-only, as the
+  plugin reads it: nothing is written to it or next to it, and nothing is saved from it until it
+  is converted.
+
+From a terminal: [`lbd convert`](command-line.md#lbd-convert).
 
 ## What a plugin can and can't do
 

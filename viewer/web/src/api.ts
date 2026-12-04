@@ -3,6 +3,24 @@
 import type { View, ViewSettings } from "./ExploreView";
 import type { TabNames } from "./fileName";
 
+/** A plugin's colour theme: LBD's colour names (styles.css variables without `--`) to colours. */
+export interface PluginTheme {
+  id: string; // "<plugin id>/<theme name>"
+  title: string;
+  plugin: string; // the plugin's name
+  colors: Record<string, string>;
+  dark_colors: Record<string, string>;
+}
+
+/** `display.plugin_theme`: the one chosen, the one used (null: LBD's own colours), those to choose
+ *  from (the plugins that are on), and why the chosen one isn't used. */
+export interface PluginThemeState {
+  chosen: string | null;
+  theme: PluginTheme | null;
+  themes: { id: string; title: string; plugin: string }[];
+  note: string | null;
+}
+
 export interface AppState {
   version: string;
   version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
@@ -22,6 +40,8 @@ export interface AppState {
   open_data_in: OpenDataIn;
   /** the viewer's colours: "system" follows the operating system */
   theme: Theme;
+  /** a plugin's colours over the theme (plan 30, 3c); absent from an older viewer */
+  plugin_theme?: PluginThemeState;
   /** the Library's settings (config.LIBRARY_DEFAULTS) */
   library: LibrarySettings;
   /** memory for data (config.MEMORY_DEFAULTS, server memory_now) */
@@ -158,6 +178,30 @@ export interface ExportJob extends SummaryJob {
   error: string | null;
 }
 
+/** A file saved with a preset (Styles → Files using it…): `style_name` is the preset's name or one
+ *  of its old names; `group` compares its saved style with this computer's preset (plan 30 §3c). */
+export interface StyleUser {
+  path: string;
+  folder: string;
+  name: string;
+  mtime: number;
+  writing: string | null;
+  style_name: string;
+  group: "same" | "other";
+  /** its saved style can't be read here: why (it is in "other") */
+  problem: string | null;
+  version: string | null;
+}
+
+/** Files whose update changes the same settings: `differences` empty for the same settings, null
+ *  when not known (`problem` says why). */
+export interface StyleUsersGroup {
+  group: "same" | "other";
+  differences: { setting: string; file: unknown; computer: unknown }[] | null;
+  problem: string | null;
+  paths: string[];
+}
+
 /** One job of the viewer's one list (server: jobs.py, /api/jobs): Save as CSV, later plugins' long work. */
 export interface JobInfo {
   id: string;
@@ -287,10 +331,46 @@ export interface PluginSettings {
 
 // Settings → Plugins (plan 30d, 2b)
 
-/** POST /api/plugins/preview: a project folder's plugins, read from their manifests before it is added. */
+/** POST /api/plugins/preview: a project folder's plugins, read from their manifests before it is added;
+ *  for a wheel, a `.lbdplugin` bundle or a folder of wheels (plan 30f) also each plugin's packages. */
 export interface PluginPreview {
+  /** the path given, resolved (a folder or a file) */
   folder: string;
-  plugins: { id: string; name: string; version: string; usable: boolean; error: string | null; metadata: Record<string, string>; manifest: JsonObject | null }[];
+  /** "project" (added for development), "wheel", "bundle", "unpacked bundle" */
+  kind: "project" | "wheel" | "bundle" | "unpacked bundle";
+  plugins: PluginPreviewItem[];
+}
+
+/** A package a plugin needs that LBD doesn't have: installed into the plugin's own folder.
+ *  `source` "included": in the plugin's file; "download": fetched when it is added. */
+export interface PluginPackage {
+  name: string;
+  version: string;
+  source: "included" | "download";
+  size: number | null;
+}
+
+export interface PluginPreviewItem {
+  id: string;
+  name: string;
+  version: string;
+  usable: boolean;
+  error: string | null;
+  metadata: Record<string, string>;
+  manifest: JsonObject | null;
+  packages: PluginPackage[];
+  /** bytes to download (the "download" packages whose size is known) */
+  download: number;
+  /** the version it replaces (an update), or null */
+  update_from: string | null;
+}
+
+/** POST /api/plugins/add: the plugins added, those updated (id: the old version), those refused. */
+export interface PluginAdded {
+  added: string[];
+  updated?: Record<string, string>;
+  refused?: { id: string; error: string }[];
+  revision: number;
 }
 
 /** POST /api/plugins/{id}/check: the plugin read again; `problems` empty when it can be used. */
@@ -612,6 +692,51 @@ export interface LibraryStatus {
   /** files left after a program stopped (temporary files over an hour old), per open folder: only
    * shown, moved to the Recycle Bin when the user says so (plan 24) */
   left_behind: LeftBehind;
+  /** files a plugin's converter takes (plan 30e), found from the manifests: none without plugins */
+  convertible?: Convertible;
+}
+
+/** The files in the open folders a plugin's converter takes (GET /api/library/status). */
+export interface Convertible {
+  count: number;
+  files: { path: string; folder: string; converters: string[] }[];
+}
+
+/** One converter of a plugin that is on (POST /api/convert/plan). */
+export interface ConverterChoice {
+  /** "<plugin id>:<name>" */
+  ref: string;
+  plugin: string;
+  plugin_name: string;
+  version: string;
+  name: string;
+  title: string;
+  help: string | null;
+  parameters: Record<string, JsonObject>;
+}
+
+/** What converting a file would do (plugin_files.plan): no file written. */
+export interface ConvertPlanFile {
+  path: string;
+  name: string;
+  folder: string;
+  converters: ConverterChoice[];
+  /** why it can't be converted */
+  problem: string | null;
+  /** the words when it was converted before (05-A13) */
+  before: string | null;
+  before_files: string[];
+}
+
+/** How each file of a conversion ended (POST /api/convert). */
+export interface ConvertedFile {
+  path: string;
+  state: "done" | "skipped" | "failed" | "stopped";
+  written: string[];
+  notes: string[];
+  error: string | null;
+  /** the plugin's call (Show in Output) */
+  call: number | null;
 }
 
 export interface LeftBehind {
@@ -1364,6 +1489,8 @@ export interface StyleEntry {
   default: boolean;
   /** The names this preset had before (Rename), oldest first. */
   renamed_from: string[];
+  /** A plugin's preset (plan 30): the plugin's name, shown where "built-in" shows. */
+  plugin?: string;
 }
 
 export interface StyleDetail {
@@ -1382,6 +1509,8 @@ export interface StyleDetail {
   builtin: boolean;
   customized: boolean;
   warnings: string[];
+  /** A plugin's preset (plan 30): the plugin's name. */
+  plugin?: string;
 }
 
 export interface SdkCommand {
@@ -2064,12 +2193,19 @@ export const api = {
     call<{ plugin: string; kept_on: boolean; muted: boolean }>("POST", `/api/plugins/${encodeURIComponent(id)}/crash`,
       { question, keep_on: keepOn, dont_ask_again: dontAskAgain }),
 
-  /** Add a plugin from its project folder (development); off until turned on. */
-  addPlugin: (path: string) => call<{ added: string[]; revision: number }>("POST", "/api/plugins/add", { path }),
-  removePlugin: (id: string) => call<{ removed: string; revision: number }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`),
+  /** Add a plugin from its project folder (development), a wheel, a bundle or a folder of wheels;
+   *  off until turned on. `packages`: per plugin the packages shown (`name==version`): a plugin
+   *  whose packages changed since is refused. */
+  addPlugin: (path: string, packages?: Record<string, string[]>) =>
+    call<PluginAdded>("POST", "/api/plugins/add", packages ? { path, packages } : { path }),
+  /** Remove a plugin; `settings`: its settings file too. */
+  removePlugin: (id: string, settings = false) =>
+    call<{ removed: string; revision: number; settings_removed: boolean }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`, undefined, settings ? { settings: "true" } : undefined),
   // Settings → Plugins (plan 30d, 2b)
   /** The native folder dialog for a plugin's project folder; `path` null when cancelled (501: none here). */
   pluginPickFolder: () => call<{ path: string | null }>("POST", "/api/plugins/pick-folder"),
+  /** The native file dialog for a plugin's file (.whl, .lbdplugin); `path` null when cancelled (501: none here). */
+  pluginPickFile: () => call<{ path: string | null }>("POST", "/api/plugins/pick-file"),
   /** What adding the folder would add, read from its manifests: nothing is added or run. */
   pluginPreview: (path: string) => call<PluginPreview>("POST", "/api/plugins/preview", { path }),
   /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */
@@ -2148,19 +2284,24 @@ export const api = {
   /** The built-in sample figures of the Styles page's preview (lbd.plot.samples). */
   styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
   /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
-  stylePreview: (sample: string, style: JsonObject) =>
-    call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
+  /** `view`: parts of a view drawn too (a plugin's drawing in Show every part, plan 30); left out without. */
+  stylePreview: (sample: string, style: JsonObject, view: JsonObject | null = null) =>
+    call<{ svg: string; spec: PlotSpec; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style, ...(view ? { view } : {}) }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
-  styleFiles: (name: string) =>
-    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  styleFiles: (name: string) => call<{ files: StyleUser[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  /** The same files grouped by what updating them to the preset changes (plan 30 §3c). */
+  styleFilesDifferences: (name: string) =>
+    call<{ groups: StyleUsersGroup[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files/differences`),
   /** Rename a preset on the server: the default moves with it, the old name is remembered (plan 23). */
   renameStyle: (name: string, to: string) => call<StyleEntry[]>("POST", `/api/styles/${encodeURIComponent(name)}/rename`, { name: to }),
   /** Duplicate a preset as `to` (F-1701): `preset` (the form, unsaved changes too) plus the stored
    *  settings kept from a newer LBD; a name in use is 409. */
   duplicateStyle: (name: string, to: string, preset?: JsonObject) =>
     call<StyleDetail>("POST", `/api/styles/${encodeURIComponent(name)}/duplicate`, { name: to, ...(preset ? { preset } : {}) }),
-  updateStyleFiles: (name: string, paths: string[]) =>
-    call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
+  /** Update files to the preset: a job in Jobs (plan 30 §3c), one item per file; `versions` (by
+   *  path, as `styleFiles` gave them): a file changed since is left as it is. */
+  updateStyleFiles: (name: string, paths: string[], versions?: Record<string, string>) =>
+    call<{ job: string }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths, ...(versions ? { versions } : {}) }),
   /** What the JSON editor suggests (plan 20a §7.4). */
   editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
   /** A style or a view's calls checked as Apply uses them; refused: an ApiError with `problems`
@@ -2180,6 +2321,8 @@ export const api = {
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),
   setTheme: (theme: Theme) => call<AppState>("PUT", "/api/settings", { theme }),
+  /** a plugin's colours ("<plugin id>/<theme name>"), or "" for LBD's own (plan 30, 3c) */
+  setPluginTheme: (id: string) => call<AppState>("PUT", "/api/settings", { plugin_theme: id }),
   setFirstStart: (changes: { first_start_done?: boolean; check_updates?: boolean }) => call<AppState>("PUT", "/api/settings", changes),
   resetSettings: (section: string) => call<AppState>("POST", "/api/settings/reset", { section }),
   /** What is known about a new version; claim: this page shows the reminder if it is due (once per start). */
@@ -2235,6 +2378,11 @@ export const api = {
   /** An open folder that can't be found is now at `newPlace`: the Library follows it. */
   moveRoot: (old: string, newPlace: string) => call<{ roots: string[]; moved: number }>("POST", "/api/roots/move", { old, new: newPlace }),
   /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
+  // ---- converters (plan 30e, 3b: plugin_files.py)
+  convertPlan: (paths: string[]) => call<{ files: ConvertPlanFile[] }>("POST", "/api/convert/plan", { paths }),
+  /** Convert as a job (Jobs: progress, Stop); answers when it ends. */
+  convert: (paths: string[], converter: string, parameters: JsonObject, again: string[]) =>
+    call<{ job: string; files: ConvertedFile[]; text: string }>("POST", "/api/convert", { paths, converter, parameters, again }),
   libraryTrashLeftBehind: (paths: string[]) =>
     call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),
   // ---- Library search (search.py): the text read by the rules, never re-implemented here

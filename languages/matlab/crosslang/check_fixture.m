@@ -54,6 +54,16 @@ for f = dir(fullfile(root, '*', 'notsaved.lbd'))'
         fprintf('  matlab reads %-7s notsaved.lbd FAILED: %s\n', lang, err.message);
     end
 end
+for f = dir(fullfile(root, '*', 'converted.lbd'))'
+    lang = string(regexp(f.folder, '[^\\/]+$', 'match', 'once'));
+    try
+        checkConverted(fullfile(f.folder, f.name));
+        fprintf('  matlab reads %-7s converted.lbd OK\n', lang);
+    catch err
+        failed = true;
+        fprintf('  matlab reads %-7s converted.lbd FAILED: %s\n', lang, err.message);
+    end
+end
 for name = ["fixture.lbd" "groups.lbd" "rplus.lbd" "rfill.lbd" "*.lbd"]
     for f = dir(fullfile(root, '*', name))'
         lang = string(regexp(f.folder, '[^\\/]+$', 'match', 'once'));
@@ -235,6 +245,22 @@ function b = bytesOf(p)
 fid = fopen(p, 'r');
 b = fread(fid, Inf, '*uint8');
 fclose(fid);
+end
+
+function checkConverted(p)
+% A demo table converted by LBD's test plugin (README.md, "Converted file definition").
+d = lbd.load(p);
+expect(d.Title == "Demo table" && d.Created == "2026-01-02T03:04:05+00:00", "title, created");
+expect(isequal(double(d.Axes.time.Data(:)'), [0 1 2]) && isequal(double(d.Values.signal.Data(:)'), [1.5 2.5 4]), "data");
+expect(d.Axes.time.Unit == "s" && d.Axes.time.Label == "Time" && d.Values.signal.Unit == "V" && ...
+    d.Values.signal.Label == "Signal", "units, labels");
+expect(d.Meta.rows == 3 && ~isempty(d.Id) && isempty(d.ParentId), "rows, ids");
+n = d.Meta.converted_from;
+expect(isequal(sort(string(fieldnames(n)))', sort(["file" "size" "sha256" "modified" "converter" ...
+    "converter_version" "parameters" "converted" "lbd"])), "the note's keys");
+expect(n.file == "converted.demo.txt" && n.size == 69 && n.converter == "lbd-demo:demo_table" && ...
+    n.converter_version == "0.1.0" && n.parameters == "{}", "the note");
+expect(~isempty(regexp(n.sha256, '^[0-9a-f]{64}$', 'once')) && startsWith(n.lbd, "python lbd"), "sha256, lbd");
 end
 
 function checkLabels(p)

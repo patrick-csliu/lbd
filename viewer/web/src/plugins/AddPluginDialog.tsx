@@ -1,19 +1,50 @@
-// Add a plugin (Settings → Plugins, ☰ → Plugins; plan 30d, 2b): from its project folder (the
-// folder with its pyproject.toml). Before anything is added or run, the dialog lists what each of
-// its plugins adds and declares, read by the server from the manifest (the user's choices B1/B2);
-// Add then adds it, off until turned on. (A plugin packed as a file is added by a later part of
-// plan 30, 30f.)
+// Add a plugin (Settings → Plugins, ☰ → Plugins; plan 30d, 2b): from its file or a folder. Before
+// anything is added or run, the dialog lists what each of its plugins adds and declares, read by
+// the server from the manifest (the user's choices B1/B2); Add then adds it, off until turned on.
+// Plan 30f: a file is a wheel (.whl) or a bundle (.lbdplugin, perhaps a pack of several plugins);
+// for those the dialog also lists the packages each plugin installs into its own folder (with
+// sizes, those to download marked) and the version an update replaces, all before anything is
+// installed. A folder is a plugin's project (added for development) or an unpacked bundle.
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
 import { api, ApiError } from "../api";
-import type { PluginPreview } from "../api";
+import type { PluginPackage, PluginPreview } from "../api";
 import { useFocusReturn } from "../overlay";
 import { useToast } from "../toast";
-import { Problem } from "../ui/messages";
+import { Note, Problem } from "../ui/messages";
 import { PluginFacts } from "./PluginCard";
 import { previewPlugin, readPlugins } from "./plugins";
+
+function bytes(n: number | null): string {
+  if (n === null) return "size not known";
+  if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
+  if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;
+  if (n >= 1 << 10) return `${(n / (1 << 10)).toFixed(1)} KB`;
+  return `${n} bytes`;
+}
+
+/** The packages a plugin installs into its own folder, shown before it is added. */
+function Packages({ packages, download }: { packages: PluginPackage[]; download: number }) {
+  if (!packages.length) return null;
+  return (
+    <div className="small" role="group" aria-label="Packages it installs">
+      Packages it installs into its own folder (LBD's own packages are never replaced):
+      <ul>
+        {packages.map((p) => (
+          <li key={p.name}>
+            {p.name} {p.version}{" "}
+            <span className="muted">
+              ({bytes(p.size)}, {p.source === "included" ? "in its file" : "downloaded when you add it"})
+            </span>
+          </li>
+        ))}
+      </ul>
+      {download > 0 && <span className="muted">To download: {bytes(download)}.</span>}
+    </div>
+  );
+}
 
 export function AddPluginDialog({ onClose }: { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -21,59 +52,65 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const [path, setPath] = useState("");
   const [preview, setPreview] = useState<PluginPreview | null>(null);
+  const [shownFor, setShownFor] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<"" | "reading" | "adding">("");
   useEffect(() => {
     ref.current?.showModal();
   }, []);
 
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const look = async (folder: string) => {
-    const p = folder.trim().replace(/^"(.*)"$/, "$1");
+  const look = async (given: string) => {
+    const p = given.trim().replace(/^"(.*)"$/, "$1");
     if (!p) return;
     setPath(p);
     setPreview(null);
     setProblem(null);
-    setBusy(true);
+    setBusy("reading");
     try {
       setPreview(await api.pluginPreview(p));
+      setShownFor(p);
     } catch (e) {
       setProblem(failed(e));
     } finally {
-      setBusy(false);
+      setBusy("");
     }
   };
-  const browse = async () => {
+  const browse = async (what: "file" | "folder") => {
     try {
-      const r = await api.pluginPickFolder();
+      const r = what === "file" ? await api.pluginPickFile() : await api.pluginPickFolder();
       if (r.path) await look(r.path);
     } catch (e) {
-      // 501: no folder dialog on this computer: the path box still works
+      // 501: no dialog on this computer: the path box still works
       if (e instanceof ApiError && e.status === 501) setProblem(`${failed(e)}.`);
       else setProblem(failed(e));
     }
   };
   const add = async () => {
     if (!preview) return;
-    setBusy(true);
+    setBusy("adding");
     try {
-      await api.addPlugin(preview.folder);
+      // the packages as shown: a plugin whose packages changed since is refused, not added unseen
+      const packages = Object.fromEntries(preview.plugins.map((p) => [p.id, p.packages.map((x) => `${x.name}==${x.version}`)]));
+      const r = await api.addPlugin(preview.folder, preview.kind === "project" ? undefined : packages);
       await readPlugins();
-      const names = preview.plugins.map((p) => p.name).join(", ");
-      toast(`Added ${names}: off until you turn it on in Settings → Plugins.`);
+      const name = (id: string) => preview.plugins.find((p) => p.id === id)?.name ?? id;
+      const added = r.added.map((id) => (r.updated?.[id] ? `${name(id)} (updated from ${r.updated[id]})` : name(id)));
+      const refused = (r.refused ?? []).map((x) => ` ${name(x.id)} wasn't added: ${x.error}`);
+      toast(`Added ${added.join(", ")}: off until you turn it on in Settings → Plugins.${refused.join("")}`, refused.length ? "warning" : "info");
       onClose();
     } catch (e) {
       setProblem(failed(e));
-      setBusy(false);
+      setBusy("");
     }
   };
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    if (preview && preview.folder === path) void add();
+    if (preview && shownFor === path) void add();
     else void look(path);
   };
   const usable = preview?.plugins.some((p) => p.usable) ?? false;
-  const shown = preview !== null && preview.folder === path;
+  const shown = preview !== null && shownFor === path;
 
   return (
     <dialog
@@ -88,29 +125,39 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
       <form onSubmit={submit}>
         <h3 id="add-plugin-title">Add a plugin</h3>
         <p className="small">
-          Choose the plugin's project folder (the folder with its pyproject.toml). LBD first shows what it adds and declares, read from its manifest; nothing of it
-          runs, and it stays off until you turn it on.
+          Choose the plugin's file (.whl, or .lbdplugin, which may hold several plugins) or its folder (a plugin's project, with its pyproject.toml). LBD first shows
+          what it adds, the packages it installs and what it declares, read from the file; nothing of it runs, and it stays off until you turn it on.
         </p>
         <div className="add-plugin-folder">
-          <button type="button" onClick={() => void browse()} disabled={busy}>
-            Browse…
+          <button type="button" onClick={() => void browse("file")} disabled={busy !== ""}>
+            Choose file…
           </button>
+          <button type="button" onClick={() => void browse("folder")} disabled={busy !== ""}>
+            Choose folder…
+          </button>
+        </div>
+        <div className="add-plugin-folder">
           <input
             value={path}
             onChange={(e) => {
               setPath(e.target.value);
               setProblem(null);
             }}
-            placeholder="or paste the folder's path"
-            aria-label="Plugin folder"
+            placeholder="or paste the path of its file or folder"
+            aria-label="Plugin file or folder"
           />
-          <button type="button" onClick={() => void look(path)} disabled={busy || !path.trim()}>
+          <button type="button" onClick={() => void look(path)} disabled={busy !== "" || !path.trim()}>
             Read it
           </button>
         </div>
+        {busy === "reading" && <p className="muted small">Reading it and working out the packages it needs…</p>}
+        {busy === "adding" && <p className="muted small">Adding it: its packages are installed into its own folder…</p>}
         {problem && <Problem>{problem}</Problem>}
         {shown && (
           <div className="add-plugin-list" aria-label="What adding it adds">
+            {preview.plugins.length > 1 && (
+              <p className="small">It holds {preview.plugins.length} plugins: each is added on its own, and you turn each on on its own.</p>
+            )}
             {preview.plugins.map((p) => {
               const plugin = previewPlugin(p, preview.folder);
               return (
@@ -120,18 +167,32 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
                     {p.metadata.summary && <div className="muted small">{p.metadata.summary}</div>}
                   </div>
                   {p.error && <Problem>{p.error}</Problem>}
+                  {p.update_from && !p.error && (
+                    <Note>
+                      Updates {p.name} {p.update_from} to {p.version}: its settings are kept, and it is off until you turn it on again.
+                    </Note>
+                  )}
+                  {!p.error && <Packages packages={p.packages} download={p.download} />}
                   <PluginFacts plugin={plugin} />
                 </div>
               );
             })}
-            <p className="muted small">A plugin is a program: it runs with your rights on this computer. Add it only if you trust where it comes from.</p>
+            <p className="muted small">
+              A plugin is a program: it runs with your rights on this computer, and LBD can't fence it in. What LBD does: the plugin stays off until you turn it on, runs
+              in its own process, is turned off when its files change, and what it declares is shown above. Add it only if you trust where it comes from.
+            </p>
           </div>
         )}
         <div className="dialog-buttons">
           <button type="button" onClick={onClose} autoFocus>
             Cancel
           </button>
-          <button type="submit" className="primary" disabled={busy || !shown || !usable} title={shown && !usable ? "None of its plugins can be used: see why above" : undefined}>
+          <button
+            type="submit"
+            className="primary"
+            disabled={busy !== "" || !shown || !usable}
+            title={shown && !usable ? "None of its plugins can be added: see why above" : undefined}
+          >
             Add
           </button>
         </div>

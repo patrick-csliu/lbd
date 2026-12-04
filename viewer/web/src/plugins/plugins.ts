@@ -13,6 +13,7 @@ import { useSyncExternalStore } from "react";
 import { api, ApiError, IMAGE_ENDINGS } from "../api";
 import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList } from "../api";
 import { showInOutput } from "../OutputPanel";
+import { askConvert } from "./ConvertDialog";
 
 // ---- what the page reads of a manifest (lbd/plugins/manifest.py; only the places 30d draws) ----
 
@@ -32,7 +33,11 @@ export interface CommandPart extends Contribution {
 }
 export interface FileActionPart extends Contribution {
   converter?: string | null;
-  /** only on files with these endings (empty: .lbd files) */
+  /** only on files with these endings (empty: .lbd files; for a converter's, the converter's endings) */
+  suffixes: string[];
+}
+/** A converter or a reader (plan 30e): the file endings it takes (its signature is checked by LBD). */
+export interface FilesPart extends Contribution {
   suffixes: string[];
 }
 export interface ViewPart extends Contribution {
@@ -87,7 +92,8 @@ export interface Parts {
   analyses: AnalysisPart[];
   pages: PagePart[];
   themes: Contribution[];
-  converters: Contribution[];
+  converters: FilesPart[];
+  readers: FilesPart[];
   /** background automation (plan 30e, lane 3e): off until turned on for a folder */
   automations: AutomationPart[];
 }
@@ -110,7 +116,7 @@ export interface Plugin {
 
 const KINDS: PartKind[] = [
   "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
-  "status_items", "exporters", "analyses", "pages", "themes", "converters", "automations",
+  "status_items", "exporters", "analyses", "pages", "themes", "converters", "readers", "automations",
 ];
 
 function partsOf(manifest: JsonObject | null): Parts {
@@ -272,11 +278,34 @@ export function pageLists(part: PagePart, path: string): boolean {
   );
 }
 
-/** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's. */
+/** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's; for a
+ *  file that isn't LBD's and that a plugin's reader opens (plan 30e), "Open in Explore" first
+ *  (read-only: LBD checks the file's signature when it opens it). */
 export function openInPageEntries(path: string, onOpenIn: (path: string, where: string) => void): { label: string; onClick: () => void; title: string }[] {
-  return filePages(pluginsNow().on)
-    .filter((p) => pageLists(p.part, path))
-    .map((p) => ({ label: `Open in ${p.part.title}`, title: `A page of ${p.plugin.name}`, onClick: () => onOpenIn(path, p.key) }));
+  const on = pluginsNow().on;
+  const reader = isLbdName(path) ? undefined : contributions(on, "readers").find(({ part }) => endsWithAny(path, part.suffixes));
+  return [
+    ...(reader ? [{ label: "Open in Explore", title: `Read-only, as ${reader.plugin.name} reads it (${reader.part.title})`, onClick: () => onOpenIn(path, "explore") }] : []),
+    ...filePages(on)
+      .filter((p) => pageLists(p.part, path))
+      .map((p) => ({ label: `Open in ${p.part.title}`, title: `A page of ${p.plugin.name}`, onClick: () => onOpenIn(path, p.key) })),
+  ];
+}
+
+const isLbdName = (path: string) => /\.lbd(\.writing)?$/i.test(path);
+
+/** Whether the file's name ends with one of `suffixes` (case doesn't matter). */
+export function endsWithAny(path: string, suffixes: string[]): boolean {
+  const name = path.toLowerCase();
+  return suffixes.some((s) => s !== "" && name.endsWith(s.toLowerCase()));
+}
+
+/** The endings a file action is offered on: its own; none declared: a converter's endings for a
+ *  file action that runs a converter (plan 30e), else .lbd files. */
+export function fileActionSuffixes(plugin: Plugin, part: FileActionPart): string[] {
+  if (part.suffixes.length > 0) return part.suffixes;
+  if (part.converter) return plugin.parts.converters.find((c) => c.name === part.converter)?.suffixes ?? [];
+  return [".lbd"];
 }
 
 // ---- turning on and off, calling ------------------------------------------------------------------
@@ -318,8 +347,14 @@ type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { labe
  *  for the other parameters in a form first (`askParameters`); without `files`, a parameter for
  *  the selected files gets the Library's selection. */
 export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, part: Contribution, args: JsonObject = {}, files?: string[]): Promise<void> {
+  const converter = (part as FileActionPart).converter;
+  if (!part.function && converter) {
+    // a file action that runs one of the plugin's converters: Convert to .lbd… (plan 30e)
+    await askConvert(toast, files ?? librarySelection(), `${plugin.id}:${converter}`);
+    return;
+  }
   if (!part.function) {
-    toast(`${plugin.name}: “${part.title}” can't be run from here yet: this version of LBD doesn't run converters from a menu. Convert the file from a script with lbd.plugins.`, "warning");
+    toast(`${plugin.name}: “${part.title}” runs nothing LBD knows.`, "warning");
     return;
   }
   const filled = filesArgs(kind, part, files ?? librarySelection());

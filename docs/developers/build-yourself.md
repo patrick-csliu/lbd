@@ -93,7 +93,8 @@ Upgrading, refusing an older version and uninstalling work as with a release's i
 ## The same, but not identical
 
 Your build works the same as the release of the same version: the same program, Help and
-language modules. It isn't byte-for-byte the same file, so its checksum differs from the one in
+language modules, and the same tool for plugins' packages (`uv`, the version in the source's
+`uv.lock`). It isn't byte-for-byte the same file, so its checksum differs from the one in
 the release's `SHA256SUMS`: build tools put dates and paths into the files, and the versions of
 the build tools on your computer can differ from those on GitHub. Without MATLAB, the MATLAB
 module is the `+lbd` source folder instead of `LBD.mltbx`

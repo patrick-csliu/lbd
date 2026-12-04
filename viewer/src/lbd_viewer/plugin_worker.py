@@ -736,6 +736,56 @@ def _function(worker: _Worker, ref: str) -> Callable[..., Any]:
     return worker.functions[ref]
 
 
+# ---- converters and readers (plan 30e, 3b): the datasets they hand back, as .lbd files ----------------
+
+FILE_KINDS = ("converters", "readers")
+
+
+class _BadOutput(Exception):
+    """A converter's or reader's answer LBD can't save (not datasets, an id of its own, …)."""
+
+    cause = "a plugin"           # lbd.io.A_PLUGIN (not imported here: this module stays light)
+
+
+def _as_lbd_files(value: Any, temp: str, source: Any, kind: str) -> List[Dict[str, Any]]:
+    """A converter's or reader's datasets (lbd.Dataset or Output, or a list or generator of them),
+    each saved by LBD's writer into this call's own temporary folder and handed to LBD as the
+    file's bytes: [{"name": suggested name or None, "lbd": bytes as a uint8 array, "dated": True
+    when the plugin gave no `created` and LBD set the source file's time}]. Only data crosses to
+    LBD, never an object of the plugin; LBD reads each file back, adds the note of where it came
+    from and writes the new file itself (lbd.plugins.converting). Iterating a generator runs the
+    plugin's code: its PluginError, Cancelled and faults are the call's, as for `function()`."""
+    import datetime
+
+    import numpy as np
+
+    from lbd.plugins import converting as cv
+
+    try:
+        outputs = cv.outputs_of(value, "it", advice=False)
+        if kind == "readers" and len(outputs) != 1:
+            raise cv.ConvertFailed(f"a reader hands back one dataset, not {len(outputs)}")
+        for d, _ in outputs:
+            cv.check_dataset(d, "it", advice=False)
+    except cv.ConvertFailed as e:
+        raise _BadOutput(str(e)) from None
+    out = []
+    for k, (d, name) in enumerate(outputs):
+        dated = d.created is None
+        if dated and source is not None and os.path.isfile(source):
+            d.created = datetime.datetime.fromtimestamp(os.stat(source).st_mtime, datetime.timezone.utc).astimezone()
+        path = os.path.join(temp, f"output-{k + 1}.lbd")
+        try:
+            d.save(path)
+        except Exception as e:                           # noqa: BLE001 - the plugin's dataset that can't make a file
+            raise _BadOutput(f"its dataset {k + 1} can't be saved as an .lbd file: {e}") from None
+        with open(path, "rb") as f:
+            data = np.frombuffer(f.read(), dtype=np.uint8)
+        os.unlink(path)
+        out.append({"name": name, "lbd": data, "dated": dated})
+    return out
+
+
 def _plugin_traceback(e: BaseException) -> str:
     """The traceback without the worker's own frames (they say nothing about the plugin)."""
     import traceback
@@ -845,13 +895,22 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
                           cancelled=worker.cancelled.is_set, on_row=row, on_summary=summary,
                           seed=p.get("seed"))
         kwargs = decode(p.get("args") or {}, arrays)
+        if p["contribution"].partition("/")[0] in FILE_KINDS and isinstance(kwargs.get("path"), str):
+            from pathlib import Path
+
+            kwargs["path"] = Path(kwargs["path"])        # a converter's or reader's file (plan 30e)
         if _takes_ctx(function):
             kwargs["ctx"] = ctx
+        files = bool(p.get("lbd_files"))               # a converter's or reader's own function (not a probe)
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
                 value = function(**kwargs)
+                if files:                                # a converter's or reader's datasets, as .lbd files
+                    value = _as_lbd_files(value, temp, kwargs.get("path"), p["contribution"].partition("/")[0])
                 error = None
+            except _BadOutput as e:
+                error = {"code": BAD_RESULT, "message": str(e), "data": {"type": "BadOutput"}}
             except api.PluginError as e:
                 error = {"code": PLUGIN_ERROR, "message": str(e), "data": {"type": type(e).__name__}}
             except api.Cancelled as e:

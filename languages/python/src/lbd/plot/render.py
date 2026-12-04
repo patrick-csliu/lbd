@@ -41,7 +41,7 @@ import lbd
 from lbd.io import YOUR_FILE, _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
-from . import additions, kinds, ticks, value_forms
+from . import additions, kinds, plugin_parts, ticks, value_forms
 from . import view as views
 from .style import QuantityStyle, Style
 from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
@@ -409,6 +409,10 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         raise RenderError(f"lbd_view {spec['lbd_view']!r}: a view of an older LBD isn't read; leave lbd_view out and "
                           "give the settings of the plot settings page")
     spec = {k: v for k, v in spec.items() if k != "lbd_view"}
+    # -- plan 30 (3c): the plugins the view's parts come from; a plot type of a plugin not here --
+    saved_plugins = _plugins_record(d, spec)
+    d = _without_missing_plot_type(d, spec, saved_plugins)
+    # -- end of plan 30 (3c) ----------------------------------------------------------------------
     named_in = kinds.KINDS.get(spec.get("kind") or _saved_view(d).get("kind"))
     if named_in is not None and named_in.named_in_sees:
         d = for_kind(d, named_in.name)     # scatter: a vector's elements may be named: bloch.x (19.16)
@@ -536,6 +540,10 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
             out[key] = group
     for name in additions.missing(out.get("drawings") or []):
         # kept in the view (it is the plugin's, and comes back with it), not drawn
+        if plugin_parts.plugin_of(name):
+            _warn(f"{_where(d)}" + plugin_parts.missing("drawing addition", name, saved_plugins,
+                                                        "the plot is drawn without it"), RenderWarning)
+            continue
         _warn(f"{_where(d)}the drawing addition {name!r} isn't available here (no plugin gives it); "
               "the plot is drawn without it", RenderWarning)
     for path, text in _typed_texts({k: spec[k] for k in ("axes", "right_axes", "kwargs") if k in spec}):
@@ -578,8 +586,54 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
 
     shared = _take_shared(out, kind)               # LBD's places in lbd.<kind>: checked here, not by the type
     out = kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
-    out = _put_shared(d, out, kind, shared, spec, quiet)
-    return _without_set_by_lbd(d, out, spec, quiet)
+    out = _put_shared(d, out, kind, shared, spec, quiet, saved_plugins)
+    return _with_plugins_record(d, _without_set_by_lbd(d, out, spec, quiet), saved_plugins)
+
+
+# -- plan 30 (3c): the view's record of the plugins its parts come from (lbd.plot.plugin_parts) ----
+
+
+def _plugins_record(d, spec: Dict[str, Any]) -> Dict[str, str]:
+    """The view's `plugins` ({plugin id: version}): given, checked (wrong: refused); else the saved
+    view's (wrong: left out with a note)."""
+    if spec.get("plugins") not in (None, ""):
+        try:
+            return plugin_parts.check_shape(spec["plugins"])
+        except ValueError as e:
+            raise RenderError(str(e)) from None
+    saved = _saved_view(d).get("plugins")
+    if saved in (None, ""):
+        return {}
+    try:
+        return plugin_parts.check_shape(saved)
+    except ValueError as e:
+        _warn(f"{_where(d)}saved view: {e}; left out", RenderWarning, cause=YOUR_FILE, rule="1.5")
+        return {}
+
+
+def _without_missing_plot_type(d, spec: Dict[str, Any], saved_plugins: Dict[str, str]):
+    """A plot type of a plugin that isn't here: asked for, refused; in the saved view, the figure is
+    drawn without the saved view (said once; the file is not changed)."""
+    asked = spec.get("kind")
+    if asked not in (None, "") and plugin_parts.plugin_of(asked) and asked not in kinds.KINDS:
+        raise RenderError(plugin_parts.missing("plot type", asked, saved_plugins, "choose another plot type"))
+    saved = _saved_view(d).get("kind")
+    if asked in (None, "") and plugin_parts.plugin_of(saved) and saved not in kinds.KINDS:
+        _warn(f"{_where(d)}this file's saved view: "
+              + plugin_parts.missing("plot type", saved, saved_plugins, "the figure is drawn without the saved view"),
+              RenderWarning)
+        return without_saved_view(d)
+    return d
+
+
+def _with_plugins_record(d, out: Dict[str, Any], saved_plugins: Dict[str, str]) -> Dict[str, Any]:
+    """The resolved view with its `plugins` made again from the parts it still uses (the versions
+    drawn with here); another version here than the view was saved with is said once."""
+    used = plugin_parts.parts_of(out)
+    plugin_parts.say_versions(used, saved_plugins, lambda text: _warn(f"{_where(d)}{text}", RenderWarning))
+    out = {k: v for k, v in out.items() if k != "plugins"}
+    record = plugin_parts.record(used, saved_plugins)
+    return {**out, "plugins": record} if record else out
 
 
 # Places of LBD's inside a plot type's own choices (lbd.<kind>), for entries added later (plan 30,
@@ -598,7 +652,7 @@ def _take_shared(out: Dict[str, Any], kind: str) -> Dict[str, Any]:
 
 
 def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: Dict[str, Any],
-                quiet: bool) -> Dict[str, Any]:
+                quiet: bool, saved_plugins: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """`taken` (_take_shared) checked entry by entry and put back: a wrong entry given is refused,
     from a saved view left out with a note; an entry nothing registered gives (its plugin is
     missing) is kept, said, and not drawn."""
@@ -619,7 +673,8 @@ def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: 
         kept = {}
         for name, value in entries.items():
             try:
-                kept[name] = (_axis_format if key == "axis_formats" else _plot_option)(d, kind, f"{path}.{name}", name, value)
+                kept[name] = (_axis_format if key == "axis_formats" else _plot_option)(d, kind, f"{path}.{name}", name, value,
+                                                                                       saved_plugins or {})
             except RenderError as e:
                 if name in (given.get(key) or {}):
                     raise
@@ -632,21 +687,28 @@ def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: 
     return out
 
 
-def _axis_format(d, kind: str, path: str, axis: str, name: Any) -> str:
+def _axis_format(d, kind: str, path: str, axis: str, name: Any, saved_plugins: Dict[str, str]) -> str:
     if axis not in FORMAT_AXES:
         raise RenderError(f"{path}: no axis {axis!r}; the axes: {', '.join(FORMAT_AXES)}")
     if not isinstance(name, str):
         raise RenderError(f"{path} must be the name of an axis format, not {name!r}")
-    if name not in ticks.AXIS_FORMATS:
+    if name not in ticks.AXIS_FORMATS and plugin_parts.plugin_of(name):
+        _warn(f"{_where(d)}{path}: " + plugin_parts.missing("axis format", name, saved_plugins, "the axis shows LBD's numbers"),
+              RenderWarning)
+    elif name not in ticks.AXIS_FORMATS:
         _warn(f"{_where(d)}{path}: the axis format {name!r} isn't available here (no plugin gives it); the axis "
               "shows LBD's numbers", RenderWarning)
     return name
 
 
-def _plot_option(d, kind: str, path: str, owner: str, options: Any) -> Dict[str, Any]:
+def _plot_option(d, kind: str, path: str, owner: str, options: Any, saved_plugins: Dict[str, str]) -> Dict[str, Any]:
     if not isinstance(options, dict):
         raise RenderError(f"{path} must be an object of options, not {type(options).__name__}")
     option = kinds.PLOT_OPTIONS.get((kind, owner))
+    if option is None and plugin_parts.plugin_of(owner):
+        _warn(f"{_where(d)}{path}: " + plugin_parts.missing("plot options", owner, saved_plugins,
+                                                         "the plot is drawn without them"), RenderWarning)
+        return options
     if option is None:
         _warn(f"{_where(d)}{path}: no options of {owner!r} on {kinds.KINDS[kind].title} here (no plugin gives "
               "them); the plot is drawn without them", RenderWarning)
