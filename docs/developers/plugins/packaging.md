@@ -53,6 +53,12 @@ LBD needs) are what the plugin gets, at LBD's versions:
   has numpy 2.3.1. LBD's own packages are never replaced; ask the plugin's author for a version
   that works with these.*
 
+A package the plugin installs may not change the plugin's own files, nor bring a module of a name
+LBD's program has (`yaml`, `json`, …): LBD's copy would be imported instead, so the plugin is
+refused with the names. Requirements are by name and version only: a requirement given as a URL
+or a file path is refused. Every package is installed only if its checksum matches the one uv
+found for it; a package the index gives no checksum for is refused.
+
 So ask for a range, not one exact version (`scipy>=1.11`, not `scipy==1.11.2`), and don't pin
 packages LBD has: write the lowest version you need. Only wheels are installed, never source
 packages (building one would run its code while the plugin is added): a package with no wheel for
@@ -61,7 +67,17 @@ the user's Python and system is refused with the reason.
 Missing packages are found and downloaded by [uv](https://docs.astral.sh/uv/), which LBD carries
 with it, from the Python Package Index (or the index `uv`'s own environment variables name, such
 as `UV_INDEX_URL`). In the installed app, the first plugin that needs a download also has `uv`
-fetch a Python of the app's version, once, into `<local data>/plugin-tools/`.
+fetch a Python of the app's version, once, into `<local data>/plugin-tools/`. Looking packages up
+online can take a while; the dialog has **Stop**, after which nothing is added.
+
+The installed app holds only the parts of its packages that LBD imports (some of matplotlib's or
+Pillow's optional modules are not in it, for example), at LBD's versions: test a plugin with the
+installed app, not only with a development install of LBD.
+
+Drawing processes are shared by the plugins drawn in one figure, so their package folders are
+on one path. Two plugins in one figure that installed different versions of a package are
+refused with the names and versions (*… installed different versions of scipy (A has 1.10.0, B
+has 1.14.1)*); either works on its own.
 
 ## The bundle: `.lbdplugin`
 
@@ -84,7 +100,11 @@ lbd-peaks-0.1.0.lbdplugin
   reason; the others are added.
 - Checked before anything is written: an entry that isn't a wheel at the bundle's top, or a
   name that would land outside the folder it is unpacked into, refuses the whole bundle; each
-  wheel's files must match the checksums in its `RECORD`.
+  wheel's files must match the checksums in its `RECORD` (this finds a damaged file, not a
+  changed one: whoever changes a file can change its `RECORD` too; trust comes from where the
+  file came from). Names that would be one file on the user's computer (differing only in case;
+  on Windows, names Windows can't hold) are refused, and so is a bundle or wheel that unpacks to
+  more than 16 GB, or more than LBD can write while leaving 200 MB free on the disk.
 
 A folder holding such wheels (an unpacked bundle) is added the same way; its wheels are copied, the
 folder stays as it is. `lbd plugin bundle` will make a bundle from a plugin's project; until
@@ -116,9 +136,12 @@ with zipfile.ZipFile("lbd-peaks-0.1.0.lbdplugin", "w", zipfile.ZIP_DEFLATED) as 
 LBD never updates a plugin by itself: an update is the user adding a newer version's file.
 
 - A newer version replaces the older one. It is installed into its own folder
-  (`<id>/<new version>/`) while the older stays; once LBD has read the newer one and can use it,
-  the older one's process ends and its folder is removed. A newer version that can't be used (its
+  (`<id>/<new version>/`) while the older stays. A newer version that can't be used (its
   manifest, its plugin API, a package clash) is refused, and the older one keeps working.
+  Otherwise the older one's process ends and the newer one is listed, off; the older one's folder
+  stays until the newer one has started: when it is turned on, LBD imports the modules of its
+  functions in its own process. If that fails, the older version is put back as it was (on if it
+  was), its log says why, and the user is told to tell the plugin's author.
 - Its settings are kept across the update (`<settings folder>/plugins/<id>.json`): a setting
   the new version no longer has is left out, and one whose value no longer fits falls back to its
   default. The updated plugin is off until the user turns it on again, as any plugin

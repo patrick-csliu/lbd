@@ -305,11 +305,18 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Add a plugin…** takes a plugin's file too (**Choose file…**, **Choose folder…**, or a pasted
   path): before anything is installed or run it lists, for each plugin, what it adds, the
   packages it installs (with sizes, those to download marked), what it declares, and in plain
-  words what a plugin may do and what LBD checks. **Cancel** installs nothing.
+  words what a plugin may do and what LBD checks. **Cancel** installs nothing. **Add** adds what
+  was shown: a file changed since it was read is refused. While packages are looked up online the
+  dialog has **Stop**. A package of a plugin may not change the plugin's own files nor bring a
+  module of a name LBD has; packages without a checksum, and requirements given as a URL, are
+  refused.
 - **Updates only when you add a newer version.** Adding a newer version of a plugin replaces the
   older one once the newer one can be used (a newer version that can't be used leaves the older
-  one working); its settings are kept, and it is off until you turn it on again. LBD never
-  updates a plugin by itself.
+  one working); its settings are kept, and it is off until you turn it on again. The older
+  version is kept until the newer one has started: if it fails when you turn it on, the older
+  one comes back as it was, and LBD says why. LBD never updates a plugin by itself.
+- Two plugins drawn in one figure that installed different versions of one package are refused
+  with the names and versions, instead of one of them getting the other's package.
 - **Remove…** deletes the plugin's folder with the packages it installed there and its log, after
   ending its process; you choose whether its settings are kept or removed too.
 - **Convert to .lbd…** (plan 30e): a plugin's converter makes new `.lbd` files from another
