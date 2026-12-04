@@ -60,6 +60,8 @@ class ConvertFailed(LBDError):
     plugin and why, and what to do. `cause`: a plugin (its output couldn't be used) or the
     computer (the file couldn't be written)."""
 
+    cause = A_PLUGIN             # the usual one; a file that couldn't be written says cause=THE_COMPUTER
+
 
 # ---- recognising a plugin's files, without running it --------------------------------------------
 

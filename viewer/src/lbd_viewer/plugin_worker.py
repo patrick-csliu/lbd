@@ -737,6 +737,8 @@ FILE_KINDS = ("converters", "readers")
 class _BadOutput(Exception):
     """A converter's or reader's answer LBD can't save (not datasets, an id of its own, …)."""
 
+    cause = "a plugin"           # lbd.io.A_PLUGIN (not imported here: this module stays light)
+
 
 def _as_lbd_files(value: Any, temp: str, source: Any, kind: str) -> List[Dict[str, Any]]:
     """A converter's or reader's datasets (lbd.Dataset or Output, or a list or generator of them),
