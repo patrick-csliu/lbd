@@ -27,7 +27,7 @@ def test_turning_the_demo_off_and_on_in_one_tab_shows_in_another(demo_viewer, ne
     expect(status_item(other)).to_have_text("Demo: 0 jobs")
     left_view_button(other).click()                                   # its view, drawn from its answer
     view = other.get_by_role("complementary", name="Demo runs")
-    expect(view).to_contain_text("Left view: Cooldown 12")
+    expect(view).to_contain_text("Left view: group A")
     expect(view).to_contain_text("LBD Demo")
 
     card = demo_card(one)
@@ -48,7 +48,7 @@ def test_its_command_runs_from_tools_and_its_tab_shows_in_explore(demo_viewer, n
     page.get_by_role("button", name="App menu").click()
     menu = page.get_by_role("menu", name="App menu")
     menu.get_by_role("menuitem", name="LBD Demo").click()            # ☰ → Tools → LBD Demo
-    menu.get_by_role("menuitem", name="Convert a folder…").click()
+    menu.get_by_role("menuitem", name="Say hello").click()
     expect(page.get_by_text("LBD Demo: command ran")).to_be_visible()
 
     row(page, "a.lbd").dblclick()                                     # the file panel's tab, after LBD's

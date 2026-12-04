@@ -67,7 +67,7 @@ def test_a_plugin_view_replaces_files_beside_the_page_and_files_brings_it_back(d
     expect(runs_icon(page).locator("img")).to_be_visible()                     # its icon, from its package
     runs_icon(page).click()
     view = runs_view(page)
-    expect(view).to_contain_text("Left view: Cooldown 12")
+    expect(view).to_contain_text("Left view: group A")
     expect(sidebar).to_be_hidden()                                             # one view at a time
     expect(view).to_have_class(" ".join(["side-bar", "left", "push"]))         # it prefers beside the page
     box, area = view.bounding_box(), page.locator(".work-frame > .page:not([hidden])").bounding_box()
@@ -132,7 +132,7 @@ def test_the_library_shows_the_views_meant_for_it_without_files(demo_viewer, new
     left = page.locator(".library-left")
     before = left.bounding_box()["x"]
     runs_icon(page).click()
-    expect(runs_view(page)).to_contain_text("Left view: Cooldown 12")
+    expect(runs_view(page)).to_contain_text("Left view: group A")
     assert left.bounding_box()["x"] > before + 100                             # beside the page: the Library moved aside
     expect(right_bar(page)).to_have_count(0)                                   # the demo's right view is for Figure
 

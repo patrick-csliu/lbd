@@ -136,7 +136,7 @@ an annotation on the run's page, readable without signing in (`test_all.py` prin
 | Web UI types | `cd viewer/web && npm run typecheck` |
 | Web UI logic (plain Node, `viewer/web/tests`) | `cd viewer/web && npm test` |
 | Docs build | `uv run mkdocs build --strict` |
-| Doc examples | `uv run python scripts/check_doc_examples.py [--lang python matlab julia] [-v]` |
+| Doc examples | `uv run python scripts/check_doc_examples.py [--lang python matlab julia toml] [-v]` |
 | Docs check | `uv run python scripts/check_docs.py [-v] [--site DIR] [--search]` |
 
 Run the cross-language matrix after any change to a module or the spec; its fixture is
@@ -266,7 +266,9 @@ example also needs its name in `ORDER`, and `Tasks:` lines that use the names in
 `languages/*/README.md` and `docs/`, including the ones inside content tabs. Each block runs in
 a fresh temporary folder after a short prelude (`scripts/doc_examples/`) that defines the sample
 data examples may use: `f`, `p`, `s21`, `t`, `v`, a dataset `d`, files such as `sweep.lbd`,
-and the presets `thesis` and `paper`.
+and the presets `thesis` and `paper`. A `toml` block is read as TOML, and one that is a plugin's
+manifest or a part of one (`[[contributions.*]]`, `[settings.*]`) is checked as LBD reads a
+plugin's manifest (`lbd.plugins.manifest`).
 
 Signature blocks (`name(args) -> T`) are skipped automatically. To skip another block, for
 example one with placeholder paths, put `<!-- no-check -->` on the line before its fence. A block

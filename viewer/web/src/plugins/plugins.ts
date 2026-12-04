@@ -10,7 +10,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { api, ApiError } from "../api";
+import { api, ApiError, IMAGE_ENDINGS } from "../api";
 import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList } from "../api";
 import { showInOutput } from "../OutputPanel";
 
@@ -27,7 +27,8 @@ export interface Contribution {
 }
 
 export interface CommandPart extends Contribution {
-  on: "nothing" | "folder" | "selected_files";
+  /** ("folder" is refused by the manifest's check: not supported yet) */
+  on: "nothing" | "selected_files";
 }
 export interface FileActionPart extends Contribution {
   converter?: string | null;
@@ -36,7 +37,7 @@ export interface FileActionPart extends Contribution {
 }
 export interface ViewPart extends Contribution {
   side: "left" | "right";
-  /** the work pages it is on: "library", "explore", "figure" */
+  /** the work pages it is on: "library", "explore", "figure", or the name of one of its plugin's own work pages */
   pages: string[];
   prefers: "float" | "push";
   /** an SVG or PNG in the plugin's package (api.pluginIcon) */
@@ -130,15 +131,21 @@ export interface PluginStore {
   all: Plugin[];
   /** the plugins that are on: the ones whose parts are drawn */
   on: Plugin[];
-  /** why the list couldn't be read (it is read again at the next change) */
+  /** why the list couldn't be read (it is read again soon, and at the next change) */
   problem: string | null;
 }
 
 let store: PluginStore = { enabled: true, revision: -1, all: [], on: [], problem: null };
 const listeners = new Set<() => void>();
-let reading = false;
-let again = false;
 let started = false;
+// the read running now, and the one asked for while it runs (one more, shared by every caller)
+let current: Promise<void> | null = null;
+let pending: Promise<void> | null = null;
+// a failed read is tried again: after 2 s, then twice as long each time, at most a minute
+const RETRY_FIRST = 2000;
+const RETRY_MAX = 60000;
+let retryDelay = 0;
+let retryTimer: number | undefined;
 
 function take(list: PluginList) {
   const all = list.plugins.map(pluginOf);
@@ -151,24 +158,41 @@ function take(list: PluginList) {
   };
 }
 
-async function read() {
-  if (reading) {
-    again = true;
-    return;
+/** Read the list; the promise resolves once a read that started after this call has ended, so
+ *  the caller sees the list as it is now. */
+function read(): Promise<void> {
+  if (current) {
+    pending ??= current.then(() => {
+      pending = null;
+      return read();
+    });
+    return pending;
   }
-  reading = true;
-  try {
-    take(await api.plugins());
-  } catch (e) {
-    store = { ...store, problem: `The plugins can't be read now (${e instanceof Error ? e.message : String(e)}); they are read again at the next change.` };
-  } finally {
-    reading = false;
-  }
-  listeners.forEach((f) => f());
-  if (again) {
-    again = false;
-    void read();
-  }
+  current = (async () => {
+    window.clearTimeout(retryTimer);
+    try {
+      take(await api.plugins());
+      retryDelay = 0;
+    } catch (e) {
+      retryDelay = retryDelay ? Math.min(2 * retryDelay, RETRY_MAX) : RETRY_FIRST;
+      store = {
+        ...store,
+        problem: `The plugins can't be read now (${e instanceof Error ? e.message : String(e)}). LBD tries again in ${Math.round(retryDelay / 1000)} s; if it goes on, check that LBD Viewer is still running.`,
+      };
+      retryTimer = window.setTimeout(() => void read(), retryDelay);
+    }
+    listeners.forEach((f) => f());
+  })().finally(() => {
+    current = null;
+  });
+  return current;
+}
+
+/** Read the list the first time something asks for it. */
+function start() {
+  if (started) return;
+  started = true;
+  void read();
 }
 
 /** The server said the list changed (the long poll's "plugins_changed"; `revision` its number),
@@ -180,10 +204,7 @@ export function pluginsChanged(revision?: number) {
 }
 
 function subscribe(f: () => void) {
-  if (!started) {
-    started = true;
-    void read();
-  }
+  start();
   listeners.add(f);
   return () => {
     listeners.delete(f);
@@ -198,7 +219,7 @@ export function usePlugins(): PluginStore {
 
 /** The store as it is now, for code that isn't a component (a right-click menu being built). */
 export function pluginsNow(): PluginStore {
-  if (!started) subscribe(() => undefined);
+  start();
   return store;
 }
 
@@ -228,8 +249,6 @@ export function pluginPages(plugins: Plugin[]): PluginPage[] {
 export function filePages(plugins: Plugin[]): PluginPage[] {
   return pluginPages(plugins).filter((p) => p.part.kind === "work" && p.part.files);
 }
-
-const IMAGE_ENDINGS = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg"];   // images.py IMAGE_SUFFIXES
 
 /** Whether a page's Files view lists this file: its `file_kinds` ("lbd", "style", "image", or its
  * own endings such as ".demo"). */
@@ -268,6 +287,18 @@ export function valueText(value: Json): string {
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
+// How much of a plugin's answer the page shows (the server refuses answers over 256 KB): a status
+// item's text, a message, any other text; and the rows of a list or a panel's facts.
+export const STATUS_MAX = 80;
+export const MESSAGE_MAX = 300;
+export const TEXT_MAX = 2000;
+export const ROWS_MAX = 200;
+
+/** `text`, at most `max` characters: cut with "…" (the whole text goes in a tooltip). */
+export function cut(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 1)}…`;
+}
+
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
 /** Run a contribution chosen by the user (a command, a file action, an action on selected files)
@@ -292,12 +323,12 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
   try {
     const r = await callPlugin(plugin, kind, part.name, args);
     const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
-    toast(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`);
-    for (const w of r.warnings) toast(w, "warning");
+    toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
+    for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
   } catch (e) {
     // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure
     if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: “${part.title}” was stopped.`);
-    else toast(failureText(plugin, part, e), "error", failureAction(e));
+    else toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
   }
 }
 
@@ -317,8 +348,8 @@ export function failureAction(e: unknown): { label: string; onClick: () => void 
 
 /** Read the list again now (Settings → Plugins opened: crash counts change without a revision). */
 export async function readPlugins(): Promise<void> {
-  if (!started) subscribe(() => undefined);
-  else await read();
+  started = true;
+  await read();
 }
 
 /** A plugin of a project folder not added yet (its manifest read by the server, nothing run), in

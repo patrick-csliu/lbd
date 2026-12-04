@@ -55,6 +55,7 @@ These hold no user data, so they need no token; the host check still applies.
 |---|---|
 | `GET /` | The web UI (`viewer/src/lbd_viewer/static`). Before `npm run build` has made it: a short page saying how to build it. |
 | `GET /docs` | Sends the browser on to `/docs/`. |
+| `GET /favicon.ico` | LBD's icon (SVG), asked for by the browser on its own; answered so it isn't a 404 in the log or in Output's ⚠. |
 | `GET /docs/<page>` | The built documentation site (Help), from the first of `$LBD_DOCS_DIR`, `<app folder>/docs` (installed app), `<repo>/site` (from source). Without one, 404 with a page that explains how to build it. |
 
 ## Errors

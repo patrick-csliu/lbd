@@ -90,6 +90,10 @@ LIMITS: Dict[str, Optional[float]] = {
     "extractors": 10.0, "value_forms": 10.0, "drawing_additions": 60.0, "axis_formats": 60.0,
     "plot_options": 60.0, "pages": 10.0,
 }
+# What the page draws from a plugin's answer (a list, a status text, a panel's facts): an answer
+# larger than this, as JSON, is refused as the plugin's failure (the page shows ~200 rows anyway).
+DISPLAY_KINDS = ("views", "library_sections", "inspector_tabs", "status_items")
+DISPLAY_MAX = 256 * 1024
 NO_SETTINGS = ("operations", "analyses")     # anything that changes a result is a parameter (05-A5)
 DEFAULT = object()                           # `call(limit=DEFAULT)`: the kind's limit (LIMITS, `seconds`)
 
@@ -683,6 +687,8 @@ class PluginHost:
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
                                settings)
+            if kind in DISPLAY_KINDS:
+                _check_display_size(result.value, title, found, named)
         except (PluginStopped, PluginBusy) as e:
             self._lbd_line(found, call.id, "Info", f"{e.kind} after {time.monotonic() - started:.3g} s: {e}")
             raise
@@ -1024,6 +1030,19 @@ class PluginHost:
                                  kind="fault", traceback=trace, **named)
         return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
+
+
+def _check_display_size(value: Any, title: str, found: Any, named: Dict[str, Any]) -> None:
+    """An answer the page only shows (DISPLAY_KINDS) is at most DISPLAY_MAX as JSON: a larger one
+    is the plugin's failure ("result"), said where its part is."""
+    import json
+
+    size = len(json.dumps(value, default=repr).encode("utf-8"))
+    if size > DISPLAY_MAX:
+        raise PluginFailure(f"{title} of {found.name} {found.version} gave an answer LBD can't take: "
+                            f"{size / 1024:.0f} KB to show, more than the {DISPLAY_MAX // 1024} KB a part of the "
+                            f"page shows. It is a problem in the plugin: return fewer rows or shorter texts.",
+                            kind="result", **named)
 
 
 def _asked(args: Any, arrays: Optional[Dict[str, Any]], where: Optional[str]) -> str:

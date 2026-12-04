@@ -835,6 +835,15 @@ export function fileKind(path: string): FileKind {
   return "image";
 }
 
+/** The endings of the images Figure shows (images.py IMAGE_SUFFIXES). */
+export const IMAGE_ENDINGS = [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".svg"];
+
+/** Whether the Figure page lists and shows this file: a data file, a style file or an image. */
+export function figureShows(path: string): boolean {
+  const p = path.toLowerCase();
+  return fileKind(p) !== "image" || IMAGE_ENDINGS.some((e) => p.endsWith(e));
+}
+
 /** A file being measured: name.lbd.writing. It keeps that name while it is measured (here or on
  *  another computer), and when it went silent, stopped or broke, until it is finished or recovered
  *  (then it is name.lbd). Such a file opens in Explore, never on the Figure page (the server

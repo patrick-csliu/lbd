@@ -12,6 +12,10 @@ this checkout with a scratch settings folder and example files, opens it in head
    an overlay added to the page for the picture, not part of the viewer;
 3. saves a PNG into docs/.../img/.
 
+The plugin shots (`plugin_*`) show where a plugin's parts are, with LBD's test plugin
+(tests/plugins/lbd-demo) loaded as with `lbd-view --plugin-dev`: it is on only for them, so every
+other shot shows LBD without plugins.
+
 Each page's text has a numbered list matching the markers. The images are committed, so the docs
 build without Chromium. tests/scripts/test_screenshots.py checks that every shot is used in the
 docs and every image the docs use exists.
@@ -26,6 +30,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Tuple
 
@@ -49,6 +54,9 @@ from make_examples import ensure_examples  # noqa: E402
 
 VIEWER_IMG = REPO / "docs" / "viewer" / "img"
 QUICKSTART_IMG = REPO / "docs" / "getting-started" / "img"
+PLUGINS_IMG = REPO / "docs" / "developers" / "plugins" / "img"
+DEMO_PLUGIN = REPO / "tests" / "plugins" / "lbd-demo"
+PLUGIN_CALL_MS = 40_000          # a plugin's first call starts its process
 TOKEN = "screenshots"
 SIZE = {"width": 1280, "height": 800}
 
@@ -65,7 +73,7 @@ MARK_JS = r"""
   document.getElementById("doc-marks")?.remove();
   const layer = document.createElement("div");
   layer.id = "doc-marks";
-  layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:99999";
+  layer.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483000";
   for (const [n, selector, nth, where] of marks) {
     const el = document.querySelectorAll(selector)[nth];
     if (!el) throw new Error(`mark ${n}: nothing matches ${selector} [${nth}]`);
@@ -174,6 +182,7 @@ def start_viewer(data: Path) -> Tuple[str, uvicorn.Server]:
     cfg.set_first_start_done(True)
     cfg.set_check_updates(False)
     state = AppState(cfg, token=TOKEN, port=port)
+    state.plugins.use_options(dev_folders=[DEMO_PLUGIN])   # as --plugin-dev; on only for the plugin shots (main)
     srv = uvicorn.Server(uvicorn.Config(create_app(state), host="127.0.0.1", port=port, log_level="warning"))
     threading.Thread(target=srv.run, daemon=True).start()
     deadline = time.monotonic() + 15
@@ -841,6 +850,145 @@ def quickstart_save(page: Page, url: str, ctx) -> None:
     save(page, QUICKSTART_IMG / "quickstart-save.png", clip=region(page, ".tab-body:not([hidden]) .plot-area", pad=16, extra_top=50))
 
 
+# ---- the places of a plugin (docs/developers/plugins/places.md), with LBD's test plugin --------
+
+PLUGIN_SHOTS: set = set()
+
+
+def plugin_shot(fn: Callable) -> Callable:
+    """A shot of a plugin's place: made with the test plugin on (main turns it on for these only)."""
+    PLUGIN_SHOTS.add(fn.__name__)
+    return shot(fn)
+
+
+def set_plugin(url: str, on: bool) -> None:
+    """Turn the test plugin on or off in the viewer (for this run, as --plugin-dev does)."""
+    base = url.split("/?", 1)[0]
+    req = urllib.request.Request(f"{base}/api/plugins/lbd-demo/{'on' if on else 'off'}", data=b"", method="POST",
+                                 headers={"X-LBD-Token": TOKEN})
+    urllib.request.urlopen(req, timeout=30).read()
+
+
+@plugin_shot
+def plugin_library(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Library")
+    page.locator(".library-row").first.wait_for(timeout=60_000)
+    section = page.get_by_role("group", name="Demo groups")
+    section.get_by_role("button", name="Demo groups").click()
+    section.get_by_role("tree").wait_for(timeout=PLUGIN_CALL_MS)
+    page.locator(".library-row", has_text="Voltage sweep").first.click()
+    page.locator(".library-detail .plugin-box").wait_for()
+    page.locator(".library-detail .library-preview img").wait_for(timeout=60_000)   # drawn by the server
+    page.locator(".library-plugin-section").scroll_into_view_if_needed()
+    page.mouse.move(5, 400)
+    page.wait_for_timeout(800)
+    mark(page, [
+        (1, ".library-plugin-section", 0, "r"),
+        (2, ".library-detail .plugin-box", 0, "L"),
+    ])
+    save(page, PLUGINS_IMG / "plugin-library.png")
+
+
+@plugin_shot
+def plugin_file_menu(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    expand(page, "examples")
+    page.locator(".row-label", has_text="sweep.lbd").first.click(button="right")
+    menu = page.locator(".context-menu")
+    menu.wait_for()
+    entries = menu.locator("[role=menuitem]")
+    first = next(i for i in range(entries.count()) if entries.nth(i).get_attribute("title") == "LBD Demo"
+                 or (entries.nth(i).get_attribute("title") or "").endswith("(LBD Demo)"))
+    mark(page, [(1, ".context-menu [role=menuitem]", first, "L")])
+    box = menu.bounding_box()
+    save(page, PLUGINS_IMG / "plugin-file-menu.png",
+         clip={"x": 0, "y": 0, "width": min(900, box["x"] + box["width"] + 60), "height": box["y"] + box["height"] + 16})
+
+
+@plugin_shot
+def plugin_side_bars(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    page.get_by_role("navigation", name="Left side bar views").get_by_role("button", name="Demo runs").click()
+    page.get_by_role("complementary", name="Demo runs").locator(".plugin-items").wait_for(timeout=PLUGIN_CALL_MS)
+    page.locator(".status-bar .plugin-status").wait_for(timeout=PLUGIN_CALL_MS)
+    page.mouse.move(640, 400)
+    page.wait_for_timeout(800)
+    mark(page, [
+        (1, ".activity-bar.left .activity-sep", 0, "r"),
+        (2, ".side-bar.left", 0, "r"),
+        (3, ".status-bar .plugin-status", 0, "t"),
+    ])
+    save(page, PLUGINS_IMG / "plugin-side-bars.png")
+
+
+@plugin_shot
+def plugin_panel_tab(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.locator("main:not([hidden]) .explore-note").first.wait_for()
+    tabs = page.locator("main:not([hidden]) .explore-inspector").get_by_role("tab")
+    tabs.last.click()
+    page.locator("main:not([hidden]) .plugin-facts").wait_for(timeout=PLUGIN_CALL_MS)
+    page.wait_for_timeout(600)
+    mark(page, [
+        (1, "main:not([hidden]) .explore-inspector [role=tab][data-tab^='plugin:']", 0, "b"),
+        (2, "main:not([hidden]) .plugin-inspector", 0, "L"),
+    ])
+    save(page, PLUGINS_IMG / "plugin-panel-tab.png")
+
+
+@plugin_shot
+def plugin_tools_and_jobs(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Explore")
+    page.get_by_role("button", name="App menu").click()
+    menu = page.get_by_role("menu", name="App menu")
+    menu.get_by_role("menuitem", name="LBD Demo").click()          # ☰ → Tools → LBD Demo
+    page.locator(".app-menu-subpanel").wait_for()
+    mark(page, [(1, ".app-menu-subpanel", 0, "tr")])
+    box = page.locator(".app-menu-panel").first.bounding_box()
+    sub = page.locator(".app-menu-subpanel").bounding_box()
+    save(page, PLUGINS_IMG / "plugin-tools.png",
+         clip={"x": max(0, box["x"] - 16), "y": 0, "width": min(1280 - max(0, box["x"] - 16), sub["x"] + sub["width"] - box["x"] + 64),
+               "height": max(box["y"] + box["height"], sub["y"] + sub["height"]) + 16})
+    mark(page, [])
+    menu.get_by_role("menuitem", name="Count slowly").click()       # long work: listed in Jobs
+    jobs = page.locator(".status-bar .jobs-item button").first
+    jobs.wait_for(timeout=PLUGIN_CALL_MS)
+    jobs.click()
+    page.locator(".jobs-popover .job progress").wait_for(timeout=PLUGIN_CALL_MS)
+    page.wait_for_timeout(300)
+    mark(page, [(1, ".jobs-popover .job", 0, "L")])
+    pop = page.locator(".jobs-popover").bounding_box()
+    save(page, PLUGINS_IMG / "plugin-jobs.png",
+         clip={"x": max(0, pop["x"] - 48), "y": max(0, pop["y"] - 16), "width": min(1280 - max(0, pop["x"] - 48), pop["width"] + 96),
+               "height": 800 - max(0, pop["y"] - 16)})
+    mark(page, [])
+    page.locator(".jobs-popover .job").get_by_role("button", name="Stop").click()   # not left running for the next shots
+    page.locator(".jobs-popover .job .job-state.stopped").wait_for(timeout=PLUGIN_CALL_MS)
+    page.keyboard.press("Escape")
+
+
+@plugin_shot
+def plugin_page(page: Page, url: str, ctx) -> None:
+    fresh(page, url, "Library")
+    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Demo page").click()
+    page.locator(".plugin-page-body h2", has_text="Demo page").wait_for()
+    expand(page, "examples")
+    page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
+    page.get_by_role("tablist", name="Files in Demo page").locator('.tab[data-file="sweep.lbd"]').wait_for()
+    page.mouse.move(640, 600)
+    page.wait_for_timeout(600)
+    mark(page, [
+        (1, "nav.pages.secondary button.active", 0, "b"),
+        (2, ".sidebar", 0, "r"),
+        (3, "[aria-label='Files in Demo page'] .tab", 0, "b"),
+        (4, ".plugin-page-body", 0, "tr"),
+    ])
+    save(page, PLUGINS_IMG / "plugin-page.png")
+
+
 # ---- run ---------------------------------------------------------------------------------------
 
 
@@ -865,6 +1013,7 @@ def main(names: List[str]) -> int:
                                     "sessionStorage.setItem('lbd-sidebar-scope', 'folders') } catch (e) {}")
                 ctx.set_default_timeout(15_000)
                 page = ctx.new_page()
+                set_plugin(url, name in PLUGIN_SHOTS)        # the test plugin: on for its shots only
                 SHOTS[name](page, url, ctx)
                 # close the pages saying goodbye, so the viewer frees their files at once
                 for open_page in ctx.pages:

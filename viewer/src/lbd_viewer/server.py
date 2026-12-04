@@ -1494,6 +1494,12 @@ class PluginStopBody(_Body):
 
 PLUGIN_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}   # a plugin's icons (the manifest's `icon`)
 PLUGIN_ICON_MAX = 64 * 1024
+# the viewer's icon, as the page's own (viewer/web/index.html), for a browser's GET /favicon.ico
+FAVICON_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' "
+               "fill='#0072B2'/><path d='M6 22 L12 14 L17 18 L26 8' stroke='white' stroke-width='3' fill='none' "
+               "stroke-linecap='round' stroke-linejoin='round'/></svg>")
+LIST_ALSO_MAX = 32          # /api/list?also=: the endings a plugin page's Files view lists besides LBD's
+LIST_ENDING_MAX = 40
 
 
 class PluginSettingsBody(_Body):
@@ -1586,10 +1592,15 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         if folder not in path.parents or suffix not in PLUGIN_ICON_TYPES or not path.is_file():
             raise HTTPException(404, f"{found.name}'s icon {icon!r} isn't an SVG or PNG file in its package; "
                                      f"the plugin's author can fix its manifest (it is shown as a letter meanwhile)")
-        data = path.read_bytes()
-        if len(data) > PLUGIN_ICON_MAX:
+        if path.stat().st_size > PLUGIN_ICON_MAX:                  # its size first: a large file is never read
             raise HTTPException(400, f"{found.name}'s icon {icon!r} is larger than 64 KB; it is shown as a letter")
-        return Response(data, media_type=PLUGIN_ICON_TYPES[suffix])
+        data = path.read_bytes()
+        if len(data) > PLUGIN_ICON_MAX:                           # grew since
+            raise HTTPException(400, f"{found.name}'s icon {icon!r} is larger than 64 KB; it is shown as a letter")
+        # a plugin's SVG is a picture, never a page: no scripts, no other type guessed
+        return Response(data, media_type=PLUGIN_ICON_TYPES[suffix],
+                        headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                                 "X-Content-Type-Options": "nosniff"})
 
     @app.delete("/api/plugins/{plugin_id}")
     def plugins_remove(plugin_id: str):
@@ -2195,6 +2206,10 @@ def create_app(state: AppState) -> FastAPI:
         if not p.is_dir():
             raise HTTPException(404, f"not a folder: {path}")
         endings = [e.strip() for e in also.split(",") if e.strip()]
+        if len(endings) > LIST_ALSO_MAX or any(len(e) > LIST_ENDING_MAX for e in endings):
+            raise HTTPException(400, f"too many or too long file endings to list ({len(endings)}; at most "
+                                     f"{LIST_ALSO_MAX}, each at most {LIST_ENDING_MAX} characters): a plugin page's "
+                                     f"file_kinds name fewer")
         bad = [e for e in endings if not e.startswith(".") or len(e) < 2 or any(c in e for c in "/\\")]
         if bad:
             raise HTTPException(400, f"{', '.join(bad)} isn't a file ending (such as .demo)")
@@ -3997,6 +4012,12 @@ def create_app(state: AppState) -> FastAPI:
     app.mount("/docs", _DocsApp(), name="docs")
 
     # -- web UI
+
+    @app.get("/favicon.ico", include_in_schema=False)
+    def favicon():
+        """The viewer's icon. The page names it itself (index.html), but a browser may ask for this
+        one anyway: answered, so it is never a refused request in the log or the Output panel."""
+        return Response(FAVICON_SVG, media_type="image/svg+xml", headers={"Cache-Control": "max-age=86400"})
 
     if (STATIC_DIR / "index.html").is_file():
         app.mount("/", _UiFiles(directory=STATIC_DIR, html=True), name="static")

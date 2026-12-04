@@ -29,6 +29,24 @@ def test_a_views_icon_comes_from_its_package(viewer):
     r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
     assert r.status_code == 200 and r.headers["content-type"] == "image/svg+xml"
     assert r.content == (DEMO / "src" / "lbd_demo" / "ui" / "runs.svg").read_bytes()
+    # a picture, never a page: no scripts in it, no other type guessed
+    assert r.headers["content-security-policy"].startswith("sandbox") and r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_a_large_icon_is_refused_before_it_is_read(viewer, tmp_path, monkeypatch):
+    client, state = viewer
+    found = state.plugins.get_on("lbd-demo")
+    big = found.where.parent / "ui" / "big-test-icon.svg"
+    big.write_bytes(b"<svg/>" + b" " * (64 * 1024))
+    try:
+        object.__setattr__(found.manifest.contribution("views", "runs"), "icon", "ui/big-test-icon.svg")
+        read = []
+        monkeypatch.setattr(type(big), "read_bytes", lambda self: read.append(self) or b"")
+        r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
+        assert r.status_code == 400 and "larger than 64 KB" in r.json()["detail"] and read == []
+    finally:
+        object.__setattr__(found.manifest.contribution("views", "runs"), "icon", "ui/runs.svg")
+        big.unlink()
 
 
 def test_no_icon_says_so_and_a_plugin_that_is_off_gives_none(viewer):
@@ -66,3 +84,7 @@ def test_a_listing_can_add_other_endings_without_changing_its_signature(viewer, 
     assert more["signature"] == plain["signature"]          # the folder's one signature (POST /api/changes)
     r = client.get("/api/list", params={"path": str(data_dir), "also": "demo"})
     assert r.status_code == 400 and "isn't a file ending" in r.json()["detail"]
+    r = client.get("/api/list", params={"path": str(data_dir), "also": ",".join(f".e{i}" for i in range(40))})
+    assert r.status_code == 400 and "too many or too long file endings" in r.json()["detail"]
+    r = client.get("/api/list", params={"path": str(data_dir), "also": "." + "x" * 60})
+    assert r.status_code == 400 and "at most 40 characters" in r.json()["detail"]

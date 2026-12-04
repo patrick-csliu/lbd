@@ -10,13 +10,14 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCRIPT = REPO / "scripts" / "make_screenshots.py"
-FOLDERS = {"VIEWER_IMG": REPO / "docs" / "viewer" / "img", "QUICKSTART_IMG": REPO / "docs" / "getting-started" / "img"}
+FOLDERS = {"VIEWER_IMG": REPO / "docs" / "viewer" / "img", "QUICKSTART_IMG": REPO / "docs" / "getting-started" / "img",
+           "PLUGINS_IMG": REPO / "docs" / "developers" / "plugins" / "img"}
 
 
 def shots():
     """The images the script makes: their paths."""
     text = SCRIPT.read_text(encoding="utf-8")
-    found = re.findall(r'save\(page, (VIEWER_IMG|QUICKSTART_IMG) / "([^"]+)"', text)
+    found = re.findall(r'save\(page, (VIEWER_IMG|QUICKSTART_IMG|PLUGINS_IMG) / "([^"]+)"', text)
     found += [("VIEWER_IMG", name) for name in re.findall(r'clean\(page, "([^"]+)"\)', text)]   # without numbers
     return {FOLDERS[folder] / name for folder, name in found}
 

@@ -745,6 +745,14 @@ def test_the_page_has_its_security_header(client):
     assert rules["script-src"] == "'self'" and rules["connect-src"] == "'self'" and rules["object-src"] == "'none'"
 
 
+def test_the_browsers_favicon_request_is_answered(client):
+    """A browser asks for /favicon.ico even when the page names its icon: answered (the page's
+    icon), so it is never a refused request in the log or a ⚠ in the Output panel (plan 30d)."""
+    r = client.get("/favicon.ico")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("image/svg+xml")
+    assert r.content.startswith(b"<svg")
+
+
 def test_a_settings_section_is_reset(client):
     client.put("/api/settings", json={"theme": "dark", "measurements": {"notify": True}}).raise_for_status()
     state = client.post("/api/settings/reset", json={"section": "general"}).json()

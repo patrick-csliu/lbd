@@ -15,11 +15,13 @@ import { rebuildQuestion } from "../SettingsDialog";
 import { useToast } from "../toast";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { startWithoutQuestion } from "./PluginCard";
-import { pluginPages, runAndSay, setPluginOn, usePlugins } from "./plugins";
+import { pluginPages, readPlugins, runAndSay, setPluginOn, usePlugins } from "./plugins";
 
 interface Item {
   label: string;
   hint?: string;
+  /** its tooltip */
+  title?: string;
   onClick?: () => void;
   /** a submenu, opened beside this entry */
   items?: Item[];
@@ -89,6 +91,8 @@ export function AppMenu(props: {
       "Plugins",
       [
         { label: "Manage plugins…", onClick: () => props.onSettings("plugins") },
+        // the list couldn't be read: said here, and read again at once on a click (else by itself soon)
+        ...(plugins.problem ? [{ label: "Read the plugins again", hint: "not read", title: plugins.problem, onClick: () => void readPlugins() }] : []),
         ...(plugins.enabled
           ? [
               { label: "Add a plugin…", onClick: () => setAdding(true) },
@@ -137,7 +141,7 @@ export function AppMenu(props: {
       );
     }
     return (
-      <button key={key} role={e.check === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={e.check} disabled={!e.onClick} onClick={close(e.onClick)}>
+      <button key={key} role={e.check === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={e.check} disabled={!e.onClick} title={e.title} onClick={close(e.onClick)}>
         {e.check !== undefined && <span className="app-menu-check" aria-hidden>{e.check ? "✓" : ""}</span>}
         <span className="app-menu-label">{e.label}</span>
         {e.hint && <span className="app-menu-hint">{e.hint}</span>}

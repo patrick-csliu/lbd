@@ -1,6 +1,6 @@
 """Run the code examples in the documentation.
 
-    uv run python scripts/check_doc_examples.py [--lang python matlab julia] [-v]
+    uv run python scripts/check_doc_examples.py [--lang python matlab julia toml] [-v]
 
 Every fenced code block of a language in README.md, languages/*/README.md and docs/ (also the
 indented ones inside content tabs) is run in a fresh temporary folder after a small prelude that
@@ -15,6 +15,12 @@ A named section (`--8<-- "path/commands.py:fit_file"`) runs the lines between th
 Blocks that are signatures rather than runnable code (`def f(x) -> T`, `name(args) -> T`) are
 skipped automatically. To skip any other block, put `<!-- no-check -->` on the line before its
 opening fence.
+
+A `toml` block is read as TOML; one that is a plugin's manifest, or a part of one (its
+`[[contributions.*]]`, `[settings.*]`), is checked with the manifest's models and checks
+(lbd.plugins.manifest), as LBD reads a plugin: a part alone gets a made-up header, and the
+problems that only say what the part leaves out (another contribution it names, adding nothing)
+don't count.
 
 A language whose program (matlab, julia) is not on PATH is reported as skipped.
 Exit code 1 if any example fails.
@@ -32,7 +38,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parent.parent
 RUNNERS = Path(__file__).resolve().parent / "doc_examples"
-LANGS = ("python", "matlab", "julia")
+LANGS = ("python", "matlab", "julia", "toml")
 NO_CHECK = "<!-- no-check -->"
 _SUMMARY = re.compile(r"^(\d+)/(\d+) ok$", re.M)
 _FENCE = re.compile(r"^(?P<indent>[ \t]*)```(?P<lang>\w+)[^\n]*\n(?P<body>.*?)^(?P=indent)```", re.S | re.M)
@@ -81,8 +87,59 @@ def include(m: "re.Match[str]") -> str:
     return "\n".join(lines) + "\n"
 
 
+# ---- toml: plugin manifests (and parts of one) checked as LBD reads them
+
+MANIFEST_KEYS = {"lbd_plugin_api", "id", "name", "requires_lbd", "icon", "declares", "settings", "contributions"}
+# what a part of a manifest shown alone is given, to be read as a whole one
+EXAMPLE_HEADER = {"lbd_plugin_api": 1, "id": "lbd-doc-example", "name": "Doc example", "requires_lbd": ">=3.1",
+                  "declares": {"network": {"uses": False}, "files": {"reads": "given"}, "extra": {"writes": False}}}
+# problems a part has only because the rest of its manifest isn't shown
+PART_ONLY = ("the plugin adds nothing", "isn't one of this plugin's converters", "isn't a work page")
+
+
+def manifest_problems(code: str, where: str):
+    """The problems of a toml block: [] when fine, None when it is TOML but not a plugin manifest."""
+    if sys.version_info >= (3, 11):
+        import tomllib
+    else:  # pragma: no cover
+        import tomli as tomllib
+    from lbd.plugins import manifest as mf
+
+    try:
+        data = tomllib.loads(code)
+    except ValueError as e:
+        return [f"not valid TOML: {e}"]
+    if not data or not set(data) <= MANIFEST_KEYS or not {"lbd_plugin_api", "contributions", "settings"} & set(data):
+        return None
+    whole = "lbd_plugin_api" in data
+    try:
+        mf.parse(data if whole else {**EXAMPLE_HEADER, "contributions": {}, **data}, where)
+        return []
+    except mf.ManifestError as e:
+        return [p for p in e.problems if whole or not any(x in p for x in PART_ONLY)]
+
+
+def check_toml(blocks, verbose: bool):
+    """(status, output) for the toml blocks."""
+    lines, good = [], 0
+    for b in blocks:
+        problems = manifest_problems(b["code"], b["where"])
+        if problems:
+            lines.append(f"FAIL {b['where']}: " + "; ".join(problems))
+        else:
+            good += 1
+            if verbose:
+                lines.append(f"ok  {b['where']}" + (" (TOML, not a manifest)" if problems is None else ""))
+    lines.append(f"{good}/{len(blocks)} ok")
+    out = "\n".join(lines)
+    print("\n".join(line for line in lines if verbose or line.startswith("FAIL") or line.endswith(" ok")))
+    return ("passed" if good == len(blocks) else "FAILED"), out
+
+
 def run_lang(lang: str, blocks, verbose: bool):
     """(status, output) for one language."""
+    if lang == "toml":
+        return check_toml(blocks, verbose)
     work = Path(tempfile.mkdtemp(prefix=f"lbd-doc-{lang}-"))
     blocks_file = work / "blocks.json"
     blocks_file.write_text(json.dumps(blocks), encoding="utf-8")

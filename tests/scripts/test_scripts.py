@@ -366,6 +366,21 @@ def test_run_lang_skips_missing_programs(doccheck, monkeypatch):
     assert doccheck.run_lang("julia", [], verbose=False)[0] == "skipped"
 
 
+def test_toml_blocks_are_checked_as_plugin_manifests(doccheck):
+    """A manifest, or a part of one, in the docs is read as LBD reads a plugin (plan 30d review)."""
+    part = '[[contributions.commands]]\nname = "hello"\ntitle = "Say hello"\nfunction = "m:hello"\n'
+    assert doccheck.manifest_problems(part, "p.md:1") == []
+    wrong = doccheck.manifest_problems(part + 'acepts = "everything"\n', "p.md:1")
+    assert wrong and "unknown key 'acepts'" in wrong[0]
+    # what a part leaves out (a converter of the same plugin) is not its problem
+    action = '[[contributions.file_actions]]\nname = "c"\ntitle = "Convert"\nconverter = "table"\n'
+    assert doccheck.manifest_problems(action, "p.md:1") == []
+    assert doccheck.manifest_problems('[project]\nname = "x"\n', "p.md:1") is None        # TOML, not a manifest
+    assert "not valid TOML" in doccheck.manifest_problems("[[contributions.commands]\n", "p.md:1")[0]
+    status, out = doccheck.check_toml([{"where": "p.md:1", "code": part + "on = 3\n"}], verbose=False)
+    assert status == "FAILED" and "FAIL p.md:1" in out and "0/1 ok" in out
+
+
 def test_doc_examples_python_pass():
     r = subprocess.run([__import__("sys").executable, str(REPO / "scripts/check_doc_examples.py"), "--lang", "python"],
                        capture_output=True, text=True, encoding="utf-8", errors="replace")
