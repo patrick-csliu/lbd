@@ -10,7 +10,7 @@ import pytest
 
 import lbd
 import lbd.plot as lp
-from lbd.plot import render, value_forms
+from lbd.plot import additions, render, value_forms
 
 
 def complex_file(tmp_path=None):
@@ -95,3 +95,95 @@ def test_a_value_form_for_some_types_only():
 def test_a_value_form_is_registered_once():
     with pytest.raises(ValueError, match="twice"):
         value_forms.register(value_forms.FORMS["abs"])
+
+
+# ---- drawing additions --------------------------------------------------------------------------
+
+
+def curve_file():
+    d = lbd.Dataset(title="t")
+    d.add_axis("f", [1.0, 2.0, 3.0], unit="Hz")
+    d.add_value("v", [1.0, 4.0, 2.0], axes="f", unit="V")
+    return d
+
+
+def _check_mark(options):
+    x = options.get("x")
+    if isinstance(x, bool) or not isinstance(x, (int, float)):
+        raise ValueError(f"x must be a number, not {x!r}")
+    return {"x": float(x), "label": str(options.get("label", ""))}
+
+
+def _draw_mark(fig, ax, model, d, spec, style, options):
+    ax.axvline(options["x"], label=options["label"] or None, gid="test-mark")
+
+
+@pytest.fixture()
+def mark():
+    """A drawing addition registered later (LBD has none of its own)."""
+    additions.register(additions.Addition("test_mark", "Mark (test)", _check_mark, _draw_mark))
+    yield
+    additions.ADDITIONS.pop("test_mark", None)
+
+
+def marks(fig):
+    return [line for line in fig.axes[0].lines if line.get_gid() == "test-mark"]
+
+
+def test_lbd_has_no_drawing_additions_of_its_own():
+    assert additions.listed() == []
+    assert "drawings" in lbd.PLOT_SPEC_KEYS
+
+
+def test_a_drawing_addition_is_listed_and_drawn_in_order(mark):
+    assert additions.listed() == [{"name": "test_mark", "title": "Mark (test)", "kinds": None}]
+    fig = lp.plot(curve_file(), drawings=[{"type": "test_mark", "options": {"x": 2, "label": "middle"}},
+                                           {"type": "test_mark", "options": {"x": 3}}])
+    assert [m.get_xdata()[0] for m in marks(fig)] == [2.0, 3.0]
+    assert "middle" in [t.get_text() for t in fig.axes[0].get_legend().get_texts()]   # drawn before the legend
+
+
+def test_a_drawing_addition_is_saved_and_read_back(mark, tmp_path):
+    d = curve_file()
+    d.plot = {"kind": "curve", "values": ["v"], "drawings": [{"type": "test_mark", "options": {"x": 2}}]}
+    again = lbd.load(d.save(tmp_path / "x.lbd"))
+    assert again.plot["drawings"] == [{"type": "test_mark", "options": {"x": 2}}]
+    assert render.resolve_spec(again, None)["drawings"] == [{"type": "test_mark", "options": {"x": 2.0, "label": ""}}]
+    assert len(marks(lp.plot(again))) == 1
+
+
+def test_a_missing_drawing_addition_is_said_once_kept_and_drawn_without(mark, tmp_path):
+    d = curve_file()
+    d.plot = {"kind": "curve", "values": ["v"], "drawings": [{"type": "test_mark", "options": {"x": 2}},
+                                                               {"type": "test_mark", "options": {"x": 3}}]}
+    path = d.save(tmp_path / "x.lbd")
+    additions.ADDITIONS.pop("test_mark")                       # its plugin is gone
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        again = lbd.load(path)
+        resolved = render.resolve_spec(again, None)
+        fig = lp.plot(again)
+    assert resolved["drawings"] == again.plot["drawings"]  # kept: it comes back with its plugin
+    said = [w for w in render_warnings(record) if "test_mark" in w]
+    assert len(set(said)) == 1 and "drawn without it" in said[0]
+    assert not marks(fig)
+
+
+def test_wrong_options_are_refused_given_and_left_out_saved(mark):
+    with pytest.raises(render.RenderError, match=r"drawings\[0\] \(Mark \(test\)\): x must be a number"):
+        render.resolve_spec(curve_file(), {"drawings": [{"type": "test_mark", "options": {"x": "two"}}]})
+    with pytest.raises(render.RenderError, match="unknown key"):
+        render.resolve_spec(curve_file(), {"drawings": [{"type": "test_mark", "colour": "red"}]})
+    d = curve_file()
+    d.plot = {"lbd_view": 2, "kind": "curve", "values": ["v"],
+              "drawings": [{"type": "test_mark", "options": {"x": "two"}}, {"type": "test_mark", "options": {"x": 3}}]}
+    with pytest.warns(render.RenderWarning, match=r"saved view: drawings\[0\] \(Mark \(test\)\): x must be a number"):
+        out = render.resolve_spec(d, None)
+    assert out["drawings"] == [{"type": "test_mark", "options": {"x": 3.0, "label": ""}}]
+
+
+def test_a_drawing_addition_for_some_plot_types(mark):
+    additions.ADDITIONS["test_mark"] = additions.Addition("test_mark", "Mark (test)", _check_mark, _draw_mark,
+                                                          kinds=("heatmap",))
+    with pytest.raises(render.RenderError, match="isn't drawn on this plot type"):
+        render.resolve_spec(curve_file(), {"drawings": [{"type": "test_mark", "options": {"x": 2}}]})

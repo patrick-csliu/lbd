@@ -37,3 +37,24 @@ def test_a_value_form_registered_later_is_listed_and_shown_in_explore(squared, c
         assert np.allclose(s.ax.lines[0].get_ydata(), [2.0, 5.0, 0.25])
     finally:
         s.close()
+
+
+def test_a_drawing_addition_registered_later_is_listed_and_drawn_by_the_figure(client, data_dir):
+    from lbd.plot import additions
+    from lbd_viewer import workers
+
+    assert client.get("/api/places").json()["additions"] == []          # LBD has none of its own
+    additions.register(additions.Addition("test_band", "Band (test)", lambda o: {"y": float(o["y"])},
+                                          lambda fig, ax, model, d, spec, style, o: ax.axhline(o["y"], gid="band")))
+    try:
+        assert client.get("/api/places").json()["additions"] == [{"name": "test_band", "title": "Band (test)", "kinds": None}]
+        d = lbd.Dataset(title="t")
+        d.add_axis("f", [1.0, 2.0, 3.0])
+        d.add_value("v", [1.0, 4.0, 2.0], axes="f")
+        path = d.save(data_dir / "v.lbd")
+        # what the Figure page's worker runs (here in this process, where the addition is registered)
+        svg, resolved = workers.draw_figure(str(path), {"drawings": [{"type": "test_band", "options": {"y": 3}}]},
+                                            lp.load_style(), "svg", True, "test", True, True, {})
+        assert resolved["drawings"] == [{"type": "test_band", "options": {"y": 3.0}}] and b'id="band' in svg
+    finally:
+        additions.ADDITIONS.pop("test_band", None)

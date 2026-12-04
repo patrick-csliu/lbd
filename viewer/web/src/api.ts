@@ -1130,6 +1130,8 @@ export interface PlaceEntry {
 export interface Places {
   /** The Complex values list. */
   value_forms: PlaceEntry[];
+  /** The drawing additions (the view's `additions`): none of LBD's own. */
+  additions: PlaceEntry[];
 }
 
 /** A plot type's page row as the server knows it (`kinds.page_row`). */

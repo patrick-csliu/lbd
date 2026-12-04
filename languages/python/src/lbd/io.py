@@ -79,7 +79,8 @@ VIEW_VERSION = 2
 # data choices, then matplotlib's groups (`axes`, `right_axes`, `mappable`, the arguments of LBD's
 # calls `kwargs`, the curves' `lines`, matplotlib `calls`) and each plot type's own choices (`lbd`).
 PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
-                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd"})
+                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd",
+                            "drawings"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]

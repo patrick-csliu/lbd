@@ -41,7 +41,7 @@ import lbd
 from lbd.io import _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
-from . import kinds, ticks, value_forms
+from . import additions, kinds, ticks, value_forms
 from . import view as views
 from .style import QuantityStyle, Style
 from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
@@ -289,15 +289,17 @@ def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool
 
 
 def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool,
-                   three_d: bool = False) -> Any:
+                   three_d: bool = False, kind: str = "") -> Any:
     """A group of the view (`axes`, `lines` …): the saved one with the given one over it (dicts
     property by property, `kwargs` and `lbd` one call or plot type deeper; lists whole). Given
     wrong: a RenderError. Saved wrong: that part left out with a note (none when the saved view was
-    made for another plot, `quiet`). `three_d`: the plot type draws on Axes3D (its calls' methods)."""
+    made for another plot, `quiet`). `three_d`: the plot type draws on Axes3D (its calls' methods);
+    `kind`: the plot type (the drawing additions it takes)."""
     check: Callable[[Any], Any] = {
         "axes": views.check_axes, "right_axes": lambda v: views.check_axes(v, "right_axes"),
         "mappable": views.check_mappable, "kwargs": views.check_kwargs, "lines": views.check_lines,
         "calls": lambda v: views.check_calls(v, three_d), "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
+        "drawings": lambda v: _checked_additions(v, kind),
     }[key]
     given = spec.get(key)
     if given is not None:
@@ -312,6 +314,14 @@ def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any],
     if key in ("kwargs", "lbd"):
         return {k: {**saved.get(k, {}), **given.get(k, {})} for k in {**saved, **given}}
     return {**saved, **given}
+
+
+def _checked_additions(v: Any, kind: str) -> List[Dict[str, Any]]:
+    """A view's `drawings` (lbd.plot.additions): its shape, and each registered type's options."""
+    try:
+        return [additions.check_entry(i, item, kind) for i, item in enumerate(additions.check_shape(v))]
+    except ValueError as e:
+        raise RenderError(str(e)) from None
 
 
 def _saved_part(d, key: str, saved: Any, check: Callable[[Any], Any], quiet: bool) -> Any:
@@ -521,9 +531,13 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     # another plot (the leave-out rule, by paths), the given ones over them
     file_spec = _leave_out(d, file_spec, spec, other_x, complex_mode)
     for key in views.GROUPS:
-        group = _checked_group(d, key, spec, file_spec, quiet, kinds.KINDS[kind].three_d)
+        group = _checked_group(d, key, spec, file_spec, quiet, kinds.KINDS[kind].three_d, kind)
         if group:
             out[key] = group
+    for name in additions.missing(out.get("drawings") or []):
+        # kept in the view (it is the plugin's, and comes back with it), not drawn
+        _warn(f"{_where(d)}the drawing addition {name!r} isn't available here (no plugin gives it); "
+              "the plot is drawn without it", RenderWarning)
     for path, text in _typed_texts({k: spec[k] for k in ("axes", "right_axes", "kwargs") if k in spec}):
         _refuse_bad_math(text, path)                    # typed: say which (a saved one: see _plain_bad_math)
 
@@ -1440,7 +1454,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
        the unit prefix on the tick labels (where the settings give no formatter);
     3. `axes`, then `right_axes`: aspect, ticks with their labels, limits, title and labels, the
        other properties;
-    4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`);
+    4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`); then the
+       drawing additions (`drawings`), in list order;
     5. the calls on the axes, axis, right axes and colour bar, in list order; an axis whose
        formatter is no longer LBD's shows its automatic label with the stored unit;
     6. the legend (LBD's automatic rule), from every labelled artist;
@@ -1487,6 +1502,8 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
             fig._lbd_curves = _drawn_curves(model, drawn)
     _right_look(ax, style)
+    # 4b. the drawing additions (lbd.plot.additions), in list order
+    labelled = additions.draw(fig, ax, model, d, spec, style)
     # 5. the calls on the axes, axis, right axes, colour bar, in list order; then the label rule
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"])
     _bound_minor_ticks(fig)                              # also after a call's set_major_locator (F-204)
@@ -1501,7 +1518,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         if legend is not None and getattr(legend, "_lbd_standard", False):
             legend.remove()
             _legend(ax, style)
-        elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls):
+        elif legend is None and (labelled or any((c.get("kwargs") or {}).get("label") for c in calls)):
             _legend(ax, style)
     if kind.after_view is not None:                       # what needs the final limits (a scatter's sides)
         kind.after_view(fig, ax, model, spec, style)

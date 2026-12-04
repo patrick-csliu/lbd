@@ -10,7 +10,9 @@
     ├── kwargs         arguments of LBD's calls over the style's: colorbar, view_init, set_box_aspect
     ├── lines          each curve's look: [{"value": …, "index"?: …, <Line2D property>: …}]
     ├── calls          matplotlib calls on the plot: [{"method": "axvline", "args": [7e9]}]
-    └── lbd            each plot type's own choices: {"matrix": {"numbers": true}}
+    ├── lbd            each plot type's own choices: {"matrix": {"numbers": true}}
+    └── drawings       drawings added to the plot, of types registered later (lbd.plot.additions):
+                       [{"type": …, "options": {…}}]
 
 A setting matplotlib has is stored as matplotlib's: its name, its shape, its value (plan 28a,
 rule 1). Numbers are the file's numbers (as stored, after the complex mode): `axes.xlim` of a
@@ -50,10 +52,10 @@ class RenderWarning(lbd.LBDWarning):
 
 # The view's keys: LBD's data choices (each plot type reads the ones it uses), then the groups.
 DATA_KEYS = ("kind", "values", "x", "y", "series", "color", "index", "all", "complex", "right", "select")
-GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd")
+GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd", "drawings")
 VIEW_KEYS = frozenset({"lbd_view", *DATA_KEYS, *GROUPS})
 # Keys every plot type takes (the others: Kind.applies)
-EVERY_KIND = frozenset({"lbd_view", "kind", "values", "complex", "all", "axes", "calls", "lbd"})
+EVERY_KIND = frozenset({"lbd_view", "kind", "values", "complex", "all", "axes", "calls", "lbd", "drawings"})
 
 SCALES = ("linear", "log")
 SCALE_WHY = ("only 'linear' and 'log' (LBD's checks and the unit prefix on the tick labels exist for these two; "

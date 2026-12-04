@@ -19,7 +19,8 @@
     "kwargs",
     "lines",
     "calls",
-    "lbd"
+    "lbd",
+    "drawings"
   ],
   "paths": [
     "axes.adjustable",
