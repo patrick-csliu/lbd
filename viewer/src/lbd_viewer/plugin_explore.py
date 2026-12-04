@@ -118,11 +118,6 @@ def operation_descriptors(plugins: Any) -> List[Dict[str, Any]]:
     return out
 
 
-def offered_on(step: Dict[str, Any], kind: str) -> bool:
-    """Whether a plugin's step can run on Explore's plot type `kind` (curves and maps: the grid)."""
-    return kind in EXPLORE_KINDS
-
-
 def to_plugin_grid(g: Any, along: str, form: Optional[str] = None) -> Any:
     """LBD's grid (lbd.plot.operations.Grid) as the plugin's (`lbd.plugins.Grid`), turned so the
     plugin works along x (for `along` "traces" the traces' coordinate becomes x)."""
@@ -159,12 +154,13 @@ class StepRunner:
     """Runs the plugin steps of one Explore session's operations (`lbd.plot.operations.run`'s
     `plugin`). `failures` collects, by the step's place, the plugin and call of each failed one.
     `complex_outcomes`: the outcome of each step on the complex values (`apply_complex`, by
-    `step_key`: None when applied, else the exception for its row)."""
+    `step_key`: None when applied, else the exception for its row). `kind`: the panel's plot type
+    (a step whose operation isn't offered on it is left out, its row says why)."""
 
     def __init__(self, plugins: Callable[[], Any], where: str, on_call: Optional[Callable[[Optional[int]], None]] = None,
-                 complex_outcomes: Optional[Dict[str, Optional[Exception]]] = None):
+                 complex_outcomes: Optional[Dict[str, Optional[Exception]]] = None, kind: Optional[str] = None):
         self.get_plugins = plugins                  # asked for only when a plugin's step runs
-        self.where = where
+        self.where, self.kind = where, kind
         self.on_call = on_call or (lambda call: None)
         self.failures: Dict[int, Dict[str, Any]] = {}      # id(step) -> {plugin, call}
         self.complex_outcomes = complex_outcomes if complex_outcomes is not None else {}
@@ -204,6 +200,12 @@ class StepRunner:
         except KeyError:
             raise plot_ops.StepSkipped(f"not run: {_who(found)} has no operation {name!r} (the step was made with "
                                        f"version {step['version']})") from None
+        if self.kind is not None and self.kind not in c.offered_on:   # as its manifest says (review 30e #16)
+            from .operations import KIND_TITLES
+
+            offered = ", ".join(KIND_TITLES.get(k, k) for k in c.offered_on) or "no plot type"
+            raise plot_ops.StepSkipped(f"not run: {c.title} ({found.name}) is offered on {offered}, not on "
+                                       f"{KIND_TITLES.get(self.kind, self.kind)}")
         if (c.input == "complex") != plot_ops.is_complex_plugin_step(step):
             now = "the complex values as stored" if c.input == "complex" else "the values as shown"
             raise plot_ops.OpError(f"{c.title} ({found.name}) works on {now} in this version: remove the step and "

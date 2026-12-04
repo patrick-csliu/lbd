@@ -407,6 +407,13 @@ along = ["x"]
   type = "number"
   title = "Wait"
   default = 0.0
+
+[[contributions.operations]]
+name = "curves_only"
+title = "Curves only"
+function = "PACKAGE.calls:slow_offset"
+along = ["x"]
+offered_on = ["curve"]
 '''
 
 
@@ -477,3 +484,68 @@ def test_two_saves_at_once_never_replace_each_other(viewer, sweep, data_dir, mon
     assert r.status_code == 400 and "exists already; choose another name" in r.json()["detail"]
     assert lbd.info(target).title and not [p for p in data_dir.iterdir() if ".tmp-" in p.name]
     target.unlink()
+
+
+def test_calculate_works_from_the_data_a_plugins_complex_step_makes(viewer, iq):
+    """Review 30e #1: z = (k + 1) + 2i spreads along Re (rotation 0°); turned by the demo's step it
+    spreads along Im: Calculate on the rotation below the step gives -90°, the angle of the data shown."""
+    client, _ = viewer
+    o = open_view(client, iq, IQ)
+    rotation = {"op": "rotation", "phi": 0}
+    meta = render(client, o, {"ops": [TURN, rotation]})
+    assert meta["ops"]["notes"] == [None, None], meta["ops"]
+    r = client.post(f"/api/explore/{o['session']}/calculate", json={"what": "rotation", "index": 1, "xlim": [0, 1]})
+    assert r.status_code == 200, r.text
+    assert r.json()["value"] == pytest.approx(-90.0) and r.json()["unit"] == "°"
+    plain = open_view(client, iq, IQ)
+    render(client, plain, {"ops": [rotation]})
+    r = client.post(f"/api/explore/{plain['session']}/calculate", json={"what": "rotation", "index": 0, "xlim": [0, 1]})
+    assert r.json()["value"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_step_offered_on_curves_only_isnt_run_on_a_map(slow_viewer):
+    """Review 30e #16: the manifest's `offered_on` holds for a step already in the list when the
+    panel's plot type changes, not only for the menu."""
+    client, state, data = slow_viewer
+    d = lbd.Dataset(title="map")
+    d.add_axis("y", np.arange(3.0), unit="V", label="y")
+    d.add_axis("x", np.arange(5.0), unit="s", label="x")
+    d.add_value("v", np.zeros((3, 5)), axes=["y", "x"], unit="V")
+    d.save(data / "map.lbd")
+    step = {"op": "lbd-slowop:curves_only", "plugin": "lbd-slowop", "version": "0.1.0"}
+    curves = open_view(client, data / "map.lbd", {"kind": "curve", "x": "x", "series": "y"})
+    assert render(client, curves, {"ops": [step]})["ops"]["notes"] == [None]
+    heat = open_view(client, data / "map.lbd", {"kind": "heatmap", "x": "x", "y": "y"})
+    meta = render(client, heat, {"ops": [step]})
+    assert meta["ops"]["notes"][0] == "not run: Curves only (lbd-slowop) is offered on Curves, not on Heat map"
+    assert meta["ops"]["plugin_skipped"] == [0]
+    np.testing.assert_allclose(state.explore.get(heat["session"]).grid_shown(None).a, 0.0)
+
+
+def test_turning_a_plugin_off_or_on_redraws_its_steps(viewer, sweep):
+    """Review 30e #5: the same settings drawn again after the plugin is turned off say "not run",
+    and after it is turned on again apply it."""
+    client, state = viewer
+    o = open_view(client, sweep)
+    assert render(client, o, {"ops": [OFFSET]})["ops"]["notes"] == [None]
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    meta = render(client, o, {"ops": [OFFSET]})
+    assert meta["ops"]["plugin_skipped"] == [0] and meta["ops"]["notes"][0].startswith("not run")
+    assert state.explore.get(o["session"]).grid_shown(None).a[0, 0] == pytest.approx(0.0)
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    assert render(client, o, {"ops": [OFFSET]})["ops"]["notes"] == [None]
+    assert state.explore.get(o["session"]).grid_shown(None).a[0, 0] == pytest.approx(2.0)
+
+
+def test_only_the_steps_that_applied_are_recorded(viewer, sweep, data_dir):
+    """Review 30e #4: Save as .lbd records the steps that made the numbers: not a plugin's step that
+    wasn't run (its plugin off), not an equation with an error."""
+    client, state = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [OFFSET, {"op": "subtract_first"}], "equations": {"x": "nonsense(", "y": "2 * y"}})
+    assert meta["ops"]["plugin_skipped"] == [0]
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    s = state.explore.get(o["session"])
+    steps = s.steps_shown()
+    assert [st.get("op") for st in steps[1:-1]] == ["subtract_first"] and steps[-1] == {"equations": {"y": "2 * y"}}
