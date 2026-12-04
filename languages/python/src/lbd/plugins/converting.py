@@ -429,13 +429,13 @@ PROBE_LIMIT = 2.0          # seconds a converter's probe may take per file
 
 
 def _import(found: Any, ref: str) -> Callable[..., Any]:
-    """A plugin's function `module:name`, imported in this process (its folder put on `sys.path`
-    first for a development or plugin-folder plugin)."""
+    """A plugin's function `module:name`, imported in this process (its folder put on `sys.path`,
+    after LBD's own packages, for a development or plugin-folder plugin: as its own process does)."""
     import importlib
     import sys
 
     if found.path_entry is not None and str(found.path_entry) not in sys.path:
-        sys.path.insert(0, str(found.path_entry))
+        sys.path.append(str(found.path_entry))
     module, _, attr = ref.partition(":")
     try:
         obj: Any = importlib.import_module(module)
