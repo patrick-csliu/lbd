@@ -262,6 +262,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Metadata proposals** (plan 30e, 3d): a plugin's file action may propose changes to a file's
   metadata. LBD shows each key old → new with a tick box and writes only the ticked ones
   (**Write ticked**), only if the file hasn't changed since; the plugin's log records what changed.
+  A refusal that may pass (the file open in another program) can be answered again in the same
+  window. LBD's own note of where a file came from (`/meta/derived_from`) can't be proposed.
 - **Updating files to a style preset** (Styles → **Files using it…**, and the bar after **Save**)
   compares each file's saved style with this computer's preset, not only its name: the files are
   grouped into *the same settings as this preset* and *other settings* (a same-named preset of
@@ -279,8 +281,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   records the plugins and versions it uses (`plugins`); where a plugin isn't on, the figure says
   so once and is drawn without that part (without its plot type: without the saved view), and the
   file is not changed; another version of the plugin draws it and says so. Library previews never
-  run a plugin: a file whose saved view uses one is previewed without its saved view. Python:
-  `lbd.plugins.PlotData` is what a drawing part gets.
+  run a plugin: a file whose saved view uses one is previewed without its saved view. A drawing
+  part's refusal is said in the plugin's words, its warnings beside the figure, and each figure is
+  a call in the plugin's log; a plugin whose drawing parts can't be set up has them left out (said
+  in its log), never stopping a page. Python: `lbd.plugins.PlotData` is what a drawing part gets.
 - **Plugin colours** (plan 30, 3c). A plugin's colour theme is chosen in Settings → General →
   **Colours**, over **Theme** (its light colours in Light, its dark ones in Dark; System picks).
   With its plugin turned off or removed, LBD's own colours are used with a note; settings.json is

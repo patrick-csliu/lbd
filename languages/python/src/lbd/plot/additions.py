@@ -45,7 +45,7 @@ def register(addition: Addition) -> None:
 def listed() -> List[Dict[str, Any]]:
     """The types for the page: name, title and the plot types each is offered for (None: all)."""
     return [{"name": a.name, "title": a.title, "kinds": list(a.kinds) if a.kinds is not None else None}
-            for a in ADDITIONS.values()]
+            for a in list(ADDITIONS.values())]
 
 
 def check_shape(v: Any) -> List[Dict[str, Any]]:

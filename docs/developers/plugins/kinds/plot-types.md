@@ -37,8 +37,12 @@ def draw(ax, data, **options) -> None: ...
   numbers are the file's, in stored units.
 - `options`: the view's options for it, checked against your schemas, defaults filled in.
 
-A label on an artist puts it in LBD's legend. LBD then applies the view's settings (limits, title,
-calls), in its usual order.
+**Axis labels are yours to write.** LBD writes no axis labels and no unit prefix on a plugin's plot
+type (it doesn't know what your axes show): label them from `data`, each `Grid`'s `xq` and `value`
+(a `Quantity`: label and unit, the stored unit, e.g. "Hz", never "GHz"), and scale the numbers
+yourself if you want a prefix. A label on an artist puts it in LBD's legend. LBD then applies the
+view's settings (limits, title, a label the user set in the view, calls), in its usual order, so
+what the user sets wins over yours.
 
 ```python
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/drawing.py:plot_type"

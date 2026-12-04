@@ -42,6 +42,15 @@ def needs(spec: Optional[Dict[str, Any]]) -> Dict[str, str]:
     return dict(record) if isinstance(record, dict) else {}
 
 
+def said(category: type) -> bool:
+    """Whether a drawing's warning (a worker's `Result.warnings`) is said on the page: LBD's own
+    (LBDWarning) and a plugin's (PluginWarning: run_task names the plugin when it is known)."""
+    import lbd
+    from lbd.plugins import PluginWarning
+
+    return issubclass(category, (lbd.LBDWarning, PluginWarning))
+
+
 # ---- inside the drawing worker -------------------------------------------------------------------
 
 _loaded: Dict[str, Any] = {}             # plugin id -> its Found, loaded in this process
@@ -102,38 +111,82 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
     importlib.invalidate_caches()
 
 
+def _owner_of(filename: Any) -> Optional[str]:
+    """The plugin whose code is in the file `filename`, or None."""
+    if not filename:
+        return None
+    file = os.path.normcase(os.path.abspath(str(filename)))
+    for pid, folders in _folders.items():
+        if any(file.startswith(d + os.sep) for d in folders):
+            return pid
+    return None
+
+
 def _owner(e: BaseException) -> Optional[str]:
     """The plugin whose code raised `e` (the innermost of its files in the traceback), or None."""
     tb, owner = e.__traceback__, None
     while tb is not None:
-        file = os.path.normcase(os.path.abspath(tb.tb_frame.f_code.co_filename))
-        for pid, folders in _folders.items():
-            if any(file.startswith(d + os.sep) for d in folders):
-                owner = pid
+        owner = _owner_of(tb.tb_frame.f_code.co_filename) or owner
         tb = tb.tb_next
     return owner
+
+
+def _said_again(caught: List[Any]) -> None:
+    """The warnings the task raised, warned again for the viewer: LBD's own as they are; a plugin's
+    (a PluginWarning, or any warning from a plugin's file) as a PluginWarning that starts with the
+    plugin's name and version when it is known whose it is (the viewer writes it into that plugin's
+    log, and into every loaded plugin's log otherwise: drawing_lines)."""
+    import warnings
+
+    import lbd
+    from lbd.plugins import PluginWarning
+
+    for w in caught:
+        category, text = w.category, str(w.message)
+        owner = _owner_of(w.filename)
+        if not issubclass(category, lbd.LBDWarning) and (owner is not None or issubclass(category, PluginWarning)):
+            f = _loaded.get(owner) if owner is not None else None
+            prefix = f"{f.name} {f.version}: " if f is not None else ""
+            text = text if text.startswith(prefix) else prefix + text
+            category = PluginWarning
+        warnings.warn_explicit(text, category, w.filename, w.lineno)
 
 
 def run_task(plugins: List[Any], data_folders: List[str], task: Callable[..., Any], args: tuple,
              kwargs: Dict[str, Any]) -> Any:
     """In the drawing worker: load the plugins (once), then run the task. A failure in a plugin's
-    code is said as that plugin's."""
-    _load(plugins, data_folders)
+    code is said as that plugin's: its PluginError in its own words, any other exception as a fault
+    with its traceback."""
+    import warnings
+
+    from lbd.plugins import PluginError
+
+    caught: List[Any] = []
     try:
-        return task(*args, **kwargs)
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            _load(plugins, data_folders)
+            return task(*args, **kwargs)
     except ph.PluginFailure:
         raise
     except Exception as e:
         owner = _owner(e)
+        if owner is None and isinstance(e, PluginError) and len(plugins) == 1:
+            owner = plugins[0].id
         if owner is None:
-            raise                                   # LBD's own (a wrong view, …): said as it is
+            raise                                       # LBD's own (a wrong view, …): said as it is
+        f = _loaded.get(owner) or next(p for p in plugins if p.id == owner)
+        named = dict(plugin=f.id, name=f.name, version=f.version, title="drawing")
+        if isinstance(e, PluginError):                  # the plugin's refusal: its words, as they are
+            raise ph.PluginFailure(f"{f.name} {f.version}: {e}", kind="error", **named) from None
         import traceback
 
-        f = _loaded[owner]
-        raise ph.PluginFailure(f"{f.name} {f.version} failed while drawing: {type(e).__name__}: {e}. It is a "
-                               f"problem in the plugin, not in LBD or your data.", plugin=f.id, name=f.name,
-                               version=f.version, title="drawing", kind="fault",
-                               traceback="".join(traceback.format_exception(e)).rstrip()) from None
+        raise ph.PluginFailure(f"{f.name} {f.version} failed while drawing: {type(e).__name__}: "
+                               f"{str(e).rstrip('.')}. It is a problem in the plugin, not in LBD or your data.",
+                               kind="fault", traceback="".join(traceback.format_exception(e)).rstrip(),
+                               **named) from None
+    finally:
+        _said_again(caught)                             # (after the task: the worker records them)
 
 
 # ---- in the viewer -------------------------------------------------------------------------------
@@ -144,9 +197,14 @@ class DrawWorkers:
 
     def __init__(self, data_folders: Callable[[], List[str]] = lambda: [], warm: bool = True,
                  questions: Optional[ph.CrashQuestions] = None, idle_after: float = IDLE_AFTER,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, logs: Callable[[], Any] = lambda: None,
+                 new_call_id: Callable[[], Optional[int]] = lambda: None):
+        """`logs`: the plugins' logs (plugin_log.PluginLogs, or None): each drawing is a call in the
+        log of every plugin loaded for it (asked, worked or failed with the traceback, warnings),
+        with a call id from `new_call_id` (the failure carries it: Show in Output)."""
         self.data_folders, self.warm, self.questions = data_folders, warm, questions
         self.idle_after, self.clock = idle_after, clock
+        self.logs, self.new_call_id = logs, new_call_id
         self._pools: Dict[Tuple[Tuple[str, str, str], ...], Tuple[workers.Pool, List[float]]] = {}
         self._lock = threading.Lock()
 
@@ -170,23 +228,72 @@ class DrawWorkers:
                 self._pools[key] = (pool, used)
             used[0] = self.clock()
         first = plugins[0]
+        call_id = self._call_id()
         named = dict(plugin=first.id, name=", ".join(f.name for f in plugins), version=first.version, title=what,
-                     plugins=[(f.id, f.name, f.version) for f in plugins])
+                     plugins=[(f.id, f.name, f.version) for f in plugins], call_id=call_id)
+        self._line(plugins, call_id, "Info", f"asked: drawing {what}")
+        started = time.monotonic()
+
+        def took() -> str:
+            return f"{time.monotonic() - started:.3g} s"
+
         try:
-            return pool.run(run_task, list(plugins), [str(p) for p in self.data_folders()], task, args, kwargs,
-                            limit=limit, what=what, on_progress=on_progress, stop=stop)
+            r = pool.run(run_task, list(plugins), [str(p) for p in self.data_folders()], task, args, kwargs,
+                         limit=limit, what=what, on_progress=on_progress, stop=stop)
         except workers.TaskTimeout as e:
             q = self._ask(plugins, f"drawing {what} took longer than {e.limit:g} s")
+            self._line(plugins, call_id, "Error", f"failed (timeout): stopped after {e.limit:g} s")
             raise ph.PluginTimeout(f"Drawing {what} with {_names(plugins)} took longer than {e.limit:g} s and was "
                                    f"stopped. One of these plugins may be the cause; LBD is fine and your data is "
                                    f"unchanged.", kind="timeout", question=q, **named) from None
         except workers.WorkerCrashed as e:
             q = self._ask(plugins, f"its drawing process ended (exit code {e.exitcode})")
+            self._line(plugins, call_id, "Error", f"failed (crash) after {took()}: its drawing process ended "
+                                                  f"(exit code {e.exitcode})")
             raise ph.PluginCrashed(f"Drawing {what} with {_names(plugins)} stopped unexpectedly (exit code "
                                    f"{e.exitcode}). One of these plugins may be the cause; LBD is fine and your data "
                                    f"is unchanged.", kind="crash", question=q, **named) from None
+        except ph.PluginFailure as e:                  # one plugin's (run_task): in its log, with the call
+            e.call_id = call_id
+            whose = [f for f in plugins if f.id == e.plugin] or plugins
+            self._line(whose, call_id, "Warning" if e.kind == "error" else "Error",
+                       f"failed ({e.kind}) after {took()}: {e}", e.traceback)
+            raise
+        except BaseException as e:                     # LBD's own (a wrong view, memory): not the plugins'
+            self._line(plugins, call_id, "Info", f"not drawn after {took()}: {e}")
+            raise
         finally:
             used[0] = self.clock()
+        self.drawing_lines(plugins, call_id, r.warnings)
+        self._line(plugins, call_id, "Info", f"worked in {took()}")
+        return r
+
+    def drawing_lines(self, plugins: Sequence[Any], call_id: Optional[int], said: Sequence[Tuple[type, str]]) -> None:
+        """The plugins' warnings of a drawing (run_task's PluginWarnings) in their logs: in the log of
+        the plugin a warning starts with the name of, else in every loaded plugin's."""
+        from lbd.plugins import PluginWarning
+
+        for category, text in said:
+            if issubclass(category, PluginWarning):
+                whose = [f for f in plugins if text.startswith(f"{f.name} {f.version}: ")] or list(plugins)
+                self._line(whose, call_id, "Warning", f"warned: {text}")
+
+    def _call_id(self) -> Optional[int]:
+        try:
+            return self.new_call_id()
+        except Exception:                               # noqa: BLE001 - no number: the lines have none
+            return None
+
+    def _line(self, plugins: Sequence[Any], call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
+        """LBD's line about a drawing in each of these plugins' logs (never data values)."""
+        try:
+            logs = self.logs()
+            for f in plugins if logs is not None else ():
+                logs.lbd_line(f.id, f.version, call_id, level, text, detail)
+        except Exception:                               # noqa: BLE001 - a log that fails mustn't stop the figure
+            import logging
+
+            logging.getLogger(__name__).exception("writing a plugin's log line")
 
     def _ask(self, plugins: Sequence[Any], what: str) -> Optional[int]:
         """The crash question, when one plugin was loaded (with several, which one is unknown)."""
@@ -321,11 +428,23 @@ def declare() -> Dict[str, Any]:
                 end(pid)
         for pid, f in on.items():
             if pid not in declared:
-                for note in plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent):
-                    import lbd
+                import lbd
 
-                    from . import log
+                from . import log
 
+                try:
+                    notes = plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent)
+                except Exception as e:        # noqa: BLE001 - one plugin's parts mustn't break LBD's pages
+                    plugin_parts.remove(pid)  # (add takes out what it registered; this in any case)
+                    text = (f"its drawing parts can't be offered and are left out: {e}. It is a problem in the "
+                            "plugin (tell its author); its other parts work as before.")
+                    say = getattr(plugins, "_log", None)
+                    if say is not None:                # its own log and LBD's
+                        say(f, "Warning", text)
+                    else:
+                        log.write("Warning", f"{f.name} {f.version}: {text}", cause=lbd.io.A_PLUGIN)
+                    continue
+                for note in notes:
                     log.write("Warning", note, cause=lbd.io.A_PLUGIN)
                 declared[pid] = f
         return dict(declared)
@@ -353,7 +472,9 @@ def shared() -> DrawWorkers:
             folders = (lambda: plugins._data_folders()) if plugins is not None else (lambda: [])
             # a crash of a figure with one plugin asks the crash question, as its own process does
             host = plugins.host if plugins is not None and plugins.enabled else None
-            _shared = DrawWorkers(data_folders=folders, questions=getattr(host, "questions", None))
+            _shared = DrawWorkers(data_folders=folders, questions=getattr(host, "questions", None),
+                                  logs=(lambda: plugins.logs) if plugins is not None else (lambda: None),
+                                  new_call_id=host.new_call_id if host is not None else (lambda: None))
             threading.Thread(target=_end_idle, args=(_shared,), daemon=True, name="lbd-plugin-draw-idle").start()
         return _shared
 

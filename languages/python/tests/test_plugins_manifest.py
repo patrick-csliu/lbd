@@ -134,6 +134,18 @@ def test_names_are_unique_per_kind_and_references_exist():
     assert any("[[contributions.file_actions]] 1: converter 'nothing' isn't one of this plugin's converters" in p for p in found)
 
 
+def test_a_plot_type_is_named_once_in_offered_on_and_kinds():
+    """Review 30e #1: a part listed twice for one plot type would be registered twice (and break
+    the viewer's routes); the manifest is refused instead, naming it."""
+    data = demo_data()
+    data["contributions"]["plot_options"][0]["kinds"] = ["curve", "curve"]
+    data["contributions"]["drawing_additions"][0]["offered_on"] = ["curve", "heatmap", "curve"]
+    found = problems(data)
+    assert any("[[contributions.plot_options]] 1, kinds: 'curve' listed twice; name each plot type once" in p
+               for p in found), found
+    assert any("[[contributions.drawing_additions]] 1, offered_on: 'curve' listed twice" in p for p in found), found
+
+
 def test_files_reach_a_plugin_through_one_declared_parameter():
     """Plan 30d: x-lbd-kind "file" (a file action, a panel tab) and "files" (an action on several
     files, a command on the selected files) are the only way files reach a plugin; LBD fills one."""

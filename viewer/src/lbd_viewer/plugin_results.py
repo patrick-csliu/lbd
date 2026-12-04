@@ -72,6 +72,7 @@ class Proposal:
     text: str                       # the plugin's words (FileResults.text, MetaProposal.why)
     origin: Dict[str, Any] = field(default_factory=dict)       # `from`: what made the results
     olds: Dict[str, Any] = field(default_factory=dict)         # meta: each key's value now (or absent)
+    writing: bool = False           # an answer is being written now (a second one waits its turn)
 
     def page(self) -> Dict[str, Any]:
         out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
@@ -174,9 +175,26 @@ def checked_results(results: Any, where: str = "results", top: bool = True) -> D
     return out
 
 
+def _read(path: Path, read: Any) -> Any:
+    """`read(path)`, a file that can't be read (locked by another program, damaged, deleted since
+    the call) refused with the reason: the call's other results are still shown."""
+    try:
+        return read(path)
+    except (OSError, lbd.LBDError) as e:
+        refused = Refused(f"{path.name} couldn't be read ({e}); nothing is proposed for it. Check that it exists and "
+                          "isn't open in another program, then run the action again")
+        refused.cause = lbd.io.YOUR_FILE if isinstance(e, lbd.LBDError) else lbd.io.THE_COMPUTER
+        raise refused from None
+
+
 def _meta_key_problem(key: Any) -> Optional[str]:
     if not isinstance(key, str) or not key or any(p in ("", ".", "..") for p in key.split("/")):
         return f"{key!r} isn't a metadata key (text; a nested key's parts joined by '/', e.g. \"fridge/T_mxc\")"
+    from lbd.plugins.derived import META_KEY
+
+    if key.split("/")[0] == META_KEY:                # LBD's own note (lbd/plugins/derived.py)
+        return (f"'{key}' is part of '{META_KEY}', LBD's own note of where the file came from; a plugin can't "
+                "change it")
     return None
 
 
@@ -235,14 +253,30 @@ class Proposals:
             self._next += 1
             self._items[p.id] = p
 
-    def take(self, proposal_id: int) -> Proposal:
-        """The proposal, no longer waiting (an answer is given once)."""
+    def hold(self, proposal_id: int) -> Proposal:
+        """The proposal, held while its answer is written (`release`): it stays waiting until it is
+        written, so an answer refused for now (the file open in another program, being moved
+        between pages) can be given again."""
         with self._lock:
-            p = self._items.pop(proposal_id, None)
-        if p is None or time.monotonic() - p.made > KEEP_FOR:
-            raise LookupError(f"there is no proposal {proposal_id} waiting: it was answered already, or it waited "
-                              "over an hour. Run the plugin's action again.")
+            p = self._items.get(proposal_id)
+            if p is not None and time.monotonic() - p.made > KEEP_FOR:
+                del self._items[proposal_id]
+                p = None
+            if p is None:
+                raise LookupError(f"there is no proposal {proposal_id} waiting: it was answered already, or it waited "
+                                  "over an hour. Run the plugin's action again.")
+            if p.writing:
+                raise Refused("this proposal is being written now; wait for it")
+            p.writing = True
         return p
+
+    def release(self, p: Proposal, done: bool) -> None:
+        """After an answer: `done` (written, or it can never be: the file changed since it was
+        shown) no longer waiting; else waiting again, to be answered again."""
+        with self._lock:
+            p.writing = False
+            if done:
+                self._items.pop(p.id, None)
 
     def drop(self, proposal_id: int) -> bool:
         with self._lock:
@@ -311,7 +345,7 @@ class Proposals:
             raise Refused(f"{path.name} is being measured: LBD never writes into a file being measured")
         if path.suffix.lower() != ".lbd" or not path.is_file():
             raise Refused(f"{path.name} isn't a finished .lbd data file: only those keep results and metadata")
-        version = versions.content(path)
+        version = _read(path, versions.content)
         origin = {"kind": kind, "contribution": name,
                   "parameters": {k: v for k, v in args.items() if k not in _file_parameters(contribution)}}
         common = dict(id=0, plugin=found.id, plugin_name=found.name, version=found.version, call_id=call_id,
@@ -324,14 +358,14 @@ class Proposals:
             if not results:
                 raise Refused("it handed back no results to keep (an empty dict)")
             return Proposal(kind="results", payload=results, text=str(item.text or ""),
-                            olds={"replaces": found.id in {p["plugin"] for p in parts(path)}}, **common)
+                            olds={"replaces": found.id in {p["plugin"] for p in _read(path, parts)}}, **common)
         import lbd
         from lbd.io import _meta_to_attr
 
         changes = dict(item.changes) if hasattr(item.changes, "items") else None
         if not changes:
             raise Refused("it proposed no metadata change (give {key: new value})")
-        meta = _file_meta(path)
+        meta = _read(path, _file_meta)
         olds, new = {}, {}
         for key, v in changes.items():
             problem = _meta_key_problem(key)
@@ -359,10 +393,28 @@ class Proposals:
         `files.edit_data_file`, expecting the version it was shown with. Raises LookupError (no
         such proposal), Refused (nothing ticked, a key not proposed), files.DataEditError (the
         file changed since, is being written, can't be written: nothing was written) or
-        PageError (the file is being moved between pages)."""
+        PageError (the file is being moved between pages). The proposal waits until it is written,
+        or until the file has changed since it was shown (then it can never be): a refusal for now
+        can be answered again."""
+        from . import versions
+
+        p = self.hold(proposal_id)
+        done = False
+        try:
+            out = self._write(state, p, keys)
+            done = True
+            return out
+        finally:
+            if not done:
+                try:
+                    done = versions.content(p.path) != p.file_version     # changed since: never writable
+                except OSError:
+                    done = not p.path.exists()                           # gone: never writable
+            self.release(p, done)
+
+    def _write(self, state: Any, p: Proposal, keys: Optional[List[str]]) -> Dict[str, Any]:
         from . import files
 
-        p = self.take(proposal_id)
         if p.kind == "meta":
             keys = list(p.payload) if keys is None else list(keys)
             unknown = [k for k in keys if k not in p.payload]
