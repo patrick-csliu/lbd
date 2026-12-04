@@ -15,6 +15,7 @@ import { rebuildQuestion } from "../SettingsDialog";
 import { useToast } from "../toast";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { startWithoutQuestion } from "./PluginCard";
+import { openPluginWindow } from "./PluginScreen";
 import { pluginPages, readPlugins, runAndSay, setPluginOn, usePlugins } from "./plugins";
 
 interface Item {
@@ -58,13 +59,15 @@ export function AppMenu(props: {
     void setPluginOn(id, on).catch((e: unknown) => toast(`${name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error"));
   // ☰ → Tools: one submenu per plugin that is on: its commands, its actions on selected files
   const tools: Entry[] = plugins.on
-    .filter((p) => p.parts.commands.length + p.parts.actions.length + pluginPages([p]).length > 0)
+    .filter((p) => p.parts.commands.length + p.parts.actions.length + p.parts.pages.length > 0)
     .map((p) => ({
       label: p.name,
       items: [
         ...p.parts.commands.map((c) => ({ label: c.title, onClick: () => void runAndSay(toast, p, "commands", c) })),
         ...p.parts.actions.map((a) => ({ label: a.title, onClick: () => void runAndSay(toast, p, "actions", a) })),
         ...pluginPages([p]).map((page) => ({ label: page.part.title, hint: "page", onClick: () => props.onPage(page.key) })),   // plan 30d, 2c
+        // plan 30e, 3e: a page that opens as a floating window
+        ...p.parts.pages.filter((w) => w.opens === "window").map((w) => ({ label: w.title, hint: "window", onClick: () => openPluginWindow(p, w) })),
         ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings("plugins") }] : []),
       ],
     }));

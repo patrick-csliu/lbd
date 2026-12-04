@@ -61,6 +61,8 @@ export interface AnalysisPart extends Contribution {
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {
+  /** its screen: an HTML file in the plugin's package, shown sandboxed (PluginScreen.tsx) */
+  ui: string;
   /** a work page (with the left bar) or a settings-like page */
   kind: "work" | "settings";
   /** in the top bar, or as a floating window (a later part of plan 30) */

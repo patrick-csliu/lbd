@@ -214,6 +214,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   that folder (not its subfolders) is acted on once, as a job in Jobs: never while it is being
   measured or still being copied, and never edited (it is only read); what the plugin makes is
   written by LBD as new files into the folder you chose. The files there before are left alone.
+- **A plugin's own page shows its own content**, closed off from LBD (a sandboxed frame with an
+  origin of its own: no access to your session, LBD's page or the network); it asks LBD to run one
+  of the plugin's parts, for the selected files, for a message or for the colours. A page may also
+  open as a floating window from ☰ → **Tools**.
 
 ## 3.1.1 (2026-12-03)
 

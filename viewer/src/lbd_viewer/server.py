@@ -1531,6 +1531,62 @@ class PluginStopBody(_Body):
 
 PLUGIN_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}   # a plugin's icons (the manifest's `icon`)
 PLUGIN_ICON_MAX = 64 * 1024
+# ---- plan 30e, lane 3e: a plugin's own screen (/plugin-ui/<id>/…; PluginScreen.tsx) ----
+PLUGIN_SCREEN_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
+                       ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png",
+                       ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+                       ".woff2": "font/woff2", ".json": "application/json"}
+PLUGIN_SCREEN_MAX = 4 * 1024 * 1024
+
+
+def plugin_screen_csp(base: str, plugin_id: str) -> str:
+    """A plugin screen's security header: sandboxed (scripts only: a unique origin, so no cookies,
+    storage or LBD's page), scripts, styles, pictures and fonts only from its own folder (and LBD's
+    lbd-screen.js), no connection anywhere, no form, no frame, no other page framing it."""
+    own = f"{base}/plugin-ui/{plugin_id}/"
+    return (f"sandbox allow-scripts; default-src 'none'; script-src {own} {base}/plugin-ui/lbd-screen.js; "
+            f"style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own}; connect-src 'none'; "
+            f"frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
+
+
+# LBD's script in a plugin's screen: `lbd.call(contribution, args)`, `lbd.selection()`,
+# `lbd.toast(text)`, `lbd.theme()`, each a Promise answered by the page (PluginScreen.tsx) by
+# postMessage; `lbd.on("theme", f)` hears the theme change. Only messages from the page that shows it.
+PLUGIN_SCREEN_JS = """\
+(function () {
+  "use strict";
+  var pending = {}, next = 1, listeners = {};
+  function ask(method, params) {
+    return new Promise(function (resolve, reject) {
+      var id = next++;
+      pending[id] = { resolve: resolve, reject: reject };
+      window.parent.postMessage({ lbd: 1, id: id, method: method, params: params || {} }, "*");
+    });
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent) return;
+    var m = e.data;
+    if (!m || m.lbd !== 1) return;
+    if (typeof m.event === "string") {
+      (listeners[m.event] || []).forEach(function (f) { f(m.data); });
+      return;
+    }
+    var p = pending[m.id];
+    if (!p) return;
+    delete pending[m.id];
+    if (typeof m.error === "string") p.reject(new Error(m.error));
+    else p.resolve(m.result);
+  });
+  window.lbd = Object.freeze({
+    call: function (contribution, args) { return ask("call", { contribution: contribution, args: args || {} }); },
+    selection: function () { return ask("selection"); },
+    toast: function (text) { return ask("toast", { text: String(text) }); },
+    theme: function () { return ask("theme"); },
+    on: function (event, f) { (listeners[event] = listeners[event] || []).push(f); }
+  });
+})();
+"""
+# ---- end of lane 3e's part
 # the viewer's icon, as the page's own (viewer/web/index.html), for a browser's GET /favicon.ico
 FAVICON_SVG = ("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' "
                "fill='#0072B2'/><path d='M6 22 L12 14 L17 18 L26 8' stroke='white' stroke-width='3' fill='none' "
@@ -3314,6 +3370,40 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "what: \"watched\" or \"output\"")
         return {"path": native_folder_dialog("Choose the folder to watch" if what == "watched"
                                              else "Choose the folder for its results")}
+
+    # -- a plugin's own screen (plan 30e, lane 3e; 30-implementation §0.10): its page's files, shown
+    #    in an <iframe sandbox="allow-scripts"> (PluginScreen.tsx). Outside /api/: no token is
+    #    asked, and none is ever given; the answer's CSP is sandboxed too (a unique origin even if
+    #    opened directly), runs only scripts from the plugin's own folder and LBD's lbd-screen.js,
+    #    and may connect nowhere: the screen talks to LBD only by postMessage (lbd.call, …).
+    @app.get("/plugin-ui/lbd-screen.js")
+    def plugin_screen_script():
+        """LBD's script for a plugin's screen: `lbd.call`, `lbd.selection`, `lbd.toast`, `lbd.theme`."""
+        return Response(PLUGIN_SCREEN_JS, media_type="text/javascript",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
+    @app.get("/plugin-ui/{plugin_id}/{path:path}")
+    def plugin_screen_file(plugin_id: str, path: str, request: Request):
+        """A file of a plugin's screen: under the folder of one of its pages' `ui` in its package,
+        only while the plugin is on; HTML, scripts, styles, pictures and fonts only."""
+        try:
+            found = state.plugins.get_on(plugin_id)
+        except plugin_state.PluginRefused as e:
+            raise HTTPException(404, str(e)) from None
+        package = Path(found.where).parent.resolve()
+        folders = {(package / p.ui).resolve().parent for p in found.manifest.contributions.pages}
+        target = (package / path).resolve() if path and "\x00" not in path else package
+        suffix = target.suffix.lower()
+        if not any(f == target.parent or f in target.parents for f in folders) or suffix not in PLUGIN_SCREEN_TYPES \
+                or not target.is_file():
+            raise HTTPException(404, f"{found.name} has no screen file {path!r}")
+        if target.stat().st_size > PLUGIN_SCREEN_MAX:
+            raise HTTPException(400, f"{found.name}'s screen file {path!r} is larger than 4 MB")
+        base = str(request.base_url).rstrip("/")
+        return Response(target.read_bytes(), media_type=PLUGIN_SCREEN_TYPES[suffix],
+                        headers={"Content-Security-Policy": plugin_screen_csp(base, plugin_id),
+                                 "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
+                                 "Referrer-Policy": "no-referrer"})
 
     @app.post("/api/plugin-automations/off")
     def automations_off(body: AutomationBody):

@@ -65,6 +65,39 @@ started again, as `lbd-view --no-plugins` does: their parts leave every page and
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
 them back. Use it to see whether a problem comes from a plugin.
 
+<!-- lane p30-3e -->
+## Long work, exports, automation and a plugin's own page
+
+- *Long work:* a plugin's command or action that runs long is listed in the status bar's
+  **Jobs**, with its progress and **Stop**. Work on several files lists each file and how it
+  ended: done, skipped (with the reason) or failed (with the error). **Stop** keeps the files
+  done; the others stay as they were.
+- *Export formats:* a plugin's formats are buttons after LBD's own in Figure → **Export**, and
+  under **Other formats** in Explore's Save as CSV dialog. You choose where in the system's Save
+  dialog. A data file is never replaced by an export, and a failed or stopped export leaves
+  nothing behind.
+- *Summary files:* an action on several files may make a summary: a new `.lbd` file beside the
+  first file, never over another file, with one row per file and, in its metadata, which plugin
+  made it and from which files. Its path is said when it is saved.
+- *Background automation:* a plugin's automation is off until you turn it on for a folder, on
+  the plugin's card under **Background automation** (**Turn on for a folder…**): you choose the
+  folder to watch and the folder its results go into. Each new file in the watched folder (not
+  its subfolders) is then acted on once, as a job in **Jobs**; a file still being measured or
+  copied waits. The files there before are left alone. The file is only read; what the plugin
+  makes is saved as new files in the folder you chose. The card shows the last file and how it
+  ended; **Turn off** stops it for that folder. The automation runs only while the viewer runs,
+  only on this computer.
+- *A plugin's own page:* a page a plugin adds in the top bar (or as a floating window, from the
+  ☰ menu's **Tools**) shows the plugin's own content, closed off from LBD: it can't read your
+  session or other pages, and it can't connect anywhere. It asks LBD for what it needs (running one
+  of the plugin's parts, the selected files, a message, the colours).
+- *Random numbers:* a part that uses random numbers gets them from a seed LBD records with its
+  result, so the same data, settings and seed give the same numbers again.
+- *Internet:* a plugin that uses the internet says so under **What it declares**; one that
+  connects without declaring it is let through, and each connection is written in its log as a
+  warning.
+<!-- end p30-3e -->
+
 ## What a plugin can and can't do
 
 - It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin
@@ -73,4 +106,5 @@ them back. Use it to see whether a problem comes from a plugin.
   folders for writing, nor delete, move or overwrite them.
 - It can read the files LBD gives it. Reading other files or using the internet is declared in
   its manifest (**What it declares**); internet use it didn't declare is written in its log.
-- It shows nothing of its own design: LBD draws its parts, so they look like LBD's.
+- It shows nothing of its own design, except on a page of its own: LBD draws its parts, so they
+  look like LBD's.

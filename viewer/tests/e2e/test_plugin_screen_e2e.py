@@ -1,0 +1,122 @@
+"""Plan 30e step 18 (lane 3e): a plugin's own screen in a real browser, with LBD's test plugin
+(tests/plugins/lbd-demo, `demo_viewer`). Its "Demo page" shows its screen (ui/index.html) in an
+<iframe sandbox="allow-scripts"> from /plugin-ui/lbd-demo/; the screen calls one of its plugin's
+contributions through `lbd.call` and shows the answer. It runs in a unique origin: what any
+plugin's script could try is run inside the frame here (Playwright's `frame.evaluate`), and it
+can't read LBD's token, its storage or cookies, or LBD's page, and a fetch to /api/... is refused.
+Its "Demo window" is the same screen in a floating window (☰ → Tools)."""
+
+from playwright.sync_api import Page, expect
+
+from conftest import TOKEN
+
+PAGE = "Demo page"
+
+
+def open_screen(page: Page):
+    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE).click()
+    frame = page.frame_locator("iframe.plugin-screen")
+    expect(frame.get_by_text("LBD Demo: its own page.")).to_be_visible()
+    return frame
+
+
+def screen_frame(page: Page):
+    (frame,) = [f for f in page.frames if "/plugin-ui/lbd-demo/" in f.url]
+    return frame
+
+
+def test_the_screen_calls_its_plugin_and_shows_the_answer(demo_viewer, new_page):
+    page = new_page("Library")
+    frame = open_screen(page)
+    iframe = page.locator("iframe.plugin-screen")
+    expect(iframe).to_have_attribute("sandbox", "allow-scripts")
+    frame.get_by_role("button", name="Say hello").click()
+    expect(frame.locator("#answer")).to_have_text("LBD Demo: command ran")
+    frame.get_by_role("button", name="Selection").click()
+    expect(frame.locator("#answer")).to_have_text("file: none; selected: 0")
+    frame.get_by_role("button", name="Toast").click()
+    expect(page.get_by_text("LBD Demo: hello from the demo page")).to_be_visible()
+    # the theme: LBD's colours, and a change reaches the screen
+    expect(frame.locator("body")).to_have_attribute("data-scheme", "light")
+    page.evaluate("document.documentElement.dataset.theme = 'dark'")
+    expect(frame.locator("body")).to_have_attribute("data-scheme", "dark")
+
+
+def test_the_screen_can_t_reach_the_token_storage_cookies_or_lbd_s_page(demo_viewer, new_page):
+    page = new_page("Library")
+    open_screen(page)
+    assert page.evaluate("sessionStorage.getItem('lbd-token')") == TOKEN       # LBD's page has it
+    frame = screen_frame(page)
+    seen = frame.evaluate("""() => {
+        const tryIt = (f) => { try { return String(f()); } catch (e) { return "refused: " + e.name; } };
+        return {
+            origin: window.origin,
+            cookie: tryIt(() => document.cookie),
+            session: tryIt(() => sessionStorage.getItem("lbd-token")),
+            local: tryIt(() => localStorage.length),
+            parentDoc: tryIt(() => window.parent.document.title),
+            parentStorage: tryIt(() => window.parent.sessionStorage.getItem("lbd-token")),
+            parentUrl: tryIt(() => window.parent.location.href),
+            topDoc: tryIt(() => window.top.document.body.innerHTML.length),
+            referrer: document.referrer,
+            html: document.documentElement.outerHTML,
+        };
+    }""")
+    assert seen["origin"] == "null"                                            # a unique origin
+    for key in ("cookie", "session", "local", "parentDoc", "parentStorage", "parentUrl", "topDoc"):
+        assert seen[key].startswith("refused: "), (key, seen[key])
+    assert TOKEN not in seen["referrer"] and TOKEN not in seen["html"]
+
+
+def test_a_fetch_to_the_api_from_the_screen_is_refused(demo_viewer, new_page):
+    page = new_page("Library")
+    open_screen(page)
+    frame = screen_frame(page)
+    answers = frame.evaluate("""async () => {
+        const out = [];
+        for (const [url, init] of [["/api/plugins", {}], ["/api/plugins", {headers: {"X-LBD-Token": "guess"}}],
+                                   [location.origin + "/api/roots", {}], ["/api/stop", {method: "POST"}]]) {
+            try { const r = await fetch(url, init); out.push("answered " + r.status); }
+            catch (e) { out.push("refused: " + e.name); }
+        }
+        return out;
+    }""")
+    assert all(a.startswith("refused: ") for a in answers), answers                # the CSP: connect-src 'none'
+    # an inline script written into the screen doesn't run either (scripts only from its files)
+    ran = frame.evaluate("""() => new Promise((resolve) => {
+        window.__ran = false;
+        const s = document.createElement("script");
+        s.textContent = "window.__ran = true";
+        document.head.appendChild(s);
+        setTimeout(() => resolve(window.__ran), 200);
+    })""")
+    assert ran is False
+
+
+def test_messages_from_elsewhere_are_not_answered(demo_viewer, new_page):
+    """Only the screen's own frame is answered: a message from LBD's page itself (or any other
+    window) asking for a call is ignored."""
+    page = new_page("Library")
+    open_screen(page)
+    answered = page.evaluate("""() => new Promise((resolve) => {
+        let got = false;
+        window.addEventListener("message", (e) => { if (e.data && e.data.lbd === 1 && "result" in e.data) got = true; });
+        window.postMessage({lbd: 1, id: 1, method: "selection", params: {}}, "*");
+        setTimeout(() => resolve(got), 300);
+    })""")
+    assert answered is False
+
+
+def test_the_demo_window_floats(demo_viewer, new_page):
+    page = new_page("Library")
+    page.get_by_role("button", name="App menu").click()
+    app_menu = page.get_by_role("menu", name="App menu")
+    app_menu.get_by_role("menuitem", name="LBD Demo").first.click()
+    app_menu.get_by_role("menuitem", name="Demo window").click()
+    window = page.get_by_role("dialog", name="Demo window")
+    expect(window).to_be_visible()
+    frame = window.frame_locator("iframe.plugin-screen")
+    frame.get_by_role("button", name="Say hello").click()
+    expect(frame.locator("#answer")).to_have_text("LBD Demo: command ran")
+    window.get_by_role("button", name="Close Demo window").click()
+    expect(window).to_have_count(0)
