@@ -102,6 +102,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   on, through the parameter its manifest declares for them (`x-lbd-kind = "file"` or `"files"`,
   checked by `lbd.plugins`); any other parameter is asked in a form before it runs (**Run** /
   **Cancel**).
+- The developer docs' Plugins part has a new page, **Places in the window**: the Library section,
+  file actions, actions on several files and the file panel's tab, each with its manifest part and
+  function from LBD's test plugin. The user docs say what a plugin may add to the Library, the
+  Files sidebar's right-click menu and the file panel.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when

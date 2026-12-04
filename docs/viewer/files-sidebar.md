@@ -102,7 +102,8 @@ Right-click an item (or select it and press the Menu key or Shift+F10):
 
 **Show in folder** opens the folder in File Explorer, Finder or your file manager, with the file
 selected. **Rename…** and **Move to Recycle Bin…** work as in the Library:
-[Rename or delete a file](library.md#rename-or-delete-a-file).
+[Rename or delete a file](library.md#rename-or-delete-a-file). A plugin that is on may add its
+actions on a file at the end of the menu ([the Library's](library.md#the-selected-file)).
 
 ## Images
 
