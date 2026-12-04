@@ -161,11 +161,21 @@ class AppState:
         self.last_heartbeat: Optional[float] = None
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
         self.updates = Updates(config)      # the check for a new version; automatic only at a real start (cli)
-        # plugins (plugin_state.py, plan 30): nothing is looked for before a page asks; cli.py
-        # replaces it for --no-plugins and --plugin-dev
-        self.plugins = plugin_state.Plugins(
-            config.dir, data_folders=lambda: config.settings()["roots"],
-            on_change=lambda revision: self.pages.broadcast("plugins_changed", revision=revision))
+        self._plugins: Optional[plugin_state.Plugins] = None
+
+    @property
+    def plugins(self) -> "plugin_state.Plugins":
+        """The plugins (plugin_state.py, plan 30), made on first use: nothing is looked for before
+        a page asks. cli.py sets --no-plugins and --plugin-dev on it."""
+        if self._plugins is None:
+            self._plugins = plugin_state.Plugins(
+                self.config.dir, data_folders=lambda: self.config.settings()["roots"],
+                on_change=lambda revision: self.pages.broadcast("plugins_changed", revision=revision))
+        return self._plugins
+
+    @plugins.setter
+    def plugins(self, plugins: "plugin_state.Plugins") -> None:
+        self._plugins = plugins
 
     @property
     def catalog(self) -> Catalog:
@@ -258,7 +268,8 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
-        self.plugins.close()                # every plugin's process ends
+        if self._plugins is not None:
+            self._plugins.close()           # every plugin's process ends
 
     def rebuild_library(self) -> None:
         """Rebuild the Library (Settings → Library, plan 29 item 4 row 13): the labels waiting are
