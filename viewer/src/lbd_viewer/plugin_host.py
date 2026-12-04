@@ -312,7 +312,7 @@ class _Worker:
         self.conn, child = ctx.Pipe()
         setup = {"id": found.id, "name": found.name, "version": found.version,
                  "path_entry": str(found.path_entry) if found.path_entry else None,
-                 "lbd_version": VERSION, "warm": warm,
+                 "lbd_version": VERSION, "warm": warm, "lane": lane,
                  "network": bool(found.manifest is not None and found.manifest.declares.network.uses)}
         self.process = ctx.Process(target=pw.serve, args=(child, os.getpid(), setup),
                                    name=f"lbd-plugin-{found.id}", daemon=True)
@@ -727,8 +727,11 @@ class PluginHost:
             method = message.get("method")
             if method is not None:
                 p = message.get("params") or {}
+                if method == "log":                       # with its own call: a late line of a stopped call
+                    self._logged(found, p)                # stays that call's, a line between calls has none
+                    continue
                 if p.get("call") not in (None, call.id):
-                    continue                              # a late line of an earlier, stopped call
+                    continue                              # a late report of an earlier, stopped call
                 if method == "started":
                     deadline = time.monotonic() + (limit or 0.0)
                     heard = time.monotonic()
@@ -737,8 +740,6 @@ class PluginHost:
                     if on_progress is not None:
                         on_progress(Progress(call.id, float(p.get("done", 0)), float(p.get("total", 1)),
                                              str(p.get("text", ""))))
-                elif method == "log":
-                    self._logged(found, {**p, "call": call.id})
                 elif method == "warn":
                     warned.append(f"{found.name}: {p.get('text', '')}")
                 continue
@@ -769,7 +770,7 @@ class PluginHost:
         if code == pw.BAD_RESULT:
             return PluginFailure(f"{what} gave an answer LBD can't take: {text}. It is a problem in the plugin.",
                                  kind="result", **named)
-        return PluginFailure(f"{what} failed: {text}. It is a problem in the plugin, not in LBD or your data; "
+        return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
 
 

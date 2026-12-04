@@ -109,3 +109,51 @@ def change_data(path, ctx=None):
         shutil.rmtree(sub)
         own.append("cache: written, moved, cut short, deleted")
     return {"refused": refused, "done": done, "failed": failed, "own": own}
+
+
+def overwrite_data(path, ctx=None):
+    """Tries to replace a measurement file by other means than open(): copying over it, a new name
+    linked to it, HDF5's own low-level open and create, LBD's own save over it and lbd.open for
+    changing. LBD's file watcher refuses each (PermissionError); the file stays as it was."""
+    import os
+    import shutil
+
+    import h5py
+    import numpy as np
+
+    import lbd
+
+    other = os.path.join(ctx.temp_dir, "other.lbd")
+    with open(other, "wb") as f:
+        f.write(b"not measured")
+    link = os.path.join(os.path.dirname(path), "linked.lbd")
+
+    def save_over():
+        d = lbd.Dataset(title="made by a plugin")
+        d.add_axis("x", np.arange(3.0))
+        d.add_value("y", np.arange(3.0), axes="x")
+        d.save(path, overwrite=True)
+
+    def open_for_changing():
+        with lbd.open(path, "r+"):
+            pass
+
+    attempts = [
+        ("shutil.copy2", lambda: shutil.copy2(other, path)),
+        ("shutil.copyfile", lambda: shutil.copyfile(other, path)),
+        ("os.link", lambda: os.link(other, link)),
+        ("h5py.h5f.open", lambda: h5py.h5f.open(os.fsencode(path), h5py.h5f.ACC_RDWR)),
+        ("h5py.h5f.create", lambda: h5py.h5f.create(os.fsencode(path), h5py.h5f.ACC_TRUNC)),
+        ("lbd save", save_over),
+        ("lbd.open r+", open_for_changing),
+    ]
+    refused, done, failed = [], [], []
+    for name, attempt in attempts:
+        try:
+            attempt()
+            done.append(name)
+        except PermissionError as e:
+            refused.append(f"{name}: {type(e).__name__}: {e}")
+        except Exception as e:                          # noqa: BLE001 - not refused: said for the test
+            failed.append(f"{name}: {type(e).__name__}: {e}")
+    return {"refused": refused, "done": done, "failed": failed}

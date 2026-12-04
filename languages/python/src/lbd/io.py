@@ -1641,8 +1641,8 @@ class Dataset:
             _replace(tmp, path)
             _crash.point("save.renamed")
         except OSError as e:
-            if isinstance(e, LBDError):                # LBD's own words (the rename) as they are
-                raise
+            if isinstance(e, LBDError) or getattr(e, "lbd_refused", False):   # LBD's own words (the rename,
+                raise                                  # LBD Viewer's file watcher refusing a plugin) as they are
             why = _durable.cant_write(path, _data_bytes(self), e)     # a full disk, a read-only folder
             if why is None:
                 raise
@@ -2571,8 +2571,8 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
             return h5py.File(path, mode, locking=False)
         return h5py.File(path, mode)
     except OSError as e:
-        if isinstance(e, FileNotFoundError) or not path.exists():
-            raise
+        if isinstance(e, FileNotFoundError) or not path.exists() or getattr(e, "lbd_refused", False):
+            raise                       # (lbd_refused: LBD Viewer's file watcher refused a plugin's change, said as it is)
         if not h5py.is_hdf5(path):
             raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})", cause=YOUR_FILE, rule="1") from None
         raise _cant_open(path, e) from e

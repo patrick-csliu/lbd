@@ -221,58 +221,98 @@ def receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any
 PROTECTED_SUFFIXES = (".lbd", ".lbd.writing")     # measurement files, and files being measured
 
 
+def _plain(p: str) -> str:
+    """Without Windows' long-path prefix (\\\\?\\C:\\…, \\\\?\\UNC\\server\\…): the same file."""
+    if p.startswith("\\\\?\\UNC\\"):
+        return "\\\\" + p[8:]
+    if p.startswith("\\\\?\\"):
+        return p[4:]
+    return p
+
+
 def _norm(path: str) -> str:
-    return os.path.normcase(os.path.abspath(path))
+    return os.path.normcase(_plain(os.path.abspath(path)))
+
+
+def _forms(path: str) -> List[str]:
+    """The path as written (absolute) and as it really is on the disk (a junction or link
+    followed, an 8.3 short name made long, a \\\\?\\ prefix taken off), each normcased: a write is
+    judged by both, so no other spelling of a data folder gets past the watcher."""
+    written = _norm(path)
+    try:
+        real = os.path.normcase(_plain(os.path.realpath(path)))
+    except (OSError, ValueError):
+        real = written
+    return [written] if real == written else [written, real]
 
 
 def _inside(p: str, folders: List[str]) -> bool:
     return any(p == f or p.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
 
 
-# What a refused change says: "<plugin> tried to <verb> <file>. Plugins may not change measurement
-# files; nothing was <done>." (the rule of plan 30: measured data is never changed by a plugin)
+class WriteRefused(PermissionError):
+    """The file watcher refused a change of measured data (a plugin's mistake, told to it as a
+    PermissionError). `lbd_refused`: lbd's own error words let it pass as it is (lbd.io), so a
+    refused `lbd.open(path, "r+")` isn't said as a damaged file."""
+
+    cause = "a plugin"           # lbd.io.A_PLUGIN (not imported here: this module stays light)
+    lbd_refused = True
+
+
+# What a refused change says (the rule of plan 30: measured data is never changed by a plugin):
+# "<plugin> tried to <verb> <file>. Plugins may not change <what>; nothing was <done>. …"
 ACTIONS = {"write": ("write into", "written"), "delete": ("delete", "deleted"),
            "move": ("rename or move", "moved"), "truncate": ("cut short", "changed"),
            "delete folder": ("delete the folder", "deleted")}
+WHAT_TO_DO = ("For the plugin's author: write scratch files in ctx.temp_dir (or ctx.cache_dir), and return "
+              "results to LBD, which saves them once the user confirms.")
 
 
 class Watch:
     """What the plugin's process may not change, and what it does about it.
 
-    `folders`: the data folders (nothing in them is written, deleted, renamed, moved or cut
-    short); `writable`: the plugin's own folders (its cache, a call's temporary folder), free
+    `folders`: the data folders (nothing in them is written, deleted, renamed, moved, linked or
+    cut short); `writable`: the plugin's own folders (its cache, a call's temporary folder), free
     even inside a data folder; `network`: whether the plugin declared internet use.
     `on_refused(path, how, message)` and `on_network(address)` tell LBD (the worker sends a
-    warning and a log line)."""
+    warning and a log line). Paths are compared as written and as they really are (`_forms`)."""
 
     def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
-                 on_refused: Optional[Callable[[str, str], None]] = None,
+                 on_refused: Optional[Callable[[str, str, str], None]] = None,
                  on_network: Optional[Callable[[str], None]] = None):
         self.name = name
-        self.folders = [_norm(f) for f in folders]
-        self.writable = [_norm(f) for f in writable]
+        self.set_folders(list(folders), list(writable))
         self.network = network
         self.on_refused = on_refused
         self.on_network = on_network
         self.networked: set = set()          # addresses already said (once each per call)
 
     def set_folders(self, folders: List[str], writable: List[str]) -> None:
-        self.folders = [_norm(f) for f in folders]
-        self.writable = [_norm(f) for f in writable]
+        self.folders = [f for folder in folders for f in _forms(folder)]
+        self.writable = [f for folder in writable for f in _forms(folder)]
+
+    def _text(self, path: Any) -> Optional[str]:
+        if isinstance(path, int):
+            return None                                   # an open file's number: opened before
+        try:
+            return os.fsdecode(os.fspath(path))
+        except TypeError:
+            return None
+
+    def _free(self, forms: List[str]) -> bool:
+        """In the plugin's own folders, as written and as it really is."""
+        return bool(self.writable) and all(_inside(f, self.writable) for f in forms)
 
     def protected(self, path: Any) -> Optional[str]:
         """The file as said to the user, when `path` is a measurement file or in a data folder and
         not in the plugin's own folders; else None."""
-        if isinstance(path, int):
-            return None                                   # an open file's number: opened before
-        try:
-            text = os.fsdecode(os.fspath(path))
-        except TypeError:
+        text = self._text(path)
+        if text is None:
             return None
-        p = _norm(text)
-        if _inside(p, self.writable):
+        forms = _forms(text)
+        if self._free(forms):
             return None
-        if p.lower().endswith(PROTECTED_SUFFIXES) or _inside(p, self.folders):
+        if any(f.lower().rstrip(". ").endswith(PROTECTED_SUFFIXES) or _inside(f, self.folders) for f in forms):
             return text
         return None
 
@@ -280,55 +320,51 @@ class Watch:
         """`protected(path)`, or the folder as said to the user when a data folder is inside it
         (deleting or moving it would take the data along)."""
         shown = self.protected(path)
-        if shown is not None or isinstance(path, int):
+        text = self._text(path)
+        if shown is not None or text is None:
             return shown
-        try:
-            text = os.fsdecode(os.fspath(path))
-        except TypeError:
+        forms = _forms(text)
+        if self._free(forms):
             return None
-        p = _norm(text)
-        if _inside(p, self.writable):
-            return None
-        return text if any(_inside(f, [p]) for f in self.folders) else None
+        return text if any(_inside(f, [p]) for f in self.folders for p in forms) else None
 
     def message(self, path: str, action: str = "write") -> str:
         verb, done = ACTIONS[action]
-        return f"{self.name} tried to {verb} {path}. Plugins may not change measurement files; nothing was {done}."
+        measured = _norm(path).lower().rstrip(". ").endswith(PROTECTED_SUFFIXES)
+        what = ("measurement files" if measured else
+                "your data folders" if action == "delete folder" else "files in your data folders")
+        return f"{self.name} tried to {verb} {path}. Plugins may not change {what}; nothing was {done}. {WHAT_TO_DO}"
 
-    def refuse(self, path: str, how: str, action: str = "write") -> PermissionError:
+    def refuse(self, path: str, how: str, action: str = "write") -> WriteRefused:
         message = self.message(path, action)
         if self.on_refused is not None:
             self.on_refused(path, how, message)
-        return PermissionError(message)
+        return WriteRefused(message)
+
+    def _check(self, path: Any, how: str, action: str, whole: bool = False) -> None:
+        shown = self.holds_protected(path) if whole else self.protected(path)
+        if shown is not None:
+            raise self.refuse(shown, how, action)
 
     # the audit hook (sys.addaudithook): called for every audited event of this process
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
             path, mode, flags = args
             if _writes(mode, flags):
-                shown = self.protected(path)
-                if shown is not None:
-                    raise self.refuse(shown, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})")
+                self._check(path, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})", "write")
         elif event == "os.remove":                       # os.remove, os.unlink, Path.unlink
-            shown = self.protected(args[0])
-            if shown is not None:
-                raise self.refuse(shown, "os.remove", "delete")
-        elif event == "os.rename":                       # os.rename, os.replace, Path.rename, shutil.move
-            src, dst = args[0], args[1]
-            shown = self.holds_protected(src)
-            if shown is not None:
-                raise self.refuse(shown, "os.rename", "move")
-            shown = self.protected(dst)                  # moved over a measurement file, or into a data folder
-            if shown is not None:
-                raise self.refuse(shown, "os.rename", "write")
+            self._check(args[0], "os.remove", "delete")
+        elif event == "os.rename":                       # os.rename, os.replace, Path.rename/replace, shutil.move
+            self._check(args[0], "os.rename", "move", whole=True)
+            self._check(args[1], "os.rename", "write")    # over a measurement file, or into a data folder
         elif event == "os.truncate":                     # os.truncate (a path; an open file number was opened before)
-            shown = self.protected(args[0])
-            if shown is not None:
-                raise self.refuse(shown, "os.truncate", "truncate")
+            self._check(args[0], "os.truncate", "truncate")
         elif event in ("os.rmdir", "shutil.rmtree"):     # os.rmdir, os.removedirs, shutil.rmtree
-            shown = self.holds_protected(args[0])
-            if shown is not None:
-                raise self.refuse(shown, event, "delete folder")
+            self._check(args[0], event, "delete folder", whole=True)
+        elif event in ("os.link", "os.symlink"):         # a new name in a data folder, or over a measurement file
+            self._check(args[1], event, "write")
+        elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
+            self._check(args[1], "shutil.copy (CopyFile2)", "write")
         elif event == "socket.connect" and not self.network:
             address = args[1]
             if isinstance(address, tuple) and len(address) >= 2:      # internet addresses only (not a local pipe)
@@ -339,9 +375,13 @@ class Watch:
                         self.on_network(said)
 
     def wrap_h5py(self) -> None:
-        """`h5py.File` refuses the modes that write (a, w, w-, x, r+) on protected files; "r" is
-        allowed. HDF5 opens files in C, which the audit hook doesn't see."""
+        """h5py refuses to write protected files: `h5py.File` with a mode that writes (a, w, w-,
+        x, r+; "r" is allowed), and below it `h5py.h5f.open` with ACC_RDWR or SWMR write and
+        `h5py.h5f.create`, which `h5py.File` looks up when it is called. HDF5 opens files in C,
+        which the audit hook doesn't see; other libraries that open HDF5 in C (PyTables, netCDF4)
+        are not watched."""
         import h5py
+        from h5py import h5f
         from h5py._hl import files
 
         original = files.File.__init__
@@ -351,14 +391,25 @@ class Watch:
 
         def __init__(self, name, mode=None, *args, **kwargs):
             if isinstance(name, (str, bytes, os.PathLike)) and (mode or "r") != "r":
-                shown = watch.protected(name)
-                if shown is not None:
-                    raise watch.refuse(shown, f"h5py.File(..., {mode!r})")
+                watch._check(name, f"h5py.File(..., {mode!r})", "write")
             original(self, name, mode, *args, **kwargs)
+
+        open_, create = h5f.open, h5f.create
+        writes = h5f.ACC_RDWR | getattr(h5f, "ACC_SWMR_WRITE", 0)
+
+        def h5f_open(name, flags=h5f.ACC_RDWR, *args, **kwargs):
+            if flags & writes:
+                watch._check(name, "h5py.h5f.open(..., ACC_RDWR)", "write")
+            return open_(name, flags, *args, **kwargs)
+
+        def h5f_create(name, *args, **kwargs):
+            watch._check(name, "h5py.h5f.create", "write")
+            return create(name, *args, **kwargs)
 
         __init__._lbd_watched = True
         __init__.__wrapped__ = original
         files.File.__init__ = __init__
+        h5f.open, h5f.create = h5f_open, h5f_create
         assert h5py.File is files.File
 
     def install(self) -> None:
@@ -392,6 +443,7 @@ class _Worker:
         self.functions: Dict[str, Callable[..., Any]] = {}
         self.watch: Optional[Watch] = None
         self.warned: List[str] = []                      # this call's warnings, in order
+        self.temp_ready = False                          # the temporary folders of an ended worker removed
 
     def notify(self, method: str, **params: Any) -> None:
         with self.lock:
@@ -532,6 +584,24 @@ def _plugin_traceback(e: BaseException) -> str:
     return "".join(traceback.format_exception(type(e), e, tb)).rstrip()
 
 
+def _temp_root(worker: _Worker, cache: Optional[str]) -> Optional[str]:
+    """Where this worker's per-call temporary folders go: `<plugin cache>/.temp/<id>/<lane>`, beside
+    the plugins' caches (a plugin id never starts with a dot). A call's folder is deleted after the
+    call; one left by a worker that was ended (a time limit, Stop, a crash) is deleted when the next
+    worker of that plugin and lane makes its first call. None: the system's temporary folder."""
+    if not cache:
+        return None
+    root = os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp", worker.setup["id"],
+                        str(worker.setup.get("lane") or "call"))
+    if not worker.temp_ready:
+        import shutil
+
+        shutil.rmtree(root, ignore_errors=True)         # what an ended worker left
+        os.makedirs(root, exist_ok=True)
+        worker.temp_ready = True
+    return root
+
+
 def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> None:
     import shutil
     import tempfile
@@ -545,10 +615,10 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     worker.warned = []
     worker.watch.networked = set()
     free(worker.kept)                                    # the last result's memory: copied long ago
-    temp = tempfile.mkdtemp(prefix=f"{worker.setup['id']}-call{p['call']}-")
     cache = p.get("cache_dir")
     if cache:
         os.makedirs(cache, exist_ok=True)
+    temp = tempfile.mkdtemp(prefix=f"call{p['call']}-", dir=_temp_root(worker, cache))
     worker.watch.set_folders(p.get("folders") or [], [temp] + ([cache] if cache else []))
     try:
         try:

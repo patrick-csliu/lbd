@@ -60,3 +60,13 @@ function = "lbd_crash.calls:change_data"
   [contributions.commands.parameters.path]
   x-lbd-kind = "file"
   title = "The .lbd file"
+
+[[contributions.commands]]
+name = "overwrite_data"
+title = "Copy or save over a data file"
+help = "Tries to replace a measurement file by copying, linking, HDF5's low-level calls and LBD's own save, which a plugin may not."
+function = "lbd_crash.calls:overwrite_data"
+
+  [contributions.commands.parameters.path]
+  x-lbd-kind = "file"
+  title = "The .lbd file"

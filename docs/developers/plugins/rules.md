@@ -116,26 +116,41 @@ there, since any of them may be the cause.
 
 ## The data rules
 
-- **Measured data never changes.** A plugin gets no writable handle to a data file, the labels,
-  the Library, views, presets or settings: it hands results, LBD writes them (a new `.lbd` file,
-  or the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm).
+- **Measured data never changes.** A plugin gets no writable handle to a data file: it hands
+  results, LBD writes them (a new `.lbd` file, or the plugin's own part `/plugins/<plugin-id>/` of
+  a file after you confirm). For the labels, the Library, views, presets and settings this is an
+  agreement: LBD gives a plugin no way to change them, but the file watcher below doesn't watch
+  them.
 - **The file watcher.** Before a plugin's code is imported, its process watches what it does with
-  files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`) or anything in your
-  data folders can't be changed:
+  files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`, wherever it is) or
+  anything in your data folders can't be changed:
 
-  | What the plugin tries | Refused | You see |
-  |---|---|---|
-  | opening it for writing: `open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+` | yes | "LBD Demo 0.1.0 tried to write into sweep.lbd. Plugins may not change measurement files; nothing was written." |
-  | deleting it: `os.remove`, `os.unlink`, `Path.unlink` | yes | "… tried to delete sweep.lbd. … nothing was deleted." |
-  | renaming or moving it: `os.rename`, `os.replace`, `Path.rename`, `shutil.move` | yes | "… tried to rename or move sweep.lbd. … nothing was moved." (`shutil.move` then copies it and can't delete it: "… tried to delete …") |
-  | moving another file over it, or into a data folder | yes | "… tried to write into sweep.lbd. …" |
-  | cutting it short: `os.truncate` | yes | "… tried to cut short sweep.lbd. … nothing was changed." |
-  | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | yes | "… tried to delete the folder … nothing was deleted." |
+  | What the plugin tries | You see |
+  |---|---|
+  | opening it for writing: `open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+`; below it `h5py.h5f.open` for writing and `h5py.h5f.create`; `lbd.open(path, "r+")` | "LBD Demo 0.1.0 tried to write into sweep.lbd. Plugins may not change measurement files; nothing was written. For the plugin's author: write scratch files in ctx.temp_dir (or ctx.cache_dir), and return results to LBD, which saves them once the user confirms." |
+  | putting another file in its place: `shutil.copy`, `copy2`, `copyfile`; `os.replace` or `os.rename` over it; LBD's own `Dataset.save(path, overwrite=True)` (it writes a temporary file, then replaces); a hard or symbolic link with its name | "… tried to write into sweep.lbd. …" |
+  | deleting it: `os.remove`, `os.unlink`, `Path.unlink` | "… tried to delete sweep.lbd. … nothing was deleted. …" |
+  | renaming or moving it: `os.rename`, `os.replace`, `Path.rename`, `shutil.move` | "… tried to rename or move sweep.lbd. … nothing was moved. …" (`shutil.move` then copies it and can't delete it: "… tried to delete …") |
+  | cutting it short: `os.truncate` | "… tried to cut short sweep.lbd. … nothing was changed. …" |
+  | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | "… tried to delete the folder …. Plugins may not change your data folders; nothing was deleted. …" |
 
-  Each is refused with a `PermissionError` before anything happens; the plugin's log gets the
-  details (which call, which function). Reading is allowed, and the plugin's own folders (its
-  cache, a call's temporary folder) stay free: writing, renaming, cutting short and deleting there
-  work. It is a tripwire for mistakes, not a lock: compiled code can get around it.
+  A file in a data folder that isn't a measurement file is said as "files in your data folders".
+  Each is refused before anything happens, with `lbd_viewer.plugin_worker.WriteRefused` (a
+  `PermissionError`, so `except PermissionError` catches it; `lbd`'s own functions let it pass
+  unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). The plugin's log gets the
+  details (which call, which function). A path is compared as written and as it really is on the
+  disk, so a junction, a link or another spelling of a data folder is the same folder. Reading is
+  allowed, and the plugin's own folders (its cache, a call's temporary folder) stay free: writing,
+  renaming, cutting short and deleting there work.
+
+  It is a tripwire for mistakes, not a lock. What it doesn't see:
+
+  - code that writes files from C or another compiled language without Python's own functions:
+    other libraries that open HDF5 files in C (PyTables, netCDF4), `ctypes` calls, a compiled
+    extension of the plugin;
+  - other programs the plugin starts (`subprocess`): they run without the watcher;
+  - changes through a file opened earlier for reading only (there are none in Python's own
+    functions, but compiled code can make them).
 - **Internet only if declared** (`[declares] network`). A connection a plugin didn't declare is
   written in its log as a Warning, with the address.
 - **Files it reads:** only those LBD hands it, unless it declares more (`[declares] files`). An
