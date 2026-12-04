@@ -73,12 +73,13 @@ def test_the_demo_table_converts_to_a_new_lbd_file_with_its_note(viewer, data_di
     assert d.created == "2026-01-02T03:04:05+00:00" and d.meta["rows"] == 3
     # a new measurement: its own id, no parent (the source has no LBD id)
     assert d.id is not None and d.parent_id is None and "LBD Viewer" in d.writer
-    note = dict(d.meta["converted_from"])
-    assert note["file"] == "run 1.demo.txt" and note["sha256"] == before and note["size"] == len(src.read_bytes())
-    assert note["converter"] == "lbd-demo:demo_table" and note["parameters"] == "{}"
-    assert note["converter_version"] == "0.1.0" and note["lbd"].startswith("python lbd") and note["converted"]
-    assert set(note) == {"file", "size", "sha256", "modified", "converter", "converter_version", "parameters",
-                         "converted", "lbd"}
+    note = dict(d.meta["derived_from"])       # the one layout of every file LBD writes for a plugin
+    assert note["files"] == ["run 1.demo.txt"] and note["sha256"] == [before]
+    assert list(note["size"]) == [len(src.read_bytes())] and note["ids"] == [""]
+    assert note["contribution"] == "converters/demo_table" and note["plugin"] == "lbd-demo" and note["parameters"] == "{}"
+    assert note["plugin_version"] == "0.1.0" and note["lbd"].startswith("python lbd") and note["made"].endswith("Z")
+    assert set(note) == {"layout", "plugin", "plugin_version", "contribution", "parameters", "files", "ids",
+                         "sha256", "size", "modified", "made", "lbd"}
     # the source is untouched, and nothing else was left in the folder
     assert sha256(src) == before
     assert not [p for p in data_dir.iterdir() if cv.is_temporary(p.name) or ".tmp-" in p.name]

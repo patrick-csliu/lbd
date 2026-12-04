@@ -246,6 +246,8 @@ def test_copy_and_save_as_lbd(viewer, sweep, data_dir):
     f = lbd.load(target)
     assert f.values["centre"].data[1] == pytest.approx(5e9)
     df = f.meta["derived_from"]
+    assert (df["layout"], df["plugin"], df["contribution"], df["files"]) == (1, "lbd-demo", "analyses/peak_fit", [sweep.name])
+    assert df["ids"] == [lbd.info(sweep).id] and json.loads(df["parameters"])["background"] == "constant"
     steps = json.loads(df["steps"])
     assert steps[-1]["analysis"] == "lbd-demo:peak_fit" and steps[-1]["plugin"] == "lbd-demo"
     assert any(s.get("op") == "lbd-demo:add_offset" and s.get("version") == "0.1.0" for s in steps)

@@ -28,15 +28,13 @@ has its numbers (declared results only, checked), the points it used, its error 
 warnings; curves and marks are drawn over the picture by the page. `save_results` writes them as a
 new `.lbd` file (LBD writes; never over an existing file): the data shown, each result along the
 traces with its error as a value of its own, the curves, and the record of where it came from
-(`/meta/derived_from`, `DERIVED_FROM_LAYOUT`).
+(`/meta/derived_from`, the one layout of `lbd.plugins.derived`).
 """
 
 from __future__ import annotations
 
 import contextvars
-import datetime as _dt
 import itertools
-import json
 import math
 import re
 import threading
@@ -51,7 +49,6 @@ import lbd
 from lbd.plot import operations as plot_ops
 from lbd.plot import value_forms
 
-from . import VERSION_SHOWN
 from .explore import ExploreError
 
 EXPLORE_KINDS = ("curve", "heatmap")      # Explore's plot types whose data is a grid of traces
@@ -59,7 +56,6 @@ CURVE_POINTS_MAX = 100_000                # an analysis's curve, at most
 MARKS_MAX = 1000                          # an analysis's marks per call, at most
 ROWS_SENT_MAX = 2000                      # rows of a run the page gets in one answer
 RUNS_KEPT = 8                             # finished runs kept per session (for Save as .lbd)
-DERIVED_FROM_LAYOUT = 1                   # the layout of /meta/derived_from LBD writes
 
 
 def _plugin_failure():
@@ -773,7 +769,8 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     - each result along the traces (one number per row; NaN where a row failed) and its error as a
       value of its own, paired in `derived_from.errors` (never by name);
     - `curve`: each row's first curve when every row's has the same x (axis `curve_x`);
-    - `/meta/derived_from`: where it came from (`DERIVED_FROM_LAYOUT`)."""
+    - `/meta/derived_from`: where it came from (`lbd.plugins.derived`), with `steps`: what made the
+      numbers analysed, then the analysis."""
     src, g = run.source, run.source["grid"]
     notes: List[str] = []
     rows = [r for r in run.rows]
@@ -838,12 +835,11 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
             "points": {r.at: r.points for r in rows},
             "failed": {r.at: r.error for r in rows if r.error},
             "stopped": run.state == "stopped"}
-    d.meta = {"derived_from": {
-        "layout": DERIVED_FROM_LAYOUT, "file": src["file"], "id": src["id"] or "",
-        "made": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
-        "lbd": f"LBD Viewer {VERSION_SHOWN}",
-        "steps": json.dumps(src["steps"] + [step], ensure_ascii=False, default=_jsonable),
-        **({"errors": errors} if errors else {})}}
+    from lbd.plugins import derived
+
+    d.meta = {"derived_from": derived.note(
+        plugin=run.plugin, plugin_version=run.version, contribution=f"analyses/{run.name}", parameters=run.params,
+        sources=[{"file": src["file"], "id": src["id"] or ""}], steps=src["steps"] + [step], errors=errors)}
     if src["meta"]:
         d.meta["source_meta"] = src["meta"]
     if saved and t_name:                             # the first result against the traces' coordinate
@@ -851,14 +847,6 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     if src["id"]:
         d._parent_id = src["id"]                     # a new measurement made from the source (format 1.1)
     return d, notes
-
-
-def _jsonable(v: Any) -> Any:
-    if isinstance(v, np.generic):
-        return v.item()
-    if isinstance(v, np.ndarray):
-        return v.tolist()
-    return str(v)
 
 
 def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:

@@ -234,6 +234,7 @@ nav:
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md
+          - Where a file came from: developers/plugins/derived-from.md
           # --- lane p30-3a: kinds of contributions ---
           - "Kinds: operations": developers/plugins/kinds/operations.md
           - "Kinds: value forms": developers/plugins/kinds/value-forms.md

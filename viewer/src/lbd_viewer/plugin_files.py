@@ -7,11 +7,11 @@
 - **Convert to .lbd…** (`plan`, then `convert`): `plan` says, per chosen file, which converters
   take it (a converter's `probe` runs here, on the chosen files only, at most `PROBE_LIMIT` s; a
   file over its `max_source_mb` is refused before) and whether it was **converted before** (by its
-  SHA-256 or its name: the Library's index of `/meta/converted_from` and the destination folder).
+  SHA-256 or its name: the Library's index of `/meta/derived_from` and the destination folder).
   `convert` runs the converter in the plugin's long-work process as a job in the status bar's
   **Jobs** (progress, **Stop**: files done stay), one item per source. The plugin hands datasets;
   LBD saves each as a new `.lbd` (a temporary name, read back, renamed; never over another file)
-  with the note of where it came from (`/meta/converted_from`). A file converted before is skipped
+  with the note of where it came from (`/meta/derived_from`). A file converted before is skipped
   unless the user said to convert it again: **never re-converted silently**.
 - **Reading a foreign file** (`read_foreign`): the plugin's reader runs in its process and hands
   one dataset; LBD keeps it as an `.lbd` in its own folder (`<local data>/plugin-reads`, never next

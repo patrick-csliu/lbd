@@ -111,15 +111,11 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
   each result as a value along the traces (NaN where a row failed) with its error as a value of its
   own, the first curve of each row when they share their `x` (`curve` over `curve_x`), the source's
   id as `parent_id` and its metadata as `meta.source_meta`. `meta.derived_from` says where it came
-  from:
-
-| Key | Holds |
-|---|---|
-| `layout` | `1`: this layout |
-| `file`, `id` | the source file's name and id |
-| `made`, `lbd` | when (UTC), and which LBD Viewer saved it |
-| `steps` | JSON text: the value and its form shown, the panel's operations that are on (a plugin's with its plugin and version), its equations, then the analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `points` and `failed` per row, `stopped`) |
-| `errors` | each result's name → the name of the value holding its error |
+  from, in the layout of every file LBD writes for a plugin ([Where a file came from](../derived-from.md)):
+  the plugin, `contribution` `analyses/<name>`, the parameters, the source in `files` and `ids`,
+  `errors` (each result's name → the name of the value holding its error), and `steps`: what made
+  the numbers analysed (the value and its form shown, the panel's operations that are on, a
+  plugin's with its plugin and version, its equations), then the analysis.
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").

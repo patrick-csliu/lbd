@@ -83,7 +83,7 @@ print(out.name, out.dataset["signal"].data)
 
 What a converter hands back is checked, and a dataset LBD can't take fails that file, named by the
 plugin: it must be new (no id, parent id or writer of its own; LBD gives it a new id), must not
-set `converted_from` itself, and must read back as `.lbd`. A dataset without `created` gets the
+set `derived_from` itself, and must read back as `.lbd`. A dataset without `created` gets the
 source file's modification time, and LBD says so.
 
 ## What LBD does
@@ -105,30 +105,27 @@ source file's modification time, and LBD says so.
 
 ## The note of where it came from
 
-Every converted file has `/meta/converted_from`, ordinary metadata that every language module
-reads:
-
-| Key | Value |
-|---|---|
-| `file` | the source file's name (no folder) |
-| `size` | its size in bytes |
-| `sha256` | its SHA-256, as hex |
-| `modified` | its modification time (ISO 8601) |
-| `converter` | `"<plugin id>:<converter name>"` |
-| `converter_version` | the plugin's version |
-| `parameters` | the parameters used, as JSON text |
-| `converted` | when it was converted (ISO 8601) |
-| `lbd` | the program that wrote it (`python lbd 3.2.0`, with LBD Viewer's or `lbd convert`'s name) |
+Every converted file has `/meta/derived_from`, the layout of every file LBD writes for a plugin
+([Where a file came from](../derived-from.md)), ordinary metadata that every language module
+reads. For a converted file: `contribution` is `"converters/<converter name>"`, `parameters` the
+parameters used (JSON text), and the source is described by `files` (its name, no folder), `ids`
+(`""`: it has no LBD id), `sha256`, `size` (bytes) and `modified` (its modification time), each a
+list of one. **Converted before** is found from `sha256` (the same file) and `files` (an earlier
+version of it).
 
 ```python
 import lbd
+from lbd.plugins import derived
+from lbd.plugins.converting import converted_note
 
 d = lbd.Dataset(title="Converted")
 d.add_axis("x", [0.0, 1.0])
 d.add_value("y", [1.0, 2.0], axes="x")
-d.meta["converted_from"] = {"file": "run 3.mytable.txt", "converter": "lbd-mytable:my_table"}
-d.save("converted.lbd")
-print(lbd.load("converted.lbd").meta["converted_from"]["file"])
+source = {"file": "run 3.mytable.txt", "size": 1234, "sha256": "0" * 64, "modified": "2026-01-02T03:04:05+00:00"}
+d.meta["derived_from"] = converted_note(source, "lbd-mytable:my_table", "1.0.0", {})
+d.save("converted.lbd", overwrite=True)
+note = lbd.load("converted.lbd").meta["derived_from"]
+print(note["contribution"], derived.sources_of(note)[0]["file"])
 ```
 
 ## lbd convert

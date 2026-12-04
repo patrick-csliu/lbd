@@ -942,7 +942,10 @@ class LibraryIndex:
             return {"count": 0, "files": []}
         roots = {os.path.normcase(r): r for r in outermost(self.roots())}
         with self._lock:
-            notes = self._connect().execute("SELECT path, text FROM meta WHERE key = 'converted_from.file'").fetchall()
+            # a converted file's note (derived_from with a SHA-256: its source isn't an .lbd file) names one source
+            notes = self._connect().execute(
+                "SELECT path, text FROM meta WHERE key = 'derived_from.files' AND path IN "
+                "(SELECT path FROM meta WHERE key = 'derived_from.sha256')").fetchall()
         done = {(os.path.normcase(os.path.dirname(p)), name) for p, name in notes}
         found = sorted((p, roots[os.path.normcase(root)], refs) for p, (root, refs) in self._convertible.items()
                        if os.path.normcase(root) in roots and os.path.exists(p)
@@ -952,11 +955,12 @@ class LibraryIndex:
 
     def converted_from(self, sha256: str, name: str) -> List[str]:
         """The indexed files whose note says they were converted from a file with this SHA-256 or
-        this name (their `/meta/converted_from`; indexed when the Library reads files' details)."""
+        this name (their `/meta/derived_from`; indexed when the Library reads files' details)."""
         with self._lock:
             rows = self._connect().execute(
-                "SELECT DISTINCT path FROM meta WHERE (key = 'converted_from.sha256' AND text = ?) "
-                "OR (key = 'converted_from.file' AND text = ?) ORDER BY path", (sha256, name)).fetchall()
+                "SELECT DISTINCT path FROM meta WHERE (key = 'derived_from.sha256' AND text = ?) "
+                "OR (key = 'derived_from.files' AND text = ? AND path IN "
+                "(SELECT path FROM meta WHERE key = 'derived_from.sha256')) ORDER BY path", (sha256, name)).fetchall()
         return [r[0] for r in rows]
 
     # --- end plan 30e (3b)

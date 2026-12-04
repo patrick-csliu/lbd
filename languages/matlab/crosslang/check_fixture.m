@@ -264,12 +264,13 @@ expect(isequal(double(d.Axes.time.Data(:)'), [0 1 2]) && isequal(double(d.Values
 expect(d.Axes.time.Unit == "s" && d.Axes.time.Label == "Time" && d.Values.signal.Unit == "V" && ...
     d.Values.signal.Label == "Signal", "units, labels");
 expect(d.Meta.rows == 3 && ~isempty(d.Id) && isempty(d.ParentId), "rows, ids");
-n = d.Meta.converted_from;
-expect(isequal(sort(string(fieldnames(n)))', sort(["file" "size" "sha256" "modified" "converter" ...
-    "converter_version" "parameters" "converted" "lbd"])), "the note's keys");
-expect(n.file == "converted.demo.txt" && n.size == 69 && n.converter == "lbd-demo:demo_table" && ...
-    n.converter_version == "0.1.0" && n.parameters == "{}", "the note");
-expect(~isempty(regexp(n.sha256, '^[0-9a-f]{64}$', 'once')) && startsWith(n.lbd, "python lbd"), "sha256, lbd");
+n = d.Meta.derived_from;
+expect(isequal(sort(string(fieldnames(n)))', sort(["layout" "plugin" "plugin_version" "contribution" "parameters" ...
+    "files" "ids" "sha256" "size" "modified" "made" "lbd"])), "the note's keys");
+expect(n.layout == 1 && n.plugin == "lbd-demo" && n.plugin_version == "0.1.0" && ...
+    n.contribution == "converters/demo_table" && n.parameters == "{}", "the note");
+expect(numel(n.files) == 1 && n.files(1) == "converted.demo.txt" && n.ids(1) == "" && n.size(1) == 69, "the note's source");
+expect(~isempty(regexp(n.sha256(1), '^[0-9a-f]{64}$', 'once')) && startsWith(n.lbd, "python lbd"), "sha256, lbd");
 end
 
 function checkLabels(p)
@@ -417,8 +418,10 @@ expect(isequaln(d.Values.width.Data(:)', [2e8 NaN]), "derived width");
 expect(isequaln(d.Values.centre_error.Data(:)', [1e8 NaN]) && isequaln(d.Values.width_error.Data(:)', [2e6 NaN]), "derived errors");
 expect(isequaln(d.Values.curve.Data, [0.5 5 0.5; NaN NaN NaN]), "derived curve");
 df = d.Meta.derived_from;
-expect(df.layout == 1 && df.file == "sweep.lbd" && df.id == d.ParentId, "derived_from file, id");
-expect(startsWith(df.lbd, "LBD Viewer ") && ~isempty(regexp(df.made, '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$', 'once')), "derived_from lbd, made");
+expect(df.layout == 1 && numel(df.files) == 1 && df.files(1) == "sweep.lbd" && df.ids(1) == d.ParentId, "derived_from files, ids");
+expect(df.plugin == "lbd-demo" && df.plugin_version == "0.1.0" && df.contribution == "analyses/peak_fit", "derived_from plugin");
+expect(string(jsondecode(char(df.parameters)).background) == "constant", "derived_from parameters");
+expect(startsWith(df.lbd, "python lbd ") && ~isempty(regexp(df.made, '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$', 'once')), "derived_from lbd, made");
 expect(df.errors.centre == "centre_error" && df.errors.width == "width_error", "derived_from errors");
 steps = jsondecode(char(df.steps));
 expect(iscell(steps) && numel(steps) == 3 && string(steps{1}.value) == "S21" && isempty(steps{1}.form), "derived steps: the value");

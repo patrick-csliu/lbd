@@ -253,12 +253,14 @@ function check_converted(path)
     @test d["time"].data == [0.0, 1.0, 2.0] && d["signal"].data == [1.5, 2.5, 4.0]
     @test (d["time"].unit, d["time"].label, d["signal"].unit, d["signal"].label) == ("s", "Time", "V", "Signal")
     @test d.meta["rows"] == 3 && d.id !== nothing && d.parent_id === nothing
-    note = d.meta["converted_from"]
-    @test sort(collect(keys(note))) == sort(["file", "size", "sha256", "modified", "converter", "converter_version",
-                                             "parameters", "converted", "lbd"])
-    @test (note["file"], note["size"], note["converter"], note["converter_version"], note["parameters"]) ==
-          ("converted.demo.txt", 69, "lbd-demo:demo_table", "0.1.0", "{}")
-    @test occursin(r"^[0-9a-f]{64}$", note["sha256"]) && startswith(note["lbd"], "python lbd")
+    note = d.meta["derived_from"]
+    @test sort(collect(keys(note))) == sort(["layout", "plugin", "plugin_version", "contribution", "parameters", "files",
+                                             "ids", "sha256", "size", "modified", "made", "lbd"])
+    @test (note["layout"], note["plugin"], note["plugin_version"], note["contribution"], note["parameters"]) ==
+          (1, "lbd-demo", "0.1.0", "converters/demo_table", "{}")
+    @test note["files"] == ["converted.demo.txt"] && note["ids"] == [""] && note["size"] == [69]
+    @test length(note["sha256"]) == 1 && occursin(r"^[0-9a-f]{64}$", note["sha256"][1])
+    @test length(note["modified"]) == 1 && startswith(note["lbd"], "python lbd")
 end
 
 root = ARGS[1]
@@ -321,8 +323,10 @@ let p = joinpath(root, "derived", "derived.lbd")
         @test isequal(d["centre_error"].data, [1e8, NaN]) && isequal(d["width_error"].data, [2e6, NaN])
         @test isequal(d["curve"].data, [0.5 5 0.5; NaN NaN NaN])
         df = d.meta["derived_from"]
-        @test df["layout"] == 1 && df["file"] == "sweep.lbd" && df["id"] == d.parent_id
-        @test startswith(df["lbd"], "LBD Viewer ") && occursin(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$", df["made"])
+        @test df["layout"] == 1 && df["files"] == ["sweep.lbd"] && df["ids"] == [d.parent_id]
+        @test (df["plugin"], df["plugin_version"], df["contribution"]) == ("lbd-demo", "0.1.0", "analyses/peak_fit")
+        @test JSON3.read(df["parameters"])[:background] == "constant"
+        @test startswith(df["lbd"], "python lbd ") && occursin(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$", df["made"])
         @test df["errors"]["centre"] == "centre_error" && df["errors"]["width"] == "width_error"
         steps = JSON3.read(df["steps"])
         @test length(steps) == 3 && steps[1][:value] == "S21" && steps[1][:form] === nothing

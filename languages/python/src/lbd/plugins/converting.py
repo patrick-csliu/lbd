@@ -14,10 +14,10 @@ command `lbd convert`:
   `matching(plugins, path, kind)` gives every converter (or reader) of the given plugins that
   takes a file.
 - **What a plugin may hand back** (`outputs_of`, `check_dataset`): datasets without an id, a
-  parent id or a writer (LBD gives them), without their own `/meta/converted_from` (LBD writes
+  parent id or a writer (LBD gives them), without their own `/meta/derived_from` (LBD writes
   it), and with a saved view of LBD's own plot types only.
 - **Writing** (`write_outputs`): each dataset gets the note of where it came from
-  (`/meta/converted_from`, `converted_from`), is saved under a temporary name (05-A10:
+  (`/meta/derived_from`, `converted_note`), is saved under a temporary name (05-A10:
   `<name>.lbd.tmp-convert-<n>.lbd`, which ends in `.lbd`, so the writer takes it, and which the
   Library treats as left behind, so it is never listed as data), **read back** with `lbd.load`,
   and only then renamed to `<name>.lbd`; a name in use gets ` (2)`, ` (3)` …: **nothing is ever
@@ -26,12 +26,10 @@ command `lbd convert`:
   by the source's SHA-256 (*the same file*) and by its name (*an earlier version of it, changed
   since*); the caller asks before converting again, and old outputs are never updated.
 
-**The note of where a file came from** (`/meta/converted_from`, ordinary metadata every language
-reads): `file` (the source's name, never its folder), `size` (bytes), `sha256`, `modified` (the
-source's time, ISO-8601 with its UTC offset), `converter` (`"<plugin id>:<converter name>"`),
-`converter_version` (the plugin's version), `parameters` (the converter's parameters as JSON
-text), `converted` (when, ISO-8601) and `lbd` (the program that wrote it, e.g.
-`"python lbd 3.1.1 (LBD Viewer 3.1.1)"`). A converted file is a new measurement: a new `id`, no
+**The note of where a file came from** is `/meta/derived_from`, the one layout of every file LBD
+writes for a plugin (`lbd.plugins.derived`): the converter as `contribution`
+(`"converters/<name>"`), its parameters, and the source as `files`, `ids` (`""`: it has no LBD
+id), `sha256`, `size` and `modified`. A converted file is a new measurement: a new `id`, no
 `parent_id` (the source has no LBD id).
 """
 
@@ -39,7 +37,6 @@ from __future__ import annotations
 
 import datetime as _dt
 import hashlib
-import json
 import os
 import re
 import warnings
@@ -49,7 +46,9 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from lbd.io import A_PLUGIN, THE_COMPUTER, LBDError
 
-META_KEY = "converted_from"            # /meta/converted_from: where a converted file came from
+from . import derived
+
+META_KEY = derived.META_KEY            # /meta/derived_from: where a converted file came from
 TEMP_MARK = ".tmp-convert-"            # <name>.lbd.tmp-convert-<n>.lbd: a converted file not yet checked
 HEAD_BYTES = 4096                      # at most this much of a file is read for `starts_with`
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
@@ -111,7 +110,7 @@ class Match:
 
     @property
     def ref(self) -> str:
-        """`"<plugin id>:<name>"`, as `lbd convert --with` and `converted_from.converter` name it."""
+        """`"<plugin id>:<name>"`, as `lbd convert --with` names it."""
         return f"{self.plugin.id}:{self.part.name}"
 
 
@@ -148,14 +147,16 @@ def source_record(path: Path) -> Dict[str, Any]:
 
 
 def converted_note(record: Dict[str, Any], converter: str, version: str, parameters: Dict[str, Any]) -> Dict[str, Any]:
-    """`/meta/converted_from` of a new file: the source's `record`, the converter
-    (`"<plugin id>:<name>"`) and its version, its parameters (JSON text), when, and the program."""
-    from lbd.io import program_name
+    """`/meta/derived_from` of a new converted file (`lbd.plugins.derived`): the converter
+    (`"<plugin id>:<name>"`) and its version, its parameters, and the source's `record`."""
+    plugin, _, name = converter.partition(":")
+    return derived.note(plugin=plugin, plugin_version=version, contribution=f"converters/{name}",
+                        parameters=parameters, sources=[{**record, "id": ""}])
 
-    now = _dt.datetime.now(_dt.timezone.utc).astimezone()
-    return {**record, "converter": converter, "converter_version": version,
-            "parameters": json.dumps(parameters, sort_keys=True, default=str),
-            "converted": now.isoformat(timespec="seconds"), "lbd": program_name()}
+
+def modified_of(note: Dict[str, Any]) -> str:
+    """The source's time a converted file's note gives (its first source's)."""
+    return derived.sources_of(note)[0]["modified"]
 
 
 # ---- what a plugin hands back ---------------------------------------------------------------------
@@ -197,7 +198,7 @@ def outputs_of(value: Any, who: str, advice: bool = True) -> List[Tuple[Any, Opt
 
 def check_dataset(d: Any, who: str, advice: bool = True) -> None:
     """Refuse a dataset a plugin may not hand LBD this way: one with an id, parent id or writer of
-    its own (LBD gives them), its own `/meta/converted_from` (LBD writes it), or a saved view
+    its own (LBD gives them), its own `/meta/derived_from` (LBD writes it), or a saved view
     with a plugin's plot type (a converted file must draw without plugins)."""
     problems = []
     if d.id is not None or d.parent_id is not None:
@@ -302,7 +303,7 @@ def write_outputs(outputs: Sequence[Tuple[Any, Optional[str]]], *, source: Path,
                   note: Dict[str, Any], who: str, check: bool = True,
                   on_written: Optional[Callable[[Path], None]] = None) -> Written:
     """Write each (dataset, suggested name) of a conversion into `folder` as a new `.lbd` file,
-    with `note` as its `/meta/converted_from`: under a temporary name, read back, then renamed to
+    with `note` as its `/meta/derived_from`: under a temporary name, read back, then renamed to
     a free name (never over another file). `check`: refuse what `check_dataset` refuses (off for
     datasets LBD read back from its own scratch copy, which `fresh` made new). A dataset without
     a `created` time gets the source's (said in `notes`). Raises ConvertFailed for the first
@@ -320,10 +321,10 @@ def write_outputs(outputs: Sequence[Tuple[Any, Optional[str]]], *, source: Path,
             check_dataset(d, who)
         base = clean_name(name) if name else (stem if k == 0 else f"{stem} - {k + 1}")
         if d.created is None:
-            d.created = note["modified"]
+            d.created = modified_of(note)
             if not out.notes:
                 out.notes.append(f"{who} didn't say when the data of {Path(source).name} was made: the new "
-                                 f"file's date is the source file's ({note['modified']}).")
+                                 f"file's date is the source file's ({modified_of(note)}).")
         meta = dict(d.meta)
         meta[META_KEY] = dict(note)
         d.meta = meta
@@ -385,16 +386,10 @@ class Before:
 
 
 def note_of(path: Path) -> Optional[Dict[str, Any]]:
-    """The `/meta/converted_from` of an `.lbd` file, or None (no note, or the file can't be read)."""
-    import lbd
-
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("ignore")
-            note = lbd.info(path).meta.get(META_KEY)
-    except Exception:                              # noqa: BLE001 - a file that can't be read holds no note
-        return None
-    return dict(note) if isinstance(note, dict) else None
+    """The `/meta/derived_from` of a converted `.lbd` file (its sources have a SHA-256), or None (no
+    such note, or the file can't be read)."""
+    found = derived.note_of(path)
+    return found if found is not None and "sha256" in found else None
 
 
 def converted_before(record: Dict[str, Any], candidates: Iterable[Tuple[Path, Optional[Dict[str, Any]]]]) -> Before:
@@ -411,9 +406,10 @@ def converted_before(record: Dict[str, Any], candidates: Iterable[Tuple[Path, Op
             note = note_of(path)
         if not note:
             continue
-        if note.get("sha256") == record["sha256"]:
+        sources = derived.sources_of(note)
+        if any(src.get("sha256") == record["sha256"] for src in sources):
             out.same.append(Path(path))
-        elif note.get("file") == record["file"]:
+        elif any(src["file"] == record["file"] for src in sources):
             out.changed.append(Path(path))
     return out
 

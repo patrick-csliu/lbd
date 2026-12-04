@@ -6,7 +6,7 @@
 Converts foreign files (another program's data) into new `.lbd` files with a plugin's converter,
 as LBD Viewer's **Convert to .lbd…** does: the plugin reads, LBD writes (a temporary name, read
 back, renamed; never over another file), with the note of where each file came from
-(`/meta/converted_from`). A file converted before (an `.lbd` in the destination folder made from
+(`/meta/derived_from`). A file converted before (an `.lbd` in the destination folder made from
 it) is skipped unless `--again` is given. The plugins are those installed in this Python (and
 `--plugin-dev` project folders); their code runs in this process.
 
