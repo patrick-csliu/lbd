@@ -22,6 +22,8 @@ def test_the_places_list_lbds_own(client):
     places = client.get("/api/places").json()
     assert [f["name"] for f in places["value_forms"]] == list(lp.COMPLEX_MODES)
     assert next(f for f in places["value_forms"] if f["name"] == "iq")["kinds"] == ["scatter"]
+    assert places["axis_formats"] == [{"name": "number", "title": "Number with unit prefix", "kinds": None}]
+    assert places["additions"] == [] and places["plot_options"] == []
 
 
 def test_a_value_form_registered_later_is_listed_and_shown_in_explore(squared, client, data_dir):
