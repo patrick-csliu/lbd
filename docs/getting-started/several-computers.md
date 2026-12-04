@@ -30,6 +30,9 @@ setup, is in [Before you sync](#before-you-sync). Setting up a whole group: [LBD
 6. *Measure into a local folder*, not onto a network share or into a synced folder that is
    still uploading. A stopped measurement from another computer is recovered as a copy, never
    removed.
+7. *Presets are per computer*: a preset with the same name on two computers can differ. Share a
+   preset as a `.lbd.json` file to keep them alike; updating files to a preset (Styles →
+   **Files using it…**) shows which files were saved with a different one.
 
 ## Safe to sync
 
