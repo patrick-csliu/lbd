@@ -2,7 +2,7 @@
 // runs in the background (server: jobs.py, /api/jobs): Explore's Save as CSV (which keeps its own
 // progress display too) and a plugin's long work (a command, a file action or an action on selected
 // files that runs for more than a second or reports progress: plugin_jobs.py), named by the plugin,
-// with Show in Output when it failed; later updating files to a style preset. The item shows only while the list has a job (running, or ended in the last two minutes,
+// with Show in Output when it failed; updating files to a style preset (StyleUsers.tsx). The item shows only while the list has a job (running, or ended in the last two minutes,
 // as the server keeps them), so the status bar looks as before when nothing runs.
 //
 // The list is read when the page comes, again when the server says it changed (the long poll's
@@ -99,6 +99,7 @@ function JobRow({ job }: { job: JobInfo }) {
   };
   const done = job.items.filter((i) => i.state === "done").length;
   const failed = job.items.filter((i) => i.state === "failed");
+  const skipped = job.items.filter((i) => i.state === "skipped");
   return (
     <div className="job" role="listitem" aria-label={job.title}>
       <div className="job-row">
@@ -121,9 +122,14 @@ function JobRow({ job }: { job: JobInfo }) {
       {job.state === "running" && job.text && <div className="small muted">{job.text}</div>}
       {job.items.length > 1 && (
         <div className="small muted">
-          {done} of {job.items.length} done{failed.length ? `, ${failed.length} failed` : ""}
+          {done} of {job.items.length} done{skipped.length ? `, ${skipped.length} skipped` : ""}{failed.length ? `, ${failed.length} failed` : ""}
         </div>
       )}
+      {skipped.map((i) => (
+        <div key={i.name} className="small muted">
+          {i.name}: skipped{i.text ? `: ${i.text}` : ""}
+        </div>
+      ))}
       {failed.map((i) => (
         <div key={i.name} className="small job-error">
           {i.name}: {i.error}

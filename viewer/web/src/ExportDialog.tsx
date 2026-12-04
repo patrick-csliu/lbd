@@ -9,6 +9,7 @@ import { FormEvent, useEffect, useRef, useState } from "react";
 import { useFocusReturn } from "./overlay";
 import { api, ApiError, ExportChoice, ExportCut, ExportJob, ExportPlan } from "./api";
 import { HelpLink } from "./help";
+import { PluginDataExports } from "./plugins/PluginParts";
 
 /** One panel the dialog can save: its session and its view now (plot units). */
 export interface ExportSource {
@@ -319,6 +320,10 @@ export default function ExportDialog({ sources, file, onClose, onSaved }: Props)
           </div>
         )}
         {((noDialog && nameProblem) || error) && <p className="dialog-error">{error ?? nameProblem}</p>}
+        {!writing && (sources[0] || dataFile) && (
+          // a panel's numbers (not a cut: those are LBD's CSV only), or the whole file
+          <PluginDataExports from={sources[0] && !sources[0].cut ? { path: sources[0].file, session: sources[0].session } : { path: dataFile }} onSaved={onClose} />
+        )}
         <div className="dialog-buttons">
           {writing && job ? (
             <button type="button" onClick={() => api.cancelExport(job.id).catch((e) => setError(e instanceof Error ? e.message : String(e)))}>

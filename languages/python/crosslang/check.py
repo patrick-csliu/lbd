@@ -344,12 +344,31 @@ def check_derived(path: Path) -> None:
     assert d.meta["source_meta"] == {"sample": "chip – é"}, d.meta
 
 
+def check_converted(path: Path) -> None:
+    """A demo table converted by LBD's test plugin (README.md, "Converted file definition")."""
+    import re
+
+    d = lbd.load(path)
+    assert d.title == "Demo table" and d.created == "2026-01-02T03:04:05+00:00", (d.title, d.created)
+    np.testing.assert_array_equal(d["time"].data, [0.0, 1.0, 2.0])
+    np.testing.assert_array_equal(d["signal"].data, [1.5, 2.5, 4.0])
+    assert (d["time"].unit, d["time"].label, d["signal"].unit, d["signal"].label) == ("s", "Time", "V", "Signal")
+    assert d.meta["rows"] == 3 and d.id is not None and d.parent_id is None
+    note = dict(d.meta["converted_from"])
+    assert set(note) == {"file", "size", "sha256", "modified", "converter", "converter_version", "parameters",
+                         "converted", "lbd"}, sorted(note)
+    assert (note["file"], note["size"], note["converter"], note["converter_version"], note["parameters"]) == (
+        "converted.demo.txt", 69, "lbd-demo:demo_table", "0.1.0", "{}"), note
+    assert re.fullmatch(r"[0-9a-f]{64}", note["sha256"]) and note["lbd"].startswith("python lbd"), note
+
+
 root = Path(sys.argv[1])
 failed = False
 for name, test in (("fixture.lbd", check), ("live.lbd", check_live), ("groups.lbd", check_groups),
                    ("fixture.lbd", check_open), ("groups.lbd", check_open), ("rplus.lbd", check_rplus),
                    ("labels.lbd", check_labels), ("notsaved.lbd", check_notsaved), ("rfill.lbd", check_rfill),
                    ("derived.lbd", check_derived),
+                   ("converted.lbd", check_converted),
                    ("*.lbd", check_resave)):
     for p in sorted(root.glob(f"*/{name}")):
         if test is check_resave and not (p.parent / "fixture.lbd").is_file():

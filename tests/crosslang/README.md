@@ -90,6 +90,28 @@ peak fit on two traces, the second failed. Every **check** reads it.
 | meta `derived_from` | `layout` 1, `file` `sweep.lbd`, `id` the source's id, `made` a UTC time (`…T…Z`), `lbd` starting `LBD Viewer `, `errors` `{centre: centre_error, width: width_error}`, `steps` the JSON text of 3 steps: the value shown (`{"value": "S21", "form": null}`), the plugin operation (`op` `lbd-demo:add_offset`, `params.offset` 2) and the analysis (`analysis` `lbd-demo:peak_fit`, `version` `0.1.0`, one entry in `failed`, `stopped` false) |
 | meta `source_meta` | `{sample: "chip – é"}` (the source file's metadata) |
 
+## Converted file definition (plan 30e)
+
+`run_all.py` writes `converted/converted.demo.txt` (the text below, `\n` line ends) and converts it
+with LBD's test plugin (`tests/plugins/lbd-demo`, its converter `demo_table`) as `lbd convert`
+does: the plugin hands a dataset, LBD writes `converted/converted.lbd`. Every **check** reads it.
+
+```text
+# demo-table 1
+# created 2026-01-02T03:04:05+00:00
+0 1.5
+1 2.5
+2 4.0
+```
+
+| Item | Definition |
+|---|---|
+| title, created | `Demo table`; `2026-01-02T03:04:05+00:00` |
+| axis `time` | float64 `[0, 1, 2]`, unit `s`, label `Time` |
+| value `signal(time)` | float64 `[1.5, 2.5, 4]`, unit `V`, label `Signal` |
+| metadata | `rows = 3` (an integer); the group `converted_from`: `file = "converted.demo.txt"`, `size = 69` (bytes), `sha256` (64 hexadecimal digits), `modified` (a time), `converter = "lbd-demo:demo_table"`, `converter_version = "0.1.0"`, `parameters = "{}"`, `converted` (a time), `lbd` (starts with `python lbd`) |
+| ids | an `id`, no `parent_id` |
+
 ## Live fixture definition (written with the Writer; 0-based indices)
 
 | Item | Definition |

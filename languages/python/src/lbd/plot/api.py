@@ -877,14 +877,17 @@ def style_differences(d: Union["lbd.Dataset", str, os.PathLike]) -> List[Dict[st
     return saved_differences(d, PresetStore())
 
 
-def saved_differences(d: "lbd.Dataset", store: PresetStore) -> List[Dict[str, Any]]:
-    """`style_differences` against the presets of `store` (LBD Viewer passes its own)."""
+def saved_differences(d: "lbd.Dataset", store: PresetStore, preset: Optional[str] = None) -> List[Dict[str, Any]]:
+    """`style_differences` against the presets of `store` (LBD Viewer passes its own); `preset`:
+    against that preset instead of the one of the file's name (a file saved under a preset's old
+    name: the Styles page's update, plan 30 §3c)."""
     saved = saved_style(d)
-    if saved is None or not d.style_name or d.style_name not in store.names():
+    preset = preset or d.style_name
+    if saved is None or not preset or preset not in store.names():
         return []
     # the description doesn't change the figure: not a difference (F-1709)
     a = _flat(saved.model_dump(mode="json", exclude={"name", "description"}))
-    b = _flat(store.style(d.style_name).model_dump(mode="json", exclude={"name", "description"}))
+    b = _flat(store.style(preset).model_dump(mode="json", exclude={"name", "description"}))
     return [{"setting": k, "file": a.get(k), "computer": b.get(k)}
             for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
 

@@ -1,0 +1,39 @@
+# Drawing additions
+
+Something drawn on a figure after its data (marks, bands, error bars, notes), saved in the view's
+`drawings` list with the plugin and its version. LBD has none of its own: the list is for plugins.
+
+## The manifest
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:drawing_additions"
+```
+
+`offered_on` lists the plot types it is drawn on (LBD's names, e.g. `"curve"`); `options` are JSON
+Schemas, as a plot type's.
+
+## The function
+
+```python
+def draw(ax, data, **options) -> None: ...
+```
+
+`ax` is the plot's axes, `data` the view's values as `lbd.plugins.PlotData` (the numbers shown),
+`options` the entry's options, checked and completed. A labelled artist joins the legend.
+
+```python
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/drawing.py:drawing_addition"
+```
+
+## What LBD does with it
+
+- A view's `drawings` is a list of `{"type": "<plugin id>:<name>", "options": {…}}`, drawn in list
+  order after the view's lines and before its calls (LBD's order, `lbd.plot.render.build_figure`).
+- Options are checked when the view is: a wrong one given is refused, naming it; in a saved view
+  it is left out with a note.
+- A plugin that isn't here: the entry is kept in the view (it comes back with the plugin), said
+  once, and not drawn. Its code runs only where the figure is drawn (the plugin drawing worker, or
+  a script after `lbd.plugins.use`).
+- The Styles page's **Show every part** lists it (with its options' defaults), so a style's look
+  can be seen with it; drawn in the preview only, never in the style.
+- Time limit: within the figure's 60 s.

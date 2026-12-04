@@ -65,7 +65,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import lbd.io
 
@@ -115,16 +115,33 @@ class Result:
     plugin: str
     version: str
 
+    # plan 30e, 3e (not fields: the answer's fields stay as they were): `summaries`, the summary
+    # files it asked for (ctx.save_summary: {"name", "rows"}), written by LBD after the call
+    # (plugin_outputs.write_summary); `saved`, the paths LBD wrote; `seed`, a `random = true`
+    # contribution's seed. `extras()`: those of them the page gets.
+    def __post_init__(self):
+        self.summaries: List[Dict[str, Any]] = []
+        self.saved: List[str] = []
+        self.seed: Optional[int] = None
+
+    def extras(self) -> Dict[str, Any]:
+        """What the page gets besides the fields: the files LBD wrote, the seed (when there are)."""
+        return {**({"saved": list(self.saved)} if self.saved else {}),
+                **({"seed": self.seed} if self.seed is not None else {})}
+
 
 @dataclass
 class Progress:
     """How far a call is: `done` of `total` and a few words. `quiet`: set (seconds) when a call
-    without a time limit hasn't said anything for that long; `text` then says so."""
+    without a time limit hasn't said anything for that long; `text` then says so. `row`: instead,
+    how one item of the work ended (`ctx.row`: {"item", "status", "text"}); done, total and text
+    then say nothing."""
     call_id: int
     done: float
     total: float
     text: str
     quiet: Optional[float] = None
+    row: Optional[Dict[str, str]] = None
 
 
 class PluginFailure(Exception):
@@ -643,7 +660,8 @@ class PluginHost:
     def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
-             where: Optional[str] = None) -> Result:
+             where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None,
+             run: str = "function") -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
         keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
@@ -651,7 +669,11 @@ class PluginHost:
         plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
         `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
         about, for the plugin's log. `call_id`: one `new_call_id` gave (to `stop` the call), not
-        used by a call running now (CallRefused). Raises PluginFailure (or a subclass); what
+        used by a call running now (CallRefused). `writable`: paths the call may write although they
+        are in a data folder (an exporter's temporary file, plugin_outputs.py). `seed`: for a
+        contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
+        result's `seed` says which was used. `run`: which of the contribution's functions
+        (`"function"`; a converter's `"probe"`, plan 30e). Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
             ended_before = self._ended.get(plugin_id, 0)
@@ -664,12 +686,16 @@ class PluginHost:
         settings = None
         if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
             args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
-        function = getattr(c, "function", None)
+        function = getattr(c, run, None) if run in ("function", "probe") else None
         if not function:
-            raise UnknownContribution(f"{found} {contribution} runs no function of its own")
+            raise UnknownContribution(f"{found} {contribution} runs no {run} of its own")
         if limit is DEFAULT:
             limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
         title = getattr(c, "title", None) or c.name
+        if getattr(c, "random", False):
+            seed = new_seed() if seed is None else check_seed(seed)
+        elif seed is not None:
+            raise UnknownContribution(f"{found} {contribution} doesn't declare random = true, so it takes no seed")
         call = _Call(call_id if call_id is not None else self.new_call_id(), found.id)
         named = dict(plugin=found.id, name=found.name, version=found.version, title=title, call_id=call.id)
         with self._lock:
@@ -686,7 +712,8 @@ class PluginHost:
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                               settings)
+                               settings, [str(w) for w in writable], seed)
+            result.seed = seed
             if kind in DISPLAY_KINDS:
                 _check_display_size(result.value, title, found, named)
         except (PluginStopped, PluginBusy) as e:
@@ -805,7 +832,8 @@ class PluginHost:
                 self._workers.pop((w.found.id, w.lane))
         return w.end()
 
-    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings) -> Result:
+    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
+             writable=(), seed=None) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -858,7 +886,10 @@ class PluginHost:
             folders = [str(f) for f in self.data_folders()]
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
-                                  "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders}}
+                                  "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
+                                  "writable": list(writable), "seed": seed,
+                                  # a converter's or reader's datasets come back as .lbd files (plan 30e)
+                                  "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:
@@ -983,6 +1014,12 @@ class PluginHost:
                     if on_progress is not None:
                         on_progress(Progress(call.id, float(p.get("done", 0)), float(p.get("total", 1)),
                                              str(p.get("text", ""))))
+                elif method == "row":                     # one item ended (ctx.row): progress too
+                    heard, quiet_said = time.monotonic(), False
+                    if on_progress is not None:
+                        on_progress(Progress(call.id, 0.0, 0.0, "", row={
+                            "item": str(p.get("item", "")), "status": str(p.get("status", "done")),
+                            "text": str(p.get("text", ""))}))
                 elif method == "warn":                    # `named`: it names the plugin already (the file watcher's)
                     text = str(p.get("text", ""))
                     warned.append(text if p.get("named") else f"{found.name}: {text}")
@@ -997,7 +1034,10 @@ class PluginHost:
             if "error" in message:
                 raise self._failure(message["error"], found, call, named, what, w)
             value = pw.decode(message["result"].get("value"), arrays)
-            return Result(value, warned, call.id, took, found.id, found.version)
+            summaries = pw.decode(message["result"].get("summaries") or [], arrays)
+            result = Result(value, warned, call.id, took, found.id, found.version)
+            result.summaries = summaries
+            return result
 
     @staticmethod
     def _ended_by_lbd(w: _Worker, what: str, named: Dict[str, Any], when: str) -> "PluginStopped":
@@ -1030,6 +1070,23 @@ class PluginHost:
                                  kind="fault", traceback=trace, **named)
         return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
+
+
+SEED_MAX = 2 ** 53          # seeds are whole numbers below this: exact as JSON numbers in every language
+
+
+def new_seed() -> int:
+    """A seed from the system's random source (plan 30e, 3e: `random = true`)."""
+    import secrets
+
+    return secrets.randbelow(SEED_MAX)
+
+
+def check_seed(seed: Any) -> int:
+    """A seed asked for (to make numbers again): a whole number 0 … 2**53 - 1, else CallRefused."""
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEED_MAX:
+        raise CallRefused(f"a seed is a whole number from 0 to {SEED_MAX - 1}, not {seed!r}")
+    return seed
 
 
 def _check_display_size(value: Any, title: str, found: Any, named: Dict[str, Any]) -> None:

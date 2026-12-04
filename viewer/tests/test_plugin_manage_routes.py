@@ -42,8 +42,8 @@ def test_a_folder_is_read_before_it_is_added_and_nothing_of_it_runs(viewer, tmp_
 def test_the_preview_refuses_what_add_refuses(viewer, tmp_path):
     client, *_ = viewer
     assert client.post("/api/plugins/preview", json={"path": str(tmp_path / "none")}).status_code == 404
-    (tmp_path / "x.whl").write_bytes(b"")
-    r = client.post("/api/plugins/preview", json={"path": str(tmp_path / "x.whl")})
+    (tmp_path / "x.txt").write_bytes(b"")               # a wheel or bundle is added too (30f: test_plugin_install.py)
+    r = client.post("/api/plugins/preview", json={"path": str(tmp_path / "x.txt")})
     assert r.status_code == 400 and "project folder" in r.json()["detail"]
     r = client.post("/api/plugins/preview", json={"path": str(tmp_path)})
     assert r.status_code == 400 and "not a plugin project" in r.json()["detail"]

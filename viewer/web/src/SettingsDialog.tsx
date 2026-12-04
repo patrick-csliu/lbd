@@ -22,6 +22,7 @@ import { useToast } from "./toast";
 import { FilterBox } from "./ui/FilterBox";
 import { CloseButton } from "./ui/buttons";
 import { UpdateSettings } from "./Updates";
+import { applyPluginTheme } from "./theme";
 
 export type SettingsSection = "about" | "plugins" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
 
@@ -345,6 +346,7 @@ export function SettingsDialog({
               <Setting id="theme" name="Theme" help={`System: follows the light or dark mode of ${state.platform === "win32" ? "Windows" : state.platform === "darwin" ? "macOS" : "your system"}.`}>
                 <Segmented<Theme> name="theme" label="Theme" value={state.theme} onChange={setTheme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} />
               </Setting>
+              <PluginThemeSetting state={state} onSettings={onSettings} />
               <SettingsGroup title="Files opened from Explorer / Finder">
                 <Setting id="open_files_in" name="Open in" help="When you double-click a .lbd file outside LBD.">
                   <Segmented<OpenFilesIn> name="open-files-in" label="Files opened from Explorer / Finder open in" value={state.open_files_in} onChange={setOpenFilesIn} options={[["viewer", "This viewer (a tab)"], ["browser-tab", "A new browser tab"]]} />
@@ -475,6 +477,35 @@ function DataFileEditsSetting({ value, onSettings }: { value: DataFileEdits; onS
       help="How LBD changes a finished data file: its id, a saved view, its labels. In place takes about 10 ms at any size; if LBD is stopped meanwhile, Repair puts the file right, but a power cut at that moment can still damage it. Copy and swap writes a complete copy and puts it in the file's place, so a power cut leaves the old file or the new one, both whole; it needs room on the disk for the copy and takes about 1 s per GB."
     >
       <Segmented<DataFileEdits> name="data-file-edits" label="Edit data files" value={value} onChange={choose} options={[["in_place", "In place"], ["copy_and_swap", "Copy and swap"]]} />
+    </Setting>
+  );
+}
+
+/** A plugin's colours over the Theme (plan 30, 3c): shown when a plugin that is on has a theme, or
+ * one was chosen. "LBD's own" keeps LBD's colours. A chosen theme that can't be used says why. */
+function PluginThemeSetting({ state, onSettings }: { state: AppState; onSettings: (s: AppState) => void }) {
+  const toast = useToast();
+  const p = state.plugin_theme;
+  if (!p || (p.themes.length === 0 && !p.chosen)) return null;
+  const choose = async (id: string) => {
+    try {
+      const s = await api.setPluginTheme(id);
+      applyPluginTheme(s.plugin_theme?.theme ?? null);
+      onSettings(s);
+    } catch (e) {
+      toast((e as Error).message, "error");
+    }
+  };
+  const listed = p.themes.some((t) => t.id === p.chosen);
+  return (
+    <Setting id="plugin_theme" name="Colours" sub help={p.note ?? "A plugin's colours over the theme: its light colours in Light, its dark ones (if it has some) in Dark. Figures keep their own colours."}>
+      <select aria-label="Colours" value={p.chosen ?? ""} onChange={(e) => void choose(e.target.value)}>
+        <option value="">LBD's own</option>
+        {p.chosen && !listed && <option value={p.chosen}>{`${p.chosen} (not available)`}</option>}
+        {p.themes.map((t) => (
+          <option key={t.id} value={t.id}>{`${t.title} (${t.plugin})`}</option>
+        ))}
+      </select>
     </Setting>
   );
 }

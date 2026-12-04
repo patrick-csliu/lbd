@@ -8,7 +8,7 @@
 import { createContext, useContext, useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { ApiError } from "../api";
+import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
 import type { MenuEntry } from "../menu";
 import { useJobs } from "../JobsButton";
@@ -16,9 +16,9 @@ import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
-import { callPlugin, contributions, cut, failureText, filesArgs, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
-import type { Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
-import type { PluginCallResult } from "../api";
+import { askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
+import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
+import type { PluginCallResult, PluginExportBody } from "../api";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
 
@@ -290,11 +290,9 @@ function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Co
   );
 }
 
-/** Whether a file action is offered on this file (its endings; none declared: .lbd files). */
-function offeredOn(suffixes: string[], path: string | undefined): boolean {
-  if (path === undefined) return true;
-  const name = path.toLowerCase();
-  return suffixes.length === 0 ? name.endsWith(".lbd") : suffixes.some((s) => name.endsWith(s.toLowerCase()));
+/** Whether a file action is offered on this file (its endings: fileActionSuffixes). */
+function offeredOn(plugin: Plugin, part: FileActionPart, path: string | undefined): boolean {
+  return path === undefined || endsWithAny(path, fileActionSuffixes(plugin, part));
 }
 
 /** What the plugins offer for `paths`: one file, its file actions; several, the actions on
@@ -304,7 +302,7 @@ function offeredFor(on: Plugin[], paths: string[]): { plugin: Plugin; kind: "fil
   return on
     .map((plugin) =>
       one
-        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, paths[0])) }
+        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(plugin, a, paths[0])) }
         : { plugin, kind: "actions" as const, parts: plugin.parts.actions as Contribution[] },
     )
     .filter((b) => b.parts.length > 0);
@@ -404,22 +402,72 @@ function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart
   );
 }
 
-/** The plugins' export formats, after LBD's buttons. */
-export function PluginExportButtons() {
+/** What an export is made from: Figure's figure as shown, or an Explore panel's numbers (its
+ *  session), or a whole file. */
+export type ExportFrom = Omit<PluginExportBody, "name" | "parameters" | "call">;
+
+/** Which of a plugin's export formats fit what is exported: Figure takes all; an Explore panel
+ *  the numbers and the file; a whole file only the file. */
+function exportersFor(on: Plugin[], from: "figure" | "panel" | "file") {
+  const takes = from === "figure" ? ["file", "table", "figure"] : from === "panel" ? ["file", "table"] : ["file"];
+  return contributions(on, "exporters").filter(({ part }) => takes.includes(part.takes));
+}
+
+/** Export with a plugin's format: its form first (if it has parameters), then the system's Save
+ *  dialog; the plugin writes a temporary file that LBD renames when it worked (server:
+ *  plugin_outputs.py). A long export is listed in Jobs. Says what was saved, or why not. */
+export async function exportWith(toast: Toast, plugin: Plugin, part: ExporterPart, from: ExportFrom): Promise<string | null> {
+  const asked = await askParameters(plugin, part, formParameters("exporters", part));
+  if (asked === null) return null; // cancelled
+  const saying = window.setTimeout(() => toast("The Save dialog is open (it may be behind this browser window).", "info"), 1500);
+  try {
+    const r = await api.pluginExport(plugin.id, { ...from, name: part.name, parameters: asked }).finally(() => window.clearTimeout(saying));
+    if (r.path === null) return null; // the Save dialog was cancelled
+    toast(`Saved ${r.path} (${part.title}, ${plugin.name})`);
+    for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
+    return r.path;
+  } catch (e) {
+    if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: exporting as ${part.title} was stopped; nothing was saved.`);
+    else toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
+    return null;
+  }
+}
+
+/** The plugins' export formats, after LBD's buttons in Figure → Export. `from`: the figure as
+ *  shown, asked when a button is pressed. */
+export function PluginExportButtons({ from }: { from: () => ExportFrom }) {
   const { on } = usePlugins();
   const toast = useToast();
   return (
     <>
-      {contributions(on, "exporters").map(({ plugin, part }) => (
-        <button
-          key={`${plugin.id}/${part.name}`}
-          title={`${part.title} (${part.suffix}), from ${plugin.name}`}
-          onClick={() => toast(`${plugin.name}: exporting as ${part.title} (${part.suffix}) can't run yet: this version of LBD shows a plugin's export formats but doesn't run them.`, "warning")}
-        >
+      {exportersFor(on, "figure").map(({ plugin, part }) => (
+        <button key={`${plugin.id}/${part.name}`} title={`${part.help ? `${part.help} ` : ""}${part.title} (${part.suffix}), from ${plugin.name}`}
+          onClick={() => void exportWith(toast, plugin, part, from())}>
           {part.title}
         </button>
       ))}
     </>
+  );
+}
+
+/** The plugins' formats in Explore's Save as CSV dialog: a panel's numbers (`session`) or its
+ *  whole file; nothing without plugins. */
+export function PluginDataExports({ from, onSaved }: { from: ExportFrom; onSaved: () => void }) {
+  const { on } = usePlugins();
+  const toast = useToast();
+  const offered = exportersFor(on, from.session ? "panel" : "file");
+  if (offered.length === 0) return null;
+  return (
+    <div className="plugin-exports">
+      <span className="muted small">Other formats:</span>
+      {offered.map(({ plugin, part }) => (
+        <button type="button" key={`${plugin.id}/${part.name}`}
+          title={`${part.help ? `${part.help} ` : ""}${part.takes === "file" ? "The whole file" : "The numbers this panel shows"} as ${part.title} (${part.suffix}), from ${plugin.name}`}
+          onClick={() => void exportWith(toast, plugin, part, from).then((path) => path && onSaved())}>
+          {part.title}
+        </button>
+      ))}
+    </div>
   );
 }
 

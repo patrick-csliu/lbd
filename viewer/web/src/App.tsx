@@ -24,6 +24,7 @@ import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPan
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
+import { STYLE_FILES_EVENT } from "./StyleUsers";
 import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -33,12 +34,13 @@ import { jobsChanged } from "./JobsButton";
 import { filePages, openInPageEntries, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
-import { applyTheme } from "./theme";
+import { applyPluginTheme, applyTheme } from "./theme";
 import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
 import { PartShown, PluginViewBody, useViews } from "./plugins/PluginParts";
+import { PluginScreen, PluginWindows } from "./plugins/PluginScreen";
 import type { PluginView } from "./plugins/PluginParts";
 import { ActivityBar, PinButton, SideBackdrop, SideView, useViewPlaces } from "./ActivityBar";
 import type { BarItem, Place } from "./ActivityBar";
@@ -332,6 +334,7 @@ function Shell() {
       const s = await api.state();
       setState(s);
       applyTheme(s.theme);
+      applyPluginTheme(s.plugin_theme?.theme ?? null); // a plugin's colours, or LBD's own (plan 30, 3c)
       for (const w of s.warnings) {
         if (!shownWarnings.current.has(w)) {
           shownWarnings.current.add(w);
@@ -938,7 +941,10 @@ function Shell() {
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
-          else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
+          else if (data.event === "plugins_changed") {
+            pluginsChanged(data.revision as number);
+            void refreshState(); // a plugin's theme comes or goes with it (plan 30, 3c)
+          }
           else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
           else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
@@ -1204,6 +1210,13 @@ function Shell() {
     }
     setPage(p);
   };
+
+  // the Figure page's link to Styles → Files using it… (plan 30 §3c item 5; StyleUsers.tsx)
+  useEffect(() => {
+    const open = () => setPage("styles");
+    window.addEventListener(STYLE_FILES_EVENT, open);
+    return () => window.removeEventListener(STYLE_FILES_EVENT, open);
+  }, [setPage]);
 
   /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
    * shown, else on Explore. */
@@ -1742,6 +1755,7 @@ function Shell() {
       )}
       <StatusBar />
       <CrashQuestions />
+      <PluginWindows on={plugins.on} />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}
@@ -1766,26 +1780,30 @@ function barItem(v: PluginView): BarItem {
 
 /** A plugin page's content: its own (`ui`, shown sandboxed) comes with a later part of plan 30;
  * until then LBD shows the page's frame, naming the page, its plugin and the file shown. */
+/** A plugin's page: its title and the file open on it (a page with files), then the plugin's own
+ *  screen, sandboxed (PluginScreen.tsx, plan 30e). */
 function PluginPageBody({ page, file, onShowFiles }: { page: PluginPage; file: string | null; onShowFiles?: () => void }) {
   const lists = page.part.files;
   return (
-    <div className="empty plugin-page-body">
-      <h2>{page.part.title}</h2>
-      <p>A page of {page.plugin.name}. Its own content is shown here by a later version of LBD.</p>
-      {file ? (
-        <p>
-          Open here: <strong>{baseName(file)}</strong>
-        </p>
-      ) : lists ? (
-        <>
-          <p>No file open. Click a file in the Files sidebar to show it here, and double-click it to keep it open.</p>
-          {onShowFiles && (
-            <button className="primary" onClick={onShowFiles}>
-              Show files
-            </button>
-          )}
-        </>
-      ) : null}
+    <div className="plugin-page-body">
+      <div className="plugin-page-head">
+        <h2>{page.part.title}</h2>
+        {file ? (
+          <span>
+            Open here: <strong>{baseName(file)}</strong>
+          </span>
+        ) : lists ? (
+          <>
+            <span className="muted">No file open. Click a file in the Files sidebar to show it here, and double-click it to keep it open.</span>
+            {onShowFiles && (
+              <button className="primary" onClick={onShowFiles}>
+                Show files
+              </button>
+            )}
+          </>
+        ) : null}
+      </div>
+      <PluginScreen plugin={page.plugin} part={page.part} file={file} />
     </div>
   );
 }

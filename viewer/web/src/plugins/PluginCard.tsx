@@ -17,6 +17,7 @@ import { Switch } from "../settingsUi";
 import { useToast } from "../toast";
 import { Note, Problem, TextDialog } from "../ui/messages";
 import { AddPluginDialog } from "./AddPluginDialog";
+import { PluginAutomations } from "./Automations";
 import { readPlugins, setPluginOn, startWithoutPlugins, usePlugins, valueText } from "./plugins";
 import type { Contribution, Plugin } from "./plugins";
 
@@ -40,6 +41,7 @@ export function addsOf(plugin: Plugin): string[] {
   if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
   if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
   if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
+  if (p.automations.length) out.push(`Background automation, off until turned on for a folder here: ${titles(p.automations)}`);
   if (Object.keys(plugin.settings).length) out.push(`Settings here: ${Object.keys(plugin.settings).length}`);
   return out;
 }
@@ -188,14 +190,24 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
       text:
         (info.source === "development"
           ? "LBD forgets its project folder; the folder itself stays as it is. "
-          : `Its folder in LBD's plugin folder is deleted (${info.where}). `) +
-        "Its parts leave every page and its log is removed. Its settings are kept, so adding it again brings them back.",
+          : `Its folder in LBD's plugin folder is deleted (${info.where}), with the packages it installed there. `) +
+        "Its parts leave every page and its log is removed. Kept settings come back when you add it again.",
       action: "Remove",
       danger: true,
-      onConfirm: async () => {
-        await api.removePlugin(plugin.id);
+      choices: [
+        {
+          label: "Its settings",
+          value: "keep",
+          options: [
+            { value: "keep", label: "Keep them" },
+            { value: "remove", label: "Remove them too" },
+          ],
+        },
+      ],
+      onConfirm: async (_value, [settings]) => {
+        await api.removePlugin(plugin.id, settings === "remove");
         await readPlugins();
-        toast(`${plugin.name} was removed.`);
+        toast(settings === "remove" ? `${plugin.name} and its settings were removed.` : `${plugin.name} was removed; its settings are kept.`);
       },
     });
   // Report: a text for the plugin's author, shown before it is copied (nothing is sent)
@@ -241,6 +253,7 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
         </Note>
       )}
       <PluginFacts plugin={plugin} />
+      {info.on && plugin.parts.automations.length > 0 && <PluginAutomations plugin={plugin} />}
       {Object.keys(plugin.settings).length > 0 && info.usable && (
         <details>
           <summary>Its settings</summary>

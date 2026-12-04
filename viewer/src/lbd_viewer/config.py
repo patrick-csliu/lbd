@@ -15,7 +15,7 @@ import os
 import re
 import threading
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import lbd.io
 from lbd import LBDFileError, _durable
@@ -120,7 +120,18 @@ PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone
 # plan 30, 2026-12-04: plugin-only settings must not stop LBD from starting).
 PLUGINS_DEFAULTS: Dict[str, Any] = {"debug": []}
 PLUGIN_ID = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*$")   # as lbd.plugins.manifest.ID_PATTERN
+# A plugin's colour theme (plan 30, 3c): `display.plugin_theme`, "<plugin id>/<theme name>" or none,
+# checked on its own: a wrong value means LBD's own colours, with a note, never a refused settings.json
+PLUGIN_THEME = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9_]*$")
 # ---- end of the settings group `plugins`
+# ---- the Library's columns from plugins (plan 30e, 3d) ----
+# `library.plugin_columns`: the columns a plugin's extractor fills, shown after LBD's own, in the
+# order chosen: [{"id": "plugins.<plugin-id>.<column>", "width": px or null}]. Kept in its own key
+# and checked on its own: a bad value is set aside with a one-line note (`Config.problems`) and
+# never makes settings.json refused; LBD's own column checks (LIBRARY_COLUMNS) stay as they are.
+PLUGIN_COLUMN_ID = re.compile(r"^plugins\.(lbd-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.([a-z][a-z0-9_]{0,39})$")
+PLUGIN_COLUMNS_MAX = 40
+# ---- end of the Library's columns from plugins
 
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
@@ -318,11 +329,77 @@ class Config:
             self._save_settings({"plugins": {"debug": debug}})      # the rest of the file stays as it is
             return debug
 
+    # -- background automation (plan 30e, lane 3e): `plugins.automations`, checked alone too
+
+    def _plugin_automations(self) -> tuple:
+        """(the automations turned on, checked; a note when they were set aside, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None
+        group = data.get("plugins") if isinstance(data, dict) else None
+        value = group.get("automations") if isinstance(group, dict) else None
+        if value is None:
+            return [], None
+        try:
+            return _check_automations(value), None
+        except ConfigError as e:
+            return [], (f"{self.settings_path}: {e}; no background automation runs until one is turned on again "
+                        "(Settings → Plugins)")
+
+    def plugin_automations(self) -> List[Dict[str, Any]]:
+        """The plugins' automations turned on: [{"plugin", "name", "folder", "output",
+        "parameters"}]; none when the setting is wrong (said once in `problems`)."""
+        return self._plugin_automations()[0]
+
+    def set_plugin_automations(self, rules: List[Dict[str, Any]]) -> None:
+        """Store the automations turned on (plugin_automation.py checks each before)."""
+        with self._lock:
+            self._save_settings({"plugins": {"automations": _check_automations(rules)}})
+
+    # -- the Library's columns from plugins (plan 30e, 3d): checked alone, never refusing settings.json
+
+    def _plugin_columns(self) -> tuple:
+        """(the chosen plugin columns, checked; a note when they were set aside, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None                       # the whole file is refused elsewhere, and said there
+        library = data.get("library") if isinstance(data, dict) else None
+        value = library.get("plugin_columns") if isinstance(library, dict) else None
+        if value is None:
+            return [], None
+        try:
+            return _check_plugin_columns(value), None
+        except ConfigError as e:
+            return [], (f"{self.settings_path}: {e}; no plugin columns are shown until they are chosen again "
+                        "(right-click the Library's column titles)")
+
+    def plugin_columns(self) -> List[Dict[str, Any]]:
+        """The Library's columns from plugins, as chosen: [{"id", "width"}]; none when the setting
+        is wrong (said once in `problems`)."""
+        return self._plugin_columns()[0]
+
+    def set_plugin_columns(self, columns: Any) -> List[Dict[str, Any]]:
+        """Choose the Library's columns from plugins (the whole list, in order); returns them."""
+        checked = _check_plugin_columns(columns)
+        with self._lock:
+            self._save_settings({"library": {"plugin_columns": checked}})   # the rest stays as it is
+        return checked
+
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
         out = []
         stored = self._stored()
         note = self._plugins_group()[1]
+        if note:
+            out.append(note)
+        note = self._plugin_automations()[1]
+        if note:
+            out.append(note)
+        note = self._plugin_columns()[1]
         if note:
             out.append(note)
         if stored["default_style"] and stored["default_style"] not in self.style_names():
@@ -515,6 +592,8 @@ class Config:
                 s = self.settings()
                 s["display"] = _check_display(groups["display"])
                 self._save_settings(s)
+        if section == "general":                      # the theme's colours: LBD's own again (plan 30, 3c)
+            self.set_plugin_theme(None)
 
     def set_first_start_done(self, done: bool) -> None:
         """The first start's questions were answered (18.8): they aren't asked again."""
@@ -534,6 +613,31 @@ class Config:
             s = self.settings()
             s["check_updates"] = on
             self._save_settings(s)
+
+    # -- a plugin's colour theme (plan 30, 3c): its own setting, checked on its own
+
+    def plugin_theme(self) -> Tuple[Optional[str], Optional[str]]:
+        """(`display.plugin_theme`: "<plugin id>/<theme name>" or None; a note when the stored value
+        is wrong and LBD's own colours are used instead, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                return None, None                 # the whole file is refused elsewhere, and said there
+        display = data.get("display") if isinstance(data, dict) else None
+        value = display.get("plugin_theme") if isinstance(display, dict) else None
+        if value is None or (isinstance(value, str) and PLUGIN_THEME.match(value)):
+            return value, None
+        return None, (f"{self.settings_path}: display setting 'plugin_theme' must be \"<plugin id>/<theme name>\" "
+                      f"or null, not {value!r}; LBD's own colours are used until a theme is chosen again")
+
+    def set_plugin_theme(self, value: Optional[str]) -> Optional[str]:
+        """Choose a plugin's colour theme ("<plugin id>/<theme name>"), or None for LBD's own colours."""
+        if value is not None and not (isinstance(value, str) and PLUGIN_THEME.match(value)):
+            raise ConfigError(f"plugin_theme must be \"<plugin id>/<theme name>\" or null, not {value!r}")
+        with self._lock:
+            self._save_settings({"display": {"plugin_theme": value}})    # the rest of the file stays as it is
+        return value
 
     def set_theme(self, theme: str) -> None:
         """The viewer's colours: "system" (follow the operating system), "light" or "dark"."""
@@ -750,6 +854,44 @@ def _check_plugins(p: Any) -> Dict[str, Any]:
     if not isinstance(debug, list) or not all(isinstance(x, str) and PLUGIN_ID.match(x) for x in debug):
         raise ConfigError(f"plugin setting 'debug' must be a list of plugin ids, not {debug!r}")
     return {"debug": sorted(set(debug))}
+
+
+def _check_automations(value: Any) -> List[Dict[str, Any]]:
+    """The setting `plugins.automations` (plan 30e, lane 3e), or ConfigError saying what is wrong:
+    a list of {"plugin", "name", "folder", "output" (texts), "parameters" (an object)}."""
+    if not isinstance(value, list):
+        raise ConfigError(f"plugin setting 'automations' must be a list, not {type(value).__name__}")
+    out = []
+    for i, r in enumerate(value):
+        if not isinstance(r, dict) or not all(isinstance(r.get(k), str) and r.get(k)
+                                              for k in ("plugin", "name", "folder", "output")) \
+                or not isinstance(r.get("parameters", {}), dict) or not PLUGIN_ID.match(r["plugin"]):
+            raise ConfigError(f"plugin setting 'automations', item {i + 1}, needs a plugin id, a name, a folder and an "
+                              f"output folder (texts) and parameters (an object)")
+        out.append({"plugin": r["plugin"], "name": r["name"], "folder": r["folder"], "output": r["output"],
+                    "parameters": dict(r.get("parameters", {}))})
+    return out
+
+
+def _check_plugin_columns(value: Any) -> List[Dict[str, Any]]:
+    """`library.plugin_columns` checked: [{"id": "plugins.<plugin-id>.<column>", "width": px or
+    null}], each id once; or ConfigError saying what is wrong."""
+    if not isinstance(value, list) or len(value) > PLUGIN_COLUMNS_MAX:
+        raise ConfigError(f"Library setting 'plugin_columns' must be a list of at most {PLUGIN_COLUMNS_MAX} "
+                          f"columns, not {value!r}")
+    out: List[Dict[str, Any]] = []
+    for c in value:
+        if not isinstance(c, dict) or set(c) - {"id", "width"} or not isinstance(c.get("id"), str) \
+                or not PLUGIN_COLUMN_ID.match(c["id"]):
+            raise ConfigError(f"Library setting 'plugin_columns': {c!r} isn't a column from a plugin "
+                              "({\"id\": \"plugins.<plugin-id>.<column>\", \"width\": pixels or null})")
+        w = c.get("width")
+        if w is not None and (isinstance(w, bool) or not isinstance(w, int) or not 1 <= w <= 10000):
+            raise ConfigError(f"Library setting 'plugin_columns': the width of {c['id']} must be 1 to 10000 "
+                              f"pixels or null, not {w!r}")
+        if all(o["id"] != c["id"] for o in out):
+            out.append({"id": c["id"], "width": w})
+    return out
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

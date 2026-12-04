@@ -33,6 +33,10 @@ def clean(monkeypatch):
     monkeypatch.delenv("LBD_NO_PLUGINS", raising=False)
     before = set(sys.modules)
     yield
+    from lbd.plot import plugin_parts
+
+    for pid in list(plugin_parts.PLUGINS):           # its drawing parts out of lbd.plot's places
+        plugin_parts.remove(pid)
     for name in set(sys.modules) - before:
         if name.startswith(("lbd_mini", "lbd_demo")):
             del sys.modules[name]
@@ -86,7 +90,9 @@ def test_plugins_turned_off(mini, monkeypatch):
         lbd.plugins.use("lbd-mini")
 
 
-def test_the_demo_without_drawing_parts_loads_none_of_its_code(tmp_path, monkeypatch, clean):
+def test_use_loads_only_the_demos_drawing_code(tmp_path, monkeypatch, clean):
+    """The demo's drawing parts are in one module (plan 30, 3c): `use` imports that one, none of
+    the modules of its other parts."""
     monkeypatch.syspath_prepend(str(install_copy(DEMO, tmp_path / "site")))
     found = lbd.plugins.use("lbd-demo")
-    assert found.usable and not [m for m in sys.modules if m.startswith("lbd_demo")]
+    assert found.usable and sorted(m for m in sys.modules if m.startswith("lbd_demo")) == ["lbd_demo", "lbd_demo.drawing"]

@@ -1,4 +1,5 @@
 import { PluginExportButtons } from "./plugins/PluginParts";
+import { FilePluginResults } from "./plugins/FilePluginResults";
 import { drawnAxesOf } from "./api";
 import { applyOnEnter } from "./overlay";
 import { needsRepair, RepairButton } from "./repair";
@@ -1057,7 +1058,7 @@ export default function FileView(props: Props) {
                   <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
                     Copy picture
                   </button>
-                  <PluginExportButtons />
+                  <PluginExportButtons from={() => ({ path, spec: wholeSpec, preset: changes.preset, style: wholeStyle, whole: true })} />
                 </span>
               </div>
               {memoryAsk_ && (
@@ -1363,6 +1364,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           </>
         )}
         <OlderParts info={info} />
+        <FilePluginResults path={info.path} />
       </dl>}
 
       {tables && <>
@@ -1531,6 +1533,7 @@ export function FileFacts({ info }: { info: FileInfo }) {
         <dd>{formatBytes(info.size)}</dd>
         <DataEdited info={info} />
         <FileId info={info} />
+        <FilePluginResults path={info.path} />
       </dl>
       <details className="file-written">
         <summary>File (written by, format)</summary>

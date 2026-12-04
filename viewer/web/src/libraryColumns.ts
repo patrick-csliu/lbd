@@ -29,7 +29,8 @@ export const COLUMNS: { id: LibraryColumn; title: string; width: string; min: nu
 /** The columns of a new Library list (and after "Reset columns"); as config.py's LIBRARY_DEFAULTS. */
 export const DEFAULT_COLUMNS: LibraryColumn[] = ["name", "date", "sweep"];
 
-export type Widths = Partial<Record<LibraryColumn, number>>;
+/** Widths by column id (LBD's, or a column from a plugin: "plugins.<plugin-id>.<column>"). */
+export type Widths = Partial<Record<string, number>>;
 
 /** The chosen columns, in the order chosen (the setting's order). */
 export function chosenColumns(ids: LibraryColumn[]): typeof COLUMNS {
@@ -42,7 +43,7 @@ export function chosenColumns(ids: LibraryColumn[]): typeof COLUMNS {
  * (an empty track), and when the list is narrower than its columns they shrink in proportion, so
  * every chosen column is always shown and the list never scrolls sideways. Widths saved before
  * (plan 26–29: the px widths when they were set, then used as shares) are read as those px. */
-export function gridTemplate(cols: typeof COLUMNS, widths: Widths, mins: Widths, room: number): string {
+export function gridTemplate(cols: { id: string; width: string; min: number }[], widths: Widths, mins: Widths, room: number): string {
   if (!cols.some((c) => widths[c.id])) return cols.map((c) => c.width).join(" ");
   const ws = shownWidths(cols.map((c) => widths[c.id]), cols.map((c) => c.min), cols.map((c) => mins[c.id] ?? MIN_COL), room);
   return `${ws.map((w) => `${Math.floor(w * 100) / 100}px`).join(" ")} minmax(0, 1fr)`;

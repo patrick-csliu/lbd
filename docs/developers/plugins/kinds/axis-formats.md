@@ -1,0 +1,33 @@
+# Axis formats
+
+Another way to write an axis's tick numbers (angles, dates and times, names). Chosen per axis in
+the axis settings' **Labels** and saved in the view at `lbd.<plot type>.axis_formats`, e.g.
+`{"x": "lbd-demo:degrees"}`.
+
+## The manifest
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:axis_formats"
+```
+
+## The function
+
+```python
+def format(value: float) -> str: ...
+```
+
+It gets each tick's number as stored in the file (Hz, not GHz) and returns its text. An axis with
+another format than LBD's shows its label with the stored unit.
+
+```python
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/drawing.py:axis_format"
+```
+
+## What LBD does with it
+
+- It is put on the axis after LBD's ticks and unit prefix, before the view's settings and calls (a
+  call's own formatter still wins).
+- A plugin that isn't here: kept in the view, said once; the axis shows LBD's numbers.
+- `options` in the manifest aren't used by axis formats yet: the view stores only the format's
+  name.
+- Time limit: within the figure's 60 s.

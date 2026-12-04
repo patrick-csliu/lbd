@@ -6,7 +6,9 @@ months and one major LBD release after a new API number appears.
 
 - Data handed to a plugin: `Grid` (traces × points, as Explore shows them) with its `Quantity`s.
 - What a plugin hands back: `Analysis` (an analysis's results: `Number`s, `Curve`s, `Mark`s and
-  notes), a `Grid` (an operation's), `Output` (a converter's new file). LBD draws and writes them; a plugin never writes a measurement file.
+  notes), a `Grid` (an operation's), `Output` (a converter's new file), `FileResults` (results to
+  keep in a file) and `MetaProposal` (changes to a file's metadata). LBD draws and writes them, the
+  last two after the user confirms; a plugin never writes a measurement file.
 - `Context`: what a call gets besides its data: the plugin's settings (read-only), a temporary
   and a cache folder, progress and Stop, warnings.
 - `PluginError`: a failure the user should read ("fewer than 3 points in the fit range"); any
@@ -123,6 +125,25 @@ class Grid:
 
 
 @dataclass(frozen=True)
+class PlotData:
+    """What a plugin's drawing part gets (a plot type, a drawing addition, a plot option): each value
+    the view draws, as a `Grid` by value name, in the view's order, with the view's choices applied
+    (the slider positions, the chosen curves). `kind` is the plot type drawn.
+
+    The numbers are the file's (stored units). A plot type that takes complex values (`values.complex`
+    "allowed" or "required") gets them as stored; every other part gets the numbers shown (the view's
+    complex form applied). A value drawn against another value (a variable sweep's x) has the first
+    trace's x as `Grid.x`."""
+    values: Mapping[str, Grid]
+    kind: str = "curve"
+
+    @property
+    def first(self) -> Grid:
+        """The first value's grid."""
+        return next(iter(self.values.values()))
+
+
+@dataclass(frozen=True)
 class Number:
     """One number of an analysis's results: its declared `name`, its value, optionally its error
     (one standard deviation) and unit (stored units). NaN is allowed, with a note saying why."""
@@ -179,6 +200,39 @@ class Output:
     name: Optional[str] = None
 
 
+@dataclass(frozen=True)
+class FileResults:
+    """Results to keep in a data file, in its part `/plugins/<plugin-id>/` (spec §1.10): returned
+    by a call that was given the file (a file action, an action on selected files). LBD shows what
+    will be written; only after the user confirms does it write them, replacing the plugin's
+    earlier results in that file. The file's data, metadata, labels and saved views stay as they are.
+
+    - `file`: the path of the file (one the call was given).
+    - `results`: {name: value}: a number, a text, a list of numbers or of texts (kept as
+      attributes, as metadata is), a numpy array (a dataset), or a dict of the same (a group).
+    - `text`: a few words saying what they are ("3 peaks found"), shown when asking.
+
+    The plugin's manifest must declare `extra = { writes = true }`."""
+    file: str
+    results: Mapping[str, Any]
+    text: str = ""
+
+
+@dataclass(frozen=True)
+class MetaProposal:
+    """Changes to a data file's metadata (`/meta`) that the plugin proposes: returned by a call
+    that was given the file. LBD shows each key old → new with a tick box; only the keys the user
+    ticks are written, by LBD. A file changed since the call is refused, with the reason.
+
+    - `file`: the path of the file (one the call was given).
+    - `changes`: {key: new value}; a nested key is written with `/` (`"fridge/T_mxc"`). A value is
+      a number, a text, a boolean or a list of numbers or of texts, as metadata holds.
+    - `why`: a few words saying why, shown when asking."""
+    file: str
+    changes: Mapping[str, Any]
+    why: str = ""
+
+
 class Context:
     """What a call gets besides its data. LBD makes it; a plugin only reads it and calls its methods.
 
@@ -186,6 +240,7 @@ class Context:
       that changes a result is a parameter, so it is recorded with the result).
     - `temp_dir`: an empty folder for this call, deleted after it. `cache_dir`: kept between calls.
     - `lbd_version`, `plugin_id`, `plugin_version`.
+    - `rng` and `seed`: random numbers that can be made again (`random = true` in the manifest).
     """
 
     def __init__(self, *, plugin_id: str, plugin_version: str, lbd_version: str,
@@ -193,7 +248,10 @@ class Context:
                  cache_dir: Optional[Path] = None,
                  on_progress: Optional[Callable[[float, float, str], None]] = None,
                  on_warn: Optional[Callable[[str], None]] = None,
-                 cancelled: Optional[Callable[[], bool]] = None):
+                 cancelled: Optional[Callable[[], bool]] = None,
+                 on_row: Optional[Callable[[str, str, str], None]] = None,
+                 on_summary: Optional[Callable[[list, str], None]] = None,
+                 seed: Optional[int] = None):
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
         self.lbd_version = lbd_version
@@ -203,6 +261,52 @@ class Context:
         self._on_progress = on_progress
         self._on_warn = on_warn
         self._cancelled = cancelled
+        self._on_row = on_row
+        self._on_summary = on_summary
+        self.seed: Optional[int] = seed
+        self._rng: Any = None
+
+    @property
+    def rng(self) -> "np.random.Generator":
+        """A random generator (`numpy.random.Generator`) seeded with `ctx.seed`, for a contribution
+        that declares `random = true`. LBD chooses the seed (or takes the one asked for) and records
+        it with the results, so the same data, parameters and seed give the same numbers again.
+        Use it instead of `numpy.random` and `random`, whose numbers can't be made again."""
+        if self.seed is None:
+            raise RuntimeError(f"{self.plugin_id}: ctx.rng is only given to a contribution that declares "
+                               f"random = true in its manifest (LBD then records the seed with its results)")
+        if self._rng is None:
+            self._rng = np.random.default_rng(self.seed)
+        return self._rng
+
+    def row(self, item: str, status: str = "done", text: str = "") -> None:
+        """Long work on several items (the selected files, say): how one item ended, shown in the
+        status bar's **Jobs** as that item's result. `item`: a file's path as LBD gave it (or a
+        name of the plugin's own: then it is added to the job's items); `status`: "done",
+        "skipped" or "failed"; `text`: a few words (what it found, why it was skipped or failed).
+        Raises `Cancelled` after **Stop**. Outside LBD's viewer (a script, a test) it does
+        nothing."""
+        if status not in ("done", "skipped", "failed"):
+            raise ValueError(f"ctx.row: status should be 'done', 'skipped' or 'failed', not {status!r}")
+        self.check_cancel()
+        if self._on_row is not None:
+            self._on_row(str(item), status, str(text))
+
+    def save_summary(self, rows: Any, name: str = "summary") -> None:
+        """Ask LBD to write a summary `.lbd` file once the call has worked: one row per file, e.g.
+        `[{"file": path, "width": 0.52, "height": (3.1, 0.2)}, …]`. `file` is one of the files the
+        call was given; every other key is a number, a (value, error) pair, a `Number` (with its
+        unit) or None (not known for that file). Each key becomes a value over an axis `file`
+        whose elements are the files' names. LBD writes the new file, `<name>.lbd`, never over
+        another file: beside the first row's file, or, for an automation, into the folder chosen
+        for its output. For commands, file actions, actions on selected files and automations."""
+        rows = _summary_rows(rows)
+        if not isinstance(name, str) or not name.strip() or any(c in name for c in r'\/:*?"<>|'):
+            raise ValueError(f"ctx.save_summary: name should be a file name without folder or ending, not {name!r}")
+        if self._on_summary is None:
+            raise RuntimeError(f"{self.plugin_id}: ctx.save_summary is only for commands, file actions, actions on "
+                               f"selected files and automations")
+        self._on_summary(rows, name.strip())
 
     def check_cancel(self) -> None:
         """Raise `Cancelled` if the user pressed **Stop**. Call it now and then in long work."""
@@ -225,6 +329,33 @@ class Context:
             import warnings
 
             warnings.warn(f"{self.plugin_id} {self.plugin_version}: {text}", PluginWarning, stacklevel=2)
+
+
+def _summary_rows(rows: Any) -> list:
+    """A summary's rows (`Context.save_summary`), checked: a list of dicts, each with `file` (text)
+    and numbers, (value, error) pairs, `Number`s or None. Raises ValueError saying which row and
+    key is wrong."""
+    if not isinstance(rows, (list, tuple)) or not rows:
+        raise ValueError("ctx.save_summary: rows should be a non-empty list of dicts, one per file")
+    out = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("file"), str):
+            raise ValueError(f"ctx.save_summary: row {i + 1} should be a dict with 'file' (the file's path)")
+        for key, v in row.items():
+            if key == "file":
+                continue
+            if not isinstance(key, str) or not key or key.startswith(("_", "$")):
+                raise ValueError(f"ctx.save_summary: row {i + 1}: {key!r} isn't a name for a value")
+            pair = isinstance(v, (tuple, list)) and len(v) == 2 and all(_number(x) or x is None for x in v)
+            if not (v is None or _number(v) or pair or isinstance(v, Number)):
+                raise ValueError(f"ctx.save_summary: row {i + 1}, {key!r}: give a number, a (value, error) pair, "
+                                 f"a Number or None, not {type(v).__name__}")
+        out.append(dict(row))
+    return out
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool)
 
 
 class PluginLog:

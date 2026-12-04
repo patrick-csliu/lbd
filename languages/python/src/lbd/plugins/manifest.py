@@ -279,7 +279,7 @@ class FileAction(Contribution):
     function: Optional[Function] = Field(None, description="What LBD calls (or `converter`).")
     converter: Optional[Name] = Field(None, description="One of the plugin's converters to run instead of a function.")
     parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"file\"` gets the file's path (filled by LBD); the others are set in a form.")
-    suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files).")
+    suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files; for a file action naming a converter, the converter's endings).")
 
     @model_validator(mode="after")
     def _one_of(self):
@@ -398,6 +398,7 @@ class PlotOption(Called):
 class Automation(WithParameters):
     """Work done by itself when files arrive in a folder (off until turned on per folder)."""
     suffixes: List[str] = Field(default_factory=lambda: [".lbd"], description="The files it acts on.")
+    parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"file\"` gets the new file's path (filled by LBD); the others are set when it is turned on.")
 
 
 class Contributions(_Model):
@@ -551,7 +552,8 @@ def _file_parameter_problems(m: Manifest) -> List[str]:
     files or a command on the selected files (their paths). Each such place has at most one, and
     an action on several files needs its `"files"` (without it, it couldn't get them)."""
     problems: List[str] = []
-    fills = {"file_actions": "file", "inspector_tabs": "file", "actions": "files", "commands": "files"}
+    fills = {"file_actions": "file", "inspector_tabs": "file", "actions": "files", "commands": "files",
+             "automations": "file"}
     for kind in type(m.contributions).model_fields:
         for i, c in enumerate(getattr(m.contributions, kind)):
             where = f"[[contributions.{kind}]] {i + 1}"
@@ -570,6 +572,9 @@ def _file_parameter_problems(m: Manifest) -> List[str]:
             if kind == "actions" and not files:
                 problems.append(f"{where}: an action on several files needs a parameter with x-lbd-kind = \"files\": "
                                 "the selected files' paths reach it there")
+            if kind == "automations" and not filled:      # plan 30e, lane 3e: the new file reaches it there
+                problems.append(f"{where}: an automation needs a parameter with x-lbd-kind = \"file\": the new "
+                                "file's path reaches it there")
             if kind == "inspector_tabs":
                 for k, s in params.items():
                     if _kind_of(s) != "file":

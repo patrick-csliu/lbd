@@ -87,10 +87,12 @@ A saved file carries its style whole, so changing a preset changes no file by it
 which files follow:
 
 - *Files saved with that preset:* after **Save** on the Styles page, a bar says how many files in
-  your Library were saved with it. **Choose files…** lists them, all ticked; untick those that
-  should keep their look (a published paper's, say) and **Update**. **Files using it…** opens the
-  same list later. Only their saved style changes: not their data, plot settings or own style
-  changes.
+  your Library were saved with it. **Choose files…** lists them, grouped by whether their saved
+  style has the same settings as the preset now, with the settings that change; tick those that
+  should take the preset as it is now (a published paper's keeps its look) and **Update**, which
+  runs in **Jobs** in the status bar. **Files using it…** opens the same list later. Only their
+  saved style changes: not their data, plot settings or own style changes. See
+  [Update files saved with it](../viewer/styles-page.md#update-files-saved-with-it).
 - *Files saved with another look* (another preset, or none): open each in Figure, choose the
   preset in **Preset or the file's style** and **Save view**. For many files, a script does it at
   once: [`lp.restyle(paths, "thesis")`][lbd.plot.restyle] (Python).

@@ -6,6 +6,9 @@ Starts the viewer on a free port with an empty settings folder and the example f
 (examples/make_examples.py; --data for another folder), then checks:
   - the session answers and reports the expected version and the built-in style "default";
   - the example folder lists, rabi.lbd renders, and PDF and PNG export work;
+  - a plugin is added from a bundle (.lbdplugin) with a package it includes, turned on, and its
+    command runs in the plugin's own process, importing that package and parts of Python's
+    standard library LBD itself doesn't use (plan 30f);
 with --release (an app that will be shipped), also:
   - the documentation (Help) is the real site, not the "not built" page;
   - the language modules are complete: LICENSE everywhere, and each language that has a build
@@ -36,6 +39,43 @@ from check_versions import release_version  # noqa: E402
 sys.path.append(str(REPO / "examples"))
 from make_examples import DEFAULT_OUT, ensure_examples  # noqa: E402
 
+sys.path.append(str(REPO / "viewer" / "tests"))
+from plugin_wheels import bundle, package_wheel, write_wheel  # noqa: E402  (the standard library only)
+
+SMOKE_MANIFEST = """lbd_plugin_api = 1
+id = "lbd-smoke"
+name = "Smoke"
+requires_lbd = ">=3.1"
+
+[declares]
+network = { uses = false }
+files = { reads = "given" }
+extra = { writes = false }
+
+[[contributions.commands]]
+name = "check"
+title = "Check"
+function = "lbd_smoke:check"
+"""
+SMOKE_CODE = """import csv, decimal, sqlite3, statistics
+
+import lbd_test_dep
+
+
+def check(ctx):
+    return {"package": lbd_test_dep.VALUE, "csv": csv.QUOTE_ALL, "decimal": str(decimal.Decimal("1.5") * 2),
+            "sqlite": bool(sqlite3.sqlite_version), "mean": statistics.mean([1, 2, 3])}
+"""
+
+
+def smoke_bundle(folder: Path) -> Path:
+    """A plugin bundle: the plugin lbd-smoke and the wheel of the package it needs."""
+    wheels = folder / "wheels"
+    plugin = write_wheel(wheels, "lbd-smoke", "0.1.0", {"lbd_smoke/__init__.py": SMOKE_CODE.encode(),
+                                                        "lbd_smoke/lbd-plugin.toml": SMOKE_MANIFEST.encode()},
+                         requires=["lbd-test-dep"], entry_points={"lbd-smoke": "lbd_smoke:lbd-plugin.toml"})
+    return bundle(folder / "lbd-smoke.lbdplugin", [plugin, package_wheel(wheels, "lbd-test-dep", "1.0", value="7")])
+
 
 def free_port() -> int:
     with socket.socket() as s:
@@ -53,8 +93,10 @@ class App:
         self.output: List[str] = []     # everything the viewer prints, read continuously
         # Its own settings and "running viewer" record: never those of an installed viewer.
         # LBD_NO_UPDATE_CHECK: a test never asks GitHub for a new version.
+        # UV_OFFLINE, UV_NO_INDEX: a plugin's packages come from its bundle, never the internet.
         env = {**os.environ, "LBD_CONFIG_DIR": str(config), "LBD_RUNTIME_DIR": str(config / "runtime"),
-               "LBD_NO_UPDATE_CHECK": "1"}
+               "LBD_NO_UPDATE_CHECK": "1", "UV_OFFLINE": "1", "UV_NO_INDEX": "1"}
+        self.config = config
         self.process = subprocess.Popen(
             [*command, "--new", "--no-browser", "--port", str(self.port), "--idle-exit", "120", str(data)],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -149,7 +191,24 @@ def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[
         assert not problems, "; ".join(problems)
         return ", ".join(lang["id"] for lang in info["languages"])
 
-    found = [state, listing, render, export("pdf", b"%PDF"), export("png", b"\x89PNG")]
+    def plugin():
+        file = smoke_bundle(app.config / "bundle")
+        [shown] = json.loads(app.request("POST", "/api/plugins/preview", {"path": str(file)}))["plugins"]
+        assert shown["usable"], shown["error"]
+        assert [(p["name"], p["source"]) for p in shown["packages"]] == [("lbd-test-dep", "included")], shown["packages"]
+        added = json.loads(app.request("POST", "/api/plugins/add", {"path": str(file),
+                                                                     "packages": {"lbd-smoke": ["lbd-test-dep==1.0"]}}))
+        assert added["added"] == ["lbd-smoke"], added
+        folder = app.config / "plugins" / "lbd-smoke" / "0.1.0"
+        assert (folder / "lbd_test_dep" / "__init__.py").is_file(), f"no lbd_test_dep in {folder}"
+        app.request("POST", "/api/plugins/lbd-smoke/on")
+        value = json.loads(app.request("POST", "/api/plugins/lbd-smoke/call", {"kind": "commands", "name": "check"}))
+        expected = {"package": 7, "csv": 1, "decimal": "3.0", "sqlite": True, "mean": 2}
+        app.request("POST", "/api/plugins/lbd-smoke/off")             # its process ends
+        assert value["result"]["value"] == expected, value
+        return "added from a bundle; its command ran in its own process"
+
+    found = [state, listing, render, export("pdf", b"%PDF"), export("png", b"\x89PNG"), plugin]
     return found + ([docs, sdk] if release else [])
 
 
@@ -177,7 +236,7 @@ def example_files(scratch: Path) -> Path:
 def run(command: List[str], data: Path, release: bool) -> int:
     version = release_version()
     failed = 0
-    with tempfile.TemporaryDirectory() as config:
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as config:   # a log the app still held
         app = App(command, data, Path(config))
         try:
             app.wait()

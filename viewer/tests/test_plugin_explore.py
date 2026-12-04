@@ -4,6 +4,7 @@ demo fixes."""
 
 import json
 import time
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -250,6 +251,15 @@ def test_copy_and_save_as_lbd(viewer, sweep, data_dir):
     assert any(s.get("op") == "lbd-demo:add_offset" and s.get("version") == "0.1.0" for s in steps)
     again = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
     assert again.status_code == 400
+    # without a Save dialog the page saves at the suggested name: never one that is taken
+    suggested = Path(client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={}).json()["path"])
+    assert suggested.parent == sweep.parent and not suggested.exists()
+    suggested.write_bytes(b"")
+    try:
+        other = Path(client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={}).json()["path"])
+        assert other.name == suggested.stem + " (2).lbd", other
+    finally:
+        suggested.unlink()
 
 
 # ---- a newer picture stops the plugin's step of the older one ----------------------------------

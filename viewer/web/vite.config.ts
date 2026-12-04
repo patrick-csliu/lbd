@@ -12,6 +12,8 @@ export default defineConfig({
     proxy: {
       "/api": { target: "http://127.0.0.1:8765", changeOrigin: true },
       "/docs": { target: "http://127.0.0.1:8765", changeOrigin: true },
+      // a plugin's screen (plan 30e): the Host kept, so its CSP names this address
+      "/plugin-ui": { target: "http://127.0.0.1:8765", changeOrigin: false },
     },
   },
   build: {

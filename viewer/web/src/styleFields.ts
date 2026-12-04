@@ -128,7 +128,7 @@ const rc = (key: string) => ["rcparams", key];
  * same rule; `tests/scripts/test_style_targets.py` checks that every Common field's has its row. */
 export interface Target {
   /** "matplotlib", "LBD's call" or "LBD": how the line names where it is stored */
-  kind: "matplotlib" | "LBD's call" | "LBD";
+  kind: "matplotlib" | "LBD's call" | "LBD" | "plugin";
   /** as stored: `axes.prop_cycle`, `kwargs.scatter.s`, `lbd.legend.show` */
   name: string;
   /** the Help page and the row's anchor */
@@ -139,6 +139,9 @@ export interface Target {
 export function targetOf(path: string[]): Target {
   const [where, a, b] = path;
   if (where === "rcparams") return { kind: "matplotlib", name: a, page: "styles/rcparams.html", anchor: `rc-${a}` };
+  // a plugin's drawing addition (`drawings`) or plot options (`lbd.<kind>.plugins.<name>`, plan 30):
+  // named as the view stores it; Help has the plugins' page, not a row per plugin
+  if (where === "drawings" || (where === "lbd" && b === "plugins")) return { kind: "plugin", name: where === "drawings" ? a : path[3], page: "viewer/plugins.html", anchor: "plot-types-and-drawing-from-plugins" };
   if (where === "kwargs") return { kind: "LBD's call", name: ["kwargs", a, b].filter(Boolean).join("."), page: "styles/settings.html", anchor: `kw-${a}` };
   return { kind: "LBD", name: path.join("."), page: "styles/settings.html", anchor: `lbd-${a}-${b}` };
 }

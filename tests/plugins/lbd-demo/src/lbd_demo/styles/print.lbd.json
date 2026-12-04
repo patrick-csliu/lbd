@@ -1,0 +1,8 @@
+{
+  "lbd_style": 4,
+  "description": "The demo's preset: small type and thin lines.",
+  "rcparams": {
+    "font.size": 7,
+    "lines.linewidth": 0.8
+  }
+}
