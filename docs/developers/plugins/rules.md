@@ -144,8 +144,9 @@ there, since any of them may be the cause.
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
   Each is refused before anything happens, with `lbd_viewer.plugin_worker.WriteRefused` (a
   `PermissionError`, so `except PermissionError` catches it; `lbd`'s own functions let it pass
-  unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). The plugin's log gets the
-  details (which call, which function). A path is compared as written and as it really is on the
+  unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). A call that lets it pass
+  ends with that sentence and "Its call (…) ended there". The plugin's log gets the details
+  (which call, which function). A path is compared as written and as it really is on the
   disk, so a junction, a link or another spelling of a data folder is the same folder. Reading is
   allowed, and the plugin's own folders (its cache, a call's temporary folder) stay free: writing,
   renaming, cutting short and deleting there work.

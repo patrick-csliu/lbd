@@ -566,9 +566,11 @@ def test_a_file_being_measured_is_protected_outside_the_data_folders_too(host, t
 
 def test_any_file_in_a_data_folder_and_any_lbd_file_are_protected_reading_isnt(host, data_folder, tmp_path):
     notes = data_folder / "notes.txt"
-    with pytest.raises(ph.PluginFailure, match="WriteRefused: Echo 0.1.0 tried to write into") as e:
+    with pytest.raises(ph.PluginFailure, match=r"^Echo 0.1.0 tried to write into notes.txt\.") as e:
         host.call("lbd-echo", "commands/write_into", {"path": str(notes)})
     assert notes.read_text() == "notes" and e.value.kind == "fault"
+    assert str(e.value).count("Echo 0.1.0") == 1                    # the plugin named once
+    assert str(e.value).endswith("Its call (Write_into) ended there; the details are in its log.")
     elsewhere = tmp_path / "elsewhere.lbd"
     elsewhere.write_bytes(b"x")
     with pytest.raises(ph.PluginFailure, match="tried to write into"):

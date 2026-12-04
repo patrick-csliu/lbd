@@ -900,6 +900,10 @@ class PluginHost:
         if code == pw.BAD_RESULT:
             return PluginFailure(f"{what} gave an answer LBD can't take: {text}. It is a problem in the plugin.",
                                  kind="result", **named)
+        if (error.get("data") or {}).get("type") == "WriteRefused":   # the file watcher's own words
+            refused = text.split(": ", 1)[1] if text.startswith("WriteRefused: ") else text
+            return PluginFailure(f"{refused} Its call ({named['title']}) ended there; the details are in its log.",
+                                 kind="fault", traceback=trace, **named)
         return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
 
