@@ -252,3 +252,90 @@ def _from_plugin_grid(g: Any, out: Any, along: str, given: Any) -> Any:
     xq = g.xq if same_x else Q(out.xq.label, out.xq.unit)
     labels = list(out.labels) if out.labels else g.labels
     return replace(g, a=a, x=x, xq=xq, value=value, labels=labels, one_to_one=g.one_to_one and same_x)
+
+
+# ---- value forms --------------------------------------------------------------------------------
+
+_FORMS_LOCK = threading.Lock()
+_FORMS: Dict[str, Tuple[str, str]] = {}          # "<id>:<name>" -> (plugin id, version) registered here
+
+
+# The file a value form's numbers are for (its call's `where`, in the plugin's log): set by the
+# request that draws (server.py, the Explore routes); each request has its own.
+WHERE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("lbd_value_form_where", default=None)
+
+
+def _form_numbers(plugins: Any, plugin_id: str, name: str, title: str) -> Callable[[np.ndarray, int], np.ndarray]:
+    def numbers(z: np.ndarray, axis: int) -> np.ndarray:
+        hosting = _plugin_failure()
+        z = np.asarray(z)
+        try:
+            found = plugins.get_on(plugin_id)
+        except _refused() as e:
+            raise ExploreError(f"the value form “{title}” isn't available: {e}. Choose another form "
+                               f"in Complex values.") from None
+        result = plugins.host.call(plugin_id, f"value_forms/{name}", {"z": z, "axis": int(axis)}, {}, where=WHERE.get())
+        out = result.value
+        if not isinstance(out, np.ndarray) or out.shape != z.shape or out.dtype.kind not in "biuf":
+            what = (f"an array of shape {out.shape} ({out.dtype})" if isinstance(out, np.ndarray)
+                    else type(out).__name__)
+            text = (f"{_who(found)} ({title}) returned {what} for {z.shape} complex numbers; it should return real "
+                    f"numbers of the same shape: a problem in the plugin")
+            raise hosting.PluginFailure(text, plugin=found.id, name=found.name, version=found.version, title=title,
+                                        kind="result", call_id=result.call_id)
+        return np.asarray(out, dtype=float)
+    return numbers
+
+
+def _template(text: str, key: str, value: str) -> str:
+    return text.replace("{" + key + "}", value)
+
+
+def sync_value_forms(plugins: Any) -> None:
+    """The value forms of the plugins that are on, registered in lbd.plot's registry; those of
+    plugins turned off (or of another version) taken away."""
+    want: Dict[str, Tuple[Any, Any]] = {}
+    for found in plugins_on(plugins):
+        for c in found.manifest.contributions.value_forms:
+            want[f"{found.id}:{c.name}"] = (found, c)
+    with _FORMS_LOCK:
+        for name in list(_FORMS):
+            if name not in want or _FORMS[name] != (want[name][0].id, want[name][0].version):
+                value_forms.FORMS.pop(name, None)
+                _FORMS.pop(name)
+        for name, (found, c) in want.items():
+            if name in _FORMS or name in value_forms.FORMS:
+                continue
+            value_forms.register(value_forms.ValueForm(
+                name, c.title, _form_numbers(plugins, found.id, c.name, c.title),
+                label=lambda text, t=c.label: _template(t, "label", text),
+                unit=lambda unit, t=c.unit: _template(t, "unit", unit),
+                along=c.along, kinds=tuple(k for k in c.offered_on if k in EXPLORE_KINDS)))
+            _FORMS[name] = (found.id, found.version)
+
+
+def form_plugins(listed: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`value_forms.listed()` with each plugin's form marked with its plugin (id, version): the page
+    lists those in Explore only."""
+    with _FORMS_LOCK:
+        known = dict(_FORMS)
+    return [{**f, "plugin": {"id": known[f["name"]][0], "version": known[f["name"]][1]}} if f["name"] in known else f
+            for f in listed]
+
+
+def checked_spec(plugins: Any, spec: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """An Explore spec whose complex form is a plugin's that isn't available: shown as the
+    magnitude, with a note saying why (the form stays remembered for when the plugin is on)."""
+    mode = (spec or {}).get("complex")
+    if not isinstance(mode, str) or ":" not in mode:
+        return spec, []
+    sync_value_forms(plugins)
+    if mode in value_forms.FORMS:
+        return spec, []
+    pid = mode.partition(":")[0]
+    try:
+        found = plugins.get_on(pid) if plugins is not None and plugins.enabled else None
+        why = f"{_who(found)} has no value form {mode.partition(':')[2]!r}" if found else "plugins are off here"
+    except _refused() as e:
+        why = str(e)
+    return {**spec, "complex": "abs"}, [f"The value form {mode} isn't available ({why}): shown as the magnitude."]

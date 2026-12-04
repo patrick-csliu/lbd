@@ -137,6 +137,30 @@ def test_wrong_parameters_are_said_at_the_row(viewer, sweep):
     assert meta["ops"]["notes"][0] and "offset" in meta["ops"]["notes"][0]
 
 
+# ---- value forms -------------------------------------------------------------------------------
+
+def test_a_plugin_value_form_is_listed_and_drawn(viewer, iq):
+    client, state = viewer
+    places = client.get("/api/places").json()
+    mine = [e for e in places["value_forms"] if e.get("name") == "lbd-demo:magnitude_squared"]
+    assert mine and mine[0]["plugin"] == {"id": "lbd-demo", "version": "0.1.0"}
+    o = open_view(client, iq, {"kind": "curve", "x": "t", "series": "n", "complex": "lbd-demo:magnitude_squared"})
+    render(client, o, {})
+    sess = state.explore.get(o["session"])
+    assert sess.ax.get_ylabel().startswith("|z|²")
+    assert sess.grid_shown(None).a[1, 0] == pytest.approx(abs(2 + 2j) ** 2)
+
+
+def test_a_missing_value_form_draws_the_magnitude_and_says_so(viewer, iq):
+    client, _ = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    r = client.post("/api/explore", json={"path": str(iq), "width": 640, "height": 420, "dpr": 1,
+                                          "spec": {"kind": "curve", "x": "t", "series": "n",
+                                                   "complex": "lbd-demo:magnitude_squared"}})
+    assert r.status_code == 200, r.text
+    assert "magnitude_squared" in json.dumps(r.json())
+
+
 # ---- a newer picture stops the plugin's step of the older one ----------------------------------
 
 SLOW_OP = '''

@@ -2803,7 +2803,10 @@ def create_app(state: AppState) -> FastAPI:
         """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
         registered later: the value forms (the Complex values list), the drawing additions, the axis
         formats (the axis settings' Labels) and the plot options declared by others."""
-        return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
+        from . import plugin_explore
+
+        plugin_explore.sync_value_forms(_plugins_if_any())      # plan 30, 3a: the plugins' that are on
+        return {"value_forms": plugin_explore.form_plugins(rnd.value_forms.listed()), "additions": rnd.additions.listed(),
                 "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 
     @app.get("/api/operations")
@@ -2822,6 +2825,10 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         refuse_rescue(p, "show")
         notes: List[str] = []
+        from . import plugin_explore                    # plan 30, 3a: a plugin's value form that isn't on
+        plugin_explore.WHERE.set(str(p))
+        spec, notes = plugin_explore.checked_spec(_plugins_if_any(), body.spec or {})
+        body = body.model_copy(update={"spec": spec})
         with collect_warnings() as warns:
             # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
             # own style (20.2): a figure's settings never change Explore
@@ -2845,6 +2852,8 @@ def create_app(state: AppState) -> FastAPI:
         the mapping between its pixels and the data, the reduction used and the timings."""
         s = _session(session_id)
         started = time.perf_counter()
+        from . import plugin_explore
+        plugin_explore.WHERE.set(str(s.path))           # plan 30, 3a: the file a plugin's call is for
         with s.lock:                     # one step: a change of the plot can't fall between its parts (16.22)
             if body.width is not None and body.height is not None:
                 s.resize(body.width, body.height, body.dpr if body.dpr is not None else s.dpr)
@@ -2901,10 +2910,13 @@ def create_app(state: AppState) -> FastAPI:
     def explore_spec(session_id: str, body: ExploreSpecBody):
         """Other plot settings for an open session (the data already read is kept)."""
         s = _session(session_id)
+        from . import plugin_explore                    # plan 30, 3a: a plugin's value form that isn't on
+        plugin_explore.WHERE.set(str(s.path))
+        spec, said = plugin_explore.checked_spec(_plugins_if_any(), body.spec or {})
         with collect_warnings() as warns:
-            s.set_spec(body.spec)
+            s.set_spec(spec)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None),
-                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": warns + (taken := s.take_notes()),
+                "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": said + warns + (taken := s.take_notes()),
                 "causes": log.causes_of(warns, taken)}
 
     @app.post("/api/explore/{session_id}/extend")

@@ -52,7 +52,7 @@ const BARS_MOST = 2000;
 
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
   const row = kindOf(kind);
-  const complexModes = useComplexModes(kind); // LBD's own and any registered later (value forms)
+  const complexModes = useComplexModes(kind, page); // LBD's own and any registered later (value forms; a plugin's: Explore only)
   const Controls = row.controls;
   const [curvesOpen, setCurvesOpen] = useState<boolean | undefined>(undefined); // the Figure page's curves list unfolded
   const refusedBy = useRefused(info, kind); // values this plot type can't draw, and why (F-016)
