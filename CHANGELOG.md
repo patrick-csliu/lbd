@@ -45,6 +45,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Reference). `/extra` stays free space for people and other programs.
 - A saved view may record the plugins its parts come from, `plugins` (`{plugin id: version}`):
   every language module accepts the name when a program sets a view.
+- Explore: a view the viewer closed after a long pause draws its picture again when the window is
+  resized (it could stay on its old picture).
 
 ## 3.1.1 (2026-12-03)
 

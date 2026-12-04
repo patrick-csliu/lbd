@@ -1,5 +1,5 @@
 // The places a plugin can use, drawn by LBD (plan 30, layout experiment). Each part shows the demo
-// plugin's declared items while it is on; LBD's own parts (the activity bars, Details, the status
+// plugin's declared items while it is on; LBD's own parts (the activity bars, the status
 // bar, Settings → Plugins) are the proposed core layout and always shown on this branch.
 
 import { useState } from "react";
@@ -12,7 +12,7 @@ const mark = <span className="plugin-mark" title={`Added by the plugin ${DEMO.na
 
 // ---- activity bars and side bars (Explore, Figure) ------------------------------------------------
 
-export type SideView = { side: "left"; id: "files" | string } | { side: "right"; id: "details" | string };
+export type SideView = { side: "left"; id: "files" | string } | { side: "right"; id: string };
 
 interface BarItem {
   id: string;
@@ -25,7 +25,8 @@ interface BarItem {
  * in this side's bar; clicking the open one closes the bar. */
 export function ActivityBar({ side, open, onOpen }: { side: "left" | "right"; open: string | null; onOpen: (id: string | null) => void }) {
   const demo = useDemoPlugin();
-  const own: BarItem[] = side === "left" ? [{ id: "files", icon: "▤", title: "Files" }] : [{ id: "details", icon: "ⓘ", title: "Details of the open file" }];
+  // LBD's own views: Files at the left; none at the right (plan 30 §3b 3a.6: the right bar is for plugins)
+  const own: BarItem[] = side === "left" ? [{ id: "files", icon: "▤", title: "Files" }] : [];
   const plugins: BarItem[] = demo ? DEMO.views.filter((v) => v.side === side).map((v) => ({ id: v.id, icon: v.icon, title: v.title, plugin: DEMO.name })) : [];
   const button = (b: BarItem) => (
     <button
@@ -42,7 +43,7 @@ export function ActivityBar({ side, open, onOpen }: { side: "left" | "right"; op
   return (
     <nav className={`activity-bar ${side}`} aria-label={side === "left" ? "Left side bar views" : "Right side bar views"}>
       {own.map(button)}
-      {plugins.length > 0 && <div className="activity-sep" role="separator" />}
+      {own.length > 0 && plugins.length > 0 && <div className="activity-sep" role="separator" />}
       {plugins.map(button)}
     </nav>
   );
@@ -63,26 +64,6 @@ export function PluginSideView({ view, onClose }: { view: PluginView; onClose: (
         </button>
       </div>
       <ItemList items={view.items} onClick={(it) => toast(`${DEMO.name}: “${it.label}” would ${view.side === "left" ? "filter the files to this group" : "show this result on its panel"}. (Layout experiment.)`)} />
-    </div>
-  );
-}
-
-/** LBD's own right-side view: facts of the open file (a stand-in in this experiment). */
-export function DetailsView({ path, onClose }: { path: string | null; onClose: () => void }) {
-  return (
-    <div className="plugin-view">
-      <div className="plugin-view-head">
-        <strong>Details</strong>
-        <span className="spacer" />
-        <button className="link" aria-label="Close Details" title="Close this side bar" onClick={onClose}>
-          ×
-        </button>
-      </div>
-      <p className="small">{path ? path.split(/[\\/]/).pop() : "No file open"}</p>
-      <p className="muted small">
-        LBD's own view for this side (a stand-in): the open file's title, date, size, axes and values. Plugins' views come below it in the right activity bar;
-        a plugin's own screen (later, a sandboxed page) would also open here.
-      </p>
     </div>
   );
 }

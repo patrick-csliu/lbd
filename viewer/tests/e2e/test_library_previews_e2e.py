@@ -152,14 +152,19 @@ def test_a_preview_chosen_in_explore_stays_until_reset(viewer, new_page):
     expect(about).to_contain_text("Drawn ", timeout=30_000)
 
 
+# The picture's pixels, as a PNG made in the page (the page may fetch only from the viewer, plan 30
+# 0e2's security header, so the blob: picture is drawn on a canvas instead of fetched)
+PIXELS = """async (i) => { await i.decode(); const c = document.createElement('canvas');
+  c.width = i.naturalWidth; c.height = i.naturalHeight; c.getContext('2d').drawImage(i, 0, 0); return c.toDataURL('image/png'); }"""
+
+
 def shown_picture(page: Page) -> bytes:
-    """The bytes of the picture the preview box shows."""
+    """The picture the preview box shows (its pixels)."""
     img = preview(page).locator("img")
     for attempt in range(5):
         expect(img).to_be_visible(timeout=30_000)
-        try:   # the picture can be replaced while it is fetched (a new one drawn): then the next src
-            data = img.evaluate("async (i) => Array.from(new Uint8Array(await (await fetch(i.src)).arrayBuffer()))")
-            return bytes(data)
+        try:   # the picture can be replaced while it is read (a new one drawn): then the next src
+            return img.evaluate(PIXELS).encode()
         except Exception:
             if attempt == 4:
                 raise

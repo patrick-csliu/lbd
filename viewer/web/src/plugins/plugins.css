@@ -23,6 +23,15 @@
 .app-menu-check { width: 1em; color: var(--accent); }
 .app-menu-sub { position: relative; }
 .app-menu-sep { border-top: 1px solid var(--line-soft); margin: 4px 0; }
+/* a narrow window (as styles.css' 699px rule): the bar keeps fitting with ☰ in it (no sideways
+   scroll at 360 px), the spaces a little tighter */
+@media (max-width: 699px) {
+  .topbar { gap: 4px; padding: 0 6px; }
+  .app-menu { margin-right: 0; }
+  .app-menu-button { padding: 3px 4px; }
+  .topbar .pages button { padding: 12px 5px; }
+  .topbar .pages button.top-more { padding: 10px 5px; }
+}
 
 /* ---- activity bars and side bars (Explore, Figure) ---- */
 .plugin-frame { flex: 1; display: flex; min-height: 0; position: relative; }
@@ -42,11 +51,11 @@
 .activity-bar.right .activity-item.active::before { content: ""; position: absolute; right: -5px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
 .activity-item.from-plugin::after { content: "⧉"; position: absolute; right: 1px; bottom: -1px; font-size: 9px; color: var(--accent); }
 .activity-sep { width: 22px; border-top: 1px solid var(--border); margin: 4px 0; }
-.side-panel { flex: none; width: 270px; overflow: auto; background: var(--panel); min-height: 0; }
-.side-panel.left { border-right: 1px solid var(--border); }
+.side-bar { flex: none; width: 270px; overflow: auto; background: var(--panel); min-height: 0; }
+.side-bar.left { border-right: 1px solid var(--border); }
 /* the right side bar floats over the page (the user, 2026-12-01): opening it never narrows
    Explore or Figure, which keep their layout; it sits beside the right activity bar */
-.side-panel.right { position: absolute; top: 6px; bottom: 6px; right: 46px; z-index: 30; width: 300px; border: 1px solid var(--border);
+.side-bar.right { position: absolute; top: 6px; bottom: 6px; right: 46px; z-index: 30; width: 300px; border: 1px solid var(--border);
   border-radius: var(--radius); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); }
 
 /* ---- views, lists, boxes drawn for a plugin ---- */

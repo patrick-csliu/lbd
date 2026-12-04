@@ -204,7 +204,8 @@ def test_tab_skips_the_closed_controls_drawer_and_stays_in_the_open_one(viewer, 
         assert controls.evaluate("c => c.contains(document.activeElement)"), page.evaluate("document.activeElement.outerHTML.slice(0, 100)")
     page.keyboard.press("Escape")                                         # Esc closes it
     page.wait_for_timeout(300)
-    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= 1
+    left = ex.bounding_box()["x"]                     # the page's left edge, beside the left bar (plan 30 §3b 3a)
+    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= left + 1
     expect(toggle).to_be_focused()
 
 

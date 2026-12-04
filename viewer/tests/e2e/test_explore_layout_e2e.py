@@ -72,15 +72,16 @@ def test_narrow_windows_have_the_controls_in_a_drawer(values_files, new_page):
     expect(toggle).to_have_attribute("aria-label", "Show the controls")
     expect(toggle).to_be_visible()
     controls = explore(page).locator(".explore-controls")
+    left = explore(page).bounding_box()["x"]          # the page's left edge, beside the left bar (plan 30 §3b 3a)
     page.wait_for_timeout(400)                                                     # after its slide
-    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= 1     # off-screen until asked for
+    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= left + 1   # off the page until asked for
     toggle.click()
     page.wait_for_timeout(300)
-    assert controls.bounding_box()["x"] >= 0                                       # slid in over the panels
+    assert controls.bounding_box()["x"] >= left                                    # slid in over the panels
     expect(explore(page).get_by_label("Plot type")).to_be_visible()
     explore(page).locator(".explore-scrim").click(position={"x": 600, "y": 300})   # a click beside it closes it
     page.wait_for_timeout(300)
-    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= 1
+    assert controls.bounding_box()["x"] + controls.bounding_box()["width"] <= left + 1
 
 
 def test_escape_closes_the_help_and_keeps_the_cursors(values_files, new_page):
