@@ -1,0 +1,28 @@
+# lbd-hello's manifest: everything the plugin adds and declares. LBD reads it without running
+# any of the plugin's code. Every key: the manifest reference in LBD's developer docs.
+
+lbd_plugin_api = 1                 # the plugin API it is written for
+id = "lbd-hello"                   # the package's name
+name = "Hello"                     # the name LBD shows
+requires_lbd = ">=3.2"             # the LBD it needs
+
+# What it declares about itself, shown before it is turned on. It says it uses the internet to
+# show how such a declaration looks; it opens no connection.
+[declares]
+network = { uses = true, why = "None really: an example of a declaration (it opens no connection)" }
+files = { reads = "given" }
+extra = { writes = false }
+
+# Its setting (Settings → Plugins → Hello): a JSON Schema with a default.
+[settings.name]
+type = "string"
+title = "Name to greet"
+minLength = 1
+default = "world"
+
+# A command: ☰ → Tools → Hello → Say hello.
+[[contributions.commands]]
+name = "hello"
+title = "Say hello"
+help = "Answers with a greeting to the name in the plugin's settings."
+function = "lbd_hello.commands:hello"
