@@ -87,6 +87,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   panel and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
   plugin on, every page looks as before.
+- **A plugin's sections in the Library**, after Needs attention and drawn like it: each starts
+  folded, and whether it is open is remembered in the browser. Its rows come from the plugin when
+  it is unfolded; a row that names a part of the Library's search filters the list as Needs
+  attention's rows do (a click adds it, ✓ while it is in the search; a second click takes it out).
 - **A plugin's actions on files.** Its file actions are at the end of a file's right-click menu (the
   Library, the Files view) and in the selected file's box in the Library; its actions on several
   files are in the Library's box for the selected files, at the end of their right-click menu and in

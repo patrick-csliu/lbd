@@ -103,10 +103,12 @@ pages = ["figure"]
 function = "lbd_demo.views:results"
 
 # ---- Library: a section in the left column ----
+# --8<-- [start:library_section]
 [[contributions.library_sections]]
 name = "groups"
 title = "Demo groups"
 function = "lbd_demo.views:groups"
+# --8<-- [end:library_section]
 
 # ---- a converter: a demo text table -> a new .lbd file ----
 [[contributions.converters]]

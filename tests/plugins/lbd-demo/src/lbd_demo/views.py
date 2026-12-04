@@ -12,9 +12,14 @@ def results(ctx=None):
     return [{"label": "Right view: peak fit, row 1", "detail": "centre 7.00012 ± 0.00003"}]
 
 
+# --8<-- [start:groups]
 def groups(ctx=None):
-    return [{"label": "Library section: fitted", "count": 59}, {"label": "Not fitted yet", "count": 12},
+    """A Library section: its rows. A row with `search` filters the Library's list (a click adds
+    that search to the Library's search, a second click takes it out)."""
+    return [{"label": "Library section: fitted", "count": 59, "search": "tag:fitted"},
+            {"label": "Not fitted yet", "count": 12, "search": "-tag:fitted"},
             {"label": "Fit failed", "count": 1}]
+# --8<-- [end:groups]
 
 
 def inspector(ctx=None):

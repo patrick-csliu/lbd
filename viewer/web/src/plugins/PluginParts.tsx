@@ -186,9 +186,18 @@ function PluginSideView({ open, onClose }: { open: OpenView; onClose: () => void
 
 const LIBRARY_FOLDS = "lbd-library-plugin-folds";
 
-/** The plugins' sections in the Library's left column, folded like its lists; each starts folded
- * (out of the way), open or folded remembered in this browser. */
-export function LibraryPluginSections() {
+/** How a Library section's rows reach the Library's search: a row with `search` (one part of LBD's
+ *  search, e.g. `tag:fitted`) is chosen while the search has that part; a click adds it or takes
+ *  it out, as the rows of Needs attention do. */
+export interface SectionSearch {
+  has: (part: string) => boolean;
+  toggle: (part: string) => void;
+}
+
+/** The plugins' sections in the Library's left column, after Needs attention and drawn like it;
+ * each starts folded (out of the way), open or folded remembered in this browser. A section's rows
+ * are asked of its plugin when it is unfolded. */
+export function LibraryPluginSections({ search }: { search: SectionSearch }) {
   const { on } = usePlugins();
   const [folds, setFold] = useFolds(LIBRARY_FOLDS, {});
   const sections = contributions(on, "library_sections");
@@ -201,13 +210,18 @@ export function LibraryPluginSections() {
           <div key={key} className={"library-label-tree library-plugin-section" + (open ? "" : " folded")} role="group" aria-label={part.title}>
             <div className="label-tree-head">
               <h3>
-                <button className="link label-tree-title" aria-expanded={open} onClick={() => setFold(key, !open)} title={`${part.title} (${plugin.name})`}>
+                <button
+                  className="link label-tree-title"
+                  aria-expanded={open}
+                  onClick={() => setFold(key, !open)}
+                  title={`${open ? "Fold it away" : "Show it"}: ${part.help ? `${part.help} ` : ""}(${plugin.name})`}
+                >
                   <FoldMark open={open} />
                   {part.title}
                 </button>
               </h3>
             </div>
-            {open && <LibrarySectionBody plugin={plugin} part={part} />}
+            {open && <LibrarySectionBody plugin={plugin} part={part} search={search} />}
           </div>
         );
       })}
@@ -215,9 +229,60 @@ export function LibraryPluginSections() {
   );
 }
 
-function LibrarySectionBody({ plugin, part }: { plugin: Plugin; part: Contribution }) {
+/** One row of a Library section: `{label, count?, detail?, search?}` (a plain value is a label). */
+interface SectionRow {
+  label: string;
+  count?: number | string;
+  detail?: string;
+  search?: string;
+}
+
+function sectionRowsOf(value: Json): SectionRow[] | null {
+  const items = itemsOf(value);
+  if (items === null || !Array.isArray(value)) return null;
+  return items.map((it, i) => {
+    const v = value[i];
+    const search = v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.search === "string" && v.search.trim() ? v.search.trim() : undefined;
+    return { ...it, search };
+  });
+}
+
+function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Contribution; search: SectionSearch }) {
   const answer = usePluginAnswer(plugin, "library_sections", part.name);
-  return <PluginList plugin={plugin} part={part} answer={answer} />;
+  if (answer === null) return <Asking plugin={plugin} />;
+  if (answer.error !== null) return <PartFailure plugin={plugin} part={part} error={answer.error} />;
+  const rows = sectionRowsOf(answer.value);
+  if (rows === null) return <p className="small">{valueText(answer.value)}</p>;
+  if (rows.length === 0) return <p className="muted small">Nothing to show.</p>;
+  return (
+    <ul className="library-tree" role="tree" aria-label={part.title}>
+      {rows.map((r, i) => {
+        const chosen = r.search !== undefined && search.has(r.search);
+        return (
+          <li key={i} role="treeitem" aria-selected={chosen}>
+            <div className={"library-folder" + (chosen ? " active" : "")}>
+              <span className="twisty" />
+              {r.search !== undefined ? (
+                <button
+                  className="link folder-name"
+                  onClick={() => search.toggle(r.search!)}
+                  title={`${r.detail ? `${r.detail}. ` : ""}${chosen ? "Click to take it out of the search" : "Click to search"}: ${r.search}`}
+                >
+                  {chosen && <span className="tree-check" aria-hidden="true">✓ </span>}
+                  <span className="label-name">{r.label}</span>
+                </button>
+              ) : (
+                <span className="folder-name" title={r.detail}>
+                  <span className="label-name">{r.label}</span>
+                </span>
+              )}
+              {r.count !== undefined && <span className="count">{r.count}</span>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Whether a file action is offered on this file (its endings; none declared: .lbd files). */
