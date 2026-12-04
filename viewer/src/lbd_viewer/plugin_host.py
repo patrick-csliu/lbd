@@ -129,7 +129,8 @@ class PluginFailure(Exception):
         """What the page needs besides the words: the plugin, the call (Show in Output filters the
         plugin's log to it) and the crash question to show, if any."""
         return {"plugin": self.plugin, "version": self.version, "failure": self.kind, "call": self.call_id,
-                **({"question": self.question} if self.question is not None else {})}
+                **({"question": self.question} if self.question is not None else {}),
+                **({"plugins": [p[0] for p in self.plugins]} if len(self.plugins) > 1 else {})}
 
 
 def _rebuild(cls: type, text: str, fields: Dict[str, Any]) -> PluginFailure:
