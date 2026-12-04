@@ -6,8 +6,9 @@ search:
 
 A plugin adds to LBD without changing LBD: a converter for another file format, an analysis in
 Explore, a plot type, an exporter, a command, a view in a side bar. This page says what a plugin
-is, how LBD finds it and what it may do. The keys of its manifest are in the
-[manifest reference](manifest.md); its versions in [Versions](versioning.md).
+is, how LBD finds it and what it may do. [Your first plugin](first-plugin.md) builds one step by
+step; the keys of its manifest are in the [manifest reference](manifest.md); its versions in
+[Versions](versioning.md).
 
 !!! note "Being built"
     Plugin support is being built (plan 30). The package `lbd.plugins` exists: manifests,

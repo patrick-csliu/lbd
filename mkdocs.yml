@@ -226,6 +226,7 @@ nav:
       - UI parts: developers/ui-parts.md
       - Plugins:
           - developers/plugins/index.md
+          - Your first plugin: developers/plugins/first-plugin.md
           - The manifest: developers/plugins/manifest.md
           - Versions: developers/plugins/versioning.md
       - Adding a language: developers/adding-a-language.md
