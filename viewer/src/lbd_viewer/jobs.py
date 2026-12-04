@@ -2,8 +2,8 @@
 place, with its progress and a way to stop it.
 
 The jobs are (one list, plan 30 §3b decision 6): Explore's Save as CSV (export.py), a plugin's long
-work (plugin_jobs.py), later updating files to a style preset. Nothing else is a job: the large-file
-summary (summaries.py) shows its status on its own page.
+work (plugin_jobs.py), updating files to a style preset (server.py, the Styles page, §3c). Nothing
+else is a job: the large-file summary (summaries.py) shows its status on its own page.
 
 - `Jobs.start(title, owner, items, work)` runs `work(job)` in a thread of its own and returns the
   `Job` at once. `owner` says whose work it is ("LBD", or a plugin's id); `items` names the parts

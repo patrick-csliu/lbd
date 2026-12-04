@@ -118,12 +118,26 @@ must not be empty or used twice. See
 Files carry the style they were saved with, so a changed preset doesn't change them by itself.
 After **Save**, a bar says how many files in your Library were saved with this preset:
 
-1. **Choose files…** lists them (name, folder, date), all ticked.
-2. Untick any that should keep their look (a published paper's).
-3. **Update**. Only their saved style changes, not their data, plot settings or own style changes.
-   A file being measured or that can't be written is left as it is, and the list says why.
+1. **Choose files…** lists them (name, folder, date). LBD compares each file's saved style with
+   this preset, not only its name, and groups the files:
+    - *The same settings as this preset*: ticked. Updating changes no setting (a file saved under
+      an old name of the preset gets its new name).
+    - *Other settings*: the file was saved with a preset of this name that had other settings,
+      on another computer or on this one before you changed it. Each group lists the settings
+      that change, for example `rcparams.font.size 9 → 11`. These files are unticked, and a
+      warning says how many there are: updating gives them this computer's preset.
+2. Tick the files that should take the preset as it is now; leave unticked those that should keep
+   their look (a published paper's). **Cancel** changes nothing.
+3. **Update**. The update runs in the background: **Jobs** in the status bar shows its progress
+   and **Stop**. Files updated before **Stop** stay updated; the others stay as they were. Only
+   their saved style changes, not their data, plot settings or own style changes. A file being
+   measured, changed since the list was shown, or that can't be written is left as it is, and
+   **Jobs** says why. A message says how many files were updated when it ends.
 
-**Files using it…** opens the same list any time.
+**Files using it…** opens the same list any time. When the Figure page says a file's preset
+differs from the one on this computer, its window links here too: **Files using it…** opens this
+page on that preset with its list. Presets are kept on each computer: see
+[Several computers](../getting-started/several-computers.md#before-you-sync).
 
 ## Import and export a style file
 

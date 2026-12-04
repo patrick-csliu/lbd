@@ -3296,61 +3296,121 @@ def create_app(state: AppState) -> FastAPI:
             v = f["plot"].attrs.get("style_name") if "plot" in f else None
         return v.decode() if isinstance(v, bytes) else (str(v) if v is not None else None)
 
-    @app.get("/api/styles/{name}/files")
-    def style_files(name: str):
-        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
-        names (Rename, plan 23 F-707), each with the `style_name` it was saved with: after the
-        preset changes, they may be updated to it (POST)."""
+    def _style_users(name: str) -> List[Dict[str, Any]]:
+        """The Library's files saved with preset `name` or one of its old names, newest first."""
         names = [name] + (cfg.store.renamed_from(name) if name in cfg.style_names() else [])
         found = []
         for n in names:
             found += [{**f, "style_name": n} for f in state.library.style_users(n)]
         found.sort(key=lambda f: f.get("mtime") or 0, reverse=True)
-        return {"files": found}
+        return found
+
+    def _compared(name: str) -> List[Dict[str, Any]]:
+        """`_style_users` with how each file's saved style compares with this computer's preset
+        (plan 30 §3c: by its settings, not only its name; a same-named preset can have other
+        settings on another computer, or had them before it was changed here): `group` "same" (the
+        same settings as this preset) or "other"; `differences` the settings that differ ({setting,
+        file, computer}, as the Figure page lists them), None when its saved style can't be read
+        here (`problem` says why); `version`, sent back with Update so a file changed since is
+        skipped."""
+        known = name in cfg.style_names()
+        found = _style_users(name)
+        for f in found:
+            p = Path(f["path"])
+            diff: Optional[List[Dict[str, Any]]] = None
+            problem: Optional[str] = None
+            with collect_warnings() as said:
+                try:
+                    f["version"] = file_version(p)
+                    header = lbd.info(p)
+                    if not known:
+                        problem = f"there is no preset {name!r} on this computer"
+                    elif saved_style(header) is None:
+                        problem = "; ".join(said) or "it carries no complete style that this LBD reads"
+                    else:
+                        diff = saved_differences(header, cfg.store, preset=name)
+                except (OSError, lbd.LBDError) as e:
+                    problem = f"it can't be read: {e}"
+            f.update(group="same" if diff == [] else "other", differences=diff, problem=problem)
+        return found
+
+    @app.get("/api/styles/{name}/files")
+    def style_files(name: str):
+        """The Library's files saved with this preset (plan 20a §11.11), or with one of its old
+        names (Rename, plan 23 F-707), each with the `style_name` it was saved with, its `group`
+        ("same": the same settings as this preset; "other": other settings, plan 30 §3c), `problem`
+        (its saved style can't be read here, or None) and `version`: after the preset changes,
+        they may be updated to it (POST)."""
+        return {"files": [{k: v for k, v in f.items() if k != "differences"} for f in _compared(name)]}
+
+    @app.get("/api/styles/{name}/files/differences")
+    def style_files_differences(name: str):
+        """The same files grouped by what updating them changes (plan 30 §3c): each group's
+        `differences` (the settings that differ between the files' saved style and this preset,
+        {setting, file, computer}; empty: the same settings; None: not known, `problem` says why)
+        and its files' `paths`. The same settings first, then the larger groups."""
+        groups: Dict[str, Dict[str, Any]] = {}
+        for f in _compared(name):
+            key = json.dumps([f["differences"], f["problem"]], sort_keys=True)
+            g = groups.setdefault(key, {"group": f["group"], "differences": f["differences"],
+                                        "problem": f["problem"], "paths": []})
+            g["paths"].append(f["path"])
+        return {"groups": sorted(groups.values(), key=lambda g: (g["group"] != "same", -len(g["paths"]), g["paths"][0]))}
 
     @app.post("/api/styles/{name}/files")
     def style_files_update(name: str, body: Dict[str, Any] = Body(...)):
         """Save this computer's preset `name` whole into the chosen files (their `style_base`, and
-        `style_name`): their data, saved view and own style are not touched. A file being measured
-        or that can't be written is left as it is and listed with why, and so is a file saved
-        with another preset than this one or its old names (the page's list may be outdated:
-        re-saved on the Figure page since, plan 23 decision 11)."""
+        `style_name`): their data, saved view and own style are not touched. Runs as a job (plan
+        30 §3c: the status bar's Jobs, with progress and Stop; files done before Stop stay updated,
+        the rest as they were): {job}, one item per file. A file being measured or that can't be
+        written is left as it is, its item failed with why, and so is a file saved with another
+        preset than this one or its old names (the page's list may be outdated: re-saved on the
+        Figure page since, plan 23 decision 11) and one changed since its `versions` entry (the
+        version the page was shown, by path; optional)."""
         from lbd.io import _apply_plot, _check_editable, _plot_changes
 
         if name not in cfg.style_names():
             raise HTTPException(404, f"no style named {name!r}")
+        paths = [str(p) for p in body.get("paths") or []]
+        if not paths:
+            raise HTTPException(400, "no files chosen: tick the files to update")
+        shown = body.get("versions") or {}
         users = {name, *cfg.store.renamed_from(name)}
-        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})
+        base = cfg.resolve(preset=name).model_dump(mode="json", exclude={"name"})   # the preset as it is now
         texts = _plot_changes(style_name=name, style_base=base)
-        updated, skipped = [], []
-        for raw in body.get("paths") or []:
+        edits = cfg.settings()["library"]["data_file_edits"]
+
+        def update(item: jobs.Item) -> str:
+            raw = item.name
             try:
                 p = state.check_allowed(raw)
             except HTTPException as e:
-                skipped.append({"path": raw, "reason": str(e.detail)})
-                continue
+                raise ValueError(str(e.detail))
             if writing_status(str(p)) or p.name.lower().endswith(".writing"):
-                skipped.append({"path": str(p), "reason": "being measured: update it when it is finished"})
-                continue
+                raise ValueError("being measured: update it when it is finished")
             try:
                 state.pages.check_unlocked(str(p))
-
-                version = file_version(p)             # the version checked here is the one changed (plan 24)
+                version = shown.get(raw) or file_version(p)     # the version checked is the one changed (plan 24)
                 saved_as = _saved_style_name(p)
                 if saved_as not in users:
-                    skipped.append({"path": str(p), "reason": f"saved with {saved_as!r} since, not {name!r}: open it on "
-                                    "the Figure page to change its style" if saved_as else
-                                    f"saved with no preset, not {name!r}: open it on the Figure page to change its style"})
-                    continue
+                    raise ValueError(f"saved with {saved_as!r} since, not {name!r}: open it on the Figure page to "
+                                     "change its style" if saved_as else
+                                     f"saved with no preset, not {name!r}: open it on the Figure page to change its style")
 
                 def change(f) -> None:
                     _check_editable(f, p)
                     _apply_plot(f, texts)
-                files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"], expect=version)
-                updated.append(str(p))
-            except (PageError, files.DataEditError, OSError, lbd.LBDError) as e:
-                skipped.append({"path": str(p), "reason": str(e)})
-        return {"updated": updated, "skipped": skipped}
+                files.edit_data_file(p, change, edits, expect=version)
+            except (PageError, files.DataEditError, lbd.LBDError) as e:
+                raise ValueError(str(e))
+            return str(p)
+
+        def work(job: jobs.Job) -> None:
+            job.step(0.0, f"to '{name}'")
+            job.each(update)
+
+        job = state.jobs.start(f"Update files to '{name}'", "LBD", paths, work, path=paths[0])
+        return {"job": job.id}
 
     @app.get("/api/style-defaults")
     def style_defaults():

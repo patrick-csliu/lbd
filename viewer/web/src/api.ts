@@ -158,6 +158,30 @@ export interface ExportJob extends SummaryJob {
   error: string | null;
 }
 
+/** A file saved with a preset (Styles → Files using it…): `style_name` is the preset's name or one
+ *  of its old names; `group` compares its saved style with this computer's preset (plan 30 §3c). */
+export interface StyleUser {
+  path: string;
+  folder: string;
+  name: string;
+  mtime: number;
+  writing: string | null;
+  style_name: string;
+  group: "same" | "other";
+  /** its saved style can't be read here: why (it is in "other") */
+  problem: string | null;
+  version: string | null;
+}
+
+/** Files whose update changes the same settings: `differences` empty for the same settings, null
+ *  when not known (`problem` says why). */
+export interface StyleUsersGroup {
+  group: "same" | "other";
+  differences: { setting: string; file: unknown; computer: unknown }[] | null;
+  problem: string | null;
+  paths: string[];
+}
+
 /** One job of the viewer's one list (server: jobs.py, /api/jobs): Save as CSV, later plugins' long work. */
 export interface JobInfo {
   id: string;
@@ -2103,16 +2127,20 @@ export const api = {
   stylePreview: (sample: string, style: JsonObject) =>
     call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
-  styleFiles: (name: string) =>
-    call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  styleFiles: (name: string) => call<{ files: StyleUser[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
+  /** The same files grouped by what updating them to the preset changes (plan 30 §3c). */
+  styleFilesDifferences: (name: string) =>
+    call<{ groups: StyleUsersGroup[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files/differences`),
   /** Rename a preset on the server: the default moves with it, the old name is remembered (plan 23). */
   renameStyle: (name: string, to: string) => call<StyleEntry[]>("POST", `/api/styles/${encodeURIComponent(name)}/rename`, { name: to }),
   /** Duplicate a preset as `to` (F-1701): `preset` (the form, unsaved changes too) plus the stored
    *  settings kept from a newer LBD; a name in use is 409. */
   duplicateStyle: (name: string, to: string, preset?: JsonObject) =>
     call<StyleDetail>("POST", `/api/styles/${encodeURIComponent(name)}/duplicate`, { name: to, ...(preset ? { preset } : {}) }),
-  updateStyleFiles: (name: string, paths: string[]) =>
-    call<{ updated: string[]; skipped: { path: string; reason: string }[] }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths }),
+  /** Update files to the preset: a job in Jobs (plan 30 §3c), one item per file; `versions` (by
+   *  path, as `styleFiles` gave them): a file changed since is left as it is. */
+  updateStyleFiles: (name: string, paths: string[], versions?: Record<string, string>) =>
+    call<{ job: string }>("POST", `/api/styles/${encodeURIComponent(name)}/files`, { paths, ...(versions ? { versions } : {}) }),
   /** What the JSON editor suggests (plan 20a §7.4). */
   editorWords: () => call<EditorWords>("GET", "/api/editor/words"),
   /** A style or a view's calls checked as Apply uses them; refused: an ApiError with `problems`

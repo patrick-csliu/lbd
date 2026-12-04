@@ -24,6 +24,7 @@ import ExploreTab, { setFirstViewKeys, setFollowDefault, setKeepParts, setNewPan
 import ImageView from "./ImageView";
 import StyleFileView from "./StyleFileView";
 import StylesPage from "./StylesPage";
+import { STYLE_FILES_EVENT } from "./StyleUsers";
 import SdkPage from "./SdkPage";
 import { ToastProvider, useToast } from "./toast";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -1204,6 +1205,13 @@ function Shell() {
     }
     setPage(p);
   };
+
+  // the Figure page's link to Styles → Files using it… (plan 30 §3c item 5; StyleUsers.tsx)
+  useEffect(() => {
+    const open = () => setPage("styles");
+    window.addEventListener(STYLE_FILES_EVENT, open);
+    return () => window.removeEventListener(STYLE_FILES_EVENT, open);
+  }, [setPage]);
 
   /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
    * shown, else on Explore. */

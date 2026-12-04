@@ -15,6 +15,7 @@ from lbd.io import _apply_labels
 from lbd_viewer import files, previews, versions
 from lbd_viewer.files import DataEditError, edit_data_file
 from lbd_viewer.server import file_version
+from test_style_users import update
 
 
 def a_file(folder: Path, name="a.lbd") -> Path:
@@ -140,7 +141,7 @@ def test_save_view_and_update_to_the_preset_pass_the_version_they_checked(client
     assert expected == [shown]
     client.put("/api/styles/talk", json={"preset": {"rcparams": {"savefig.dpi": 120}}}).raise_for_status()
     before = file_version(p)
-    r = client.post("/api/styles/talk/files", json={"paths": [str(p)]}).json()
+    r = update(client, "talk", [p])
     assert r["updated"] == [str(p)]
     assert expected == [shown, before]
 
@@ -155,6 +156,6 @@ def test_update_to_the_preset_refuses_a_file_changed_after_it_was_checked(client
         lbd.set_labels(path, tags=["script"])
         return real(path, *a, **k)
     monkeypatch.setattr(files, "edit_data_file", a_script_first)
-    r = client.post("/api/styles/talk/files", json={"paths": [str(p)]}).json()
+    r = update(client, "talk", [p])
     assert r["updated"] == [] and "changed since it was shown" in r["skipped"][0]["reason"]
     assert "script" in lbd.info(p).labels.tags
