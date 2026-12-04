@@ -277,8 +277,10 @@ class StateFile:
             problems.append("'added_folders' (only text is kept)")
             data["added_folders"] = [f for f in folders if isinstance(f, str)]
         if problems:
+            data["_broken"] = True                 # the file as it was kept as state.broken.json on the next save
             self.problem = (f"{self.path} has values LBD can't use: {'; '.join(problems)}; those were set aside "
-                            f"(such a plugin is off until turned on again)")
+                            f"(such a plugin is off until turned on again; the file as it was is kept as "
+                            f"state.broken.json when LBD next saves the plugins' state)")
         return data
 
     @staticmethod
@@ -289,9 +291,15 @@ class StateFile:
                 and isinstance(data.get("added_folders", []), list))
 
     def _save(self) -> None:
-        if self._data.pop("_broken", False) and self.path.exists():
-            with contextlib.suppress(OSError):
-                os.replace(self.path, self.path.with_name("state.broken.json"))
+        if self._data.get("_broken") and self.path.exists():
+            kept = self.path.with_name("state.broken.json")
+            try:
+                os.replace(self.path, kept)
+            except OSError as e:                   # never written over before it is kept
+                raise PluginRefused(f"couldn't keep {self.path} as {kept.name} ({e.strerror or e}) before saving the "
+                                    f"plugins' state. Nothing was changed; make the folder writable and try again.",
+                                    status=500, cause=lbd.io.THE_COMPUTER) from None
+        self._data.pop("_broken", None)
         _write_json(self.path, self._data)
 
     def entry(self, plugin_id: str) -> Dict[str, Any]:
@@ -553,6 +561,7 @@ class Plugins:
         self._lock = threading.RLock()
         self._state: Optional[StateFile] = None
         self._found: Optional[List[Any]] = None
+        self._found_with: List[Path] = []   # the data folders `_found` was looked for with
         self._dev_off: set = set()          # --plugin-dev plugins turned off for this run
         self._host: Optional[Host] = None
         self._logs: Any = None
@@ -646,17 +655,24 @@ class Plugins:
 
     def found(self) -> List[Any]:
         """Every plugin found (`lbd.plugins.Found`), usable or not; found once, again after a
-        plugin is added or removed. A plugin that is on and whose files changed is turned off
+        plugin is added or removed or the data folders changed (a plugin project now in a data
+        folder can't be used: its processes end). A plugin that is on and whose files changed is turned off
         (its files are checked outside the lock: a plugin with many files doesn't hold up the
         other requests)."""
         self._refuse_when_off()
+        data = self._data_folders()
         with self._lock:
-            fresh = self._found is None
+            fresh = self._found is None or data != self._found_with
             if fresh:
-                self._found = self._discover()
-                used = list(self._used().values())
+                was = self._used() if self._found is not None else {}
+                self._found, self._found_with = self._discover(data), data
+                now = self._used()
+                used = list(now.values())
+                gone = [pid for pid, f in was.items() if f.usable and not (pid in now and now[pid].usable)]
             found = list(self._found)
         if fresh:
+            for pid in gone:                       # now in a data folder (one was added): its processes end
+                self._end(pid)
             changed = [f for f in used if f.usable and self._check_files(f)]
             if changed:
                 self._changed()
@@ -666,11 +682,12 @@ class Plugins:
 
     def _check_files(self, found: Any) -> List[str]:
         """`StateFile.check_files` for the plugin (an added project folder's files too); a change
-        turned it off: said in LBD's log."""
+        turned it off and ended its processes: said in LBD's log."""
         if self.plugin_dev(found):
             return []
         changed = self.state.check_files(found, self._project_of(found))
         if changed:
+            self._end(found.id)                    # its processes run the old files: ended, never used again
             from . import log
 
             log.write("Warning", f"{found.name} {found.version} was turned off: its files changed since it was "
@@ -705,10 +722,9 @@ class Plugins:
         """The data folder `folder` is in (or is), or None."""
         return next((d for d in (self._data_folders() if data is None else data) if _inside(folder, d)), None)
 
-    def _discover(self) -> List[Any]:
+    def _discover(self, data: List[Path]) -> List[Any]:
         from lbd.plugins.discovery import Found, discover
 
-        data = self._data_folders()
         folders, refused = [], []
         for f in self.dev_folders + [Path(f) for f in self.state.added_folders()]:
             holder = self._data_folder_holding(f, data)
@@ -1010,7 +1026,8 @@ class Plugins:
         found = self.get(plugin_id)
         host = self.host
         if host.running(call_id) != found.id or not host.stop(call_id):
-            raise PluginRefused(f"no call {call_id} of {found.name} is running: it had ended", status=404)
+            raise PluginRefused(f"no call {call_id} of {found.name} is running (it has ended, or never started); "
+                                f"there is nothing to stop", status=404)
         return {"stopping": call_id}
 
     def _end(self, plugin_id: str) -> None:

@@ -354,3 +354,35 @@ def test_a_plugin_that_is_off_is_never_found_by_the_host_and_close_ends_the_host
     client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
     state.plugins.close()
     assert hosts[0].closed
+
+
+# ---- the second review's findings (plan 30c, p30-1fix2) -------------------------------------------
+
+
+def test_a_plugin_whose_folder_becomes_a_data_folder_is_found_so_and_its_processes_end(viewer, tmp_path):
+    client, state, events, hosts, make = viewer
+    project = tmp_path / "later" / "lbd-hello"
+    shutil.copytree(HELLO, project, ignore=shutil.ignore_patterns("__pycache__"))
+    client.post("/api/plugins/add", json={"path": str(project)}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).status_code == 200
+    client.post("/api/roots", json={"path": str(tmp_path / "later")}).raise_for_status()    # the same viewer
+    listed = client.get("/api/plugins").json()["plugins"]
+    assert [(p["usable"], "data folder" in (p["error"] or "")) for p in listed] == [(False, True)]
+    assert hosts[-1].ended == ["lbd-hello"]
+    r = client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"})
+    assert r.status_code in (404, 409)
+
+
+def test_a_changed_file_found_before_a_start_ends_the_plugins_processes(viewer, tmp_path):
+    client, state, events, hosts, make = viewer
+    project = tmp_path / "lbd-hello"
+    shutil.copytree(HELLO, project, ignore=shutil.ignore_patterns("__pycache__"))
+    client.post("/api/plugins/add", json={"path": str(project)}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
+    code = project / "src" / "lbd_hello" / "commands.py"
+    code.write_text(code.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    with pytest.raises(Exception, match="was turned off: its files changed"):
+        state.plugins.check_before_start(state.plugins.get("lbd-hello"))
+    assert hosts[-1].ended == ["lbd-hello"]
