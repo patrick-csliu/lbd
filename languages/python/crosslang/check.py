@@ -29,7 +29,8 @@ def plot_attrs(path: Path) -> dict:
 # What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
 PLOT_KEEP_WORDS = ("fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' (did you mean "
                    "'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but not used. If "
-                   "a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD.")
+                   "a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD. "
+                   "(the file format's rule: §1.5)")      # Python's words end with the rule the file breaks
 
 
 def check(path: Path) -> None:
@@ -105,9 +106,12 @@ def check(path: Path) -> None:
         assert d.style is None and d.style_older and d.style_base is None and d.style_base_older, "older styles"
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
-    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}}         and not d.plot_older, d.plot
+    places = path.parent.name != "plotkeep"              # (plotkeep/ has a view of its own: run_all.PLOT_KEEP)
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}, **({
+        "drawings": [{"type": "crosslang_mark", "options": {"x": 1}}],
+        "lbd": {"heatmap": {"axis_formats": {"x": "number"}, "plugins": {"crosslang": {"on": True}}}}} if places else {})}         and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
-    drawn(d)
+    drawn(d, places)
 
 
 def check_plugin_data(path: Path, there: bool) -> None:
@@ -126,7 +130,7 @@ def check_plugin_data(path: Path, there: bool) -> None:
     np.testing.assert_array_equal(got["details"]["widths"], [0.1, 0.2])
 
 
-def drawn(d: lbd.Dataset) -> None:
+def drawn(d: lbd.Dataset, places: bool = False) -> None:
     """`d` drawn by lbd.plot with its saved view and style, without a single warning (an older or
     unreadable view or style would warn). The preset "thesis" isn't on every computer: the
     built-in style is chosen."""
@@ -137,10 +141,23 @@ def drawn(d: lbd.Dataset) -> None:
     import matplotlib.pyplot as plt
     import lbd.plot as lp
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        fig = lp.plot(d, style="default")
-    plt.close(fig)
+    from lbd.plot import additions, kinds
+
+    # the view's drawing addition and plot options, as a plugin would register them (plan 30, 0f)
+    drawn_by = []
+    additions.register(additions.Addition("crosslang_mark", "Mark", lambda o: o,
+                                          lambda fig, ax, model, d, spec, style, o: drawn_by.append("mark")))
+    kinds.register_option(kinds.PlotOption("crosslang", "heatmap", "Options", lambda o: o,
+                                           lambda fig, ax, model, d, spec, style, o: drawn_by.append("option")))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            fig = lp.plot(d, style="default")
+        plt.close(fig)
+    finally:
+        additions.ADDITIONS.pop("crosslang_mark")
+        kinds.PLOT_OPTIONS.pop(("heatmap", "crosslang"))
+    assert drawn_by == (["option", "mark"] if places else []), drawn_by
 
 
 def check_live(path: Path) -> None:

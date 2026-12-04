@@ -1132,6 +1132,40 @@ export interface KindInfo {
   /** Why this type can't draw each of the other values. */
   refused?: Record<string, string>;
   explore: boolean;
+  /** Figures draw it (a computed type, Histogram, is Explore only). */
+  figure: boolean;
+  /** What the page needs for a type Explore shows (null: it doesn't); used for a type the page has no row of. */
+  row: KindRow | null;
+}
+
+/** An entry of a place a figure's look can grow by (GET /api/places): LBD's own and any registered later. */
+export interface PlaceEntry {
+  name: string;
+  title: string;
+  /** The plot types it is offered for (null: every type). */
+  kinds: string[] | null;
+}
+
+/** The places a figure's look can grow by (plan 30, 0f). */
+export interface Places {
+  /** The Complex values list. */
+  value_forms: PlaceEntry[];
+  /** The drawing additions (the view's `drawings`): none of LBD's own. */
+  additions: PlaceEntry[];
+  /** How an axis writes its numbers (the axis settings' Labels; `lbd.<kind>.axis_formats`): LBD's own first. */
+  axis_formats: PlaceEntry[];
+  /** Options on a plot type declared by others (`lbd.<kind>.plugins.<name>`); `kinds`: its type. */
+  plot_options: PlaceEntry[];
+}
+
+/** A plot type's page row as the server knows it (`kinds.page_row`). */
+export interface KindRow {
+  cursor_types: CursorType[];
+  strips: "cuts" | "histograms" | null;
+  syncs: boolean;
+  axes: "2d" | "3d";
+  scales: ("x" | "y")[];
+  find: boolean;
 }
 
 export interface EditorWords {
@@ -1887,6 +1921,7 @@ export const api = {
   checkCalls: (calls: unknown) => call<{ ok: true }>("POST", "/api/check/calls", { calls }),
   /** Every rcParam, the calls' arguments and LBD's own parts, for the style forms (28a §6). */
   styleCatalogue: () => call<StyleCatalogue>("GET", "/api/style-catalogue"),
+  places: () => call<Places>("GET", "/api/places"),
   /** A property cycle's text as a table of entries, read by matplotlib (null: its default). */
   styleCycle: (text: string | null) => call<CycleTable>("POST", "/api/style/cycle", { text }),
   /** A table of entries written as a property cycle's text, checked and read back. */

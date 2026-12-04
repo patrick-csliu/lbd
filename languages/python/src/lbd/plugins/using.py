@@ -24,12 +24,16 @@ import importlib
 import os
 from typing import Any, Callable, Dict, Optional
 
+from lbd.io import A_PLUGIN
+
 from .discovery import Found, in_environment
 from .manifest import DRAWING_KINDS
 
 
 class PluginUnavailable(LookupError):
     """`use` can't load the plugin: the message says why and what to do."""
+
+    cause = A_PLUGIN
 
 
 _USED: Dict[str, Found] = {}

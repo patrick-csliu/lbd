@@ -81,7 +81,7 @@ VIEW_VERSION = 2
 # then what the view records: the plugins its parts come from (`plugins`, {id: version}).
 PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
                             "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd",
-                            "plugins"})
+                            "drawings", "plugins"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]
@@ -2402,7 +2402,8 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
     '1.2.0'
     """
     if not isinstance(plugin_id, str) or not plugin_id or "/" in plugin_id or plugin_id in (".", ".."):
-        raise LBDError(f"plugin_id must be a plugin's id, such as 'lbd-peaks' (no '/'), not {plugin_id!r}")
+        raise LBDError(f"plugin_id must be a plugin's id, such as 'lbd-peaks' (no '/'), not {plugin_id!r}",
+                       cause=YOUR_ACTION)
     path = Path(path)
     with _open(path, "r") as f:
         _check_editable(f, path)
@@ -2412,13 +2413,13 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
         g = f[where]
         if not isinstance(g, h5py.Group):
             raise LBDError(f"{path.name}: {where} is a dataset, not a group, so it isn't a plugin's results "
-                           "(spec §1.10); it is left as it is")
+                           "(spec §1.10); it is left as it is", cause=YOUR_FILE)
         out = _read_plugin_group(g, path, where)
         if isinstance(out.get("from"), str):
             try:
                 out["from"] = json.loads(out["from"])
             except json.JSONDecodeError:
-                _warn(f"{path.name}: {where}@from is not valid JSON; it is given as its text")
+                _warn(f"{path.name}: {where}@from is not valid JSON; it is given as its text", cause=YOUR_FILE, rule="1.10")
         return out
 
 
@@ -2428,13 +2429,14 @@ def _read_plugin_group(g: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
     out: Dict[str, Any] = {}
     for key, val in g.attrs.items():
         if isinstance(val, h5py.Empty):
-            _warn(f"{path.name}: {where}@{key} has no value (an empty HDF5 attribute); it is skipped")
+            _warn(f"{path.name}: {where}@{key} has no value (an empty HDF5 attribute); it is skipped", cause=YOUR_FILE, rule="1.10")
             continue
         out[key] = _meta_value(val, path)
     for key, sub in g.items():
         if key in out:
             kind = "group" if isinstance(sub, h5py.Group) else "dataset"
-            _warn(f"{path.name}: {where} has an attribute and a {kind} both named '{key}'; the {kind} is given")
+            _warn(f"{path.name}: {where} has an attribute and a {kind} both named '{key}'; the {kind} is given",
+                  cause=YOUR_FILE, rule="1.10")
         if isinstance(sub, h5py.Group):
             out[key] = _read_plugin_group(sub, path, f"{where}/{key}")
         else:

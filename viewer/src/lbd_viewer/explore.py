@@ -51,7 +51,8 @@ from . import crange as crange_mod, equations, hearing, kinds, log, memory, summ
 from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
-KINDS = tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions())
+# The plot types Explore shows: those with an Explore class (lbd_viewer.kinds), read when used
+KINDS = rnd.kinds.Names(lambda: tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions()))
 # What Explore takes from a file's saved figure view (`/plot` spec), only the first time it opens a
 # file it remembers nothing for (plan 20.2): the data choices and the scales, by the view's paths
 # (lbd.plot.view). Never the figure's style, labels, calls, limits or looks. One list, served to
@@ -695,8 +696,10 @@ class ExploreSession:
                                "each time it is opened)")
         if spec["x"] in self.data.values:
             raise ExploreError(f"{what}; show them against an axis, not against a value")
+        form = rnd.value_forms.FORMS.get(spec["complex"])      # one worked out on whole traces: not from a summary
         whole = ("several values in one plot" if len(spec["values"]) > 1 else
-                 "an unwrapped phase" if spec["complex"] in ("phase_unwrap", "phase_deg_unwrap") else None)
+                 "an unwrapped phase" if spec["complex"] in ("phase_unwrap", "phase_deg_unwrap") else
+                 f"the form {form.title}" if form is not None and form.along else None)
         if whole:
             # not drawn from a summary (20.9): read whole and drawn from memory, the memory rule
             # asking first when they won't fit (not again once they are read)

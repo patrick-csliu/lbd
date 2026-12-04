@@ -62,7 +62,8 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
-from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, older_view, within_axes  # noqa: E402
+from . import kinds as explore_kinds  # noqa: E402
+from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS,AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, older_view, within_axes  # noqa: E402
 from .pages import PageError, Pages, UnknownPage  # noqa: E402
 from .config import (POINT_SIZES, Config, ConfigError, Style, StyleError, _same_path, from_dict,  # noqa: E402
                      previews_mode, section_defaults)
@@ -2509,7 +2510,8 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/kinds")
     def plot_kinds(body: KindsBody):
         """The plot types for a file, from its header (no data is read): for each, `why` it can't
-        draw the first value (None: it can), the values it can draw, and whether Explore shows it."""
+        draw the first value (None: it can), the values it can draw, whether Explore shows it and
+        figures draw it, and its page row (`kinds.page_row`: for a type the page has no row of)."""
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
@@ -2525,9 +2527,18 @@ def create_app(state: AppState) -> FastAPI:
             each = {n: k.fits(d, n) for n in names}
             # `refused`: why it can't draw each other value, so the value list can say so (F-016)
             out.append({"name": k.name, "title": k.title, "why": why, "explore": k.name in EXPLORE_KINDS,
+                        "figure": k.in_figures, "row": explore_kinds.page_row(k.name),
                         "values": [n for n in names if each[n] is None],
                         "refused": {n: w for n, w in each.items() if w is not None}})
         return {"kinds": out, "warnings": warns}
+
+    @app.get("/api/places")
+    def design_places():
+        """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
+        registered later: the value forms (the Complex values list), the drawing additions, the axis
+        formats (the axis settings' Labels) and the plot options declared by others."""
+        return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
+                "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):

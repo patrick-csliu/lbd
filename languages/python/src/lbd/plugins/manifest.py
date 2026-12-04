@@ -29,6 +29,8 @@ import sys
 from pathlib import Path
 from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Tuple, Union
 
+from lbd.io import A_PLUGIN
+
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from . import schema as _schema
@@ -47,6 +49,8 @@ PAGES = ("library", "explore", "figure")
 
 class ManifestError(ValueError):
     """A manifest LBD can't use: `problems` lists each one with its place in the file."""
+
+    cause = A_PLUGIN
 
     def __init__(self, where: str, problems: Sequence[str]):
         self.where = where

@@ -41,13 +41,14 @@ import lbd
 from lbd.io import YOUR_FILE, _warn, is_older_view
 from lbd.io import _flat_view as flat   # drawing sees one axis per dimension (a data point's too)
 
-from . import kinds, ticks
+from . import additions, kinds, ticks, value_forms
 from . import view as views
 from .style import QuantityStyle, Style
 from .units import AUTO_UNITS, UnitWarning, axis_label, mathsafe, prefix_scale
 from .view import RenderError, RenderWarning, call_words, check_calls, check_lines  # noqa: F401 - part of this module's interface
 
-COMPLEX_MODES = ("abs", "db", "phase", "phase_deg", "phase_unwrap", "phase_deg_unwrap", "real", "imag", "iq")
+# The value forms (the Complex values list): LBD's own and any registered later (lbd.plot.value_forms)
+COMPLEX_MODES = kinds.Names(lambda: tuple(value_forms.FORMS))
 SCALES = views.SCALES
 FORMATS = {"svg": "image/svg+xml", "pdf": "application/pdf", "png": "image/png", "jpg": "image/jpeg"}
 DISPLAY_RASTER_DPI = 200  # raster layers (heat-map pixels, dense scatter) in the on-screen SVG
@@ -110,18 +111,19 @@ class _drawing:
 
 
 def for_kind(d: "lbd.Dataset", kind: str) -> "lbd.Dataset":
-    """The view of `d` that plot kind `kind` draws: curves see a variable sweep of two levels on
-    its real axes (`lbd.groups.curve_view`, 16.41) and a matrix per data point as one curve per
-    entry (`matrix_entries`); every other kind sees the flat view."""
-    if kind == "curve":
-        from lbd.groups import curve_view
+    """The view of `d` that plot kind `kind` draws (its `Kind.sees`): curves see a variable sweep
+    of two levels on its real axes and a matrix per data point as one curve per entry
+    (`_curves_see`), scatter a vector's elements as values; every other kind sees the flat view."""
+    k = kinds.KINDS.get(kind)
+    return k.sees(d) if k is not None and k.sees is not None else flat(d)
 
-        return matrix_entries(curve_view(d))
-    if kind == "scatter":
-        from .scatter import element_values
 
-        return element_values(flat(d))
-    return flat(d)
+def _curves_see(d: "lbd.Dataset") -> "lbd.Dataset":
+    """What curves draw: a variable sweep of two levels on its real axes (`lbd.groups.curve_view`,
+    16.41) and a matrix per data point as one curve per entry (`matrix_entries`)."""
+    from lbd.groups import curve_view
+
+    return matrix_entries(curve_view(d))
 
 
 def matrix_entries(d: "lbd.Dataset") -> "lbd.Dataset":
@@ -195,6 +197,12 @@ def _named(found: List[Tuple[str, str]]) -> str:
     return ", ".join(dict.fromkeys(FIGURE_REFUSED_OPTIONS[k] for _, k in found))
 
 
+def _not_in_figures(kind: Any) -> bool:
+    """Whether `kind` names a type figures don't draw (`Kind.in_figures`: Histogram)."""
+    k = kinds.KINDS.get(kind) if isinstance(kind, str) else None
+    return k is not None and not k.in_figures
+
+
 def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """The spec for a figure (the Figure page, its exports, lp.plot): computed plots refused.
     Asked for in `spec`: a RenderError saying what to do. From the file's saved view: drawn
@@ -208,7 +216,7 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
     saved = d.plot if isinstance(d.plot, dict) else {}
     if saved_view is not None:
         saved = saved_view
-        if spec.get("kind") == "histogram" and saved.get("kind") == "histogram":
+        if _not_in_figures(spec.get("kind")) and saved.get("kind") == spec.get("kind"):
             del spec["kind"]                               # the saved one: the note below
         from_file = [(kind, k) for kind, k in _computed_in(spec)
                      if own_choices(saved, kind).get(k, object()) == own_choices(spec, kind)[k]]
@@ -216,15 +224,16 @@ def figure_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], saved_view: Op
             _warn(f"{_where(d)}the saved view uses {_named(from_file)}, which figures don't draw (Explore does); "
                   "drawn without", RenderWarning, cause=YOUR_FILE, rule="1.5")
             spec["lbd"] = _without_computed(own_choices(spec), from_file)
-    if spec.get("kind") == "histogram":
-        raise RenderError(f"histograms aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
+    if _not_in_figures(spec.get("kind")):
+        title = kinds.KINDS[spec["kind"]].title.lower()
+        raise RenderError(f"{title}s aren't drawn in figures (they count the values): {COMPUTED_PLOTS_HINT}")
     asked = _computed_in(spec)
     if asked:
         many = len({k for _, k in asked}) > 1
         raise RenderError(f"{_named(asked)} {'are' if many else 'is'} computed, and figures draw the stored numbers: "
                           f"{COMPUTED_PLOTS_HINT}")
-    if "kind" not in spec and saved.get("kind") == "histogram":
-        _warn(f"{_where(d)}the saved view is a histogram, which figures don't draw (Explore does); "
+    if "kind" not in spec and _not_in_figures(saved.get("kind")):
+        _warn(f"{_where(d)}the saved view is a {kinds.KINDS[saved['kind']].title.lower()}, which figures don't draw (Explore does); "
               "the automatic plot type is shown", RenderWarning, cause=YOUR_FILE, rule="1.5")
         spec["kind"] = "auto"
     if "lbd" not in spec:
@@ -280,15 +289,17 @@ def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool
 
 
 def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool,
-                   three_d: bool = False) -> Any:
+                   three_d: bool = False, kind: str = "") -> Any:
     """A group of the view (`axes`, `lines` …): the saved one with the given one over it (dicts
     property by property, `kwargs` and `lbd` one call or plot type deeper; lists whole). Given
     wrong: a RenderError. Saved wrong: that part left out with a note (none when the saved view was
-    made for another plot, `quiet`). `three_d`: the plot type draws on Axes3D (its calls' methods)."""
+    made for another plot, `quiet`). `three_d`: the plot type draws on Axes3D (its calls' methods);
+    `kind`: the plot type (the drawing additions it takes)."""
     check: Callable[[Any], Any] = {
         "axes": views.check_axes, "right_axes": lambda v: views.check_axes(v, "right_axes"),
         "mappable": views.check_mappable, "kwargs": views.check_kwargs, "lines": views.check_lines,
         "calls": lambda v: views.check_calls(v, three_d), "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
+        "drawings": lambda v: _checked_additions(v, kind),
     }[key]
     given = spec.get(key)
     if given is not None:
@@ -303,6 +314,14 @@ def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any],
     if key in ("kwargs", "lbd"):
         return {k: {**saved.get(k, {}), **given.get(k, {})} for k in {**saved, **given}}
     return {**saved, **given}
+
+
+def _checked_additions(v: Any, kind: str) -> List[Dict[str, Any]]:
+    """A view's `drawings` (lbd.plot.additions): its shape, and each registered type's options."""
+    try:
+        return [additions.check_entry(i, item, kind) for i, item in enumerate(additions.check_shape(v))]
+    except ValueError as e:
+        raise RenderError(str(e)) from None
 
 
 def _saved_part(d, key: str, saved: Any, check: Callable[[Any], Any], quiet: bool) -> Any:
@@ -390,8 +409,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         raise RenderError(f"lbd_view {spec['lbd_view']!r}: a view of an older LBD isn't read; leave lbd_view out and "
                           "give the settings of the plot settings page")
     spec = {k: v for k, v in spec.items() if k != "lbd_view"}
-    if (spec.get("kind") or _saved_view(d).get("kind")) == "scatter":
-        d = for_kind(d, "scatter")     # a vector's elements may be named: bloch.x (19.16)
+    named_in = kinds.KINDS.get(spec.get("kind") or _saved_view(d).get("kind"))
+    if named_in is not None and named_in.named_in_sees:
+        d = for_kind(d, named_in.name)     # scatter: a vector's elements may be named: bloch.x (19.16)
     file_spec = _saved_view(d)
     saved_kind = file_spec.get("kind")
     other_kind = (spec.get("kind") not in (None, "") and saved_kind not in (None, "", "auto")
@@ -481,11 +501,9 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         return k
 
     kind = pick("kind", check_kind, check_kind("auto"))
-    if kind == "scatter":
-        d = for_kind(d, kind)          # a vector's elements as values of their own (19.16)
-        first = d.values[first.name]
-    if kind == "curve":
-        # curves draw a variable sweep on its real axes (16.41): the curve view of the dataset
+    if kinds.KINDS[kind].sees is not None:
+        # the type's own view: curves a variable sweep on its real axes (16.41), scatter a vector's
+        # elements as values of their own (19.16)
         d = for_kind(d, kind)
         first = d.values[first.name]
 
@@ -495,8 +513,10 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
             return m                                 # modes of a plot type's own: read_grid, read_bars, bars3d
         if m not in COMPLEX_MODES:
             raise RenderError(f"unknown complex mode {m!r}; use one of {COMPLEX_MODES}")
-        if m == "iq" and kind != "scatter":
-            raise RenderError("complex='iq' (the I/Q plane) only exists for scatter plots")
+        form = value_forms.FORMS[m]
+        if form.kinds is not None and kind not in form.kinds:
+            where = " or ".join(kinds.KINDS[k].title.lower() if k in kinds.KINDS else k for k in form.kinds)
+            raise RenderError(f"complex={m!r} ({form.only or form.title}) only exists for {where} plots")
         return m
 
     complex_mode = pick("complex", check_complex, "abs")
@@ -511,9 +531,13 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     # another plot (the leave-out rule, by paths), the given ones over them
     file_spec = _leave_out(d, file_spec, spec, other_x, complex_mode)
     for key in views.GROUPS:
-        group = _checked_group(d, key, spec, file_spec, quiet, kinds.KINDS[kind].three_d)
+        group = _checked_group(d, key, spec, file_spec, quiet, kinds.KINDS[kind].three_d, kind)
         if group:
             out[key] = group
+    for name in additions.missing(out.get("drawings") or []):
+        # kept in the view (it is the plugin's, and comes back with it), not drawn
+        _warn(f"{_where(d)}the drawing addition {name!r} isn't available here (no plugin gives it); "
+              "the plot is drawn without it", RenderWarning)
     for path, text in _typed_texts({k: spec[k] for k in ("axes", "right_axes", "kwargs") if k in spec}):
         _refuse_bad_math(text, path)                    # typed: say which (a saved one: see _plain_bad_math)
 
@@ -545,8 +569,104 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
         if unused:
             _warn(f"{unused} {'is' if len(unused) == 1 else 'are'} not used by a {kind} plot; ignored", RenderWarning)
 
+    shared = _take_shared(out, kind)               # LBD's places in lbd.<kind>: checked here, not by the type
     out = kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
+    out = _put_shared(d, out, kind, shared, spec, quiet)
     return _without_set_by_lbd(d, out, spec, quiet)
+
+
+# Places of LBD's inside a plot type's own choices (lbd.<kind>), for entries added later (plan 30,
+# 0f): `axis_formats` {axis: format name} (ticks.AXIS_FORMATS) and `plugins` {owner: options}
+# (kinds.PLOT_OPTIONS). The type's own check never sees them.
+SHARED_OWN = ("axis_formats", "plugins")
+FORMAT_AXES = ("x", "y", "right", "color")
+
+
+def _take_shared(out: Dict[str, Any], kind: str) -> Dict[str, Any]:
+    own = own_choices(out, kind)
+    taken = {k: own[k] for k in SHARED_OWN if k in own}
+    if taken:
+        out["lbd"] = {**out["lbd"], kind: {k: v for k, v in own.items() if k not in SHARED_OWN}}
+    return taken
+
+
+def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: Dict[str, Any],
+                quiet: bool) -> Dict[str, Any]:
+    """`taken` (_take_shared) checked entry by entry and put back: a wrong entry given is refused,
+    from a saved view left out with a note; an entry nothing registered gives (its plugin is
+    missing) is kept, said, and not drawn."""
+    given = own_choices(spec, kind)
+    checked: Dict[str, Any] = {}
+    for key in SHARED_OWN:
+        if key not in taken:
+            continue
+        path = f"lbd.{kind}.{key}"
+        entries = taken[key]
+        if not isinstance(entries, dict):
+            text = f"{path} must be an object, not {type(entries).__name__}"
+            if key in given:
+                raise RenderError(text)
+            if not quiet:
+                _warn(f"{_where(d)}saved view: {text}; left out", RenderWarning)
+            continue
+        kept = {}
+        for name, value in entries.items():
+            try:
+                kept[name] = (_axis_format if key == "axis_formats" else _plot_option)(d, kind, f"{path}.{name}", name, value)
+            except RenderError as e:
+                if name in (given.get(key) or {}):
+                    raise
+                if not quiet:
+                    _warn(f"{_where(d)}saved view: {e}; left out", RenderWarning)
+        if kept:
+            checked[key] = kept
+    if checked:
+        out["lbd"] = {**(out.get("lbd") or {}), kind: {**own_choices(out, kind), **checked}}
+    return out
+
+
+def _axis_format(d, kind: str, path: str, axis: str, name: Any) -> str:
+    if axis not in FORMAT_AXES:
+        raise RenderError(f"{path}: no axis {axis!r}; the axes: {', '.join(FORMAT_AXES)}")
+    if not isinstance(name, str):
+        raise RenderError(f"{path} must be the name of an axis format, not {name!r}")
+    if name not in ticks.AXIS_FORMATS:
+        _warn(f"{_where(d)}{path}: the axis format {name!r} isn't available here (no plugin gives it); the axis "
+              "shows LBD's numbers", RenderWarning)
+    return name
+
+
+def _plot_option(d, kind: str, path: str, owner: str, options: Any) -> Dict[str, Any]:
+    if not isinstance(options, dict):
+        raise RenderError(f"{path} must be an object of options, not {type(options).__name__}")
+    option = kinds.PLOT_OPTIONS.get((kind, owner))
+    if option is None:
+        _warn(f"{_where(d)}{path}: no options of {owner!r} on {kinds.KINDS[kind].title} here (no plugin gives "
+              "them); the plot is drawn without them", RenderWarning)
+        return options
+    try:
+        return option.check(dict(options))
+    except (ValueError, TypeError) as e:
+        raise RenderError(f"{path} ({option.title}): {e}") from None
+
+
+def _draw_plot_options(fig, ax, model, d, spec: Dict[str, Any], style: Style, kind: str) -> None:
+    """The registered plot options of the view (lbd.<kind>.plugins), each after the type's drawing."""
+    for owner, options in (own_choices(spec, kind).get("plugins") or {}).items():
+        option = kinds.PLOT_OPTIONS.get((kind, owner))
+        if option is not None:
+            option.draw(fig, ax, model, d, spec, style, options)
+
+
+def _use_axis_formats(fig, ax, drawn_axes: List[Any], spec: Dict[str, Any], kind: str) -> None:
+    """The view's axis formats (lbd.<kind>.axis_formats) on the axes they name (registered ones)."""
+    chosen = own_choices(spec, kind).get("axis_formats") or {}
+    rax = right_axis(ax)
+    bar = next((a._colorbar.long_axis for a in drawn_axes if getattr(a, "_colorbar", None) is not None), None)
+    where = {"x": ax.xaxis, "y": ax.yaxis, "right": rax.yaxis if rax is not None else None, "color": bar}
+    for axis, name in chosen.items():
+        if name in ticks.AXIS_FORMATS and where.get(axis) is not None:
+            ticks.use_format(where[axis], name)
 
 
 def _without_set_by_lbd(d, out: Dict[str, Any], spec: Dict[str, Any], quiet: bool) -> Dict[str, Any]:
@@ -1312,18 +1432,7 @@ def _take(v: "lbd.Value", keep: List[str], index: Dict[str, int]) -> np.ndarray:
     return np.transpose(arr, order) if len(order) > 1 else arr
 
 
-def _unwrap(phase: np.ndarray, axis: int) -> np.ndarray:
-    """np.unwrap along `axis`, skipping missing points (np.unwrap would make everything after a
-    NaN missing too). One number has nothing to unwrap (plan 23, F-214)."""
-    if np.ndim(phase) == 0:
-        return np.array(phase, dtype=float)
-    p = np.moveaxis(np.array(phase, dtype=float), axis, -1)
-    flat = p.reshape(-1, p.shape[-1]) if p.ndim else p.reshape(1, 1)
-    for row in flat:
-        ok = np.isfinite(row)
-        if ok.sum() > 1:
-            row[ok] = np.unwrap(row[ok])
-    return np.moveaxis(flat.reshape(p.shape), -1, axis)
+_unwrap = value_forms._unwrap
 
 
 def whole_numbers(v: "lbd.Value", mode: str) -> Optional[np.ndarray]:
@@ -1350,7 +1459,8 @@ def whole_range(arrays: Sequence[Optional[np.ndarray]]) -> Optional[Tuple[float,
 
 
 def apply_complex(arr: np.ndarray, label: str, unit: str, mode: str, axis: int = 0) -> Tuple[np.ndarray, str, str]:
-    """Turn data into what is plotted for a complex mode: (numbers, label, unit).
+    """Turn data into what is plotted for a complex mode (a value form, lbd.plot.value_forms):
+    (numbers, label, unit).
 
     Real data is returned unchanged for every mode (see resolve_spec, which warns). The unwrapped
     phases remove the 2π jumps along `axis`, the direction of the plot's x (the traces).
@@ -1359,25 +1469,9 @@ def apply_complex(arr: np.ndarray, label: str, unit: str, mode: str, axis: int =
         raise RenderError(f"unknown complex mode {mode!r}; use one of {COMPLEX_MODES}")
     if not np.iscomplexobj(arr):
         return (arr.astype(float, copy=False) if arr.dtype.kind in "biu" else arr), label, unit
-    if mode in ("abs", "iq"):
-        return np.abs(arr), f"|{label}|", unit
-    if mode == "db":
-        mag = np.abs(arr)
-        if np.any(mag == 0):
-            _warn(f"'{label}' has zeros; their dB value (-inf) is not drawn", RenderWarning)
-        with np.errstate(divide="ignore"):
-            return 20 * np.log10(mag), f"|{label}|", "dB"
-    if mode == "phase":
-        return np.angle(arr), f"arg {label}", "rad"
-    if mode == "phase_deg":
-        return np.degrees(np.angle(arr)), f"arg {label}", "°"
-    if mode == "phase_unwrap":
-        return _unwrap(np.angle(arr), axis), f"arg {label}", "rad"
-    if mode == "phase_deg_unwrap":
-        return np.degrees(_unwrap(np.angle(arr), axis)), f"arg {label}", "°"
-    if mode == "real":
-        return arr.real, f"Re {label}", unit
-    return arr.imag, f"Im {label}", unit
+    if mode == "db" and np.any(np.abs(arr) == 0):
+        _warn(f"'{label}' has zeros; their dB value (-inf) is not drawn", RenderWarning)
+    return value_forms.apply(arr, label, unit, mode, axis)
 
 
 def find_quantity(style: Style, name: str, label: str, mode: Optional[str]) -> QuantityStyle:
@@ -1453,10 +1547,13 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
 
     2. LBD draws: the scales (`axes.xscale` …) and the colours (`mappable`) are set once, when the
        artists are made; the colour bar after the norm; the automatic labels; LBD's ticks; last,
-       the unit prefix on the tick labels (where the settings give no formatter);
+       the unit prefix on the tick labels (where the settings give no formatter); the type's
+       options declared by others (`lbd.<kind>.plugins`) right after it draws, the axis formats
+       (`lbd.<kind>.axis_formats`) after the prefix;
     3. `axes`, then `right_axes`: aspect, ticks with their labels, limits, title and labels, the
        other properties;
-    4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`);
+    4. `lines`, then the right-hand axis' colour (it takes a line's colour from `lines`); then the
+       drawing additions (`drawings`), in list order;
     5. the calls on the axes, axis, right axes and colour bar, in list order; an axis whose
        formatter is no longer LBD's shows its automatic label with the stored unit;
     6. the legend (LBD's automatic rule), from every labelled artist;
@@ -1479,9 +1576,11 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     #    (plan 28 item 16) and the unit prefix on the tick labels (D1)
     before = list(fig.axes)
     drawn = kind.draw(fig, ax, model, d, {**spec, "calls": []}, style)
+    _draw_plot_options(fig, ax, model, d, spec, style, kind.name)       # options declared by others (0f)
     drawn_axes = ticks.lbd_axes(fig, ax, before)
     ticks.use_lbd_ticks(drawn_axes)
     ticks.use_prefixes(drawn_axes)
+    _use_axis_formats(fig, ax, drawn_axes, spec, kind.name)              # then the axes' Labels (0f)
     _quick_dense_points(ax)
     for a in ax.artists:                                  # numbers that don't fit: a note in a figure (F-1421)
         if hasattr(a, "say") and hasattr(a, "fit"):
@@ -1498,11 +1597,13 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         else:
             _apply_axes(rax, spec["right_axes"], "right_axes")
     # 4. lines, then the right-hand axis' look and colour
-    if kind.name == "curve" and isinstance(drawn, list):
+    if "lines" in kind.applies and isinstance(drawn, list):
         _apply_lines(ax, model, drawn, spec)
         if fig is not None:                                # the curves as drawn: the Figure page's Curves rows
             fig._lbd_curves = _drawn_curves(model, drawn)
     _right_look(ax, style)
+    # 4b. the drawing additions (lbd.plot.additions), in list order
+    labelled = additions.draw(fig, ax, model, d, spec, style)
     # 5. the calls on the axes, axis, right axes, colour bar, in list order; then the label rule
     _calls(fig, ax, d, [c for c in calls if c.get("on", "axes") != "legend"])
     _bound_minor_ticks(fig)                              # also after a call's set_major_locator (F-204)
@@ -1517,7 +1618,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
         if legend is not None and getattr(legend, "_lbd_standard", False):
             legend.remove()
             _legend(ax, style)
-        elif legend is None and any((c.get("kwargs") or {}).get("label") for c in calls):
+        elif legend is None and (labelled or any((c.get("kwargs") or {}).get("label") for c in calls)):
             _legend(ax, style)
     if kind.after_view is not None:                       # what needs the final limits (a scatter's sides)
         kind.after_view(fig, ax, model, spec, style)
@@ -2546,11 +2647,13 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"})))
+    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"}), sees=_curves_see))
 kinds.register(kinds.Kind(
     "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "mappable", "kwargs"})))
 kinds.load_types()
-KINDS = ("auto", *kinds.KINDS)
+# The kinds a view may ask for: "auto" and every registered type, read when used (a type
+# registered later is in it)
+KINDS = kinds.Names(lambda: ("auto", *kinds.KINDS))
 
 from . import groupmap  # noqa: E402  (it uses this module; the session reaches its model through here)

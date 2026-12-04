@@ -25,8 +25,12 @@ d.Meta.names = ["a" "b"];
 d.Meta.vec = [1 2 3];
 d.Meta.mat = [0 1 2; 3 4 5];
 d.Meta.vna = struct('ifbw_Hz', 1000, 'averages', int64(4));
-% set without its version: saved with "lbd_view": 2; as JSON text, as a plugin's id isn't a MATLAB name
-d.Plot = '{"kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}}';
+% set without its version: saved with "lbd_view": 2; as JSON text, as a plugin's id isn't a MATLAB
+% name; with the places added later (plan 30, 0f): a drawing addition, an axis format, options of
+% another part
+d.Plot = ['{"kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}, ' ...
+          '"drawings": [{"type": "crosslang_mark", "options": {"x": 1}}], ' ...
+          '"lbd": {"heatmap": {"axis_formats": {"x": "number"}, "plugins": {"crosslang": {"on": true}}}}}'];
 d.Style = '{"rcparams": {"font.size": 9}}';               % ... and "lbd_style": 4
 d.StyleName = "thesis";
 d.Matplotlib = "3.9.0";   % MATLAB has no matplotlib: a fixed version for the test

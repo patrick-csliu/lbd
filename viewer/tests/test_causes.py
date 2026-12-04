@@ -24,7 +24,7 @@ GENERAL = {"LBDError", "LBDFileError"}
 # The errors and warnings whose class says the cause; a call may still say another one.
 FIXED_FILE = {"LBDVersionError", "NothingMeasured"}           # your file: the call names the rule
 # Exceptions never shown to anyone (caught where they are raised), or LBD Viewer's own start-up.
-INTERNAL = {"_Changed", "_NotACycle", "_TooLong", "_Values", "NothingToShrink", "Cancelled", "PortInUse"}
+INTERNAL = {"_Changed", "_NotACycle", "_TooLong", "_Values", "NothingToShrink", "Cancelled", "PortInUse", "_StopAsked"}
 
 
 def _calls(name_set):

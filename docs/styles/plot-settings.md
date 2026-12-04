@@ -59,6 +59,7 @@ view.
 | `lines` | each curve's look: matplotlib's Line2D properties ([below](#lines-each-curves-look)) |
 | `calls` | matplotlib calls on the plot: lines, bands, text, arrows, shapes ([Calls](#calls)) |
 | `lbd` | each plot type's own choices: `{"matrix": {"digits": 2}}` ([below](#each-plot-types-own-choices-lbd)) |
+| `drawings` | drawings added to the plot, of types added to LBD later: `[{"type": …, "options": {…}}]` ([below](#places-that-can-grow)) |
 
 ### `axes` and `right_axes`
 
@@ -146,6 +147,29 @@ compute new numbers ([computed plots are Explore's](../viewer/plotting.md#comput
 3D bars have no choices of their own here: their angle is `kwargs.view_init`. The style's own
 choices of a type (`lbd.bars.width` …) are the style's: given in a view they are refused, and the
 other way round.
+
+### Places that can grow
+
+Some lists can take entries added to LBD later (from Python, with `register` in the module named):
+LBD's own entries are there, and an added one is listed, drawn and saved like them.
+
+- *Complex values* (`complex`, `lbd.plot.value_forms`): the forms of a complex value. The view
+  keeps the form's name.
+- *Drawing additions* (`drawings`, `lbd.plot.additions`): LBD has none of its own. Each entry
+  names its type and gives its options; they are drawn in list order after `lines`
+  ([the order](#the-order-lbd-applies)), and a labelled one joins the legend. Like `calls`, they
+  are made for the plot drawn: another plot type or another horizontal axis leaves them out.
+- *Axis formats* (`lbd.<type>.axis_formats`, `lbd.plot.ticks`): how an axis writes its numbers,
+  `{"x": <format>}` for `x`, `y`, `right` and `color`. LBD's own is `number` (the number with the
+  unit prefix); another one writes the file's numbers its way, so the automatic label shows the
+  stored unit. The Figure page's Axes section shows a **Labels** choice when there is more than
+  LBD's own.
+- *Plot options* (`lbd.<type>.plugins.<name>`, `lbd.plot.kinds`): options on a plot type declared
+  by something added later, under its name; drawn right after the type draws.
+
+A view that names an entry this LBD doesn't have (added on another computer) is drawn without it,
+with a note saying which (a complex value: its magnitude); the others stay in the view.
+A wrong one is refused when given and left out of a saved view with a note, as every setting.
 
 ### What each plot type sets itself
 
@@ -287,7 +311,7 @@ A view is applied in one order, never the JSON's key order:
 3. `axes`, then `right_axes`, each: `aspect` with `adjustable`; ticks with their labels; limits;
    title and labels; every other property. Scales are not set again;
 4. `lines`; then the right-hand axis' colour (`lbd.right_axis.match_color`), so it takes a line's
-   colour from `lines`;
+   colour from `lines`; then the `drawings`, in list order;
 5. the calls on `axes`, `xaxis`, `yaxis`, `right_axes` and `colorbar`, in list order;
 6. the legend (LBD's automatic rule, the style's `lbd.legend`), from every labelled artist;
 7. the calls on the legend.

@@ -186,8 +186,8 @@ own settings by matplotlib's names. Each carries its version as a JSON key:
 **The names of a view.** A view of version 2 has these top-level names: `lbd_view`; LBD's data
 choices `kind`, `values`, `x`, `y`, `series`, `color`, `index`, `all`, `complex`, `right`,
 `select`; matplotlib's groups `axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`,
-`lbd`; and what the view records, `plugins` (the plugins of LBD Viewer its parts come from, each
-with its version). Their meaning is LBD's (the "Plot settings" page).
+`lbd`, `drawings`; and what the view records, `plugins` (the plugins of LBD Viewer its parts come
+from, each with its version). Their meaning is LBD's (the "Plot settings" page).
 
 Writers:
 

@@ -212,6 +212,17 @@ tc.verifyError(@() setProp(d, 'Plot', struct('lbd_view', 1, 'kind', "curve")), '
 tc.verifyError(@() setProp(d, 'Plot', '{"lbd_view": "2"}'), 'lbd:invalid');
 end
 
+function testViewKeysOfThePlacesAddedLater(tc)
+% plan 30, 0f: the view's drawings and a plot type's plugins options are names a view has
+d = makeSweep();
+d.Plot = '{"kind": "curve", "drawings": [{"type": "mark", "options": {"x": 1}}], "lbd": {"curve": {"plugins": {"someone": {"on": true}}, "axis_formats": {"x": "number"}}}}';
+r = lbd.load(d.save(fullfile(tc.TestData.dir, "places.lbd")));
+tc.verifyEqual(string(r.Plot.drawings(1).type), "mark");
+tc.verifyEqual(r.Plot.drawings(1).options.x, 1);
+tc.verifyTrue(r.Plot.lbd.curve.plugins.someone.on);
+tc.verifyEqual(string(r.Plot.lbd.curve.axis_formats.x), "number");
+end
+
 function testOlderViewAndStyleKeptNotRead(tc)
 % A view and style of an older LBD (spec 1.5): not read, said in words, written back unchanged
 % until a new one replaces it.

@@ -26,6 +26,8 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Tuple
 
+from lbd.io import A_PLUGIN
+
 import numpy as np
 
 TRACE = 5                                   # below Debug, as VS Code's Trace
@@ -37,10 +39,14 @@ class PluginError(Exception):
     plugin's name and version. Write what happened and what to do ("fewer than 3 points in the fit
     range; widen the range"). Any other exception is reported as a fault in the plugin."""
 
+    cause = A_PLUGIN
+
 
 class PluginWarning(UserWarning):
     """A warning from a plugin, shown with the plugin's name (`Context.warn` raises none: it
     records one). Library warnings during a call are recorded the same way."""
+
+    cause = A_PLUGIN
 
 
 class Cancelled(BaseException):

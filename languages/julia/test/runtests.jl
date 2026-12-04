@@ -151,6 +151,19 @@ end
         @test_throws LBDError (d.plot = Dict{String,Any}("lbd_view" => "2"))
     end
 
+    @testset "the view keys of the places added later (plan 30, 0f)" begin
+        d = make_sweep()
+        d.plot = Dict{String,Any}("kind" => "curve",
+            "drawings" => Any[Dict{String,Any}("type" => "mark", "options" => Dict{String,Any}("x" => 1))],
+            "lbd" => Dict{String,Any}("curve" => Dict{String,Any}(
+                "plugins" => Dict{String,Any}("someone" => Dict{String,Any}("on" => true)),
+                "axis_formats" => Dict{String,Any}("x" => "number"))))
+        r = LBD.load(LBD.save(joinpath(dir, "places.lbd"), d))
+        @test r.plot["drawings"][1]["type"] == "mark" && r.plot["drawings"][1]["options"]["x"] == 1
+        @test r.plot["lbd"]["curve"]["plugins"]["someone"]["on"] == true
+        @test r.plot["lbd"]["curve"]["axis_formats"]["x"] == "number"
+    end
+
     @testset "a view and style of an older LBD: kept, not read (spec §1.5)" begin
         spec = """{"kind": "curve", "values": ["S21"], "curves": [{"color": "red"}]}"""
         style = """{"lbd_style": 3, "figure": {"width_mm": 120}}"""
