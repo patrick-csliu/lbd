@@ -4,6 +4,7 @@ each can be used by keys."""
 
 import json
 import re
+import time
 
 import numpy as np
 from playwright.sync_api import expect
@@ -339,5 +340,9 @@ def test_a_library_column_width_is_typed_in_the_columns_menu(viewer, new_page):
     box.fill("201")
     box.press("Enter")
     expect(question).to_have_count(0)
-    page.wait_for_function("Math.abs(document.querySelector('.library-head [data-col=date]').getBoundingClientRect().width - 201) < 2")
+    head = page.locator(".library-head [data-col=date]")
+    deadline = time.monotonic() + 5     # polled from here: the page's CSP refuses wait_for_function's eval
+    while abs(head.bounding_box()["width"] - 201) >= 2:
+        assert time.monotonic() < deadline, head.bounding_box()
+        time.sleep(0.05)
     assert viewer.state.config.settings()["library"]["column_widths"]["date"] == 201

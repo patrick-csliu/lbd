@@ -315,7 +315,8 @@ def test_a_cursor_on_a_cell_not_measured_yet(client, data_dir):
 # Every endpoint about files that changes something, sorted by what it does with a file being
 # measured. REFUSED ones are checked in test_writing_view.test_actions_refused.
 REFUSED = {"/api/file/plot", "/api/file/rename", "/api/file/trash", "/api/file/repair", "/api/library/duplicate",
-           "/api/library/give-ids", "/api/library/resolve"}
+           "/api/library/give-ids", "/api/library/resolve",
+           "/api/file/plugin-parts/remove"}
 ELSEWHERE = {   # write only beside the file (the labels file), into LBD's database, or a new file
     "/api/library/labels", "/api/library/labels/create", "/api/library/labels/rename", "/api/library/labels/remove",
     "/api/library/missing", "/api/library/preview/want", "/api/library/preview/choose", "/api/library/preview/update",
@@ -326,6 +327,7 @@ ELSEWHERE = {   # write only beside the file (the labels file), into LBD's datab
     "/api/file/recover-rescue",         # only a rescue file (400 for any other), into a new .lbd file
     "/api/library/missing/discard-all",  # only the label files of folders whose files are gone
     "/api/library/rebuild",             # only LBD's index, made again
+    "/api/library/plugin-columns",      # only a setting: which plugin columns the Library shows
 }
 
 

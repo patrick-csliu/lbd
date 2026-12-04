@@ -41,6 +41,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
+import lbd.io
+
 KEEP_FOR = 3600.0          # seconds a proposal waits for the page's answer
 KEEP_MOST = 50             # proposals kept at most (the oldest dropped first)
 ATTRIBUTES = ("plugin", "version", "written", "from")   # spec §1.10: LBD's own, never a result's name
@@ -51,6 +53,8 @@ ASKING_KINDS = ("commands", "file_actions", "actions")
 
 class Refused(ValueError):
     """What LBD couldn't take from a plugin, or can't write now: the words say why and what to do."""
+
+    cause = lbd.io.A_PLUGIN         # plan 30 §3d.2: mostly a plugin's answer LBD can't take
 
 
 @dataclass
