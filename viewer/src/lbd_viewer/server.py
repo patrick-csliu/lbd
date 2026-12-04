@@ -1976,8 +1976,15 @@ def create_app(state: AppState) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/output/folder")
-    def output_folder():
-        """Open the folder of LBD's log in the file manager, the log selected."""
+    def output_folder(plugin: Optional[str] = None):
+        """Open the folder of LBD's log in the file manager, the log selected; with `plugin` (its
+        id) the folder of that plugin's log (plan 30c, 1d)."""
+        if plugin is not None:
+            files_ = _plugin_logs()[1]
+            if plugin not in files_:
+                raise HTTPException(404, f"there is no log of a plugin {plugin!r}")
+            files.show_in_file_manager(files_[plugin])
+            return {"ok": True}
         files.show_in_file_manager(viewer_log(cfg.dir))
         return {"ok": True}
 
