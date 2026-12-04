@@ -32,7 +32,12 @@ class FakeHost:
         self.ended = []
         self.closed = False
 
-    def call(self, plugin_id, contribution, args, arrays, limit, on_progress):
+    def new_call_id(self):
+        """A call's number (the page's Stop, a long call's job: plugin_jobs.py)."""
+        self.issued = getattr(self, "issued", 0) + 1
+        return self.issued
+
+    def call(self, plugin_id, contribution, args, arrays, limit, on_progress, call_id=None):
         self.calls.append((plugin_id, contribution, args, arrays, limit))
         found = self.plugins.get(plugin_id)
         kind, name = contribution.split("/")
