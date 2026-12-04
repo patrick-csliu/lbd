@@ -57,3 +57,11 @@ def found(folder: Path):
     (f,) = in_development_folder(folder)
     assert f.usable, f.error
     return f
+
+
+def exit_at_once(conn, parent_pid, setup):
+    """In place of plugin_worker.serve: a plugin process that ends before it is ready (before any
+    of the plugin's code could run)."""
+    import os
+
+    os._exit(5)

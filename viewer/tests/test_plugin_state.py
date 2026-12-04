@@ -163,3 +163,20 @@ def test_an_added_project_folder_is_checked_a_plugin_dev_one_isnt(tmp_path):
     (project / "pyproject.toml").write_text((project / "pyproject.toml").read_text(encoding="utf-8") + "\n",
                                             encoding="utf-8")
     assert state.check_files(found, project) == ["pyproject.toml (changed)"] and not state.is_on("lbd-demo")
+
+
+# ---- the second review's findings (plan 30c, p30-1fix2) -------------------------------------------
+
+
+def test_a_state_file_with_entries_set_aside_is_kept_before_it_is_written_over(tmp_path):
+    path = tmp_path / "state.json"
+    original = json.dumps({"lbd_plugin_state": 1, "plugins": {"lbd-demo": {"on": "false", "crashes": 7}}})
+    path.write_text(original, encoding="utf-8")
+    state = StateFile(path)
+    assert "kept as state.broken.json when LBD next saves" in state.problem
+    assert not (tmp_path / "state.broken.json").exists()                  # nothing written by reading
+    state.record_crash("lbd-other")
+    assert (tmp_path / "state.broken.json").read_text(encoding="utf-8") == original
+    state.record_crash("lbd-other")                                        # kept once, not again
+    assert (tmp_path / "state.broken.json").read_text(encoding="utf-8") == original
+    assert json.loads(path.read_text(encoding="utf-8"))["plugins"]["lbd-other"]["crashes"] == 2

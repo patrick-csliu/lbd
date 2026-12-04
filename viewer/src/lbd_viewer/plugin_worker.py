@@ -18,12 +18,16 @@ numpy arrays (anywhere in lists and dicts) and the data types of `lbd.plugins` (
 
 Before the plugin's code is imported the worker installs **the file watcher** (`Watch`): an audit
 hook that refuses changing a measurement file (`.lbd`, `.lbd.writing`) or anything in a data
-folder: opening it for writing, deleting, renaming or moving it, cutting it short (truncate), and
-deleting a folder that is or holds one; and `h5py.File` wrapped the same way (HDF5 opens files in
-C, which the audit hook doesn't see). The plugin gets a PermissionError; LBD shows "<plugin> tried
-to write into <file> …" (or delete, rename or move, cut short) and the plugin's log gets the
-details. The same hook notes internet use a plugin didn't declare (a Warning in its
-log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
+folder: opening it for writing (or to be deleted when closed), deleting, renaming or moving it,
+cutting it short (truncate), a hard link to it, changing its permissions or times, making a folder
+in a data folder, and deleting a folder that is or holds one; and `h5py.File` wrapped the same way
+(HDF5 opens files in C, which the audit hook doesn't see). The plugin gets a PermissionError; LBD
+shows "<plugin> tried to write into <file> …" (or delete, rename or move, cut short, …) and the
+plugin's log gets the details. The same hook notes internet use a plugin didn't declare (a Warning
+in its log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
+
+The worker is a daemon (it never outlives the viewer), so `multiprocessing` can't start Python
+worker processes in it: `_no_python_processes` says so in words (`ProcessRefused`).
 
 This module imports nothing at the top beyond Python's own small modules (a test checks it): a
 bare worker starts in about 0.15 s; numpy, matplotlib and `lbd.plot` are loaded by `_warm`.
@@ -76,6 +80,9 @@ def encode(value: Any, arrays: List[Any], where: str = "the value") -> Any:
     np = sys.modules.get("numpy")
     if np is not None:
         if isinstance(value, np.ndarray):
+            if isinstance(value, np.ma.MaskedArray):
+                raise Unsendable(f"{where} is a masked array, whose mask LBD can't take: fill it "
+                                 f"(a.filled(np.nan)) or pass the mask as an array of its own")
             if value.dtype.hasobject:
                 raise Unsendable(f"{where} is an array of Python objects; only arrays of numbers, "
                                  f"booleans or text can be passed")
@@ -242,6 +249,7 @@ def receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any
 # ---- the file watcher ----------------------------------------------------------------------------
 
 PROTECTED_SUFFIXES = (".lbd", ".lbd.writing")     # measurement files, and files being measured
+O_TEMPORARY = getattr(os, "O_TEMPORARY", 0)       # Windows: the file is deleted when it is closed
 
 
 def _plain(p: str) -> str:
@@ -257,13 +265,20 @@ def _norm(path: str) -> str:
     return os.path.normcase(_plain(os.path.abspath(path)))
 
 
-def _forms(path: str) -> List[str]:
+def _forms(path: str, follow: bool = True) -> List[str]:
     """The path as written (absolute) and as it really is on the disk (a junction or link
     followed, an 8.3 short name made long, a \\\\?\\ prefix taken off), each normcased: a write is
-    judged by both, so no other spelling of a data folder gets past the watcher."""
+    judged by both, so no other spelling of a data folder gets past the watcher. `follow=False`:
+    the path's last part isn't followed, the folders above it are (deleting, renaming or moving a
+    link or a junction changes the link, never what it points to)."""
     written = _norm(path)
     try:
-        real = os.path.normcase(_plain(os.path.realpath(path)))
+        if follow:
+            real = os.path.realpath(path)
+        else:
+            parent, name = os.path.split(os.path.abspath(_plain(path)).rstrip("\\/"))
+            real = os.path.join(os.path.realpath(parent), name) if name else os.path.realpath(path)
+        real = os.path.normcase(_plain(real))
     except (OSError, ValueError):
         real = written
     return [written] if real == written else [written, real]
@@ -297,7 +312,9 @@ class WriteRefused(PermissionError):
 # "<plugin> tried to <verb> <file>. Plugins may not change <what>; nothing was <done>. …"
 ACTIONS = {"write": ("write into", "written"), "delete": ("delete", "deleted"),
            "move": ("rename or move", "moved"), "truncate": ("cut short", "changed"),
-           "delete folder": ("delete the folder", "deleted")}
+           "delete folder": ("delete the folder", "deleted"), "link": ("make a hard link to", "linked"),
+           "permissions": ("change the permissions of", "changed"), "times": ("change the times of", "changed"),
+           "make folder": ("make the folder", "made")}
 WHAT_TO_DO = ("For the plugin's author: write scratch files in ctx.temp_dir (or ctx.cache_dir), and return "
               "results to LBD, which saves them once the user confirms.")
 
@@ -337,27 +354,27 @@ class Watch:
         """In the plugin's own folders, as written and as it really is."""
         return bool(self.writable) and all(_inside(f, self.writable) for f in forms)
 
-    def protected(self, path: Any) -> Optional[str]:
+    def protected(self, path: Any, follow: bool = True) -> Optional[str]:
         """The file as said to the user, when `path` is a measurement file or in a data folder and
-        not in the plugin's own folders; else None."""
+        not in the plugin's own folders; else None. `follow`: as `_forms`."""
         text = self._text(path)
         if text is None:
             return None
-        forms = _forms(text)
+        forms = _forms(text, follow)
         if self._free(forms):
             return None
         if any(f.lower().rstrip(". ").endswith(PROTECTED_SUFFIXES) or _inside(f, self.folders) for f in forms):
             return text
         return None
 
-    def holds_protected(self, path: Any) -> Optional[str]:
+    def holds_protected(self, path: Any, follow: bool = True) -> Optional[str]:
         """`protected(path)`, or the folder as said to the user when a data folder is inside it
         (deleting or moving it would take the data along)."""
-        shown = self.protected(path)
+        shown = self.protected(path, follow)
         text = self._text(path)
         if shown is not None or text is None:
             return shown
-        forms = _forms(text)
+        forms = _forms(text, follow)
         if self._free(forms):
             return None
         return text if any(_inside(f, [p]) for f in self.folders for p in forms) else None
@@ -368,7 +385,7 @@ class Watch:
         verb, done = ACTIONS[action]
         measured = _norm(path).lower().rstrip(". ").endswith(PROTECTED_SUFFIXES)
         what = ("measurement files" if measured else
-                "your data folders" if action == "delete folder" else "files in your data folders")
+                "your data folders" if action in ("delete folder", "make folder") else "files in your data folders")
         return (f"{self.name} tried to {verb} {_file_name(path)}. Plugins may not change {what}; "
                 f"nothing was {done}. {WHAT_TO_DO}")
 
@@ -380,28 +397,41 @@ class Watch:
             self.on_refused(_full_path(path), how, message)
         return WriteRefused(message)
 
-    def _check(self, path: Any, how: str, action: str, whole: bool = False) -> None:
-        shown = self.holds_protected(path) if whole else self.protected(path)
+    def _check(self, path: Any, how: str, action: str, whole: bool = False, follow: bool = True) -> None:
+        shown = self.holds_protected(path, follow) if whole else self.protected(path, follow)
         if shown is not None:
             raise self.refuse(shown, how, action)
 
-    # the audit hook (sys.addaudithook): called for every audited event of this process
+    # the audit hook (sys.addaudithook): called for every audited event of this process. Deleting,
+    # renaming or moving judges a link by its own place (follow=False): it changes the link only.
     def audit(self, event: str, args: tuple) -> None:
         if event == "open":
             path, mode, flags = args
+            if isinstance(flags, int) and flags & O_TEMPORARY:     # Windows: deleted when it is closed
+                self._check(path, "os.open(..., O_TEMPORARY)", "delete")
             if _writes(mode, flags):
                 self._check(path, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})", "write")
         elif event == "os.remove":                       # os.remove, os.unlink, Path.unlink
-            self._check(args[0], "os.remove", "delete")
+            self._check(args[0], "os.remove", "delete", follow=False)
         elif event == "os.rename":                       # os.rename, os.replace, Path.rename/replace, shutil.move
-            self._check(args[0], "os.rename", "move", whole=True)
-            self._check(args[1], "os.rename", "write")    # over a measurement file, or into a data folder
+            self._check(args[0], "os.rename", "move", whole=True, follow=False)
+            self._check(args[1], "os.rename", "write", follow=False)    # over a measurement file, or into a data folder
         elif event == "os.truncate":                     # os.truncate (a path; an open file number was opened before)
             self._check(args[0], "os.truncate", "truncate")
         elif event in ("os.rmdir", "shutil.rmtree"):     # os.rmdir, os.removedirs, shutil.rmtree
-            self._check(args[0], event, "delete folder", whole=True)
-        elif event in ("os.link", "os.symlink"):         # a new name in a data folder, or over a measurement file
-            self._check(args[1], event, "write")
+            self._check(args[0], event, "delete folder", whole=True, follow=False)
+        elif event == "os.link":                         # a second name of a protected file: writing it changes the file
+            self._check(args[0], event, "link")
+            self._check(args[1], event, "write", follow=False)
+        elif event == "os.symlink":                      # a new name in a data folder, or over a measurement file
+            self._check(args[1], event, "write", follow=False)
+        elif event == "os.mkdir" and args[2] in (None, -1):    # a new folder in a data folder (dir_fd: see the gaps)
+            if not os.path.lexists(args[0]):             # one there already: mkdir fails by itself (makedirs' exist_ok)
+                self._check(args[0], event, "make folder", follow=False)
+        elif event == "os.chmod" and args[2] in (None, -1):    # read-only: LBD couldn't write its labels into it
+            self._check(args[0], event, "permissions")
+        elif event == "os.utime" and args[3] in (None, -1):    # dir_fd -1 (or None): a path of its own
+            self._check(args[0], event, "times")
         elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
             self._check(args[1], "shutil.copy (CopyFile2)", "write")
         elif event == "socket.connect" and not self.network:
@@ -483,6 +513,18 @@ class _Worker:
         self.watch: Optional[Watch] = None
         self.warned: List[str] = []                      # this call's warnings, in order
         self.temp_ready = False                          # the temporary folders of an ended worker removed
+        self.cleaning = False                            # LBD removes temporary folders: a refusal is logged only
+
+    def refused(self, path: str, how: str, message: str) -> None:
+        """The file watcher refused something (`Watch.on_refused`): a warning of the call, its
+        details in the log. During LBD's own cleanup of temporary folders only the log hears it
+        (no call of the plugin did it)."""
+        if self.cleaning:
+            self.log("Warning", f"LBD couldn't remove all of {self.name}'s temporary files: the file watcher "
+                                f"refused {how} on {path}")
+            return
+        self.warn(message, named=True)
+        self.log("Warning", f"the file watcher refused {how} on {path}")
 
     def notify(self, method: str, **params: Any) -> None:
         with self.lock:
@@ -612,6 +654,46 @@ def end_children(process: Any, pause: bool = True) -> None:
             pass
 
 
+class ProcessRefused(RuntimeError):
+    """A plugin started a Python worker process (multiprocessing, ProcessPoolExecutor): not
+    possible for now. The plugin's process is a daemon (it ends with the viewer, and LBD ends what
+    it started), and a daemon can't have Python worker processes of its own."""
+
+    cause = "a plugin"           # lbd.io.A_PLUGIN (not imported here: this module stays light)
+
+
+PROCESSES_TO_DO = ("For the plugin's author: use threads (threading, concurrent.futures.ThreadPoolExecutor), or do "
+                   "the work in one call.")
+
+
+def _no_python_processes(worker: _Worker) -> None:
+    """`multiprocessing`'s processes (also those of `Pool` and `ProcessPoolExecutor`) refuse to
+    start in the plugin's process, in words that say so, instead of Python's "daemonic processes
+    are not allowed to have children". Other programs (`subprocess`) start as before."""
+    from multiprocessing import process
+
+    def start(self: Any) -> None:
+        message = (f"{worker.name} tried to start a Python worker process (multiprocessing, ProcessPoolExecutor). "
+                   f"Plugins can't start Python worker processes for now; nothing was started. {PROCESSES_TO_DO}")
+        worker.warn(message, named=True)
+        worker.log("Warning", f"refused multiprocessing's Process.start ({type(self).__name__} {self.name})")
+        raise ProcessRefused(message)
+
+    process.BaseProcess.start = start
+
+
+def _drop_working_folder() -> None:
+    """Take the working folder ('' or its path) off sys.path: the viewer started with `python -m`
+    in a data folder hands its working folder on, and a file there must never be imported in
+    place of a module of the plugin's (data can't bring code)."""
+    try:
+        here = os.path.normcase(os.path.abspath(os.getcwd()))
+    except OSError:
+        here = None
+    sys.path[:] = [p for p in sys.path
+                   if p not in ("", ".") and os.path.normcase(os.path.abspath(p)) != here]
+
+
 def _warm() -> None:
     """numpy, matplotlib (no windows) and LBD's plotting, loaded once: what most plugins use."""
     import matplotlib
@@ -657,19 +739,51 @@ def _plugin_traceback(e: BaseException) -> str:
     return "".join(traceback.format_exception(type(e), e, tb)).rstrip()
 
 
+def _process_mark(pid: int) -> Optional[str]:
+    """`<pid>-<start time in ms>` of a running process (None: no such process): a process id
+    alone may be given again to a new process."""
+    import psutil
+
+    try:
+        return f"{pid}-{int(psutil.Process(pid).create_time() * 1000)}"
+    except (psutil.Error, OSError):
+        return None
+
+
+def _owner_runs(name: str) -> bool:
+    """The temporary folder `<pid>-<start time in ms>` belongs to a process that still runs."""
+    pid, _, started = name.partition("-")
+    if not (pid.isdigit() and started.isdigit()):
+        return False                                     # not a worker's folder (an older LBD's): left over
+    mark = _process_mark(int(pid))
+    return mark is not None and abs(int(mark.partition("-")[2]) - int(started)) <= 2
+
+
 def _temp_root(worker: _Worker, cache: Optional[str]) -> Optional[str]:
-    """Where this worker's per-call temporary folders go: `<plugin cache>/.temp/<id>/<lane>`, beside
-    the plugins' caches (a plugin id never starts with a dot). A call's folder is deleted after the
-    call; one left by a worker that was ended (a time limit, Stop, a crash) is deleted when the next
-    worker of that plugin and lane makes its first call. None: the system's temporary folder."""
+    """Where this worker's per-call temporary folders go: `<plugin cache>/.temp/<id>/<pid>-<start>`,
+    beside the plugins' caches (a plugin id never starts with a dot). A call's folder is deleted
+    after the call; those left by a worker that was ended (a time limit, Stop, a crash) are
+    deleted when another worker of that plugin makes its first call, never those of a worker
+    that still runs (another lane, another viewer using the same plugin cache). None: the
+    system's temporary folder."""
     if not cache:
         return None
-    root = os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp", worker.setup["id"],
-                        str(worker.setup.get("lane") or "call"))
+    plugin_temp = os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp", worker.setup["id"])
+    mine = _process_mark(os.getpid()) or str(os.getpid())
+    root = os.path.join(plugin_temp, mine)
     if not worker.temp_ready:
         import shutil
 
-        shutil.rmtree(root, ignore_errors=True)         # what an ended worker left
+        try:
+            left = [n for n in os.listdir(plugin_temp) if n != mine and not _owner_runs(n)]
+        except OSError:
+            left = []
+        worker.cleaning = True
+        try:
+            for name in left:                            # what ended workers left
+                shutil.rmtree(os.path.join(plugin_temp, name), ignore_errors=True)
+        finally:
+            worker.cleaning = False
         os.makedirs(root, exist_ok=True)
         worker.temp_ready = True
     return root
@@ -689,10 +803,13 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     worker.watch.networked = set()
     free(worker.kept)                                    # the last result's memory: copied long ago
     cache = p.get("cache_dir")
+    folders = p.get("folders") or []
+    own = [cache, os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp")] if cache else []
+    worker.watch.set_folders(folders, own)               # this call's data folders; LBD's folders for it free
     if cache:
         os.makedirs(cache, exist_ok=True)
     temp = tempfile.mkdtemp(prefix=f"call{p['call']}-", dir=_temp_root(worker, cache))
-    worker.watch.set_folders(p.get("folders") or [], [temp] + ([cache] if cache else []))
+    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []))
     try:
         try:
             function = _function(worker, p["function"])
@@ -736,8 +853,12 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         else:
             worker.respond(request["id"], result=value)
     finally:
-        worker.call = None
-        shutil.rmtree(temp, ignore_errors=True)
+        worker.cleaning = True                           # a refusal now is LBD's cleanup's, in the log only
+        try:
+            shutil.rmtree(temp, ignore_errors=True)
+        finally:
+            worker.cleaning = False
+            worker.call = None
 
 
 def _read(worker: _Worker, calls: Any) -> None:
@@ -765,6 +886,7 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
     import queue
     import signal
 
+    _drop_working_folder()                             # before anything is imported from there
     signal.signal(signal.SIGINT, signal.SIG_IGN)       # Ctrl+C in a console is the viewer's to answer
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
@@ -781,14 +903,12 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
     import lbd.plugins  # noqa: F401 - the API the plugin imports; light
 
     # the file watcher, before any of the plugin's code is imported
-    worker.watch = Watch(worker.name, network=bool(setup.get("network")),
-                         on_refused=lambda path, how, message: (
-                             worker.warn(message, named=True),
-                             worker.log("Warning", f"the file watcher refused {how} on {path}")),
+    worker.watch = Watch(worker.name, network=bool(setup.get("network")), on_refused=worker.refused,
                          on_network=lambda address: worker.log(
                              "Warning", f"{worker.name} connected to {address} without declaring internet use "
                                         f"(the manifest's [declares] network)"))
     worker.watch.install()
+    _no_python_processes(worker)
     if setup.get("path_entry"):
         sys.path.append(setup["path_entry"])
     logger = logging.getLogger("lbd.plugins")
