@@ -1,0 +1,141 @@
+# lbd-textdata's manifest: everything the plugin adds and declares. LBD reads it without running
+# any of the plugin's code. Every key: the manifest reference in LBD's developer docs.
+
+lbd_plugin_api = 1
+id = "lbd-textdata"
+name = "Text tables"
+requires_lbd = ">=3.2"
+
+[declares]
+network = { uses = false }
+files = { reads = "given" }
+extra = { writes = false }
+
+# ---- a text table into a new .lbd file: Convert to .lbd…, and `lbd convert` ----
+# --8<-- [start:converter]
+[[contributions.converters]]
+name = "text_table"
+title = "Text table"
+suffixes = [".table.txt"]
+signature = { starts_with = "# text-table 1" }
+function = "lbd_textdata.formats:convert"
+# --8<-- [end:converter]
+
+# --8<-- [start:reader]
+[[contributions.readers]]
+name = "text_table"
+title = "Text table"
+suffixes = [".table.txt"]
+signature = { starts_with = "# text-table 1" }
+function = "lbd_textdata.formats:read"
+# --8<-- [end:reader]
+
+# ---- a file's right-click menu ----
+[[contributions.file_actions]]
+name = "convert"
+title = "Convert to .lbd…"
+converter = "text_table"            # offered on the converter's files (.table.txt)
+
+[[contributions.file_actions]]
+name = "describe"
+title = "Describe this table"
+function = "lbd_textdata.work:describe"
+suffixes = [".table.txt"]
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The table"
+
+# ---- Figure → Export, and Explore's Save as CSV dialog → Other formats ----
+# --8<-- [start:exporter]
+[[contributions.exporters]]
+name = "text_table"
+title = "Text table"
+suffix = ".table.txt"
+takes = "file"
+function = "lbd_textdata.formats:export"
+# --8<-- [end:exporter]
+
+# ---- the Library: a column (right-click the column titles → From plugins) ----
+# --8<-- [start:extractor]
+[[contributions.extractors]]
+name = "rows"
+title = "Table rows"
+function = "lbd_textdata.library:rows"
+columns = [{ name = "rows", title = "Rows" }]
+# --8<-- [end:extractor]
+
+# ---- drawing: a plot type and an axis format ----
+# --8<-- [start:plot_type]
+[[contributions.plot_types]]
+name = "stacked"
+title = "Stacked areas"
+help = "The values stacked on each other as areas, over the first column"
+function = "lbd_textdata.drawing:stacked"
+values = { min = 1, swept_axes = 1 }
+
+  [contributions.plot_types.options.baseline]
+  type = "string"
+  title = "Stack from"
+  oneOf = [{ const = "zero", title = "Zero" }, { const = "centred", title = "Centred around zero" }]
+  default = "zero"
+# --8<-- [end:plot_type]
+
+# --8<-- [start:axis_format]
+[[contributions.axis_formats]]
+name = "thousands"
+title = "Thousands separated (12,500)"
+function = "lbd_textdata.drawing:thousands"
+# --8<-- [end:axis_format]
+
+# ---- looks: a colour theme (Settings → General → Colours) and a style preset (Styles page) ----
+# --8<-- [start:theme]
+[[contributions.themes]]
+name = "paper"
+title = "Paper"
+colors = { accent = "#2f6f4f", accent-soft = "#dcefe4", bg = "#fbfaf6" }
+dark_colors = { accent = "#7cc49b" }
+# --8<-- [end:theme]
+
+# --8<-- [start:style_preset]
+[[contributions.style_presets]]
+name = "table"
+title = "Table: grid and marks"
+file = "styles/table.lbd.json"
+# --8<-- [end:style_preset]
+
+# ---- background automation: off until turned on for a folder in Settings → Plugins ----
+# --8<-- [start:automation]
+[[contributions.automations]]
+name = "check_new_table"
+title = "Check each new text table"
+function = "lbd_textdata.work:check_new_table"
+suffixes = [".table.txt"]
+
+  [contributions.automations.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the new file
+  title = "The new table"
+# --8<-- [end:automation]
+
+# ---- an action on the selected files (the Library's selection; ☰ → Tools) ----
+# --8<-- [start:action]
+[[contributions.actions]]
+name = "table_sizes"
+title = "Table sizes of the selected files"
+function = "lbd_textdata.work:table_sizes"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"                 # LBD fills it: the selected files
+  title = "The selected files"
+# --8<-- [end:action]
+
+# ---- a page of its own: LBD's Files view listing text tables beside data files ----
+# --8<-- [start:page]
+[[contributions.pages]]
+name = "tables"
+title = "Text tables"
+ui = "ui/index.html"
+kind = "work"
+files = true
+file_kinds = ["lbd", ".table.txt"]
+# --8<-- [end:page]

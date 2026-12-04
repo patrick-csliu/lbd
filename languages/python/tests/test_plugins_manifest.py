@@ -283,3 +283,16 @@ def test_explore_calls_of_the_demo_read():
 def test_explore_call_keys_are_checked(path, value, expected):
     found = problems(edit(path, value))
     assert any(p.startswith(expected) for p in found), found
+
+
+def test_an_analysis_result_counted_by_a_parameter_is_a_template():
+    """`center_{k}` with `count_from` (columns center_1, center_2 …); {k} only with count_from."""
+    data = demo_data()
+    peak = data["contributions"]["analyses"][0]
+    peak["results"] = [{"name": "centre_{k}", "title": "Centre {k}", "unit_from": "x", "count_from": "peaks"}]
+    peak["parameters"]["peaks"] = {"type": "integer", "title": "Peaks", "default": 1}
+    assert mf.parse(data, "lbd-plugin.toml").contribution("analyses", "peak_fit").results[0].name == "centre_{k}"
+    peak["results"] = [{"name": "centre", "title": "Centre", "count_from": "peaks"}]
+    assert any("should hold {k} once" in p for p in problems(data))
+    peak["results"] = [{"name": "centre_{k}", "title": "Centre"}]
+    assert any("'centre_{k}' is not a name" in p for p in problems(data))

@@ -84,3 +84,29 @@ def bundle(path: Path, wheels: Iterable[Path], extra: Optional[Dict[str, bytes]]
         for name, data in (extra or {}).items():
             zf.writestr(name, data)
     return path
+
+
+def installed_wheel(name: str, out: Path) -> Path:
+    """The wheel of a package installed in this Python (e.g. scipy for lbd-peaks' bundle), made
+    again from its installed files, offline: its files as RECORD lists them (no `__pycache__`), its
+    `.dist-info` with a new RECORD, and its own tags (WHEEL). Stored, not compressed: quick."""
+    import importlib.metadata as md
+
+    dist = md.distribution(name)
+    tags = [line.split(":", 1)[1].strip() for line in (dist.read_text("WHEEL") or "").splitlines()
+            if line.startswith("Tag:")]
+    info = next(str(f).split("/")[0] for f in dist.files if str(f).split("/")[0].endswith(".dist-info"))
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{info[: -len('.dist-info')]}-{tags[0]}.whl"
+    skip = {f"{info}/RECORD", f"{info}/INSTALLER", f"{info}/REQUESTED", f"{info}/direct_url.json"}
+    record = []
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_STORED) as zf:
+        for f in dist.files:
+            rel = str(f).replace("\\", "/")
+            if rel in skip or "__pycache__" in rel or rel.startswith(".."):
+                continue
+            data = Path(dist.locate_file(f)).read_bytes()
+            zf.writestr(rel, data)
+            record.append(f"{rel},{_digest(data)},{len(data)}\n")
+        zf.writestr(f"{info}/RECORD", "".join(record) + f"{info}/RECORD,,\n")
+    return path

@@ -223,11 +223,23 @@ class Operation(WithParameters):
 
 class Result(_Model):
     """One number an analysis returns: a column of its results table."""
-    name: Name = Field(description="Its name (a template like `center_{k}` with `count_from`).")
+    name: str = Field(description="Its name (a template like `center_{k}` with `count_from`).")
     title: Title = Field(description="The column's heading.")
     unit_from: Optional[Literal["x", "value", "t", "1/x", "x/value", "value/x"]] = Field(None, description="Its unit, from the data's.")
     unit: Optional[str] = Field(None, description="A fixed unit instead.")
     count_from: Optional[Name] = Field(None, description="A parameter giving how many such numbers there are.")
+
+    @model_validator(mode="after")
+    def _template(self):
+        # with count_from, the name is a template holding {k} once (center_{k} -> center_1, center_2 ...)
+        if self.count_from is None:
+            _name(self.name)
+        elif self.name.count("{k}") != 1:
+            raise ValueError(f"the name {self.name!r} should hold {{k}} once (e.g. 'center_{{k}}'): it is counted by "
+                             f"{self.count_from!r}")
+        else:
+            _name(self.name.replace("{k}", "1"))
+        return self
 
 
 class Analysis(WithParameters):

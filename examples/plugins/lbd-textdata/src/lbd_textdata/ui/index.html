@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Text tables</title>
+<link rel="stylesheet" href="page.css">
+<!-- LBD's script first (lbd.call, lbd.selection, lbd.toast, lbd.theme), then the page's own.
+     Scripts come only from files: a screen runs no script written into its HTML. -->
+<script src="/plugin-ui/lbd-screen.js"></script>
+<script src="page.js" defer></script>
+</head>
+<body>
+<h1>Text tables</h1>
+<p>The Files view on the left lists text tables (<code>.table.txt</code>) beside data files. Open a
+table here to see what it holds; right-click it for <b>Convert to .lbd…</b> or <b>Open in Explore</b>.</p>
+<p><button id="describe">Describe the open table</button></p>
+<output id="answer">No table open.</output>
+<h2>The format</h2>
+<pre># text-table 1
+# title: Example table
+# created: 2026-01-02T03:04:05+00:00
+# columns: time[s] level[V] count
+0 1.5 3
+0.5 2.5 4</pre>
+<p>The first column is the axis; every other column is a value along it. Lines starting with
+<code>#</code> other than <code>title</code>, <code>created</code> and <code>columns</code> are
+comments; <code>nan</code> marks a missing number.</p>
+</body>
+</html>

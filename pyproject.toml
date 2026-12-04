@@ -14,6 +14,7 @@ dev = [
     "ipykernel>=6.29",     # run notebooks (e.g. playground/) with the dev environment
     "playwright>=1.48",    # viewer end-to-end tests; its browser: uv run playwright install chromium
     "httpx2>=2.14.0",      # Starlette's TestClient uses it (with only httpx it warns); httpx stays for browser tests
+    "scipy>=1.11",         # the example plugin lbd-peaks (examples/plugins/lbd-peaks) and its tests
 ]
 
 docs = [

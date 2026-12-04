@@ -1,0 +1,10 @@
+{
+  "lbd_style": 4,
+  "description": "lbd-textdata's preset: a grid behind the data, and a mark at each row.",
+  "rcparams": {
+    "axes.grid": true,
+    "grid.alpha": 0.4,
+    "lines.marker": "o",
+    "lines.markersize": 3
+  }
+}

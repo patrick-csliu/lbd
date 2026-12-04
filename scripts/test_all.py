@@ -212,9 +212,11 @@ AFFECTS = [
     ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
 
-# The plugins suite's tests: lbd.plugins' own (languages/python/tests) and the viewer's plugin host
-# (viewer/tests), found by name so a new test file joins without editing this list.
-PLUGIN_TESTS = ("languages/python/tests/test_plugins_*.py", "viewer/tests/test_plugin_*.py")
+# The plugins suite's tests: lbd.plugins' own (languages/python/tests), the viewer's plugin host
+# (viewer/tests) and the example plugins' own (examples/plugins/<plugin>/tests), found by name so a
+# new test file joins without editing this list.
+PLUGIN_TESTS = ("languages/python/tests/test_plugins_*.py", "viewer/tests/test_plugin_*.py",
+                "examples/plugins/*/tests/test_*.py")
 
 
 def is_plugin_code(path: str) -> bool:
