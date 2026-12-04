@@ -696,7 +696,7 @@ def stop(plugins: Any, run: Run) -> None:
 def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
     hosting = _plugin_failure()
     ats = _at_texts(g)
-    where = str(s.path)
+    where = str(s.user_file())                     # the user's file, never LBD's copy of a foreign one
     try:
         if c.per_trace:
             todo = [(k, ats[k], replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1],
@@ -963,7 +963,11 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
 
 
 def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:
-    """Write `run`'s results as a new `.lbd` file at `path` (never over an existing one)."""
+    """Write `run`'s results as a new `.lbd` file at `path`, never over an existing one: under a
+    temporary name, then renamed without replacing (as converters write), so two saves at once
+    can't replace each other."""
+    from lbd.plugins import converting
+
     path = Path(path)
     if run.state == "running":
         raise ExploreError("the analysis is still running: wait for it, or Stop it, then save")
@@ -976,5 +980,6 @@ def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:
     if not path.parent.is_dir():
         raise ExploreError(f"the folder '{path.parent}' doesn't exist")
     d, notes = results_dataset(run)
-    d.save(path)
+    if not converting.save_new(d, path):
+        raise ExploreError(f"'{path.name}' exists already; choose another name")
     return path, notes

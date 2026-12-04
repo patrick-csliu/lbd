@@ -65,6 +65,32 @@ def test_endings_and_signatures(tmp_path):
     assert cv.matching(in_development_folder(DEMO), bad) == []
 
 
+def test_the_signature_check_never_locks_an_hdf5_file(tmp_path, monkeypatch):
+    """Review 30e #6: the Library checks files while another program may be writing them, in
+    open/append/close cycles. While the check has the file open, that program can still open it for
+    writing: the check takes no HDF5 file lock."""
+    import subprocess
+
+    import h5py
+
+    path = tmp_path / "other.h5"
+    with h5py.File(path, "w") as f:
+        f.create_group("Data").create_dataset("Data", data=[1])
+    sig = type("S", (), {"starts_with": None, "hdf5_has": ["Data/Data"]})()
+    writer = f"import h5py; h5py.File({str(path)!r}, 'a').close(); print('written')"
+    real, heard = h5py.File, []
+
+    def opened_by_the_check(*a, **kw):
+        f = real(*a, **kw)                           # the check has it open now: another program writes
+        r = subprocess.run([sys.executable, "-c", writer], capture_output=True, text=True, timeout=60)
+        heard.append(r.stdout.strip() or r.stderr.strip().splitlines()[-1])
+        return f
+
+    monkeypatch.setattr(h5py, "File", opened_by_the_check)
+    assert cv.signature_fits(path, sig)
+    assert heard == ["written"]
+
+
 def test_convert_here_writes_a_new_file_with_its_note(tmp_path):
     src = table(tmp_path)
     digest = hashlib.sha256(src.read_bytes()).hexdigest()
@@ -176,3 +202,19 @@ def test_lbd_convert_refuses_when_plugins_are_off(tmp_path, monkeypatch, capsys)
     assert cli.main(["convert", str(table(tmp_path)), "--plugin-dev", str(DEMO)]) == 1
     assert "plugins are turned off here" in capsys.readouterr().err
     assert not (tmp_path / "run.lbd").exists()
+
+
+def test_save_new_never_replaces_a_file(tmp_path):
+    """Review 30e #9: a new file is written under a temporary name and renamed without replacing:
+    an equal file saved there meanwhile is kept, and nothing of the second save is left behind."""
+    d = lbd.Dataset(title="t")
+    d.add_axis("x", [1.0, 2.0])
+    d.add_value("y", [1.0, 2.0], axes="x")
+    target = tmp_path / "result.lbd"
+    assert cv.save_new(d, target)
+    first = target.read_bytes()
+    e = lbd.Dataset(title="t")
+    e.add_axis("x", [1.0, 2.0])
+    e.add_value("y", [1.0, 2.0], axes="x")
+    assert not cv.save_new(e, target)
+    assert target.read_bytes() == first and sorted(p.name for p in tmp_path.iterdir()) == ["result.lbd"]

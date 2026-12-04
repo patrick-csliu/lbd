@@ -75,7 +75,9 @@ def suffix_of(name: str, suffixes: Sequence[str]) -> Optional[str]:
 def signature_fits(path: Path, signature: Any) -> bool:
     """Whether the file fits the manifest's `signature` (None: every file does). Reads at most
     `HEAD_BYTES` of a file for `starts_with`, and only the root of an HDF5 file's paths for
-    `hdf5_has`; a file that can't be read doesn't fit."""
+    `hdf5_has`; a file that can't be read doesn't fit. An HDF5 file is opened without HDF5's file
+    lock, as LBD opens every file it only reads: the Library checks files while another program
+    may be writing them, and a lock taken here would make that program's next write fail."""
     if signature is None:
         return True
     starts = getattr(signature, "starts_with", None)
@@ -93,7 +95,7 @@ def signature_fits(path: Path, signature: Any) -> bool:
         import h5py
 
         try:
-            with h5py.File(path, "r") as f:
+            with h5py.File(path, "r", locking=False) as f:
                 return all(p in f for p in has)
         except (OSError, ValueError):
             return False
@@ -279,6 +281,23 @@ def _rename_new(tmp: Path, target: Path) -> bool:
         return True
     os.unlink(tmp)
     return True
+
+
+def save_new(d: Any, path: Path) -> bool:
+    """Save the dataset `d` as the new file `path` (an `.lbd` name), never over another file: under
+    a temporary name in the same folder, then renamed without replacing. False when `path` is
+    taken (nothing is kept then); a save that fails leaves nothing behind."""
+    path = Path(path)
+    tmp = _temporary(path.parent, path.name[: -len(".lbd")] if path.name.lower().endswith(".lbd") else path.name)
+    try:
+        d.save(tmp)
+    except BaseException:
+        _remove(tmp)
+        raise
+    if _rename_new(tmp, path):
+        return True
+    _remove(tmp)
+    return False
 
 
 def place(tmp: Path, folder: Path, base: str) -> Path:

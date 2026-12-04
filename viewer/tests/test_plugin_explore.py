@@ -451,3 +451,29 @@ def test_a_newer_request_stops_the_older_plugin_call(slow_viewer):
     assert r.status_code == 409 and r.json()["failure"] == "stopped" and time.monotonic() - started < 15
     meta = render(client, o, {"ops": [step(0)]})                       # the newer one is drawn
     assert meta["ops"]["notes"] == [None] and sess.grid_shown(None).a[0, 0] == pytest.approx(1.0)
+
+
+def test_two_saves_at_once_never_replace_each_other(viewer, sweep, data_dir, monkeypatch):
+    """Review 30e #9: Save clicked twice: the second save finds the name taken after its check
+    (the first wrote meanwhile) and is refused; the first file stays as it was."""
+    from lbd_viewer import plugin_explore
+
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {})
+    run = start(client, o, "peak_fit")
+    finished(client, o, run)
+    target = data_dir / "twice.lbd"
+    target.unlink(missing_ok=True)
+    made = plugin_explore.results_dataset
+
+    def the_other_save_first(r):
+        d, notes = made(r)
+        made(r)[0].save(target)                      # the other click's file, equal numbers
+        return d, notes
+
+    monkeypatch.setattr(plugin_explore, "results_dataset", the_other_save_first)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert r.status_code == 400 and "exists already; choose another name" in r.json()["detail"]
+    assert lbd.info(target).title and not [p for p in data_dir.iterdir() if ".tmp-" in p.name]
+    target.unlink()

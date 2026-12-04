@@ -15,7 +15,10 @@
   unless the user said to convert it again: **never re-converted silently**.
 - **Reading a foreign file** (`read_foreign`): the plugin's reader runs in its process and hands
   one dataset; LBD keeps it as an `.lbd` in its own folder (`<local data>/plugin-reads`, never next
-  to the file) and Explore shows that copy, read-only. Nothing is written next to the file.
+  to the file) and Explore shows that copy, read-only. Nothing is written next to the file. One
+  reading per file version at a time (two requests share it); the copies are kept within
+  READS_KEPT files and READS_MAX_BYTES, never removing one open in Explore. A file no reader of a
+  plugin that is on takes by its ending is left to LBD, as before (`read_foreign` gives None).
 
 Every failure names the plugin, its version and the file, and says what to do; a plugin's own
 failure carries its call (Show in Output).
@@ -41,6 +44,11 @@ from .plugin_state import PluginRefused
 
 PROBE_LIMIT = 2.0          # seconds a converter's probe may take per file (30c-host.md's table)
 READS_KEPT = 20            # copies of foreign files read for Explore, kept in LBD's own folder
+READS_MAX_BYTES = 2e9      # ... together at most this much (the newest first; those open in Explore always)
+READ_RECENT = 60.0         # a copy used in the last minute is kept (a page is opening it)
+BIG_COPY = 200e6           # a copy this large is said in the read-only note
+PART = ".part"             # a copy being written (LBD's folder only)
+STALE_PART = 600.0         # a part this old is left from a reading that stopped: removed
 
 
 # ---- which plugins, which files --------------------------------------------------------------------
@@ -343,19 +351,41 @@ class ReadCopy:
                 "reader": self.part.name, "title": self.part.title}
 
     def note(self) -> str:
-        return (f"{self.path.name} is shown read-only, as {self.found.name} {self.found.version} ({self.part.title}) "
+        said = (f"{self.path.name} is shown read-only, as {self.found.name} {self.found.version} ({self.part.title}) "
                 f"reads it: nothing is written to it or next to it. To keep it as LBD data, convert it to .lbd.")
+        try:
+            size = self.copy.stat().st_size
+        except OSError:
+            size = 0
+        if size >= BIG_COPY:                       # LBD's own copy takes room on this computer: said
+            said += (f" LBD keeps the data read in its own folder ({size / 1e6:,.0f} MB); older copies are removed "
+                     f"when they take more than {READS_MAX_BYTES / 1e9:g} GB together.")
+        return said
 
 
-_read_lock = threading.Lock()
+# One reading at a time per file version (`key`): two requests for the same file (the file head
+# and Explore) wait for one plugin call and share its copy. A few locks, chosen by the key.
+_KEY_LOCKS = [threading.Lock() for _ in range(16)]
+_read_lock = threading.Lock()                      # tidying the folder
 
 
-def read_foreign(plugins: Any, path: Path, folder: Path) -> ReadCopy:
+def _lock_for(key: str) -> threading.Lock:
+    return _KEY_LOCKS[int(key[:8], 16) % len(_KEY_LOCKS)]
+
+
+def read_foreign(plugins: Any, path: Path, folder: Path,
+                 in_use: Callable[[], Any] = lambda: ()) -> Optional[ReadCopy]:
     """Read the foreign file `path` with the reader of a plugin that is on (its ending and
     signature): the plugin's dataset kept as an `.lbd` in LBD's `folder`, by the file's version
-    (read again when the file changes). Refused (PluginRefused) when no reader takes it."""
+    (read again when the file changes). None when no reader of a plugin that is on takes files
+    ending like this one (LBD opens it as it opens any file, and says what it says then); refused
+    (PluginRefused) when a reader takes the ending but not this file. `in_use()`: LBD's copies
+    open in Explore now (never removed while open)."""
     path = Path(path)
-    matches = readers_on(plugins, path)
+    on = plugins_on(plugins)
+    if not cv.matching(on, path, "readers", signature=False):
+        return None
+    matches = cv.matching(on, path, "readers")
     if not matches:
         raise PluginRefused(f"{path.name} isn't an LBD file, and no reader of a plugin that is on opens it", status=404)
     m = matches[0]
@@ -364,28 +394,65 @@ def read_foreign(plugins: Any, path: Path, folder: Path) -> ReadCopy:
                          f"{m.plugin.version}".encode()).hexdigest()[:24]
     folder.mkdir(parents=True, exist_ok=True)
     copy = folder / f"{key}.lbd"
-    if copy.is_file():
-        os.utime(copy)                             # used now: kept among the newest
-        return ReadCopy(path, copy, m.plugin, m.part, [])
-    r = plugins.host.call(m.plugin.id, f"readers/{m.part.name}",
-                          {"parameters": {"path": str(path)}, "settings": _settings(plugins, m.plugin)}, {},
-                          where=str(path))
-    who = _who(m.plugin, m.part)
-    if not isinstance(r.value, list) or len(r.value) != 1:
-        raise cv.ConvertFailed(f"{who} gave an answer LBD can't take; it is a problem in the plugin",
-                               cause=lbd.io.A_PLUGIN)
-    tmp = folder / f"{key}.lbd.tmp-{os.getpid()}"
-    tmp.write_bytes(bytes(r.value[0]["lbd"]))
+    with _lock_for(key):                           # the check, the plugin's call and the write: one at a time
+        if copy.is_file():
+            os.utime(copy)                         # used now: kept among the newest
+            return ReadCopy(path, copy, m.plugin, m.part, [])
+        r = plugins.host.call(m.plugin.id, f"readers/{m.part.name}",
+                              {"parameters": {"path": str(path)}, "settings": _settings(plugins, m.plugin)}, {},
+                              where=str(path))
+        who = _who(m.plugin, m.part)
+        if not isinstance(r.value, list) or len(r.value) != 1:
+            raise cv.ConvertFailed(f"{who} gave an answer LBD can't take; it is a problem in the plugin",
+                                   cause=lbd.io.A_PLUGIN)
+        fd, name = tempfile.mkstemp(dir=folder, prefix=f"{key}.", suffix=PART)   # a name of its own
+        tmp = Path(name)
+        try:
+            with os.fdopen(fd, "wb") as f:
+                f.write(bytes(r.value[0]["lbd"]))
+            os.replace(tmp, copy)
+        except BaseException:
+            _remove_quietly(tmp)
+            raise
     with _read_lock:
-        os.replace(tmp, copy)
-        _keep_newest(folder)
+        _keep_newest(folder, [copy, *in_use()])
     return ReadCopy(path, copy, m.plugin, m.part, list(r.warnings))
 
 
-def _keep_newest(folder: Path) -> None:
-    copies = sorted(folder.glob("*.lbd"), key=lambda p: p.stat().st_mtime, reverse=True)
-    for old in copies[READS_KEPT:]:
+def _remove_quietly(path: Path) -> None:
+    try:
+        os.unlink(path)
+    except OSError:
+        pass
+
+
+def _keep_newest(folder: Path, keep: Any = ()) -> None:
+    """Remove LBD's older copies: at most READS_KEPT of them, together at most READS_MAX_BYTES
+    (the newest first), but never one in `keep` (open in Explore) or used in the last READ_RECENT s
+    (a page opening it now). A part left by a reading that stopped (the viewer ended meanwhile) is
+    removed after STALE_PART s."""
+    now = time.time()
+    kept = {os.path.normcase(str(p)) for p in keep}
+    for part in [*folder.glob(f"*{PART}"), *folder.glob("*.lbd.tmp-*")]:     # (.tmp-<pid>: an earlier LBD's)
         try:
-            old.unlink()
-        except OSError:                            # open in Explore now: removed another time
+            if now - part.stat().st_mtime > STALE_PART:
+                part.unlink()
+        except OSError:
+            pass
+    copies = []
+    for p in folder.glob("*.lbd"):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        copies.append((st.st_mtime, st.st_size, p))
+    count = total = 0
+    for mtime, size, p in sorted(copies, key=lambda c: c[0], reverse=True):
+        if (os.path.normcase(str(p)) in kept or now - mtime < READ_RECENT
+                or (count < READS_KEPT and total + size <= READS_MAX_BYTES)):
+            count, total = count + 1, total + size
+            continue
+        try:
+            p.unlink()
+        except OSError:                            # open elsewhere now: removed another time
             pass

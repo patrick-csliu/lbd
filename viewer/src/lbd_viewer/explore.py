@@ -1462,6 +1462,12 @@ class ExploreSession:
     # -- plan 30, 3a: plugins in Explore (plugin_explore.py). `plugins` (set by the server: a
     #    function giving the viewer's plugins) is asked for only when a plugin's step runs.
 
+    def user_file(self) -> Path:
+        """The user's file (a plugin's log names it): for a file a plugin's reader opened
+        (`read_only`, plan 30e), the original, not LBD's copy that `path` is."""
+        foreign = getattr(self, "read_only", None)
+        return foreign.path if foreign is not None else self.path
+
     def _plugin_steps(self) -> Any:
         """What runs a plugin's step of the operations (in the plugin's process); the call running
         now is `plugin_call`, so a newer picture can stop it (plugin_explore.stop_running)."""
@@ -1471,7 +1477,7 @@ class ExploreSession:
 
         def on_call(call: Optional[int]) -> None:
             self.plugin_call = call
-        return StepRunner(lambda: getter() if getter is not None else None, str(self.path), on_call,
+        return StepRunner(lambda: getter() if getter is not None else None, str(self.user_file()), on_call,
                           getattr(self, "complex_outcomes", None))
 
     def chosen_traces(self) -> Optional[set]:
@@ -2179,6 +2185,11 @@ class Sessions:
             s = self._by_id.pop(sid, None)
         if s is not None:
             s.close()
+
+    def paths(self) -> List[Path]:
+        """The files the open sessions read (for a foreign file: LBD's copy of it)."""
+        with self._lock:
+            return [s.path for s in self._by_id.values()]
 
     def _expire(self) -> None:
         """Close sessions unused for `idle` seconds; closed in a thread of their own, since one may
