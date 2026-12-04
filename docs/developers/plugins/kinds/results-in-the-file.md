@@ -53,7 +53,9 @@ several files) beside its other answer.
   `version`, `written` (UTC with milliseconds and `Z`) and `from` (JSON: the contribution and its
   parameters). It writes as every edit of a finished file (Settings → Library → **Edit data
   files**: in place, or copy and swap), and only if the file is still the version the call saw: a
-  file changed meanwhile is refused (*changed since it was shown; nothing was written*).
+  file changed meanwhile is refused (*changed since it was shown; nothing was written*). A refusal
+  that may pass (the file open in another program) keeps the results waiting, so the user can
+  confirm again.
 - **Not measured data:** no request to change measured data is needed and no `edited` entry is
   added (the format's §7.1).
 - **Shown and removable:** the file's details list each plugin's part (**Plugins' results**: the

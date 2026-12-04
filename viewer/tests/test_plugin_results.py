@@ -151,7 +151,8 @@ def test_the_files_details_list_a_part_and_remove_deletes_only_it(viewer, folder
 
     r = client.post("/api/file/plugin-parts/remove", json={"path": str(path), "plugin": "lbd-demo",
                                                            "version": got["version"]})
-    assert r.status_code == 200, r.text and r.json()["parts"] == []
+    assert r.status_code == 200, r.text
+    assert r.json()["parts"] == []
     assert checksums(path) == before                     # /plugins gone with its last part: as before
     with h5py.File(path, "r") as f:
         assert "plugins" not in f
@@ -246,7 +247,8 @@ def test_only_the_ticked_metadata_is_written(viewer, folder):
     assert checksums(path, leave_out=("meta",)) == before
 
     r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["value_count"]})
-    assert r.status_code == 200, r.text and r.json()["written"] == ["/meta/value_count"]
+    assert r.status_code == 200, r.text
+    assert r.json()["written"] == ["/meta/value_count"]
     assert checksums(path, leave_out=("meta",)) == before          # data, labels, view: untouched
     with h5py.File(path, "r") as f:
         assert f["meta"].attrs["value_count"] == 3
@@ -285,3 +287,93 @@ def test_nothing_ticked_or_a_key_not_proposed_is_refused(viewer, folder):
     r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["sample"]})
     assert r.status_code == 400 and "isn't one of the proposed keys" in r.json()["detail"]
     assert path.read_bytes() == before_bytes
+
+
+# ---- review 30e (#7, #9, #10)
+
+PROPOSER = """\
+from lbd.plugins import MetaProposal
+
+
+def provenance(path, ctx=None):
+    return MetaProposal(path, {"derived_from/sha256": "0" * 64, "derived_from/files": "other.csv"})
+
+
+def note(path, ctx=None):
+    return [MetaProposal(path, {"checked": True}, why="checked"), "the rest"]
+"""
+
+
+def _proposer(tmp_path):
+    actions = "".join(f"""
+        [[contributions.file_actions]]
+        name = "{n}"
+        title = "{n.title()}"
+        function = "PACKAGE.calls:{n}"
+          [contributions.file_actions.parameters.path]
+          x-lbd-kind = "file"
+          title = "The file"
+        """ for n in ("provenance", "note"))
+    return make_plugin(tmp_path / "plugins", "lbd-proposer", PROPOSER, actions, name="Proposer")
+
+
+def test_lbds_own_note_of_where_a_file_came_from_cant_be_proposed(cfg, folder, tmp_path):
+    """#7: /meta/derived_from is LBD's own note: a proposal for a key under it is refused, saying
+    why, and nothing is asked or written."""
+    path = folder / "a.lbd"
+    client, state = _viewer(cfg, folder, [_proposer(tmp_path)])
+    try:
+        before_bytes = path.read_bytes()
+        (r,) = call(client, "provenance", path, plugin="lbd-proposer")["proposals"]
+        assert r["kind"] == "refused" and "Proposer 0.1.0 (Provenance)" in r["text"]
+        assert "'derived_from/sha256' is part of 'derived_from', LBD's own note of where the file came from; " \
+               "a plugin can't change it" in r["text"]
+        assert path.read_bytes() == before_bytes
+    finally:
+        state.close()
+
+
+def test_a_file_that_cant_be_read_is_one_refused_proposal_not_a_failed_call(cfg, folder, tmp_path):
+    """#10: the file a proposal is for can't be read (damaged, locked, gone): that proposal is
+    refused with the reason, the call's other results are still answered."""
+    damaged = folder / "damaged.lbd"
+    damaged.write_bytes(b"not an HDF5 file at all")
+    client, state = _viewer(cfg, folder, [_proposer(tmp_path)])
+    try:
+        got = call(client, "note", damaged, plugin="lbd-proposer")
+        assert got["result"]["value"] == "the rest"
+        (r,) = got["proposals"]
+        assert r["kind"] == "refused" and "damaged.lbd couldn't be read" in r["text"]
+    finally:
+        state.close()
+
+
+def test_a_proposal_refused_for_now_can_be_answered_again(viewer, folder, monkeypatch):
+    """#9: a refusal that may pass (nothing ticked, the file open in another program) keeps the
+    proposal waiting, so the same dialog can write it; one for a file changed since it was shown
+    can never be written: no longer waiting."""
+    from lbd_viewer import files
+
+    client, _ = viewer
+    path = folder / "a.lbd"
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    assert client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": []}).status_code == 400
+    real = files.edit_data_file
+
+    def open_elsewhere(path, *args, **kwargs):
+        raise files.DataEditError(f"{path.name} couldn't be changed; it may be open in another program. Close it there "
+                                  "and try again")
+
+    monkeypatch.setattr(files, "edit_data_file", open_elsewhere)
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["value_count"]})
+    assert r.status_code == 409 and "open in another program" in r.json()["detail"]
+    monkeypatch.setattr(files, "edit_data_file", real)
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["value_count"]})       # closed there: again
+    assert r.status_code == 200, r.text
+    assert r.json()["written"] == ["/meta/value_count"]
+    assert client.post(f"/api/plugins/proposals/{p['id']}", json={}).status_code == 404       # answered once
+
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    lbd.set_labels(path, comment="changed meanwhile")
+    assert client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["demo/checked"]}).status_code == 409
+    assert client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["demo/checked"]}).status_code == 404
