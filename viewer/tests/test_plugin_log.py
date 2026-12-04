@@ -1,8 +1,9 @@
 """A log per plugin (plugin_log.py, plan 30c step 1d): each call's lines in its own plugin's log with
 its call id and level, never in another plugin's; LBD's own lines around each call (asked, took,
 worked or failed with the traceback) without data values; rotation keeps one older file; Debug and
-Trace written only with Write Debug (the settings group `plugins`, checked alone) or --plugin-dev,
-which also prints the lines to the terminal; the plugins' views in /api/output."""
+Trace written only with Write Debug (the settings group `plugins`, checked alone) or for a plugin
+loaded with --plugin-dev, whose lines are also printed to the terminal; the plugins' views in
+/api/output."""
 
 import io
 import json
@@ -48,9 +49,9 @@ def test_a_line_in_the_one_format_and_read_back(tmp_path):
 
 
 def test_debug_and_trace_only_with_write_debug_or_development(tmp_path):
-    debug, dev = set(), [False]
+    debug, dev = set(), set()
     terminal = io.StringIO()
-    logs = plugin_log.PluginLogs(tmp_path, development=lambda: dev[0], debug=debug.__contains__, terminal=terminal)
+    logs = plugin_log.PluginLogs(tmp_path, development=dev.__contains__, debug=debug.__contains__, terminal=terminal)
     for level in ("Trace", "Debug", "Info"):
         logs.plugin_line("lbd-a", "1.0", 1, level, f"{level} before")
     debug.add("lbd-a")
@@ -58,12 +59,16 @@ def test_debug_and_trace_only_with_write_debug_or_development(tmp_path):
         logs.plugin_line("lbd-a", "1.0", 2, level, f"{level} with Write Debug")
         logs.plugin_line("lbd-b", "1.0", 2, level, f"{level} of another plugin")
     assert terminal.getvalue() == ""                      # only with --plugin-dev
-    dev[0] = True
+    dev.add("lbd-b")                                      # lbd-b loaded with --plugin-dev, lbd-c not
     logs.plugin_line("lbd-b", "1.0", 3, "Debug", "Debug in development")
+    logs.plugin_line("lbd-c", "1.0", 4, "Debug", "Debug of a plugin not in development")
+    logs.plugin_line("lbd-c", "1.0", 4, "Info", "Info of a plugin not in development")
     texts = [x["text"] for x in plugin_log.read(plugin_log.path_of(tmp_path, "lbd-a"))]
     assert texts == ["Info before", "Trace with Write Debug", "Debug with Write Debug"]
     assert [x["text"] for x in plugin_log.read(plugin_log.path_of(tmp_path, "lbd-b"))] == ["Debug in development"]
+    assert [x["text"] for x in plugin_log.read(plugin_log.path_of(tmp_path, "lbd-c"))] == ["Info of a plugin not in development"]
     assert "[lbd-b 1.0] [plugin] [call 3] Debug in development" in terminal.getvalue()
+    assert "lbd-c" not in terminal.getvalue()             # only the --plugin-dev plugins print to the terminal
     logs.close()
 
 
@@ -289,3 +294,37 @@ def test_on_off_added_and_refused_are_in_the_plugins_log_and_lbds(cfg, tmp_path)
     assert not plugin_log.path_of(plugins.folder, "lbd-hello").exists()
     assert "Hello 0.1.0: removed" in " ".join(x["text"] for x in log.read(log.path_of(cfg.dir)))
     plugins.close()
+
+
+def test_plugin_dev_writes_debug_and_prints_only_for_its_own_plugins(cfg):
+    """Lane 1d's note (plan 30d, 2a): `--plugin-dev` writes Debug and prints to the terminal only
+    for the plugins loaded with it; a plugin added in the viewer in the same run logs as usual."""
+    plugins = Plugins(cfg.dir, environment=False, dev_folders=[HELLO])
+    plugins.add(str(CRASH))                               # added (development folder), not --plugin-dev
+    plugins.found()
+    assert plugins.plugin_dev_id("lbd-hello") and not plugins.plugin_dev_id("lbd-crash")
+    assert not plugins.plugin_dev_id("lbd-nothing")
+    terminal = io.StringIO()
+    plugins.logs.terminal = terminal
+    plugins.logs.plugin_line("lbd-hello", "0.1.0", 1, "Debug", "debug of the plugin in development")
+    plugins.logs.plugin_line("lbd-crash", "0.1.0", 2, "Debug", "debug of the added plugin")
+    plugins.logs.plugin_line("lbd-crash", "0.1.0", 2, "Info", "info of the added plugin")
+    hello = [x["text"] for x in plugin_log.read(plugin_log.path_of(plugins.folder, "lbd-hello"))]
+    crash = [x["text"] for x in plugin_log.read(plugin_log.path_of(plugins.folder, "lbd-crash"))]
+    assert "debug of the plugin in development" in hello
+    assert "debug of the added plugin" not in crash and "info of the added plugin" in crash
+    assert "debug of the plugin in development" in terminal.getvalue()
+    assert "lbd-crash" not in terminal.getvalue()
+    plugins.close()
+
+
+def test_the_output_view_says_development_only_for_plugin_dev_plugins(cfg, data_dir):
+    state = AppState(cfg, token="t")
+    state.plugins = Plugins(cfg.dir, environment=False, dev_folders=[HELLO])
+    state.plugins.add(str(CRASH))
+    state.plugins.logs.lbd_line("lbd-crash", "0.1.0", None, "Info", "a line, so it has a log")
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    views = {v["id"]: v for v in client.get("/api/output").json()["views"]}
+    assert views["lbd-hello"]["development"] is True and views["lbd-crash"]["development"] is False
+    state.close()

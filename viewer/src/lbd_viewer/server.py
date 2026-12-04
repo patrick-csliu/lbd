@@ -1972,7 +1972,7 @@ def create_app(state: AppState) -> FastAPI:
             plugins.found()                              # writes "loaded for development" in their logs
         names = {f.id: f.name for f in (plugins._found or [])}
         files = plugins.logs.files()
-        views = [log.plugin_view(pid, names.get(pid, pid), plugins.debug_on(pid), plugins.development)
+        views = [log.plugin_view(pid, names.get(pid, pid), plugins.debug_on(pid), plugins.plugin_dev_id(pid))
                  for pid in sorted(files, key=lambda p: (names.get(p, p).lower(), p))]
         return views, files
 

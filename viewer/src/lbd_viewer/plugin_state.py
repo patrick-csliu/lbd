@@ -572,21 +572,30 @@ class Plugins:
 
     @property
     def development(self) -> bool:
-        """Started with `--plugin-dev`: the plugins' logs also go to the terminal, with Debug."""
+        """Started with `--plugin-dev` (some plugins are loaded for development)."""
         return bool(self.dev_folders)
+
+    def plugin_dev_id(self, plugin_id: str) -> bool:
+        """The plugin used for `plugin_id` was given with `--plugin-dev`: its log also goes to the
+        terminal, with Debug and Trace. Never looks for plugins (False before they are found)."""
+        if not self.dev_folders:
+            return False
+        with self._lock:
+            found = self._used().get(plugin_id) if self._found is not None else None
+        return found is not None and self.plugin_dev(found)
 
     # -- the plugins' logs (plugin_log.py, 1d)
 
     @property
     def logs(self) -> Any:
         """The plugins' logs (`plugin_log.PluginLogs`): in each plugin's folder; Debug and Trace
-        written for a plugin whose Write Debug is on, or for all with `--plugin-dev` (which also
-        prints them to the terminal)."""
+        written for a plugin whose Write Debug is on, or that was loaded with `--plugin-dev` (whose
+        lines are also printed to the terminal)."""
         with self._log_lock:
             if self._logs is None:
                 from .plugin_log import PluginLogs
 
-                self._logs = PluginLogs(self.folder, development=lambda: self.development, debug=self.debug_on)
+                self._logs = PluginLogs(self.folder, development=self.plugin_dev_id, debug=self.debug_on)
             return self._logs
 
     def debug_on(self, plugin_id: str) -> bool:

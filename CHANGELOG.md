@@ -93,8 +93,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
   Output panel has a view per plugin (a click on a line's call shows only that call's lines), and
   *All* mixes them with LBD's log. **Write Debug** (Levels ▾ on a plugin's view) writes its Debug
-  and Trace lines too; `lbd-view --plugin-dev` writes them for every plugin and also prints the
-  plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
+  and Trace lines too; `lbd-view --plugin-dev` writes them for the plugins given there (not for
+  others of the same viewer) and also prints those plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
   removed or can't be used.
 
 ## 3.1.1 (2026-12-03)

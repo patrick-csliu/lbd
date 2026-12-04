@@ -1461,6 +1461,7 @@ export interface OutputView {
   causes: (Cause | "LBD")[] | null;
   plugin?: string;
   debug?: boolean;
+  /** the plugin was given with `lbd-view --plugin-dev`: its Debug lines are always written */
   development?: boolean;
 }
 

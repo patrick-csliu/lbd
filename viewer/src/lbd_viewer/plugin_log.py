@@ -72,12 +72,13 @@ class PluginLogs:
     """The plugins' logs of one viewer.
 
     - `folder`: LBD's plugin folder (`<local data>/plugins`); each plugin's log is `path_of`.
-    - `development()`: started with `--plugin-dev`: Debug and Trace written for every plugin, and
-      every line also printed to the terminal (`terminal`, default standard error).
+    - `development(plugin_id)`: the plugin was loaded with `--plugin-dev`: its Debug and Trace lines
+      are written, and each of its lines is also printed to the terminal (`terminal`, default
+      standard error). Only those plugins: another plugin of the same run logs as usual.
     - `debug(plugin_id)`: whether the plugin's **Write Debug** is on (the settings group `plugins`).
     """
 
-    def __init__(self, folder: Path, *, development: Callable[[], bool] = lambda: False,
+    def __init__(self, folder: Path, *, development: Callable[[str], bool] = lambda plugin_id: False,
                  debug: Callable[[str], bool] = lambda plugin_id: False, terminal: Any = None):
         self.folder = Path(folder)
         self.development, self.debug = development, debug
@@ -91,7 +92,7 @@ class PluginLogs:
         """Whether a line of `level` is written for this plugin now."""
         if _NUMBERS[level] >= logging.INFO:
             return True
-        return bool(self.development() or self.debug(plugin_id))
+        return bool(self.development(plugin_id) or self.debug(plugin_id))
 
     def write(self, plugin_id: str, version: str, level: str, text: str, *, who: str = LBD,
               call_id: Optional[int] = None, detail: str = "") -> None:
@@ -105,7 +106,7 @@ class PluginLogs:
         record.lbd_level, record.lbd_plugin, record.lbd_version = level, plugin_id, version
         record.lbd_who, record.lbd_call, record.lbd_detail = who, call_id, detail
         self._handler(plugin_id).handle(record)
-        if self.development():
+        if self.development(plugin_id):
             stream = self.terminal if self.terminal is not None else sys.stderr
             try:
                 stream.write(_Formatter().format(record) + "\n")
