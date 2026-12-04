@@ -47,7 +47,7 @@ def test_a_changed_file_turns_it_off_and_lists_it(tmp_path):
     code = Path(found.path_entry) / "lbd_demo"
     (code / "commands.py").write_text("print('changed')\n", encoding="utf-8")
     (code / "extra.py").write_text("", encoding="utf-8")
-    (code / "__pycache__").mkdir()                              # Python's own cache: never counts
+    (code / "__pycache__").mkdir(exist_ok=True)                    # Python's own cache: never counts
     (code / "__pycache__" / "commands.cpython-311.pyc").write_bytes(b"x")
     assert state.check_files(found) == ["lbd_demo/commands.py (changed)", "lbd_demo/extra.py (added)"]
     entry = StateFile(tmp_path / "state.json").entry("lbd-demo")
@@ -61,7 +61,7 @@ def test_python_cache_files_never_turn_it_off(tmp_path):
     found = demo_in_folder(tmp_path / "plugins")
     state = StateFile(tmp_path / "state.json")
     state.turn_on(found)
-    (Path(found.path_entry) / "lbd_demo" / "__pycache__").mkdir()
+    (Path(found.path_entry) / "lbd_demo" / "__pycache__").mkdir(exist_ok=True)
     (Path(found.path_entry) / "lbd_demo" / "__pycache__" / "x.pyc").write_bytes(b"x")
     assert state.check_files(found) == [] and state.is_on("lbd-demo")
 
