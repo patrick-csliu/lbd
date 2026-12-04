@@ -167,8 +167,14 @@ def test_a_random_analysis_records_its_seed(viewer, sweep, data_dir):
     assert first["seed"] == 11 and isinstance(other["seed"], int)
     means = [r["numbers"]["mean"][0] for r in first["rows"]]
     assert means == [r["numbers"]["mean"][0] for r in again["rows"]]
-    noise = np.random.default_rng(11).standard_normal()
-    assert means[0] == pytest.approx(float(np.mean(2e-9 * (np.linspace(4e9, 6e9, 201) - 4e9))) + 50 / 201 + noise)
+    # each row its own random numbers, from the run's seed and the row's trace (review 30e #14)
+    from lbd_viewer.plugin_explore import row_seed
+
+    line = float(np.mean(2e-9 * (np.linspace(4e9, 6e9, 201) - 4e9))) + 50 / 201
+    for k in range(3):
+        noise = np.random.default_rng(row_seed(11, k)).standard_normal()
+        assert means[k] == pytest.approx(line + 10 * k + noise)
+    assert len({row_seed(11, k) for k in range(3)}) == 3 and all(0 <= row_seed(11, k) < 2 ** 53 for k in range(3))
     target = data_dir / "noisy.lbd"
     target.unlink(missing_ok=True)
     r = client.post(f"/api/explore/{o['session']}/analyses/{first['run']}/save", json={"path": str(target)})
@@ -176,6 +182,7 @@ def test_a_random_analysis_records_its_seed(viewer, sweep, data_dir):
     df = lbd.load(target).meta["derived_from"]
     steps = json.loads(df["steps"])
     assert df["seed"] == 11 and steps[-1]["seed"] == 11                  # the analysis's
+    assert [r["seed"] for r in steps[-1]["rows"]] == [row_seed(11, k) for k in range(3)]       # each row's
     assert [s["seed"] for s in steps if s.get("op") == "lbd-demo:add_noise"] == [3]   # the operation's, in its step
     # a seed is only for an analysis that makes random numbers
     r = client.post(f"/api/explore/{o['session']}/analyses", json={"plugin": "lbd-demo", "name": "peak_fit", "seed": 1})
@@ -549,3 +556,73 @@ def test_only_the_steps_that_applied_are_recorded(viewer, sweep, data_dir):
     s = state.explore.get(o["session"])
     steps = s.steps_shown()
     assert [st.get("op") for st in steps[1:-1]] == ["subtract_first"] and steps[-1] == {"equations": {"y": "2 * y"}}
+
+
+def test_two_values_in_one_plot_keep_every_rows_results(viewer, data_dir):
+    """Review 30e #3: a per-trace analysis of two values in one curve plot (traces without a
+    coordinate, labels only): each row's results are saved, along an axis `trace` whose elements
+    are the rows' texts; the steps list each row (review 30e #15)."""
+    client, _ = viewer
+    f = np.linspace(4e9, 6e9, 201)
+    d = lbd.Dataset(title="two")
+    d.add_axis("f", f, unit="Hz", label="Frequency")
+    a, b = np.zeros(201), np.zeros(201)
+    a[50], b[150] = 1.0, 1.0
+    d.add_value("a", a, axes="f", unit="V")
+    d.add_value("b", b, axes="f", unit="V")
+    path = data_dir / "two_values.lbd"
+    d.save(path, overwrite=True)
+    o = open_view(client, path, {"kind": "curve", "x": "f", "values": ["a", "b"]})
+    render(client, o, {})
+    run = start(client, o, "peak_fit")
+    page = finished(client, o, run)
+    assert page["state"] == "done" and len(page["rows"]) == 2, page
+    target = data_dir / "two_values_fit.lbd"
+    target.unlink(missing_ok=True)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == []
+    saved = lbd.load(target)
+    np.testing.assert_allclose(saved.values["centre"].data, [4.5e9, 5.5e9])
+    assert saved.values["centre"].axes == ["trace"] and list(saved.axes["trace"].elements) == [x["at"] for x in page["rows"]]
+    assert saved.values["data"].data.shape == (2, 201)
+    steps = json.loads(saved.meta["derived_from"]["steps"])
+    assert steps[-1]["rows"] == [{"trace": 0, "at": page["rows"][0]["at"], "points": 201, "error": None},
+                                 {"trace": 1, "at": page["rows"][1]["at"], "points": 201, "error": None}]
+    assert "points" not in steps[-1] and "failed" not in steps[-1]
+
+
+def test_a_page_never_says_done_without_its_last_rows():
+    """Review 30e #10: the state is read before the rows: a row added between the two reads comes
+    with the next page, and a run that ended with more rows than one answer holds says how many."""
+    from lbd_viewer import plugin_explore as pe
+
+    run = pe.Run(id=1, plugin="p", plugin_name="P", version="1", name="n", title="T", params={}, along="x",
+                 columns=[], total=3, form=None, source={"colors": [], "kind": "curve"})
+
+    class Racing(list):
+        """The worker adds its last row and ends just after the page has read the state."""
+        def _ends(self):
+            if run.state == "running" and super().__len__() == 2:
+                self.append(pe.Row(index=2, at="t3"))
+                run.state = "done"
+
+        def __len__(self):
+            self._ends()
+            return super().__len__()
+
+        def __getitem__(self, i):
+            got = super().__getitem__(i)
+            self._ends()
+            return got
+
+    run.rows = Racing([pe.Row(index=0, at="t1"), pe.Row(index=1, at="t2")])
+    page = run.page(0)
+    assert page["state"] == "running" or len(page["rows"]) == page["done"]
+    assert run.page(len(page["rows"]))["state"] == "done"
+    big = pe.Run(id=2, plugin="p", plugin_name="P", version="1", name="n", title="T", params={}, along="x",
+                 columns=[], total=5000, form=None, source={"colors": [], "kind": "curve"}, state="done",
+                 rows=[pe.Row(index=k, at=str(k)) for k in range(5000)])
+    first = big.page(0)
+    assert len(first["rows"]) == pe.ROWS_SENT_MAX and first["done"] == 5000      # the page asks on for the rest
+    assert len(big.page(4000)["rows"]) == 1000

@@ -496,6 +496,7 @@ class Row:
     curves: List[Dict[str, Any]] = field(default_factory=list)   # {x, y, label}: stored units (y complex: as given)
     marks: List[Dict[str, Any]] = field(default_factory=list)    # {x, y, label}
     t: Optional[float] = None                    # the trace's coordinate (a map's row: where its marks go)
+    seed: Optional[int] = None                   # `random = true`: this row's seed (`row_seed`)
 
     def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
         out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
@@ -534,22 +535,37 @@ class Run:
     state: str = "running"                       # running, done, stopped, failed
     error: Optional[str] = None
     error_call: Optional[int] = None
-    seed: Optional[int] = None                   # `random = true`: the seed of every row's random numbers
+    seed: Optional[int] = None                   # `random = true`: the run's seed (each row's: `row_seed`)
     call: Optional[int] = None                   # the call running now
     stop: threading.Event = field(default_factory=threading.Event)
     started: float = field(default_factory=time.monotonic)
     seconds: float = 0.0
 
     def page(self, since: int = 0) -> Dict[str, Any]:
-        rows = self.rows[since:since + ROWS_SENT_MAX]
+        """The rows from `since` on (at most ROWS_SENT_MAX). The state is read before the rows: a
+        row added meanwhile comes with the next page, asked for while the state is "running";
+        the page asks on until it has `done` rows (review 30e #10)."""
+        state = self.state
+        done = len(self.rows)
+        rows = self.rows[since:min(done, since + ROWS_SENT_MAX)]
         return {"run": self.id, "plugin": self.plugin, "version": self.version, "name": self.name, "title": self.title,
-                "state": self.state, "error": self.error, "error_call": self.error_call, "done": len(self.rows),
+                "state": state, "error": self.error, "error_call": self.error_call, "done": done,
                 "total": self.total, "columns": self.columns, "since": since, "rows": [r.page(self.form, self.source["colors"]) for r in rows],
                 "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3),
                 **({"seed": self.seed} if self.seed is not None else {})}
 
 
 _RUN_IDS = itertools.count(1)
+
+
+def row_seed(seed: int, index: int) -> int:
+    """The seed of a run's row: the trace at `index` (its place in the grid analysed) of a run with
+    the seed `seed` gets its own random numbers, independent of the other rows' (review 30e #14):
+    numpy's `SeedSequence([seed, index])`, as a whole number below 2^53. A run over all traces at
+    once (`index` -1) uses `seed` itself."""
+    if index < 0:
+        return seed
+    return int(np.random.SeedSequence([seed, index]).generate_state(1, np.uint64)[0] >> np.uint64(11))
 
 
 def _at_texts(g: Any) -> List[str]:
@@ -710,7 +726,8 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             if run.stop.is_set():
                 run.state = "stopped"
                 return
-            row = Row(index=k, at=at, t=_t_of(g, k))
+            row = Row(index=k, at=at, t=_t_of(g, k),
+                      seed=None if run.seed is None else row_seed(run.seed, k))
             part = _crop(part, c, run.params)
             points = int(np.isfinite(part.a).sum()) if not c.per_trace else int(np.isfinite(part.a[0]).sum())
             row.points = points
@@ -727,7 +744,7 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             run.call = call
             try:
                 result = plugins.host.call(found.id, f"analyses/{run.name}", {"grid": grid, **run.params}, {},
-                                           call_id=call, where=where, seed=run.seed)
+                                           call_id=call, where=where, seed=row.seed)
             except hosting.PluginStopped as e:
                 run.call = None
                 if run.stop.is_set():
@@ -877,7 +894,8 @@ def _name(text: str, taken: set) -> str:
 def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     """The new file's contents (an `lbd.Dataset`) and notes on what couldn't be kept.
 
-    - the traces' axis (the panel's: a series axis or a map's rows; none for one trace) and the
+    - the traces' axis (the panel's: a series axis or a map's rows; for traces without a
+      coordinate, `trace` with each trace's text as its elements; none for one trace) and the
       data's x axis, as the measurement has them;
     - `data`: the data analysed as shown (complex as stored, for `input = "complex"`);
     - each result along the traces (one number per row; NaN where a row failed) and its error as a
@@ -888,27 +906,42 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     src, g = run.source, run.source["grid"]
     notes: List[str] = []
     rows = [r for r in run.rows]
-    traced = run.source["per_trace"] and len(rows) > 0 and g.t is not None
+    shown = run.source["shown"]
+    # the results run along the rows: per trace, when there are several rows or the traces have a
+    # coordinate; traces without one (several values in one plot: labels only) get an axis `trace`
+    # whose elements are the rows' texts, so every row's numbers are kept (review 30e #3)
+    traced = run.source["per_trace"] and (len(rows) > 1 or (len(rows) == 1 and g.t is not None))
     taken: set = set()
     d = lbd.Dataset(title=f"{src['title'] or Path(src['file']).stem} – {run.title}",
                     description=f"{run.title} ({run.plugin_name} {run.version}) on '{src['file']}', saved by LBD "
                                 f"Viewer's Explore view.")
     x_name = _name(src["x_name"] or (g.xq.label if g.xq else "") or "x", taken)
     d.add_axis(x_name, np.asarray(g.x, dtype=float), unit=g.xq.unit if g.xq else "", label=g.xq.label if g.xq else "")
-    shown = run.source["shown"]
+
+    def traces_axis(indices: List[int]) -> str:
+        """The axis along the traces `indices`: their coordinate, or (without one) their texts."""
+        if g.t is not None:
+            name = _name(src["t_name"] or (g.tq.label if g.tq else "") or "trace", taken)
+            d.add_axis(name, np.asarray(g.t, dtype=float)[indices], unit=g.tq.unit if g.tq else "",
+                       label=g.tq.label if g.tq else "")
+        else:
+            texts = _at_texts(g)
+            name = _name("trace", taken)
+            d.add_axis(name, elements=[texts[k] for k in indices], label="Trace")
+        return name
+
     t_name = None
     if traced:
-        t_name = _name(src["t_name"] or (g.tq.label if g.tq else "") or "trace", taken)
-        t = np.asarray(g.t, dtype=float)[[r.index for r in rows]]
-        d.add_axis(t_name, t, unit=g.tq.unit if g.tq else "", label=g.tq.label if g.tq else "")
+        t_name = traces_axis([r.index for r in rows])
         data = np.asarray(g.a)[[r.index for r in rows]]
         d.add_value(_name("data", taken), data, axes=[t_name, x_name], unit=g.value.unit, label=g.value.label)
     else:
         data = np.asarray(g.a)[shown]
         if data.shape[0] == 1:
             d.add_value(_name("data", taken), data[0], axes=x_name, unit=g.value.unit, label=g.value.label)
-        else:
-            notes.append("the data shown isn't kept: its traces have no coordinate")
+        else:                                        # one result of several traces: the data along them
+            d.add_value(_name("data", taken), data, axes=[traces_axis(list(shown)), x_name], unit=g.value.unit,
+                        label=g.value.label)
     errors: Dict[str, str] = {}
     saved: List[str] = []
     for col in run.columns:
@@ -946,8 +979,9 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
             notes.append("the curves aren't kept: their x differ between rows")
     step = {"analysis": f"{run.plugin}:{run.name}", "plugin": run.plugin, "version": run.version,
             "title": run.title, "parameters": run.params, "along": run.along, "form": run.form,
-            "points": {r.at: r.points for r in rows},
-            "failed": {r.at: r.error for r in rows if r.error},
+            # one entry per row, in order (a list: two rows with the same text stay two, review 30e #15)
+            "rows": [{"trace": r.index if r.index >= 0 else None, "at": r.at, "points": r.points, "error": r.error,
+                      **({"seed": r.seed} if r.seed is not None else {})} for r in rows],
             "stopped": run.state == "stopped", **({"seed": run.seed} if run.seed is not None else {})}
     from lbd.plugins import derived
 
