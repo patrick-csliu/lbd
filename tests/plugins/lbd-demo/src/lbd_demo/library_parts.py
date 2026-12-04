@@ -1,7 +1,10 @@
 """The demo's Library parts (plan 30e, 3d): columns made by an extractor, results kept in a file
 (`/plugins/lbd-demo/`), and a metadata proposal. Each gives fixed results the tests compare."""
 
-from pathlib import Path
+import numpy as np
+
+import lbd
+from lbd.plugins import FileResults, MetaProposal
 
 
 # --8<-- [start:extract]
@@ -17,3 +20,22 @@ def counts(files, ctx=None):
         })
     return out
 # --8<-- [end:extract]
+
+
+# --8<-- [start:results]
+def keep_results(path, ctx=None):
+    """A file action whose results LBD keeps in the file, in /plugins/lbd-demo/, once the user
+    confirms (the manifest declares extra = { writes = true })."""
+    header = lbd.info(path)                                # axes and metadata; no value is read
+    return FileResults(
+        file=path,
+        results={
+            "values": len(header.values),                  # a number: an attribute
+            "names": list(header.values),                  # a list of texts (the names): an attribute
+            "steps": np.arange(3.0),                       # an array: a dataset
+            "check": {"passed": True},                     # a dict: a group
+        },
+        text=f"the names of its {len(header.values)} values",
+    )
+# --8<-- [end:results]
+

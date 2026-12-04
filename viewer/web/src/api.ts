@@ -2092,7 +2092,7 @@ export const api = {
   /** Drop a proposal (Cancel): nothing is written. */
   dropPluginProposal: (id: number) => call<{ dropped: boolean }>("DELETE", `/api/plugins/proposals/${id}`),
   filePluginParts: (path: string) =>
-    call<{ parts: FilePluginPart[]; version: string }>("GET", `/api/file/plugin-parts?${new URLSearchParams({ path })}`),
+    call<{ parts: FilePluginPart[]; version: string | null }>("GET", `/api/file/plugin-parts?${new URLSearchParams({ path })}`),
   /** Remove one plugin's part from a data file (`version`: the file's as shown; changed since: refused). */
   removeFilePluginPart: (path: string, plugin: string, version: string) =>
     call<{ parts: FilePluginPart[]; version: string }>("POST", "/api/file/plugin-parts/remove", { path, plugin, version }),

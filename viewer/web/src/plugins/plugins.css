@@ -128,3 +128,11 @@
 .add-plugin-list { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .add-plugin-list ul, .crash-question ul { margin: 4px 0 4px 18px; padding: 0; }
 .crash-question .crash-what { max-height: 8em; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+
+/* ---- what a plugin handed back to write into a file, asked first (plan 30e, 3d: ProposalDialog) */
+.proposal-changes { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 12px; }
+.proposal-changes th { text-align: left; font-weight: 600; padding: 2px 6px; border-bottom: 1px solid var(--border); }
+.proposal-changes td { padding: 3px 6px; vertical-align: top; overflow-wrap: anywhere; }
+.plugin-parts { margin-top: 6px; }
+.plugin-parts .plugin-part { display: flex; align-items: baseline; gap: 8px; }
+.plugin-parts .plugin-part span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

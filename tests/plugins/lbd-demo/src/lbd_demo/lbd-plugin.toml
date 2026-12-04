@@ -11,7 +11,7 @@ requires_lbd = ">=3.1"
 [declares]
 network = { uses = false }
 files = { reads = "given" }
-extra = { writes = false }
+extra = { writes = true }               # its file actions ask LBD to keep results in a file
 
 # ---- its settings (Settings → Plugins → LBD Demo) ----
 [settings.decimals]
@@ -208,4 +208,18 @@ columns = [
   { name = "first_word", title = "Demo first word" },
 ]
 # --8<-- [end:extractor]
+
+# ---- results kept in a file (/plugins/lbd-demo/), and proposed metadata: written by LBD once
+# the user confirms ----
+# --8<-- [start:file_results]
+[[contributions.file_actions]]
+name = "keep_results"
+title = "Keep demo results in this file…"
+function = "lbd_demo.library_parts:keep_results"
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The file"
+# --8<-- [end:file_results]
+
 # --- end p30-3d ---

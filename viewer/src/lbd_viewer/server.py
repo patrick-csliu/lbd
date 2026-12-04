@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
+import dataclasses
 import functools
 import getpass
 import json
@@ -64,6 +65,7 @@ from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the cras
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
+from . import plugin_results  # noqa: E402  (plan 30e, 3d: results kept in a file, metadata proposals)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -1569,7 +1571,15 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         number from /api/plugins/call-id, to Stop the call while it runs."""
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
         result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
-        return {"result": jsonable(plugin_state.result_json(result))}
+        # results to keep in a file and metadata changes are asked first (plan 30e, 3d: proposals)
+        proposals: List[Dict[str, Any]] = []
+        if isinstance(result, plugin_host.Result) and body.kind in plugin_results.ASKING_KINDS:
+            value, proposals = plugin_results.for_state(state).collect(state, result, plugin_id, body.kind, body.name,
+                                                                      body.args)
+            if value is not result.value:
+                result = dataclasses.replace(result, value=value)
+        answer = {"result": jsonable(plugin_state.result_json(result))}
+        return {**answer, "proposals": proposals} if proposals else answer
 
     @app.post("/api/plugins/{plugin_id}/stop")
     def plugins_stop(plugin_id: str, body: PluginStopBody):
@@ -1655,6 +1665,76 @@ def add_plugin_library_routes(app: FastAPI, state: AppState) -> None:
         except ValueError as e:                 # ConfigError too: what is wrong, in words
             raise HTTPException(400, str(e))
         return plugin_library.answer(state)
+
+
+class ProposalAnswerBody(_Body):
+    keys: Optional[List[str]] = None             # a metadata proposal: the ticked keys (None: every one)
+
+
+class PluginPartBody(_Body):
+    path: str
+    plugin: str = Field(max_length=80)
+    version: Optional[str] = None               # the file's version the page showed: a changed file is refused
+
+
+def add_plugin_results_routes(app: FastAPI, state: AppState) -> None:
+    """Plan 30e, 3d: a plugin's results kept in a file (`/plugins/<plugin-id>/`) and its metadata
+    proposals (plugin_results.py): written only by these routes, after the user confirmed."""
+
+    def _writing_refused(e: Exception) -> HTTPException:
+        if isinstance(e, PageError):
+            return HTTPException(409, str(e))
+        if isinstance(e, files.DataEditError):
+            return HTTPException(409, str(e))
+        if isinstance(e, lbd.LBDError):
+            return HTTPException(409, f"{e} Nothing was written.")
+        if isinstance(e, FileNotFoundError):
+            return HTTPException(404, f"{e}; nothing was written")
+        if isinstance(e, OSError):
+            return HTTPException(409, f"the file couldn't be changed ({e}); nothing was written")
+        return HTTPException(400, str(e))
+
+    @app.post("/api/plugins/proposals/{proposal_id}")
+    def plugins_proposal_apply(proposal_id: int, body: ProposalAnswerBody):
+        """Write a proposal the page showed (results into the file, or the ticked metadata `keys`),
+        if the file is still the version it was shown with: {"path", "written", "plugin"}."""
+        try:
+            return plugin_results.for_state(state).apply(state, proposal_id, body.keys)
+        except LookupError as e:
+            raise HTTPException(404, str(e)) from None
+        except (plugin_results.Refused, PageError, files.DataEditError, lbd.LBDError, OSError) as e:
+            raise _writing_refused(e) from None
+
+    @app.delete("/api/plugins/proposals/{proposal_id}")
+    def plugins_proposal_drop(proposal_id: int):
+        """The user didn't want it: nothing is written. {"dropped": whether it was waiting}."""
+        return {"dropped": plugin_results.for_state(state).drop(proposal_id)}
+
+    @app.get("/api/file/plugin-parts")
+    def file_plugin_parts(path: str = Query(...)):
+        """The plugins' parts of a data file (`/plugins/<plugin-id>/`), without their data, and the
+        file's version (Remove sends it back): {"parts": [{plugin, version, written, from,
+        contents}], "version"}."""
+        p = state.check_allowed(path)
+        if not p.is_file():
+            raise HTTPException(404, f"file not found: {p}")
+        if scan.is_writing(p.name) or p.suffix.lower() != ".lbd":
+            return {"parts": [], "version": None}      # only a finished .lbd keeps plugins' results
+        try:
+            return {"parts": plugin_results.parts_named(state, p), "version": file_version(p)}
+        except OSError as e:
+            raise HTTPException(409, f"{p.name} couldn't be read ({e})") from None
+
+    @app.post("/api/file/plugin-parts/remove")
+    def file_plugin_parts_remove(body: PluginPartBody):
+        """Delete one plugin's part of a file (the file's details: Remove); nothing else changes."""
+        p = state.check_allowed(body.path)
+        refuse_writing(p, "change")
+        try:
+            plugin_results.remove(state, p, body.plugin, body.version)
+        except (plugin_results.Refused, PageError, files.DataEditError, lbd.LBDError, OSError) as e:
+            raise _writing_refused(e) from None
+        return {"parts": plugin_results.parts_named(state, p), "version": file_version(p)}
 
 
 def add_update_routes(app: FastAPI, state: AppState) -> None:
@@ -2109,7 +2189,8 @@ def create_app(state: AppState) -> FastAPI:
     add_stop_route(app, state)
     add_update_routes(app, state)
     add_plugin_routes(app, state)
-    add_plugin_library_routes(app, state)          # plan 30e, 3d: Library columns, results in files
+    add_plugin_library_routes(app, state)          # plan 30e, 3d: Library columns
+    add_plugin_results_routes(app, state)          # plan 30e, 3d: results in files, metadata proposals
 
     # -- summaries of maps bigger than memory (summaries.py)
 

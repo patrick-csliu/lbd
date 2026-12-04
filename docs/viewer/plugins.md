@@ -81,6 +81,19 @@ wider like any column, and the search finds by it (`plugins.<plugin-id>.<column>
 - When the plugin is off or removed, its columns aren't shown and the Library says so once; they
   come back when the plugin is on again.
 
+## Results and metadata from plugins
+
+A plugin's file action may offer to keep its results in the file, or propose changes to the
+file's metadata. LBD asks first, and writes nothing unless you confirm:
+
+- **Results:** the dialog names the plugin, the file and what will be kept; **Keep** writes them
+  into the file's part for that plugin (replacing its earlier results there). The file's details
+  list them under **Plugins' results**, with **Remove**.
+
+Your data, labels and saved views are never changed, and a file being measured is never written.
+If the file changed after the plugin looked at it, nothing is written and LBD says so: run the
+action again. The plugin's log in the Output panel records what was written.
+
 ## What a plugin can and can't do
 
 - It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin

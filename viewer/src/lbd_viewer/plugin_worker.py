@@ -14,7 +14,7 @@ one JSON frame; the arrays it names follow it: up to `SMALL` bytes as raw buffer
 pipe, larger ones through **shared memory** (named in the message; the sender keeps it until the
 other side has copied it). `encode`/`decode` turn values into that form and back: JSON values,
 numpy arrays (anywhere in lists and dicts) and the data types of `lbd.plugins` (`Grid`,
-`Quantity`, `Number`, `Curve`, `Mark`).
+`Quantity`, `Number`, `Curve`, `Mark`, `FileResults`, `MetaProposal`).
 
 Before the plugin's code is imported the worker installs **the file watcher** (`Watch`): an audit
 hook that refuses changing a measurement file (`.lbd`, `.lbd.writing`) or anything in a data
@@ -53,7 +53,7 @@ NO_METHOD = -32601               # JSON-RPC's "method not found"
 INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part of the worker failed
 
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark")
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "FileResults", "MetaProposal")
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
 
 

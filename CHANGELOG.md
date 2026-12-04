@@ -197,6 +197,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (`plugins.<plugin-id>.<column>:`), are made again only when a file or the plugin changes, and
   show ⚠ with the plugin's words where it failed. A plugin that is off or gone: its columns are
   hidden with a note, and come back with it.
+- **Plugin results in the file** (plan 30e, 3d): a plugin's file action may offer to keep its
+  results in the file (its part `/plugins/<plugin-id>/`). LBD shows what will be written and writes
+  it only after **Keep**; the file's details list each plugin's results with **Remove**. The data,
+  metadata, labels and saved views stay as they are; a file changed meanwhile or being measured is
+  never written.
 
 ## 3.1.1 (2026-12-03)
 
