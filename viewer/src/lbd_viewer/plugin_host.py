@@ -519,20 +519,25 @@ class PluginHost:
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
-        # one call at a time per worker: wait for it (at most the limit), unless stopped
-        w = self._worker(found, lane)
+        # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
+        # ended meanwhile (the call before crashed or ran over its limit) is replaced by a new one
         waited = time.monotonic() + (limit if limit is not None else float("inf"))
-        while not w.busy.acquire(timeout=POLL):
-            if call.stop.is_set():
+        while True:
+            w = self._worker(found, lane)
+            while not w.busy.acquire(timeout=POLL):
+                if call.stop.is_set():
+                    raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
+                if time.monotonic() > waited:
+                    raise PluginFailure(f"{what} didn't start: {found.name} was busy with another call for "
+                                        f"{limit:g} s; try again in a moment", kind="busy", **named)
+            if not w.ended:
+                break
+            w.busy.release()
+            if call.stop.is_set():                       # turned off while this call waited
                 raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
-            if time.monotonic() > waited:
-                raise PluginFailure(f"{what} didn't start: {found.name} was busy with another call for "
-                                    f"{limit:g} s; try again in a moment", kind="busy", **named)
         kept: List[Any] = []
         started = time.monotonic()
         try:
-            if w.ended:                                  # ended (turned off) while this call waited
-                raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
             self._wait_ready(w, call, what, named)
             settings = {} if kind in NO_SETTINGS or self.settings_of is None else self.settings_of(found.id)
             payload = dict(args)
@@ -670,9 +675,11 @@ class PluginHost:
             value = pw.decode(message["result"].get("value"), arrays)
             return Result(value, warned, call.id, took, found.id, found.version)
 
-    def _failure(self, error: Dict[str, Any], found, call, named, what, w) -> PluginFailure:
+    def _failure(self, error: Dict[str, Any], found, call, named, what, w) -> Exception:
         code, text = error.get("code"), str(error.get("message", ""))
         trace = (error.get("data") or {}).get("traceback", "")
+        if code == pw.INTERNAL:                          # LBD's own part of the worker: a bug in LBD
+            return RuntimeError(f"LBD's process for {found.name} {found.version} couldn't run {named['title']}: {text}")
         if code == pw.PLUGIN_ERROR:
             return PluginFailure(f"{what}: {text}", kind="error", **named)
         if code == pw.CANCELLED:

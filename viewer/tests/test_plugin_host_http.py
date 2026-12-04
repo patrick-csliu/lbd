@@ -13,6 +13,11 @@ from lbd_viewer.server import AppState, create_app
 from plugin_helpers import TEST_PLUGINS, commands, found, make_plugin
 
 
+def first(app):
+    """The route just added goes before the UI's files (mounted at /, once the UI is built)."""
+    app.router.routes.insert(0, app.router.routes.pop())
+
+
 def events(pages, page_id, after=0):
     """The events sent to a page after the command `after` (other commands left out), and the last id."""
     out = []
@@ -39,6 +44,8 @@ def viewer(cfg, tmp_path):
     @app.post("/api/test-plugin-call/{plugin_id}/{kind}/{name}")
     def call(plugin_id: str, kind: str, name: str):
         return {"value": state.plugin_host.call(plugin_id, f"{kind}/{name}", limit=10).value}
+
+    first(app)
 
     client = TestClient(app, base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
     client.headers["X-LBD-Token"] = "t"
@@ -90,6 +97,8 @@ def test_a_stopped_call_is_your_action_and_not_logged_as_an_error(viewer, cfg):
     def stopped():
         raise ph.PluginStopped("Slow of LBD crash (failures) 0.1.0 was stopped", plugin="lbd-crash",
                                name="LBD crash (failures)", version="0.1.0", title="Slow", kind="stopped", call_id=7)
+
+    first(app)
 
     r = client.post("/api/test-stopped")
     assert r.status_code == 409 and r.json()["cause"] == YOUR_ACTION and r.json()["call"] == 7

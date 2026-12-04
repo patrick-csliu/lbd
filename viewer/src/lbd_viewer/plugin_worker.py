@@ -44,6 +44,7 @@ FAULT = -32003                   # any other exception: a fault in the plugin
 BAD_RESULT = -32004              # a result that can't cross the pipe (not JSON values and arrays)
 LOAD = -32005                    # importing the plugin's module failed
 NO_METHOD = -32601               # JSON-RPC's "method not found"
+INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part of the worker failed
 
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
 TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark")
@@ -613,6 +614,13 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
             os._exit(0)                                  # nothing of the worker's to save
         message, arrays, _ = item
         if message.get("method") == "call":
-            _run_call(worker, message, arrays)
+            try:
+                _run_call(worker, message, arrays)
+            except Exception as e:                       # noqa: BLE001 - LBD's part, not the plugin's: said, the worker goes on
+                import traceback
+
+                worker.call = None
+                worker.respond(message["id"], error={"code": INTERNAL, "message": f"{type(e).__name__}: {e}",
+                                                     "data": {"traceback": traceback.format_exc()}})
         elif "id" in message:
             worker.respond(message["id"], error={"code": NO_METHOD, "message": f"no method {message.get('method')!r}"})

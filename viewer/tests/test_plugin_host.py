@@ -489,3 +489,27 @@ def test_no_plugin_process_is_left(host):
     assert host.processes() == [] and not any(psutil.pid_exists(p) and psutil.Process(p).status() != psutil.STATUS_ZOMBIE
                                                for p in mine)
     host._closed = False                                   # the module's fixture closes it once more
+
+
+def test_a_call_waiting_behind_a_crash_gets_a_new_process(plugins, tmp_path):
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        h.call("lbd-echo", "commands/pid", limit=10)
+        out = {}
+
+        def first():
+            try:
+                h.call("lbd-echo", "commands/sleep", {"seconds": 0.5}, limit=10)
+                h.call("lbd-echo", "commands/exit_now", limit=10)
+            except ph.PluginCrashed as e:
+                out["first"] = e
+
+        t = threading.Thread(target=first)
+        t.start()
+        time.sleep(0.2)
+        out["second"] = h.call("lbd-echo", "commands/pid", limit=10).value      # waits, maybe behind the crash
+        t.join()
+        assert isinstance(out["first"], ph.PluginCrashed) and isinstance(out["second"], int)
+        assert h.call("lbd-echo", "commands/pid", limit=10).value > 0
+    finally:
+        h.close()
