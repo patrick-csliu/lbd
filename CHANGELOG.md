@@ -53,6 +53,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   or turn it off, with **Don't ask again for this plugin**. A plugin can't open a measurement file
   or anything in your data folders for writing (it is told so, and nothing is written), and
   internet use it didn't declare is written in its log.
+- A plugin can't delete, rename, move, copy over or cut short a measurement file (`.lbd`,
+  `.lbd.writing`) or anything in your data folders, nor delete a data folder, nor write one through
+  h5py's low-level calls or LBD's own save: it is told so (with what to do instead), and nothing
+  changes; another spelling of a data folder (a junction, a link) is the same folder. Its own cache
+  and temporary folders stay free; a call's temporary folder left by a stopped plugin is removed
+  the next time it runs.
 - `lbd-view --no-plugins` starts a viewer with plugins turned off (none is looked for, listed or
   run); `lbd-view --plugin-dev <folder>` loads a plugin project from its source, on for that run
   (for writing a plugin; give it again for more folders). Both start a separate viewer.
@@ -60,6 +66,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   changed since is turned off, with the list of changed files) and each plugin's settings, and
   answers the plugin routes of the HTTP API (`/api/plugins`). The page shows none of it yet.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
+- **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
+  failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
+  it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
+  Output panel has a view per plugin (a click on a line's call shows only that call's lines), and
+  *All* mixes them with LBD's log. **Write Debug** (Levels ▾ on a plugin's view) writes its Debug
+  and Trace lines too; `lbd-view --plugin-dev` writes them for every plugin and also prints the
+  plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
+  removed or can't be used.
 
 ## 3.1.1 (2026-12-03)
 

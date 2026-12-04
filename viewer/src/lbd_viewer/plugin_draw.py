@@ -67,9 +67,7 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
     if _watch is None:
         _watch = Watch(_names(plugins), folders=data_folders,
                        network=all(f.manifest.declares.network.uses for f in plugins),
-                       on_refused=lambda path, how: warnings.warn(
-                           f"{_names(plugins)} tried to write into {path} while drawing. Plugins may not change "
-                           f"measurement files; nothing was written.", PluginWarning),
+                       on_refused=lambda path, how, message: warnings.warn(f"{message} (while drawing)", PluginWarning),
                        on_network=lambda address: warnings.warn(
                            f"a plugin of this figure ({_names(plugins)}) connected to {address} without "
                            f"declaring internet use", PluginWarning))

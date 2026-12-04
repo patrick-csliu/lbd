@@ -1923,18 +1923,49 @@ def create_app(state: AppState) -> FastAPI:
         from (the panel takes them from here, so a plugin's view needs no page work). With `after`
         (a line's id) only the newer ones; with `wait` (seconds, at most 25) a long poll: it answers
         when a line is written, or empty after `wait`."""
-        if view not in log.VIEW_IDS:
-            raise HTTPException(400, f"unknown view {view!r}; the views: {', '.join(log.VIEW_IDS)}")
+        plugin_views, plugin_files = await run_in_threadpool(_plugin_logs)
+        if view not in log.VIEW_IDS and view not in plugin_files:
+            known = [*log.VIEW_IDS, *plugin_files]
+            raise HTTPException(400, f"unknown view {view!r}; the views: {', '.join(known)}")
         path = viewer_log(cfg.dir)
         start, until = log.written(), time.monotonic() + min(max(wait, 0.0), 25.0)
-        lines = await run_in_threadpool(log.read, path, after, view)
+        lines = await run_in_threadpool(log.read, path, after, view, plugin_files)
         while not lines and after and time.monotonic() < until and not await _dropped(request):
             await asyncio.sleep(0.25)
             if log.written() != start:
                 start = log.written()
-                lines = await run_in_threadpool(log.read, path, after, view)
-        return {"views": list(log.VIEWS), "lines": lines[-5000:],
+                plugin_views, plugin_files = await run_in_threadpool(_plugin_logs)
+                lines = await run_in_threadpool(log.read, path, after, view, plugin_files)
+        return {"views": log.views_with(plugin_views), "lines": lines[-5000:],
                 "version": VERSION_SHOWN, "file": str(path)}
+
+    # -- the plugins' views in Output (plan 30c, 1d; plugin_log.py) --------------------------------
+
+    def _plugin_logs() -> Tuple[List[Dict[str, Any]], Dict[str, Path]]:
+        """Each plugin's view and log file: the plugins with a log (and, with --plugin-dev, those
+        given there). None with --no-plugins. Plugins aren't looked for here (a page opening the
+        Output panel costs nothing), except the --plugin-dev ones."""
+        plugins = getattr(state, "plugins", None)
+        if plugins is None or not plugins.enabled:
+            return [], {}
+        if plugins.development and plugins._found is None:
+            plugins.found()                              # writes "loaded for development" in their logs
+        names = {f.id: f.name for f in (plugins._found or [])}
+        files = plugins.logs.files()
+        views = [log.plugin_view(pid, names.get(pid, pid), plugins.debug_on(pid), plugins.development)
+                 for pid in sorted(files, key=lambda p: (names.get(p, p).lower(), p))]
+        return views, files
+
+    @app.put("/api/output/debug")
+    def output_debug(body: Dict[str, Any]):
+        """Write Debug for a plugin: `{"plugin": id, "on": bool}` (its Debug and Trace lines
+        written into its log; kept in the settings group `plugins`)."""
+        plugin, on = body.get("plugin"), body.get("on")
+        if not isinstance(plugin, str) or not isinstance(on, bool):
+            raise HTTPException(400, 'give {"plugin": its id, "on": true or false}')
+        if not state.plugins.enabled:
+            raise HTTPException(409, "plugins are turned off in this viewer (--no-plugins)")
+        return {"debug": state.plugins.set_debug(plugin, on)}
 
     @app.post("/api/output")
     def output_line(body: OutputLineBody):
@@ -1945,8 +1976,15 @@ def create_app(state: AppState) -> FastAPI:
         return {"ok": True}
 
     @app.post("/api/output/folder")
-    def output_folder():
-        """Open the folder of LBD's log in the file manager, the log selected."""
+    def output_folder(plugin: Optional[str] = None):
+        """Open the folder of LBD's log in the file manager, the log selected; with `plugin` (its
+        id) the folder of that plugin's log (plan 30c, 1d)."""
+        if plugin is not None:
+            files_ = _plugin_logs()[1]
+            if plugin not in files_:
+                raise HTTPException(404, f"there is no log of a plugin {plugin!r}")
+            files.show_in_file_manager(files_[plugin])
+            return {"ok": True}
         files.show_in_file_manager(viewer_log(cfg.dir))
         return {"ok": True}
 

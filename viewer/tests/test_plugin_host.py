@@ -101,10 +101,22 @@ def read(path):
 def ignore_stop():
     time.sleep(30)
     return "never"
+
+
+def late_line(ctx):
+    from lbd.plugins import Cancelled
+
+    try:
+        while True:
+            ctx.progress(0, 1, "waiting for Stop")
+            time.sleep(0.05)
+    except Cancelled:
+        log.info("after Stop")
+        raise
 """
 
 NAMES = ("echo", "double", "pid", "settings", "warn", "quiet", "lines", "refuse", "odd", "exit_now", "sleep", "write_own",
-         "write_into", "read", "ignore_stop")
+         "write_into", "read", "ignore_stop", "late_line")
 
 
 @pytest.fixture(scope="module")
@@ -397,7 +409,8 @@ def test_the_file_watcher_refuses_writing_into_a_measurement_file(host, data_fol
     before = _sha(target)
     r = host.call("lbd-crash", "commands/write_data", {"path": str(target)})
     assert len(r.value) == 2 and r.value[0].startswith("open: ") and r.value[1].startswith("h5py: ")
-    said = f"LBD crash (failures) 0.1.0 tried to write into {target}. Plugins may not change measurement files; nothing was written."
+    said = (f"LBD crash (failures) 0.1.0 tried to write into {target}. Plugins may not change measurement files; "
+            f"nothing was written. {pw.WHAT_TO_DO}")
     assert r.value[0] == f"open: {said}" and r.value[1] == f"h5py: {said}"
     assert r.warnings == [f"LBD crash (failures): {said}"] * 2
     assert _sha(target) == before
@@ -408,9 +421,125 @@ def test_the_file_watcher_refuses_writing_into_a_measurement_file(host, data_fol
         assert d.values["y"].shape == (5,)
 
 
+def test_the_file_watcher_refuses_deleting_moving_and_cutting_short(host, data_folder):
+    """Measured data is never changed by a plugin (plan 30): not deleted, renamed, moved, replaced or
+    cut short, and its folder not deleted; the plugin's own cache stays free."""
+    target = data_folder / "sweep.lbd"
+    before, listing = _sha(target), sorted(p.name for p in data_folder.iterdir())
+    r = host.call("lbd-crash", "commands/change_data", {"path": str(target)})
+    assert r.value["done"] == [] and r.value["own"] == ["cache: written, moved, cut short, deleted"]
+    refused = dict(x.split(": ", 1) for x in r.value["refused"])
+    name = "LBD crash (failures) 0.1.0"
+    rule = "Plugins may not change measurement files;"
+    folders = "Plugins may not change your data folders;"
+    todo = f" {pw.WHAT_TO_DO}"
+    # shutil.move: its rename refused, it copies the file and then can't delete it
+    for how in ("os.remove", "os.unlink", "Path.unlink", "shutil.move"):
+        assert refused[how] == f"{name} tried to delete {target}. {rule} nothing was deleted.{todo}"
+    for how in ("os.rename", "os.replace", "Path.rename"):
+        assert refused[how] == f"{name} tried to rename or move {target}. {rule} nothing was moved.{todo}"
+    assert refused["replace over it"] == f"{name} tried to write into {target}. {rule} nothing was written.{todo}"
+    assert refused["os.truncate"] == f"{name} tried to cut short {target}. {rule} nothing was changed.{todo}"
+    for how in ("os.rmdir", "os.removedirs", "shutil.rmtree"):
+        assert refused[how] == f"{name} tried to delete the folder {data_folder}. {folders} nothing was deleted.{todo}"
+    assert refused["shutil.rmtree of its parent"] == (f"{name} tried to delete the folder {data_folder.parent}. "
+                                                       f"{folders} nothing was deleted.{todo}")
+    assert len(refused) == 13 and len(r.warnings) == 14            # shutil.move: two refused (rename, delete)
+    assert _sha(target) == before and sorted(p.name for p in data_folder.iterdir()) == listing
+    lines = host.logs.of(r.call_id)
+    for how in ("os.remove", "os.rename", "os.truncate", "os.rmdir", "shutil.rmtree"):
+        assert any(level == "Warning" and f"refused {how} on" in text for level, text in lines), how
+
+
+def test_the_file_watcher_refuses_copying_linking_low_level_hdf5_and_lbds_own_save(host, data_folder):
+    """Other ways to replace measured data: shutil.copy2 (CopyFile2 on Windows), a hard link, h5py's
+    h5f.open / h5f.create below h5py.File, LBD's own save over the file (a temporary file, then
+    os.replace) and lbd.open for changing, which says the watcher's words, not "damaged"."""
+    target = data_folder / "sweep.lbd"
+    before, listing = _sha(target), sorted(p.name for p in data_folder.iterdir())
+    r = host.call("lbd-crash", "commands/overwrite_data", {"path": str(target)})
+    assert r.value["done"] == [] and r.value["failed"] == [], r.value
+    refused = dict(x.split(": ", 1) for x in r.value["refused"])
+    assert set(refused) == {"shutil.copy2", "shutil.copyfile", "os.link", "h5py.h5f.open", "h5py.h5f.create",
+                            "lbd save", "lbd.open r+"}
+    for how, said in refused.items():
+        assert said.startswith("WriteRefused: LBD crash (failures) 0.1.0 tried to write into "), (how, said)
+        assert "Plugins may not change" in said and "damaged" not in said, (how, said)
+    assert str(data_folder / "linked.lbd") in refused["os.link"]
+    assert _sha(target) == before and sorted(p.name for p in data_folder.iterdir()) == listing
+
+
+def test_a_file_in_a_data_folder_by_another_spelling_is_protected(host, data_folder, tmp_path):
+    """A junction (or link) to a data folder, a long-path prefix: the same folder, refused."""
+    notes = data_folder / "notes.txt"
+    spellings = []
+    if sys.platform == "win32":
+        spellings.append("\\\\?\\" + str(notes))
+        junction = tmp_path / "junction"
+        made = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(data_folder)], capture_output=True)
+        if made.returncode == 0:
+            spellings.append(str(junction / "notes.txt"))
+    else:
+        (tmp_path / "link").symlink_to(data_folder, target_is_directory=True)
+        spellings.append(str(tmp_path / "link" / "notes.txt"))
+    assert spellings
+    for path in spellings:
+        with pytest.raises(ph.PluginFailure, match="Plugins may not change files in your data folders"):
+            host.call("lbd-echo", "commands/write_into", {"path": path})
+    assert notes.read_text() == "notes"
+
+
+def _soon(check, seconds=5.0):
+    end = time.monotonic() + seconds
+    while not check():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.05)
+    return True
+
+
+def test_a_call_leaves_no_temporary_folder_even_when_its_worker_is_ended(plugins, tmp_path):
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path / "cache", reap_every=None)
+    try:
+        h.call("lbd-echo", "commands/write_own", limit=10)
+        temp = tmp_path / "cache" / ".temp" / "lbd-echo" / "call"        # the worker of calls with a limit
+        empty = lambda: _soon(lambda: list(temp.iterdir()) == [])          # noqa: E731 - deleted right after its answer
+        assert temp.is_dir() and empty()
+        with pytest.raises(ph.PluginTimeout):
+            h.call("lbd-echo", "commands/sleep", {"seconds": 30}, limit=1)
+        assert len(list(temp.iterdir())) == 1                              # the ended worker's
+        h.call("lbd-echo", "commands/quiet", limit=10)                     # the next worker removes it
+        assert empty()
+    finally:
+        h.close()
+
+
+def test_a_late_line_of_a_stopped_call_stays_that_calls(plugins, tmp_path):
+    logs = Logs()
+    h = ph.PluginHost(plugins.__getitem__, on_log=logs, warm=False, cache_root=tmp_path, reap_every=None, stop_wait=5.0)
+    try:
+        call_id = h.new_call_id()
+        with pytest.raises(ph.PluginStopped):
+            h.call("lbd-echo", "commands/late_line", limit=None, call_id=call_id, on_progress=lambda p: h.stop(call_id))
+        r = h.call("lbd-echo", "commands/quiet")
+        assert ("Info", "after Stop") in logs.of(call_id) and logs.of(r.call_id) == []
+    finally:
+        h.close()
+
+
+def test_a_file_being_measured_is_protected_outside_the_data_folders_too(host, tmp_path):
+    writing = tmp_path / "sweep.lbd.writing"
+    writing.write_bytes(b"being measured")
+    with pytest.raises(ph.PluginFailure, match="tried to write into"):
+        host.call("lbd-echo", "commands/write_into", {"path": str(writing)})
+    r = host.call("lbd-crash", "commands/change_data", {"path": str(writing)})
+    assert {x.split(": ", 1)[0] for x in r.value["refused"]} >= {"os.remove", "os.rename", "os.truncate"}
+    assert writing.read_bytes() == b"being measured"
+
+
 def test_any_file_in_a_data_folder_and_any_lbd_file_are_protected_reading_isnt(host, data_folder, tmp_path):
     notes = data_folder / "notes.txt"
-    with pytest.raises(ph.PluginFailure, match="PermissionError: Echo 0.1.0 tried to write into") as e:
+    with pytest.raises(ph.PluginFailure, match="WriteRefused: Echo 0.1.0 tried to write into") as e:
         host.call("lbd-echo", "commands/write_into", {"path": str(notes)})
     assert notes.read_text() == "notes" and e.value.kind == "fault"
     elsewhere = tmp_path / "elsewhere.lbd"

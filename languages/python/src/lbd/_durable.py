@@ -132,6 +132,8 @@ def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None
             os.replace(tmp, path)
             break
         except PermissionError as e:
+            if getattr(e, "lbd_refused", False):     # LBD Viewer's file watcher refused a plugin's change: at once, as it is
+                raise
             read_only = _read_only(path)
             if read_only is not None:
                 raise read_only from e

@@ -62,7 +62,8 @@ remembered); maximize it or close it with the buttons at the right of its bar.
 Its bar, from the left:
 
 - The view: *Your files and actions* (your action, your file, the computer), *LBD* (LBD's own
-  lines: started, settings read, folders opened; and bugs) or *All* (everything, in time order).
+  lines: started, settings read, folders opened; and bugs), one view per plugin (below), or *All*
+  (everything, in time order).
 - The filter box: shows the lines with the text; `!text` leaves the lines with it out; several,
   separated by commas.
 - **Levels** ▾: which levels show: Trace, Debug, Info, Warning, Error (Info and up at first); the
@@ -77,6 +78,21 @@ Its bar, from the left:
 
 A line shows its time, level (errors red, warnings amber), cause and message; a traceback is
 folded under its line (**details**).
+
+### A plugin's view
+
+Each plugin with a log has a view of its own, named as the plugin: its own log, which LBD writes
+(what each call was asked, how long it took and how it ended, what the plugin wrote and printed;
+when it was added, turned on or off). A line there shows the plugin and its version, who wrote it
+(`[plugin]`: the plugin; `[LBD]`: LBD about it) and its call, `[call 17]`: a click on the call
+shows only that call's lines, and **Show every call** shows all again. After a plugin's failure,
+**Show in Output** opens its view on that call.
+
+On a plugin's view, **Levels** ▾ also has **Write Debug**: the plugin's Debug and Trace lines are
+written into its log from then on (for the plugin's author, when looking for a problem; kept in
+your settings). The folder button opens the plugin's log folder. A plugin's log is
+`plugin.log` in its own folder of LBD's data, removed with the plugin; at most 1 MB plus one older
+file. More for plugin authors: [The log, and debugging](../developers/plugins/log-and-debugging.md).
 
 The log is the file `viewer.log` in LBD's data folder ([Where things are
 stored](settings.md#where-things-are-stored)): plain text, one line per message, readable in any

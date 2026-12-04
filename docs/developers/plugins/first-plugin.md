@@ -169,6 +169,7 @@ Where things are kept, per computer:
 | Which plugins are on, their crash counts | `<local data>/plugins/state.json` |
 | A plugin's settings | `<settings folder>/plugins/<id>.json` |
 | Plugins added to LBD's plugin folder | `<local data>/plugins/<id>/<version>/` |
+| A plugin's log ([The log, and debugging](log-and-debugging.md)) | `<local data>/plugins/<id>/plugin.log` |
 
 `<local data>` is the folder of LBD's database, `<settings folder>` that of `settings.json`: see
 [Settings → Where things are stored](../../viewer/settings.md#where-things-are-stored).

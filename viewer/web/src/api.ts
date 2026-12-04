@@ -1419,12 +1419,29 @@ export interface LogLine {
   text: string;
   /** a traceback, folded under its line */
   detail: string;
+  /** a plugin's line (its own plugin.log, plan 30c 1d): the plugin, its version, who wrote the
+   *  line ("plugin": the plugin itself; "LBD": LBD about it) and the call it belongs to */
+  plugin?: string;
+  plugin_version?: string;
+  who?: "plugin" | "LBD";
+  call?: number | null;
+}
+
+/** A view of the Output panel: a filter by cause, or a plugin's own log (`plugin`), with whether
+ *  its Debug and Trace lines are written (Write Debug; always with `lbd-view --plugin-dev`). */
+export interface OutputView {
+  id: string;
+  name: string;
+  causes: (Cause | "LBD")[] | null;
+  plugin?: string;
+  debug?: boolean;
+  development?: boolean;
 }
 
 /** /api/output: a view's lines and the views to choose from (the server's list: plugins add theirs). */
 export interface OutputAnswer {
-  /** each view's causes (null: every line) */
-  views: { id: string; name: string; causes: (Cause | "LBD")[] | null }[];
+  /** each view's causes (null: every line); a plugin's view names its plugin */
+  views: OutputView[];
   lines: LogLine[];
   version: string;
   file: string;
@@ -1438,6 +1455,8 @@ export class ApiError extends Error {
   problems?: { path: string; message: string }[];
   /** whose problem it is (plan 30 §3d.2): your action, your file, the computer, a bug in LBD */
   cause?: Cause;
+  /** a plugin's failure (plan 30c): the plugin and its call, for Show in Output */
+  plugin?: { id: string; call: number | null };
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -1488,6 +1507,7 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
     let again = false;
     let problems: { path: string; message: string }[] | undefined;
     let cause: Cause | undefined;
+    let plugin: ApiError["plugin"];
     try {
       const j = await r.json();
       if (j && Array.isArray(j.problems)) problems = j.problems;
@@ -1496,12 +1516,14 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
       if (j && j.ask) ask = j.ask;
       if (j && j.again) again = true;
       if (j && typeof j.cause === "string") cause = j.cause as Cause;
+      if (j && typeof j.plugin === "string") plugin = { id: j.plugin, call: typeof j.call === "number" ? j.call : null };
     } catch {
       /* not JSON */
     }
     const err = new ApiError(r.status, msg, ask, again);
     err.problems = problems;
     err.cause = cause;
+    err.plugin = plugin;
     throw err;
   }
   return r;
@@ -1830,7 +1852,10 @@ export const api = {
   /** A message the page showed, written in LBD's log. */
   outputLine: (line: { level: "Info" | "Warning" | "Error"; cause: Cause; where?: string | null; text: string }) =>
     call<{ ok: boolean }>("POST", "/api/output", line),
-  outputFolder: () => call<{ ok: boolean }>("POST", "/api/output/folder"),
+  /** Open the log's folder: LBD's, or a plugin's (`plugin`: its id). */
+  outputFolder: (plugin?: string) => call<{ ok: boolean }>("POST", "/api/output/folder", undefined, plugin ? { plugin } : undefined),
+  /** Write Debug for a plugin: its Debug and Trace lines written into its log (settings group `plugins`). */
+  outputDebug: (plugin: string, on: boolean) => call<{ debug: string[] }>("PUT", "/api/output/debug", { plugin, on }),
   /** Think the file is fine? Report it: the text of a bug report (shown before copying). */
   outputReport: (path: string, message: string) => call<{ text: string }>("POST", "/api/output/report", { path, message }),
   /** "Try anyway": the next open of this file, or request to this session, may read more than the free memory. */

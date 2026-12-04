@@ -313,17 +313,52 @@ def _key(line_id: str) -> Tuple[str, int]:
         return t, 0
 
 
-def read(path: Path, after: Optional[str] = None, view: str = "all") -> List[Dict[str, Any]]:
+def read(path: Path, after: Optional[str] = None, view: str = "all",
+         plugins: Optional[Dict[str, Path]] = None) -> List[Dict[str, Any]]:
     """The log's lines in time order (the older file's first), with ids; only those after the
-    line `after` (an id), only the causes of `view` (`VIEW_IDS`)."""
-    lines = _with_ids(line for p in _files(path) for line in parse(_read_text(p)))
+    line `after` (an id), only the causes of `view` (`VIEW_IDS`, or a plugin's id). `plugins`:
+    the plugins' logs ({id: path}, plan 30c 1d), mixed in by time."""
+    lines: Iterable[Dict[str, Any]] = (line for p in _files(path) for line in parse(_read_text(p)))
+    if plugins:
+        lines = _with_plugins(list(lines), plugins)
+    lines = _with_ids(lines)
     if after:
         k = _key(after)
         lines = [line for line in lines if _key(line["id"]) > k]
+    if plugins and view in plugins:
+        return [line for line in lines if line.get("plugin") == view]
     causes = next((v["causes"] for v in VIEWS if v["id"] == view), None)
     if causes is not None:
         lines = [line for line in lines if line["cause"] in causes]
     return lines
+
+
+# ---- the plugins' logs in the Output panel (plan 30c, 1d; plugin_log.py) ------------------------
+
+
+def _with_plugins(lines: List[Dict[str, Any]], plugins: Dict[str, Path]) -> List[Dict[str, Any]]:
+    """LBD's lines and the plugins' (each its own file) in one list by time; lines of the same
+    moment keep their order: LBD's first, then the plugins' by id."""
+    from . import plugin_log
+
+    for pid in sorted(plugins):
+        lines += plugin_log.read(plugins[pid])
+    return sorted(lines, key=lambda line: line["time"])
+
+
+def plugin_view(plugin_id: str, name: str, debug: bool, development: bool) -> Dict[str, Any]:
+    """A plugin's view in the Output panel: its own log (`plugin`), with whether its Debug lines
+    are written (Write Debug, or `--plugin-dev`)."""
+    return {"id": plugin_id, "name": name, "causes": [A_PLUGIN], "plugin": plugin_id, "debug": debug,
+            "development": development}
+
+
+def views_with(plugin_views: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """The views: Your files and actions, LBD, then each plugin's, then All."""
+    return [*VIEWS[:-1], *plugin_views, VIEWS[-1]]
+
+
+# ---- end of the plugins' part
 
 
 __all__ = ["A_PLUGIN", "CAUSES", "LBD_BUG", "LEVELS", "PROGRAM", "THE_COMPUTER", "VIEWS", "YOUR_ACTION", "YOUR_FILE",
