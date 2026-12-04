@@ -20,7 +20,7 @@ def shot(page, name: str) -> None:
         page.screenshot(path=str(SHOTS / f"{name}.png"))
 
 
-SECTION_TITLES = ("General", "Display", "Library", "Files sidebar", "Explore", "Memory", "Measurements", "About")
+SECTION_TITLES = ("General", "Display", "Library", "Files sidebar", "Explore", "Memory", "Measurements", "Plugins", "About")
 
 
 def shown_settings(d) -> list:
@@ -107,7 +107,7 @@ def test_the_differs_window_shows_its_three_columns(viewer, new_page, cfg):
 
 
 SECTION_IDS = {"General": "general", "Display": "display", "Library": "library", "Files sidebar": "sidebar",
-               "Explore": "explore", "Memory": "memory", "Measurements": "measurements"}
+               "Explore": "explore", "Memory": "memory", "Measurements": "measurements", "Plugins": "plugins"}
 # rows that are not a setting kept in settings.json, or kept under another name
 NOT_RESET = {"library.cache": None, "library.rebuild": None, "display.calibration": "display.screens"}   # rebuild: a button
 
