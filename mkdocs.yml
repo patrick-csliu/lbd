@@ -150,6 +150,7 @@ nav:
       - Figure: viewer/plotting.md
       - Saving views and exporting: viewer/saving-and-exporting.md
       - The Files sidebar: viewer/files-sidebar.md
+      - The side bars: viewer/side-bars.md
       - Tabs and browser tabs: viewer/tabs.md
       - Messages and the Output panel: viewer/output.md
       - Styles: viewer/styles-page.md
@@ -228,6 +229,7 @@ nav:
           - developers/plugins/index.md
           - Your first plugin: developers/plugins/first-plugin.md
           - The manifest: developers/plugins/manifest.md
+          - Places in the window: developers/plugins/places.md
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md

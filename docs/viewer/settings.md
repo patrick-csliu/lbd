@@ -68,6 +68,12 @@ either. Calibrating the screen replaces it.
 |---|---|
 | **Tab names** | What the file tabs of Explore and the Figure page show. *Title* (the default): the file's title, with the file name in the tab's tooltip; two open files with the same title show their file names beside it. *File name*: the file name, with the title in the tooltip. A file without a title shows its file name either way. Every open browser tab follows at once. |
 
+### Side bars: Files view
+
+| Setting | What it does |
+|---|---|
+| **Files view** | Where the [Files sidebar](files-sidebar.md) of Explore and Figure opens in a window 1280 pixels wide or more. *Beside the page* (the default): the page makes room for it. *Over the page*: it lies over the page, which keeps its place, and closes when you click the page or press Esc. A narrower window always shows it over the page. The pin in its header changes this setting too. See [The side bars](side-bars.md). |
+
 ## Library
 
 | Setting | What it does |

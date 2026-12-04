@@ -32,34 +32,45 @@
   .topbar .pages button.top-more { padding: 10px 5px; }
 }
 
-/* ---- activity bars and side bars (Explore, Figure) ---- */
-.plugin-frame { flex: 1; display: flex; min-height: 0; position: relative; }
-.plugin-frame[hidden] { display: none; }
-.plugin-frame > .page { flex: 1; min-width: 0; overflow: clip; }   /* a closed drawer slides past the page's edge: not under a side bar */
-.plugin-frame.left-plugin > .page > .sidebar,
-.plugin-frame.left-plugin > .page > .sidebar-handle { display: none; }
-.plugin-frame.left-plugin > .page { grid-template-columns: minmax(0, 1fr); }
-.activity-bar { flex: none; width: 40px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
+/* ---- the left and right bars of work pages (ActivityBar.tsx; plan 30 §3b 3a) ----
+   The frame holds a work page (Library, Explore, Figure, a plugin's work page) between its bars;
+   a bar with no view for the page isn't drawn, so the page then touches the window's edge as
+   before. A floating view and its dimmed backdrop lie over the page area, never over the bars. */
+.work-frame { flex: 1; display: flex; min-height: 0; position: relative; --left-bar: 0px; --right-bar: 0px; }
+.work-frame[hidden] { display: none; }
+.work-frame.has-left-bar { --left-bar: 40px; }
+.work-frame.has-right-bar { --right-bar: 40px; }
+.work-frame > .page { flex: 1; min-width: 0; }
+.work-frame > .page:not(.library) { overflow: clip; }   /* a closed drawer slides past the page's edge: not under a bar */
+.activity-bar { flex: none; width: 40px; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0;
   background: var(--panel); border-right: 1px solid var(--border); }
-.activity-bar.right { border-right: 0; border-left: 1px solid var(--border); }
-.activity-item { width: 32px; height: 32px; padding: 0; font-size: 17px; line-height: 1; border: 1px solid transparent; border-radius: var(--radius);
-  background: transparent; color: var(--muted); position: relative; }
+.activity-bar.right { order: 10; border-right: 0; border-left: 1px solid var(--border); }
+.activity-item { width: 32px; height: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 600; line-height: 1;
+  border: 1px solid transparent; border-radius: var(--radius); background: transparent; color: var(--muted); position: relative; }
+.activity-item .icon-svg { width: 18px; height: 18px; }
+.activity-item .activity-icon { display: block; object-fit: contain; }
 .activity-item:hover { color: var(--text); background: var(--accent-soft); }
 .activity-item.active { color: var(--accent); background: var(--accent-soft); border-color: var(--border); }
 .activity-bar.left .activity-item.active::before { content: ""; position: absolute; left: -5px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
 .activity-bar.right .activity-item.active::before { content: ""; position: absolute; right: -5px; top: 6px; bottom: 6px; width: 2px; background: var(--accent); border-radius: 1px; }
 .activity-sep { width: 22px; border-top: 1px solid var(--border); margin: 4px 0; }
-.side-bar { flex: none; width: 270px; overflow: auto; background: var(--panel); min-height: 0; }
-.side-bar.left { border-right: 1px solid var(--border); position: relative; }
+/* a view beside the page: a column of its own; over the page: as the Files drawer */
+.side-bar { flex: none; width: 270px; overflow: auto; background: var(--panel); min-height: 0; position: relative; }
+.side-bar.left { border-right: 1px solid var(--border); }
+.side-bar.right { order: 9; border-left: 1px solid var(--border); }
+.side-bar.float { position: absolute; top: 0; bottom: 0; z-index: 26; max-width: 85vw; box-shadow: 4px 0 18px rgb(0 0 0 / 0.18); }
+.side-bar.left.float { left: var(--left-bar); }
+.side-bar.right.float { right: var(--right-bar); box-shadow: -4px 0 18px rgb(0 0 0 / 0.18); }
+.side-backdrop { position: absolute; top: 0; bottom: 0; left: var(--left-bar); right: var(--right-bar); z-index: 25; background: rgb(0 0 0 / 0.12); }
 /* a side bar's width, dragged at its inner edge (resizable.ts, as the Files sidebar's) */
 .side-bar-handle { position: absolute; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 2; touch-action: none; }
-.side-bar-handle.left { right: -3px; }
-.side-bar-handle.right { left: -3px; }
+.side-bar-handle.left { right: 0; }
+.side-bar-handle.right { left: 0; }
 .side-bar-handle:hover, .side-bar-handle:focus-visible, body.resizing .side-bar-handle { background: var(--accent); opacity: 0.5; }
-/* the right side bar floats over the page (the user, 2026-12-01): opening it never narrows
-   Explore or Figure, which keep their layout; it sits beside the right activity bar */
-.side-bar.right { position: absolute; top: 6px; bottom: 6px; right: 46px; z-index: 30; width: 300px; border: 1px solid var(--border);
-  border-radius: var(--radius); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); }
+/* the pin of a view's header (wide windows): pressed while the view is beside the page */
+.pin-button { display: inline-flex; align-items: center; padding: 2px 4px; border: 1px solid transparent; background: transparent; color: var(--muted); }
+.pin-button:hover { color: var(--text); background: var(--accent-soft); }
+.pin-button.pinned { color: var(--accent); }
 
 /* ---- views, lists, boxes drawn for a plugin ---- */
 .plugin-view { padding: 8px 10px; }

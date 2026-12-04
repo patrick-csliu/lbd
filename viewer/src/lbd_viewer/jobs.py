@@ -1,8 +1,8 @@
 """One jobs system (plan 30, step 0d): long work that runs in the background, listed in one
 place, with its progress and a way to stop it.
 
-The jobs are (one list, plan 30 §3b decision 6): Explore's Save as CSV (export.py), later a
-plugin's long work and updating files to a style preset. Nothing else is a job: the large-file
+The jobs are (one list, plan 30 §3b decision 6): Explore's Save as CSV (export.py), a plugin's long
+work (plugin_jobs.py), later updating files to a style preset. Nothing else is a job: the large-file
 summary (summaries.py) shows its status on its own page.
 
 - `Jobs.start(title, owner, items, work)` runs `work(job)` in a thread of its own and returns the
@@ -40,7 +40,12 @@ KEEP_DONE = 120.0           # seconds an ended job is still listed
 
 log = logging.getLogger("lbd_viewer")
 
-__all__ = ["Cancelled", "Item", "Job", "Jobs", "KEEP_DONE"]
+__all__ = ["Cancelled", "Failed", "Item", "Job", "Jobs", "KEEP_DONE"]
+
+
+class Failed(Exception):
+    """Work that failed, with words already written for the user (a plugin's failure, said in the
+    plugin's name): the job's error is these words as they are."""
 
 
 class Item:
@@ -73,6 +78,7 @@ class Job(_Progress):
         self.state = "running"             # running, done, stopped, failed
         self.error: Optional[str] = None
         self.ended: Optional[float] = None
+        self.call: Optional[int] = None      # a plugin's job: its call's number (plugin_jobs.py; Show in Output)
         self._on_change = on_change
 
     # -- for the work --------------------------------------------------------------------------
@@ -135,13 +141,14 @@ class Job(_Progress):
         return {"id": self.id, "title": self.title, "owner": self.owner, "state": self.state,
                 "fraction": round(self.fraction, 4), "text": self.text,
                 "seconds": round((self.ended or time.monotonic()) - self.started, 1),
-                "error": self.error, "items": [i.info() for i in self.items], "stopping": self.cancelled}
+                "error": self.error, "items": [i.info() for i in self.items], "stopping": self.cancelled,
+                "call": self.call}
 
 
 def _said(e: BaseException) -> str:
     """An error as the user reads it: the message of a known kind (a refusal, a file that can't be
     written), else its type too, so a bug is recognised as one."""
-    known = isinstance(e, (ValueError, OSError))
+    known = isinstance(e, (ValueError, OSError, Failed))
     return str(e) if known else f"{type(e).__name__}: {e}"
 
 

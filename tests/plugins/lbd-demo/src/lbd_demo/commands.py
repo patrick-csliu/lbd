@@ -21,3 +21,15 @@ def fit_file(ctx=None):
 
 def count_files(paths=(), ctx=None):
     return f"LBD Demo: {len(paths)} files"
+
+
+def count_slowly(ctx=None):
+    """Long work for the status bar's Jobs: counts to 20, one step every 0.2 s, saying how far it
+    is; Stop ends it at the next step (`ctx.progress` raises Cancelled)."""
+    import time
+
+    for i in range(20):
+        if ctx is not None:
+            ctx.progress(i, 20, f"step {i + 1} of 20")
+        time.sleep(0.2)
+    return "LBD Demo: counted to 20"

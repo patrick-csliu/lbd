@@ -46,7 +46,12 @@ export interface DisplaySettings {
   screens: Record<string, ScreenCalibration>;
   /** what the Explore and Figure pages' file tabs show (plan 28.27; fileName.ts tabTexts) */
   tab_names: TabNames;
+  /** where the Files view opens in a wide window (plan 30 §3b 3a.7): beside the page, or over it */
+  files_view: FilesView;
 }
+
+/** Settings → Display → Files view (plan 30d, 2c). */
+export type FilesView = "beside" | "over";
 
 /** A screen's physical pixels per mm and its physical size; `approximate`: the automatic 96 dpi kept
  * when the screen was first seen without a calibration (plan 28.19); a plain number from before plan 23. */
@@ -169,6 +174,8 @@ export interface JobInfo {
   items: { name: string; state: "waiting" | "running" | "done" | "failed" | "stopped"; error: string | null }[];
   /** Stop was asked; the work ends at its next step */
   stopping: boolean;
+  /** a plugin's job (plan 30d, 2c): the call's number, for Show in Output */
+  call?: number | null;
 }
 
 // ---- Plugins (server: plugin_state.py; keep in sync with add_plugin_routes in server.py) ----
@@ -1967,6 +1974,12 @@ export const api = {
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */
   pluginStop: (id: string, callId: number) =>
     call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
+  // -- plan 30d, 2c: the icon of a plugin's view or page (an SVG or PNG in its package), as a blob: URL
+  async pluginIcon(id: string, kind: string, name: string): Promise<string> {
+    const r = await fetch(`/api/plugins/${encodeURIComponent(id)}/icon?${new URLSearchParams({ kind, name })}`, { headers: { "X-LBD-Token": token } });
+    if (!r.ok) throw new ApiError(r.status, await errorText(r));
+    return URL.createObjectURL(await r.blob());
+  },
   /** The answer to the crash question "<plugin> stopped working": keep it on or turn it off, and
    *  Don't ask again for this plugin. 404 when another page answered it already. */
   answerPluginCrash: (id: string, question: number, keepOn: boolean, dontAskAgain = false) =>
@@ -2220,7 +2233,7 @@ export const api = {
   setMeasurements: (changes: Partial<MeasurementSettings>) => call<AppState>("PUT", "/api/settings", { measurements: changes }),
   /** Calibrations of screens: {key: physical px per mm}, or null to forget that screen (others stay);
    *  and/or what the file tabs show. */
-  setDisplay: (changes: { screens?: Record<string, ScreenCalibration | null>; tab_names?: TabNames }) => call<AppState>("PUT", "/api/settings", { display: changes }),
+  setDisplay: (changes: { screens?: Record<string, ScreenCalibration | null>; tab_names?: TabNames; files_view?: FilesView }) => call<AppState>("PUT", "/api/settings", { display: changes }),
   screen: () => call<ScreenSize | null>("GET", "/api/screen"),
 
   /** Export a figure with the system's "Save as" dialog (data file's folder, name filled in).

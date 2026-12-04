@@ -146,7 +146,8 @@ def test_esc_in_dialogs_gives_the_focus_back(viewer, new_page):
 def test_esc_closes_the_files_drawer_and_a_menu_in_it_one_at_a_time(viewer, new_page):
     page, figure = open_figure(viewer, new_page)
     page.set_viewport_size({"width": 1000, "height": 760})               # the Files bar is a drawer now
-    toggle = page.get_by_role("button", name="Show the sidebar").first
+    # the left bar's Files icon (plan 30 §3b 3a.5: it replaced the tab bar's toggle)
+    toggle = page.get_by_role("navigation", name="Left side bar views").get_by_role("button", name="Files", exact=True)
     toggle.focus()
     mark_focus(page)
     page.keyboard.press("Enter")
@@ -160,8 +161,7 @@ def test_esc_closes_the_files_drawer_and_a_menu_in_it_one_at_a_time(viewer, new_
     expect(drawer).to_be_visible()
     page.keyboard.press("Escape")                                         # then the drawer
     expect(drawer).to_be_hidden()
-    # back on the button that opens it (a new one: the open drawer has its own Hide button)
-    expect(page.get_by_role("button", name="Show the sidebar").first).to_be_focused()
+    expect(toggle).to_be_focused()                                        # back on the icon that opened it
 
 
 # ---- F-1910: a closed drawer is out of the Tab order; an open one keeps the focus -------------

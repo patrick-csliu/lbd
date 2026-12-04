@@ -10,7 +10,7 @@ the recent files, and in Figure also images and style files.
 2. *The Library's filters* of this browser tab, and **Edit ↗**.
 3. **Search in these files…**
 4. **The file shown.**
-5. ◧‹ hides the sidebar; ◧› at the left of the tab row shows it again.
+5. ◧‹ hides the sidebar; the **Files** icon in the [left bar](side-bars.md) shows it again.
 
 ## The lists
 

@@ -986,12 +986,13 @@ class Plugins:
                                 + "; ".join(problems), problems=problems)
         return out
 
-    def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None) -> Any:
+    def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None,
+             on_progress: Optional[Callable[..., None]] = None) -> Any:
         """A page's call of a plugin's contribution (`POST /api/plugins/{id}/call`): checked here,
         run by the plugin host in the plugin's own process. The host gets the contribution as
         `"<kind>/<name>"` and the args `{"parameters": …, "settings": …}` (no settings for
         operations and analyses). `call_id`: a number `new_call_id` gave, so the page can Stop
-        the call (`stop`). What the host raises (a plugin's failure, a time limit) goes on to the
+        the call (`stop`); `on_progress` hears its progress (plugin_jobs.py: a job in Jobs). What the host raises (a plugin's failure, a time limit) goes on to the
         server's answer unchanged."""
         from lbd.plugins.manifest import Contributions
 
@@ -1010,7 +1011,7 @@ class Plugins:
         try:
             return self.host.call(plugin_id, f"{kind}/{name}",
                                   {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
-                                  {}, DEFAULT, None, **({"call_id": call_id} if call_id is not None else {}))
+                                  {}, DEFAULT, on_progress, **({"call_id": call_id} if call_id is not None else {}))
         except CallRefused as e:
             raise PluginRefused(str(e), status=409) from None
 

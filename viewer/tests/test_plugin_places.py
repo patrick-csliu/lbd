@@ -1,0 +1,54 @@
+"""Plan 30d step 2c over HTTP, with LBD's test plugin (tests/plugins/lbd-demo) loaded for
+development, as `lbd-view --plugin-dev`: the icons of its views (the side bars draw them)."""
+
+import os
+
+import pytest
+from fastapi.testclient import TestClient
+
+from lbd_viewer.server import AppState, create_app
+
+from plugin_helpers import TEST_PLUGINS
+
+DEMO = TEST_PLUGINS / "lbd-demo"
+
+
+@pytest.fixture()
+def viewer(cfg, data_dir):
+    state = AppState(cfg, token="t")
+    state.plugins.use_options(dev_folders=[DEMO])
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+    yield client, state
+    state.close()
+
+
+def test_a_views_icon_comes_from_its_package(viewer):
+    client, _ = viewer
+    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/svg+xml"
+    assert r.content == (DEMO / "src" / "lbd_demo" / "ui" / "runs.svg").read_bytes()
+
+
+def test_no_icon_says_so_and_a_plugin_that_is_off_gives_none(viewer):
+    client, _ = viewer
+    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "results"})
+    assert r.status_code == 404 and "names no icon" in r.json()["detail"]
+    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "nothing"})
+    assert r.status_code == 404 and "no views named 'nothing'" in r.json()["detail"]
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
+    assert r.status_code == 409 and "is off" in r.json()["detail"]
+
+
+def test_an_icon_outside_its_package_is_refused(viewer, tmp_path):
+    client, state = viewer
+    found = state.plugins.get_on("lbd-demo")
+    view = found.manifest.contribution("views", "runs")
+    secret = tmp_path / "secret.svg"
+    secret.write_text("<svg/>", encoding="utf-8")
+    outside = os.path.relpath(secret, found.where.parent)               # a manifest pointing out of its package
+    object.__setattr__(view, "icon", outside)
+    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
+    assert r.status_code == 404 and "isn't an SVG or PNG file in its package" in r.json()["detail"]

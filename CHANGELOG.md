@@ -96,6 +96,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   and Trace lines too; `lbd-view --plugin-dev` writes them for the plugins given there (not for
   others of the same viewer) and also prints those plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
   removed or can't be used.
+- **The side bars of work pages.** Explore and Figure have a narrow bar of icons at the window's
+  left edge: its **Files** icon opens and closes the Files sidebar (it replaces the ◧› button at
+  the left of the tab row). Plugins add their views there, below a line, on the pages they name
+  (the Library shows the bar only then), and in a right bar, which shows only when a plugin has a
+  view for the page. One view is open at a time; a plugin's view takes Files' place until the Files
+  icon brings Files back. A view opens beside the page or over it, as it prefers; in a window
+  narrower than 1280 px every view lies over the page, and a right bar's view always does. The pin
+  in a view's header switches it in a wide window (remembered per view in this browser). A view
+  over the page closes with a click on the page or Esc. A plugin's view shows its own icon (an SVG
+  or PNG in its package, `GET /api/plugins/{id}/icon`).
+- **Settings → Display → Files view**: the Files sidebar of Explore and Figure opens *Beside the
+  page* (as before, the default) or *Over the page* in a wide window; the pin in its header
+  changes the setting too.
+- **A plugin's long work in Jobs.** A plugin's command, file action or action on selected files
+  that runs longer than a second, or reports progress, is listed in the status bar's **Jobs** with
+  its progress and **Stop**; a failed one has **Show in Output**. A plugin's status item that
+  fails shows ⚠ with the plugin's name; a click shows its log in Output.
 
 ## 3.1.1 (2026-12-03)
 

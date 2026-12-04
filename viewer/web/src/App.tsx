@@ -37,7 +37,10 @@ import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
-import { ActivityBar, findView, PluginSideBar, useViews } from "./plugins/PluginParts";
+import { PluginViewBody, useViews } from "./plugins/PluginParts";
+import type { PluginView } from "./plugins/PluginParts";
+import { ActivityBar, PinButton, SideBackdrop, SideView, useViewPlaces } from "./ActivityBar";
+import type { BarItem, Place } from "./ActivityBar";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
@@ -979,16 +982,26 @@ function Shell() {
     return { x: tabMenu.x, y: tabMenu.y, items };
   }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab]);
 
-  // In a narrower window the sidebar slides over the content when asked for (and closes again:
-  // Esc, a click beside it, a file kept open); the choice made in a wide window is kept for it.
+  // ---- the left and right bars of work pages (plan 30 §3b 3a; ActivityBar.tsx) ------------------
+  // Work pages (Library, Explore, Figure) have a left bar: LBD's Files on Explore and Figure, then
+  // the plugins' views for the page; a right bar holds plugins' views only. A bar with no view for
+  // the page is hidden: without plugins the Library has no bar and no page the right one. The left
+  // bar's Files icon opens and closes the Files sidebar (it replaced the tab bar's toggle).
+  //
+  // Files opens beside the page in a wide window and floats over it (a drawer) in a narrow one
+  // (below 1280 px), or in a wide one when Settings → Display → Files view (or its pin) says "over
+  // the page": then it slides over the content when asked for and closes again (Esc, a click
+  // beside it, a file kept open); the choice made beside the page is kept for it.
   const drawerMode = useMedia(DRAWER_MEDIA);
+  const filesView = state?.display?.files_view ?? "beside";
+  const filesFloat = drawerMode || filesView === "over";
   const [drawerOpen, setDrawerOpen] = useState(false);
-  // a switch to a page with no file open there shows the Files bar (16.15): in a narrow window, the drawer
+  // a switch to a page with no file open there shows the Files bar (16.15): floating, the drawer
   const drawerOnSwitch = useRef(false);
   useEffect(() => {
     setDrawerOpen(drawerOnSwitch.current);
     drawerOnSwitch.current = false;
-  }, [drawerMode, page]);
+  }, [filesFloat, page]);
   useEffect(() => {
     if (!drawerOpen) return;
     // an Esc a menu in the drawer already used doesn't close the drawer too (F-1903)
@@ -996,37 +1009,93 @@ function Shell() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [drawerOpen]);
-  const sidebarShown = drawerMode ? drawerOpen : foldersShown;
-  // plan 30: the activity bars of Explore and Figure. Left: Files (the sidebar above) or a plugin's
-  // view in its place; right: a plugin's view, floating (plan 30 §3b 3a.6). The plugins' views come
-  // from their manifests (plugins.ts); a view whose plugin is turned off is gone at once.
-  const workPage = page === "figure" ? "figure" : "explore";
-  const leftViews = useViews("left", workPage);
-  const rightViews = useViews("right", workPage);
-  const [leftPlugin, setLeftPlugin] = useState<string | null>(null);
+  const filesOpen = filesFloat ? drawerOpen : foldersShown;
+  const hasFiles = page === "explore" || page === "figure";
+  const isWork = page === "library" || hasFiles;
+  // the plugins' views for this page (from their manifests; a view whose plugin is turned off is
+  // gone at once). One view open at a time per bar: a plugin's view on the left replaces Files.
+  const leftViews = useViews("left", page);
+  const rightViews = useViews("right", page);
+  const [leftView, setLeftView] = useState<string | null>(null);
   const [rightView, setRightView] = useState<string | null>(null);
-  const leftPluginView = findView(leftViews, leftPlugin);
-  const rightPluginView = findView(rightViews, rightView);
-  // the right bar is for plugins only (LBD has no view there) and hidden when no view is for the page (plan 30 §3b 3a.6)
-  const rightBarShown = rightViews.length > 0;
+  const leftPluginView = leftViews.find((v) => v.key === leftView) ?? null;
+  const rightPluginView = rightViews.find((v) => v.key === rightView) ?? null;
+  const sidebarShown = hasFiles && !leftPluginView && filesOpen;
+  const leftItems: BarItem[] = [
+    ...(hasFiles ? [{ id: "files", title: "Files", icon: <Icon name="files" /> }] : []),
+    ...leftViews.map(barItem),
+  ];
+  const rightItems = rightViews.map(barItem);
+  // where a plugin's view opens: as it prefers, or as its pin says (this browser); every view
+  // floats in a narrow window, and the right bar's always
+  const [viewPlaces, setViewPlace] = useViewPlaces();
+  const leftPlace: Place = !leftPluginView || drawerMode ? "float" : (viewPlaces[leftPluginView.key] ?? leftPluginView.view.prefers);
   const frameRef = useRef<HTMLDivElement>(null);
-  useFocusReturn(sidebarRef, drawerMode && drawerOpen);       // the drawer closed: back to its opener
-  useFocusTrap(sidebarRef, drawerMode && drawerOpen);         // open: Tab stays in it (F-1910)
+  useFocusReturn(sidebarRef, filesFloat && drawerOpen);       // the drawer closed: back to its opener
+  useFocusTrap(sidebarRef, filesFloat && drawerOpen);         // open: Tab stays in it (F-1910)
 
-  /** Go to a page; Explore or Figure with no file open there shows the Files bar, to choose one
-   * (16.15). Hiding it again works until the next switch. */
+  /** Show or hide the Files sidebar (remembered per browser tab while it is beside the page). */
+  const setFilesOpen = (open: boolean) => {
+    if (filesFloat) {
+      setDrawerOpen(open);
+      return;
+    }
+    try {
+      sessionStorage.setItem(FOLDERS_SHOWN_KEY, open ? "yes" : "no");
+    } catch {
+      /* storage unavailable: not remembered */
+    }
+    setFoldersShown(open);
+  };
+  const toggleFolders = () => {
+    setLeftView(null);
+    setFilesOpen(!sidebarShown);
+  };
+  /** A click in the left bar: Files, a plugin's view (it takes Files' place), or null (close). */
+  const openLeft = (id: string | null) => {
+    if (id === "files") {
+      setLeftView(null);
+      setFilesOpen(true);
+    } else if (id === null) {
+      if (leftPluginView) setLeftView(null);
+      else setFilesOpen(false);
+    } else {
+      if (sidebarShown) setFilesOpen(false);
+      setLeftView(id);
+    }
+  };
+  const closeLeftView = useCallback(() => setLeftView(null), []);
+  const closeRightView = useCallback(() => setRightView(null), []);
+  /** The pin of the Files view (a wide window): beside the page or over it, which is the setting
+   * Settings → Display → Files view; Files stays open in its new place. */
+  const setFilesPlace = async (place: Place) => {
+    const where = place === "float" ? "over" : "beside";
+    if (where === "over") drawerOnSwitch.current = true;     // the drawer opens as the place changes
+    else {
+      try {
+        sessionStorage.setItem(FOLDERS_SHOWN_KEY, "yes");
+      } catch {
+        /* storage unavailable: not remembered */
+      }
+      setFoldersShown(true);
+    }
+    setState((s) => s && { ...s, display: { ...s.display, files_view: where } });
+    try {
+      setState(await api.setDisplay({ files_view: where }));
+    } catch (e) {
+      toast(`The Files view's place wasn't saved: ${(e as Error).message}`, "error");
+      await refreshState();
+    }
+  };
+
+  /** Go to a page; a page with Files and no file open there shows Files, to choose one (16.15).
+   * Hiding it again works until the next switch. */
   const goTo = (p: Page) => {
     const empty = (p === "explore" && exploreTabs.length === 0) || (p === "figure" && tabs.length === 0);
     if (empty && p !== page) {
-      if (drawerMode) drawerOnSwitch.current = true;
-      else if (!foldersShown) {
-        try {
-          sessionStorage.setItem(FOLDERS_SHOWN_KEY, "yes");
-        } catch {
-          /* storage unavailable: not remembered */
-        }
-        setFoldersShown(true);
-      }
+      setLeftView(null);
+      if (filesFloat) drawerOnSwitch.current = true;
+      else if (!foldersShown) setFilesOpen(true);
     }
     setPage(p);
   };
@@ -1039,21 +1108,6 @@ function Shell() {
     "-",
     { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
   ];
-
-  const toggleFolders = () => {
-    if (drawerMode) {
-      setDrawerOpen((o) => !o);
-      return;
-    }
-    setFoldersShown((shown) => {
-      try {
-        sessionStorage.setItem(FOLDERS_SHOWN_KEY, shown ? "no" : "yes");
-      } catch {
-        /* storage unavailable: not remembered */
-      }
-      return !shown;
-    });
-  };
 
   // The ⚙ choices show at once; the viewer's answer (or a refusal, with the old value) follows.
   const setTheme = async (theme: Theme) => {
@@ -1244,6 +1298,30 @@ function Shell() {
         )}
       </header>
 
+      {/* Work pages between their bars (ActivityBar.tsx): the Library, and Explore and Figure (one
+          .page, kept while hidden: it holds their tabs and the Files sidebar they share). */}
+      <div
+        ref={frameRef}
+        className={"work-frame" + (leftItems.length ? " has-left-bar" : "") + (rightItems.length ? " has-right-bar" : "")}
+        hidden={!isWork}
+      >
+      {leftItems.length > 0 && (
+        <ActivityBar side="left" items={leftItems} open={leftPluginView ? leftPluginView.key : sidebarShown ? "files" : null} onOpen={openLeft} />
+      )}
+      {leftPluginView && (
+        <SideView
+          side="left"
+          title={leftPluginView.view.title}
+          plugin={leftPluginView.plugin}
+          place={leftPlace}
+          pin={drawerMode ? undefined : <PinButton place={leftPlace} what={leftPluginView.view.title} onChange={(p) => setViewPlace(leftPluginView.key, p)} />}
+          onClose={closeLeftView}
+          container={frameRef}
+        >
+          <PluginViewBody plugin={leftPluginView.plugin} view={leftPluginView.view} />
+        </SideView>
+      )}
+      {leftPluginView && leftPlace === "float" && <SideBackdrop onClose={closeLeftView} />}
       {page === "library" && state && (
         <LibraryPage
           state={state}
@@ -1263,32 +1341,22 @@ function Shell() {
           }}
         />
       )}
-
-      <div ref={frameRef} className={"plugin-frame" + (leftPluginView ? " left-plugin" : "")} hidden={page !== "explore" && page !== "figure"}>
-      <ActivityBar
-        side="left"
-        views={leftViews}
-        open={leftPluginView ? leftPluginView.key : sidebarShown ? "files" : null}
-        onOpen={(id) => {
-          if (id === "files" || id === null) {
-            const wasPlugin = !!leftPluginView;
-            setLeftPlugin(null);
-            if (id === "files" ? !sidebarShown : sidebarShown && !wasPlugin) toggleFolders();
-          } else setLeftPlugin(id);
-        }}
-      />
-      {leftPluginView && <PluginSideBar side="left" open={leftPluginView} onClose={() => setLeftPlugin(null)} container={frameRef} />}
       <div
-        className={"page" + (drawerMode ? " drawer-mode" : foldersShown ? "" : " no-folders")}
-        hidden={page !== "explore" && page !== "figure"}
+        className={"page" + (filesFloat ? " drawer-mode" : sidebarShown ? "" : " no-folders")}
+        hidden={!hasFiles}
         ref={pageRef}
         style={{ "--sidebar-width": `${sidebarWidth}px` } as CSSProperties}
       >
-        {drawerMode && drawerOpen && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
+        {filesFloat && sidebarShown && <div className="drawer-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
         <aside className="sidebar" ref={sidebarRef} hidden={!sidebarShown}>
           {state && (
             <FilesSidebar
-              hideButton={<SidebarToggle open onToggle={toggleFolders} what="Files" />}
+              hideButton={
+                <>
+                  {!drawerMode && <PinButton place={filesView === "over" ? "float" : "push"} what="Files" onChange={(p) => void setFilesPlace(p)} />}
+                  <SidebarToggle open onToggle={toggleFolders} what="Files" />
+                </>
+              }
               onSettings={setState}
               workspace={page === "explore" ? "explore" : "figure"}
               state={state}
@@ -1314,7 +1382,7 @@ function Shell() {
             />
           )}
         </aside>
-        {foldersShown && !drawerMode && (
+        {sidebarShown && !filesFloat && (
           <div
             className="sidebar-handle"
             aria-label="Width of the Files sidebar"
@@ -1332,7 +1400,6 @@ function Shell() {
               showExploreList(e.clientX, e.clientY);
             }}
           >
-            {!sidebarShown && <SidebarToggle open={false} onToggle={toggleFolders} what="Files: the Library selection" className="folders-toggle" />}
             <div className="tabs" role="tablist" aria-label="Files in Explore" ref={exploreStrip}
                  onKeyDown={(e) => {
                    // one Tab stop for the strip: ← → move between the tabs
@@ -1410,7 +1477,6 @@ function Shell() {
           {/* The open-files bar. Right-click on a tab: that tab's menu; anywhere else on the bar,
               or the ⋯ button (always visible, outside the part that scrolls): the menu for all tabs. */}
           <div className="tabbar" onContextMenu={(e) => tabs.length > 0 && openTabMenu(e, null)}>
-            {!sidebarShown && <SidebarToggle open={false} onToggle={toggleFolders} what="Files: the Library selection" className="folders-toggle" />}
             <div className="tabs" role="tablist" ref={figureStrip}>
               {tabs.map((t) => {
                 const lock = locks.get(t.path);
@@ -1498,8 +1564,15 @@ function Shell() {
             ))}
         </main>
       </div>
-      {rightPluginView && <PluginSideBar side="right" open={rightPluginView} onClose={() => setRightView(null)} container={frameRef} />}
-      {rightBarShown && <ActivityBar side="right" views={rightViews} open={rightPluginView ? rightPluginView.key : null} onOpen={setRightView} />}
+      {/* the right bar: plugins' views only, always floating over the page (plan 30 §3b 3a.6);
+          the file panel of Explore and Figure then sits just inside its icons */}
+      {rightPluginView && <SideBackdrop onClose={closeRightView} />}
+      {rightPluginView && (
+        <SideView side="right" title={rightPluginView.view.title} plugin={rightPluginView.plugin} place="float" onClose={closeRightView} container={frameRef}>
+          <PluginViewBody plugin={rightPluginView.plugin} view={rightPluginView.view} />
+        </SideView>
+      )}
+      {rightItems.length > 0 && <ActivityBar side="right" items={rightItems} open={rightPluginView ? rightPluginView.key : null} onOpen={setRightView} />}
       </div>
 
       {page === "styles" && state && (
@@ -1540,6 +1613,11 @@ function Shell() {
     </div>
     </MeasurementsContext.Provider>
   );
+}
+
+/** A plugin's view as an icon of a bar. */
+function barItem(v: PluginView): BarItem {
+  return { id: v.key, title: v.view.title, plugin: v.plugin, iconOf: v.view.icon ? { kind: "views", name: v.view.name } : null };
 }
 
 function EmptyMain({ hasRoots, where, onShowFiles }: { hasRoots: boolean; where: "explore" | "figure"; onShowFiles?: () => void }) {

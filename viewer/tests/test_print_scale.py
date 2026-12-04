@@ -11,7 +11,7 @@ from lbd_viewer.config import ConfigError
 
 
 def test_calibrations_are_kept_per_screen_and_merged(cfg):
-    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title"}
+    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title", "files_view": "beside"}
     cfg.set_display({"screens": {"1920x1080": 4.2}})
     cfg.set_display({"screens": {"2560x1440": 6.0}})           # another screen: both kept
     assert cfg.settings()["display"]["screens"] == {"1920x1080": 4.2, "2560x1440": 6.0}
@@ -67,8 +67,8 @@ def test_a_broken_display_setting_in_the_file_says_where(cfg):
 
 def test_settings_over_http(client):
     s = client.put("/api/settings", json={"display": {"screens": {"1920x1080": 4.5}}})
-    assert s.status_code == 200 and s.json()["display"] == {"screens": {"1920x1080": 4.5}, "tab_names": "title"}
-    assert client.get("/api/state").json()["defaults"]["display"] == {"display.screens": {}, "display.tab_names": "title"}
+    assert s.status_code == 200 and s.json()["display"] == {"screens": {"1920x1080": 4.5}, "tab_names": "title", "files_view": "beside"}
+    assert client.get("/api/state").json()["defaults"]["display"] == {"display.screens": {}, "display.tab_names": "title", "display.files_view": "beside"}
     bad = client.put("/api/settings", json={"display": {"screens": {"1920x1080": 0}}})
     assert bad.status_code == 400 and "pixels per mm" in bad.json()["detail"]
 
@@ -79,11 +79,11 @@ def test_tab_names_are_titles_by_default_and_kept_beside_the_calibrations(cfg):
     assert cfg.settings()["display"]["tab_names"] == "title"
     cfg.set_display({"screens": {"1920x1080": 4.2}})
     cfg.set_display({"tab_names": "file_name"})
-    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.2}, "tab_names": "file_name"}
+    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.2}, "tab_names": "file_name", "files_view": "beside"}
     cfg.set_display({"screens": {"2560x1440": 6.0}})                  # a calibration keeps the choice
     assert cfg.settings()["display"]["tab_names"] == "file_name"
     cfg.reset_section("display")
-    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title"}
+    assert cfg.settings()["display"] == {"screens": {}, "tab_names": "title", "files_view": "beside"}
 
 
 @pytest.mark.parametrize("value", ["path", "", None, 1, ["title"]])
@@ -96,7 +96,7 @@ def test_other_tab_names_are_refused(cfg, value):
 def test_a_settings_file_from_before_tab_names_reads_as_titles(cfg):
     cfg.settings_path.parent.mkdir(parents=True, exist_ok=True)
     cfg.settings_path.write_text('{"display": {"screens": {"1920x1080": 4.0}}}', encoding="utf-8")
-    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.0}, "tab_names": "title"}
+    assert cfg.settings()["display"] == {"screens": {"1920x1080": 4.0}, "tab_names": "title", "files_view": "beside"}
     cfg.settings_path.write_text('{"display": {"screens": {}, "tab_names": "name"}}', encoding="utf-8")
     with pytest.raises(ConfigError, match="settings.json.*tab_names.*fix or delete"):
         cfg.settings()
@@ -108,6 +108,30 @@ def test_tab_names_over_http(client):
     assert client.get("/api/state").json()["display"]["tab_names"] == "file_name"
     bad = client.put("/api/settings", json={"display": {"tab_names": "path"}})
     assert bad.status_code == 400 and "tab_names" in bad.json()["detail"]
+
+
+# ---- where the work pages' Files view sits (plan 30d, 2c), also a display setting
+
+def test_files_view_is_beside_by_default_over_on_request_and_reset(cfg):
+    assert cfg.settings()["display"]["files_view"] == "beside"
+    cfg.set_display({"files_view": "over"})
+    cfg.set_display({"tab_names": "file_name"})                       # another setting keeps it
+    assert cfg.settings()["display"]["files_view"] == "over"
+    cfg.reset_section("display")
+    assert cfg.settings()["display"]["files_view"] == "beside"
+
+
+@pytest.mark.parametrize("value", ["float", "", None, True])
+def test_other_files_views_are_refused(cfg, value):
+    with pytest.raises(ConfigError, match="files_view.*beside, over"):
+        cfg.set_display({"files_view": value})
+    assert cfg.settings()["display"]["files_view"] == "beside"
+
+
+def test_files_view_over_http(client):
+    r = client.put("/api/settings", json={"display": {"files_view": "over"}})
+    assert r.status_code == 200 and r.json()["display"]["files_view"] == "over"
+    assert client.get("/api/state").json()["display"]["files_view"] == "over"
 
 
 def test_the_screen_answers_a_size_or_null(client):
