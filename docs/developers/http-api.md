@@ -88,8 +88,14 @@ A call of a plugin that fails answers 400 with cause `"a plugin"`, never "a bug 
 `{detail, cause, plugin, version, failure, call}`. `detail` names the plugin, its version and
 what it was running; `failure` says how it failed (`error`: the plugin's own message; `fault`:
 an exception in the plugin; `crash`: its process ended; `timeout`; `load`: its code couldn't be
-imported; `result`: an answer LBD can't take; `busy`); `call` is the call's number in the
-plugin's log. A stopped call answers 409 with `failure: "stopped"` and cause *your action*.
+imported; `result`: an answer LBD can't take); `call` is the call's number in the plugin's log.
+A failure while drawing a figure with several plugins' parts also has `plugins`, the ids of every
+plugin loaded there (any of them may be the cause). A stopped call answers 409 with
+`failure: "stopped"`, and a call that didn't start because the plugin was busy 409 with
+`failure: "busy"`; both with cause *your action*, and neither is written in LBD's log as a
+failure. A call whose process LBD ended for its own reasons (a newer copy of the plugin replaced
+it, it was idle) is stopped too, never a crash.
+
 
 A crash or a time limit also asks "<plugin> stopped working": the answer then has `question`, and
 every page gets the event `plugin_crashed` (`{question, plugin, name, version, text, what,

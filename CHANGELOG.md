@@ -58,7 +58,20 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   h5py's low-level calls or LBD's own save: it is told so (with what to do instead), and nothing
   changes; another spelling of a data folder (a junction, a link) is the same folder. Its own cache
   and temporary folders stay free; a call's temporary folder left by a stopped plugin is removed
-  the next time it runs.
+  the next time it runs. The refusal names the file by its name and the plugin once; the plugin's
+  log has the full path.
+- When LBD ends a plugin's process (a time limit, **Stop**, turned off, the viewer stops), the
+  programs the plugin started end with it. A call whose process LBD ended for its own reasons (a
+  newer copy of the plugin, idle) is said as stopped, not as a crash, and asks nothing. A plugin's
+  long work that is busy answers at once ("busy with other long work") instead of waiting; arrays
+  without dimensions and arrays with named fields reach a plugin and come back unchanged.
+- A plugin added from a project folder (`POST /api/plugins/add`) is turned off when its files
+  change, as an installed one is; the files are checked again before a plugin's process starts,
+  and only files whose size or time changed are read. A project folder in a data folder is never
+  added or loaded (`--plugin-dev` refuses it too). A plugin's settings file keeps only the values
+  you changed, so a newer version's defaults apply to the others. Values of the wrong type in the
+  plugins' `state.json` are set aside and listed. A page's long call of a plugin can be stopped
+  (`POST /api/plugins/{id}/stop`, with a number from `POST /api/plugins/call-id`).
 - `lbd-view --no-plugins` starts a viewer with plugins turned off (none is looked for, listed or
   run); `lbd-view --plugin-dev <folder>` loads a plugin project from its source, on for that run
   (for writing a plugin; give it again for more folders). Both start a separate viewer.

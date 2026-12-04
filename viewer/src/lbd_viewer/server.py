@@ -1485,6 +1485,11 @@ class PluginCallBody(_Body):
     kind: str = Field(max_length=40)             # the manifest's kind of contribution: "commands", …
     name: str = Field(max_length=40)
     args: Dict[str, Any] = Field(default_factory=dict)
+    call: Optional[int] = Field(None, ge=1)     # a number from POST /api/plugins/call-id: Stop can name the call
+
+
+class PluginStopBody(_Body):
+    call: int = Field(ge=1)
 
 
 class PluginSettingsBody(_Body):
@@ -1535,11 +1540,25 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Save some or all settings; a wrong value is refused with its name (`problems`)."""
         return state.plugins.put_settings(plugin_id, body.values)
 
+    @app.post("/api/plugins/call-id")
+    def plugins_call_id():
+        """A call number for the next call, given before it so the page can Stop it: {"call"}."""
+        return {"call": state.plugins.new_call_id()}
+
     @app.post("/api/plugins/{plugin_id}/call")
     def plugins_call(plugin_id: str, body: PluginCallBody):
         """Call one of the plugin's contributions with its parameters, in the plugin's own
-        process: {"result"}."""
-        return {"result": jsonable(plugin_state.result_json(state.plugins.call(plugin_id, body.kind, body.name, body.args)))}
+        process: {"result": {value, warnings, call_id, seconds, plugin, version}}. `call`: a
+        number from /api/plugins/call-id, to Stop the call while it runs."""
+        result = state.plugins.call(plugin_id, body.kind, body.name, body.args, call_id=body.call)
+        return {"result": jsonable(plugin_state.result_json(result))}
+
+    @app.post("/api/plugins/{plugin_id}/stop")
+    def plugins_stop(plugin_id: str, body: PluginStopBody):
+        """Stop the plugin's running call `call`: its cancel flag now, its process ended 5 s later
+        if it goes on. The call answers 409 "stopped"."""
+        return state.plugins.stop(plugin_id, body.call)
+
 
     @app.delete("/api/plugins/{plugin_id}")
     def plugins_remove(plugin_id: str):
@@ -1881,7 +1900,8 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
-        stopped = isinstance(exc, plugin_host.PluginStopped)
+        # stopped, or busy (not now: try again): 409 with cause your action, not logged as a failure
+        stopped = isinstance(exc, (plugin_host.PluginStopped, plugin_host.PluginBusy))
         level = None if stopped else ("Warning" if exc.kind == "error" else "Error")
         return _answer(request, exc, 409 if stopped else 400, {"detail": str(exc), **exc.page()}, level=level)
 

@@ -98,3 +98,15 @@ def test_no_plugins_lists_none_and_starts_no_plugin_process(started, monkeypatch
     running = started("--no-plugins")
     assert running.state.plugins.listing() == {"enabled": False, "revision": 0, "plugins": []}
     assert running.state.plugins._host is None
+
+
+def test_plugin_dev_from_a_data_folder_is_refused(tmp_path):
+    import shutil
+
+    data = tmp_path / "data"
+    shutil.copytree(HELLO, data / "lbd-hello")
+    said = cli._plugin_options(_args("--plugin-dev", str(data / "lbd-hello")), [str(data)])
+    assert said.startswith("--plugin-dev ") and "LBD never loads a plugin from a data folder" in said
+    assert cli._plugin_options(_args("--plugin-dev", str(HELLO)), [str(data)]) is None
+    both = cli._plugin_options(_args("--no-plugins", "--plugin-dev", str(HELLO)))
+    assert "leave out --no-plugins" in both                       # says what to do
