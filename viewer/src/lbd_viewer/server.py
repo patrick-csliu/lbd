@@ -1056,7 +1056,7 @@ def _catalogue() -> Dict[str, Any]:
     from lbd.plot.style import catalogue
 
     kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
-              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in rnd.kinds.KINDS.values()]
+              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in list(rnd.kinds.KINDS.values())]
     # the properties a property cycle may set, with each one's input (plan 29 item 5)
     return {**catalogue(), "kinds": kinds, "cycle": cycle_properties()}
 
@@ -1353,7 +1353,7 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
     data, resolved = r.value
     said: List[str] = list(early)
     for category, text in r.warnings:
-        if issubclass(category, lbd.LBDWarning) and "is still being written" not in text and text not in said:
+        if plugin_draw.said(category) and "is still being written" not in text and text not in said:
             said.append(log.Said(text, lbd.io.cause_of(category)))
     return data, resolved, said
 
@@ -2658,6 +2658,10 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
+        foreign = _foreign(p)
+        if foreign is not None:                     # plan 30e: a reader's file has no labels (it isn't LBD's)
+            return {**read_summary(foreign.copy), "path": str(p), "name": p.name, "read_only": foreign.info(),
+                    "row": None}
         with collect_warnings() as warns:
             summary = state.library.file(str(p))
         # its row (labels), for Explore's Labels tab (16.31); None outside the Library's folders;
@@ -2888,6 +2892,11 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not 1 <= len(body.panels) <= 6 or len(body.grid) != 2 or body.grid[0] * body.grid[1] < len(body.panels):
             raise HTTPException(400, "send 1 to 6 panels and a grid [rows, columns] they fit in")
+        foreign = _foreign(p)
+        if foreign is not None:                     # plan 30e: the Library shows LBD's files only
+            raise HTTPException(409, f"LBD can't make a Library picture of {p.name}: it is opened read-only through "
+                                     f"{foreign.found.name}. Convert it to .lbd first (a plugin's Convert to .lbd…), "
+                                     f"then choose the new file's picture.")
         notes: List[str] = []
         with collect_warnings() as warns:
             style = explore_style()                   # as Explore draws it: never a preset (20.3)
@@ -2937,10 +2946,17 @@ def create_app(state: AppState) -> FastAPI:
 
     def _foreign(p: Path) -> Optional["plugin_files.ReadCopy"]:
         """Plan 30e (3b): a file that isn't LBD's, read by a plugin's reader (LBD's own copy, read
-        only); None for LBD's files (and when plugins are off)."""
+        only); None for LBD's files, for files no reader of a plugin that is on takes (LBD's own
+        words then, as before), and when plugins are off."""
         if scan.is_lbd(p.name) or scan.is_rescue(p.name) or not state.plugins.enabled:
             return None
-        return plugin_files.read_foreign(state.plugins, p, catalog_dir(cfg.dir) / "plugin-reads")
+        return plugin_files.read_foreign(state.plugins, p, catalog_dir(cfg.dir) / "plugin-reads",
+                                         in_use=state.explore.paths)
+
+    def _readable(p: Path) -> Path:
+        """The file LBD reads for `p`: LBD's own copy for a file a plugin's reader opens."""
+        foreign = _foreign(p)
+        return foreign.copy if foreign is not None else p
 
     @app.get("/api/file")
     def get_file(path: str = Query(...)):
@@ -2960,7 +2976,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
-        d = lbd.info(p)
+        d = lbd.info(_readable(p))          # plan 30e: a reader's file: LBD's copy
         if name not in d.axes:
             # an axis the plot makes: a matrix's two dimensions as one, when it is drawn as curves
             # ("rho[1·2]", its entries: F-1515)
@@ -3149,13 +3165,13 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         plugin_draw.declare()                           # the plot types of plugins that are on (plan 30, 3c)
         with collect_warnings() as warns:               # the header's notes, as /api/file says them
-            d = rnd.flat(lbd.info(p))
+            d = rnd.flat(lbd.info(_readable(p)))
         names = list(d.values)
         asked = (body.spec or {}).get("values") or []
         first = next((n for n in asked if n in d.values), None) or next(
             (n for n in names if len(d.values[n].shape) > 0), names[0] if names else None)
         out = []
-        for k in rnd.kinds.KINDS.values():
+        for k in list(rnd.kinds.KINDS.values()):     # a copy: a plugin turned on meanwhile changes it
             why = k.fits(d, first) if first else "this file has no values"
             each = {n: k.fits(d, n) for n in names}
             # `refused`: why it can't draw each other value, so the value list can say so (F-016)
@@ -3228,7 +3244,7 @@ def create_app(state: AppState) -> FastAPI:
         s = _session(session_id)
         started = time.perf_counter()
         from . import plugin_explore
-        plugin_explore.WHERE.set(str(s.path))           # plan 30, 3a: the file a plugin's call is for
+        plugin_explore.WHERE.set(str(s.user_file()))           # plan 30, 3a: the file a plugin's call is for
         with s.lock:                     # one step: a change of the plot can't fall between its parts (16.22)
             if body.width is not None and body.height is not None:
                 s.resize(body.width, body.height, body.dpr if body.dpr is not None else s.dpr)
@@ -3255,7 +3271,7 @@ def create_app(state: AppState) -> FastAPI:
             return {"state": None, "note": f"The Explore view remembered for {p.name} was made by an older LBD, "
                                             "so it starts afresh."}
         with quiet_writing():                       # a file being measured: its status says so
-            now = structure(lbd.info(p))
+            now = structure(lbd.info(_readable(p)))
         kept, reason = fitting(rec["structure"], now, rec["state"])
         if kept is None:
             return {"state": None, "note": f"The Explore view remembered for {p.name} no longer fits the file "
@@ -3272,7 +3288,7 @@ def create_app(state: AppState) -> FastAPI:
     def explore_remember(body: RememberBody):
         p = state.check_allowed(body.path)
         with quiet_writing():
-            now = structure(lbd.info(p))
+            now = structure(lbd.info(_readable(p)))
         state.catalog.remember(str(p), now, body.state)
         return {"ok": True}
 
@@ -3286,7 +3302,7 @@ def create_app(state: AppState) -> FastAPI:
         """Other plot settings for an open session (the data already read is kept)."""
         s = _session(session_id)
         from . import plugin_explore                    # plan 30, 3a: a plugin's value form that isn't on
-        plugin_explore.WHERE.set(str(s.path))
+        plugin_explore.WHERE.set(str(s.user_file()))
         spec, said = plugin_explore.checked_spec(_plugins_if_any(), body.spec or {})
         with collect_warnings() as warns:
             s.set_spec(spec)
@@ -4064,7 +4080,7 @@ def create_app(state: AppState) -> FastAPI:
             if drawing:
                 r = plugin_draw.shared().run(drawing, plugin_draw.draw_sample, body.sample, body.view, style, CREATOR,
                                              limit=RENDER_LIMIT, what=f"the sample {body.sample}")
-                (svg, spec), said = r.value, [t for c, t in r.warnings if issubclass(c, lbd.LBDWarning)]
+                (svg, spec), said = r.value, [log.Said(t, lbd.io.cause_of(c)) for c, t in r.warnings if plugin_draw.said(c)]
             else:
                 svg, spec = rnd.render_dataset(d, body.view, style, fmt="svg", display=True, creator=CREATOR)
                 said = []

@@ -36,6 +36,8 @@ An ordinary file action; nothing else is declared:
 
 A key whose value the file holds already isn't asked. A proposal sets values; it doesn't remove
 an entry. A call may return one `MetaProposal`, or a list holding some beside its other answer.
+Keys under `derived_from` are refused: that is LBD's own note of where a file came from
+([Where a file came from](../derived-from.md)), which no plugin changes.
 
 ## What LBD does with it
 
@@ -43,7 +45,11 @@ an entry. A call may return one `MetaProposal`, or a list holding some beside it
   all ticked; **Write ticked** writes only the ticked keys, **Cancel** writes nothing.
 - **Only if unchanged:** the file must still be the version the call saw; a file changed
   meanwhile is refused (*changed since it was shown; nothing was written*). Every key is checked
-  before anything is written, so a refusal leaves the file as it was.
+  before anything is written, so a refusal leaves the file as it was. A refusal that may pass
+  (the file open in another program, nothing ticked) keeps the proposal waiting: **Write ticked**
+  can be pressed again.
+- **A file it can't read** (damaged, open elsewhere, deleted since the call): that proposal is
+  refused with the reason; the call's other answers are still shown.
 - **Writes only `/meta`:** the ticked entries, as every edit of a finished file (Settings →
   Library → **Edit data files**). Metadata isn't measured data: no request to change measured
   data is needed and no `edited` entry is added. Files being measured (`.lbd.writing`) are never

@@ -103,7 +103,7 @@ def register_option(option: PlotOption) -> None:
 
 def listed_options() -> List[Dict[str, Any]]:
     """The plot options for the page: owner, title and the plot type each is for."""
-    return [{"name": o.owner, "title": o.title, "kinds": [o.kind]} for o in PLOT_OPTIONS.values()]
+    return [{"name": o.owner, "title": o.title, "kinds": [o.kind]} for o in list(PLOT_OPTIONS.values())]
 
 
 def set_by_lbd_problems(kind: Kind, paths: List[str]) -> List[Tuple[str, str]]:

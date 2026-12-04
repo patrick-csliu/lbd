@@ -18,7 +18,9 @@ quick and a cloud file isn't downloaded.
 - **Search:** `plugins.<plugin-id>.<column>:` finds by a column as `meta.` does (search.py).
 - **Failures are said:** a call that fails marks its files with the plugin's words (the cell shows
   ⚠ with them; the plugin's log has the details, Show in Output); its files are tried again when
-  they or the plugin change. A column of a plugin that is off, missing or no longer has it is not
+  they or the plugin change. Not the files' fault (the plugin busy, its process not started): tried
+  again in the next round; a crash or a time limit: smaller calls, down to one file, so only the
+  file that causes it is marked. A column of a plugin that is off, missing or no longer has it is not
   shown, with a note naming it (the choice is kept: back when the plugin is).
 - Files being measured (`.lbd.writing`) are left out: their header changes while measuring.
 """
@@ -86,6 +88,7 @@ class Columns:
         self._thread: Optional[threading.Thread] = None
         self._stop = False
         self.rounds = 0                       # rounds done (tests wait for one)
+        self._sizes: Dict[str, int] = {}      # extractor -> files per call now (smaller after a crash or time limit)
 
     # -- what there is, and what is shown
 
@@ -211,11 +214,12 @@ class Columns:
     def _batch(self, plugin_id: str, name: str, version: str) -> Optional[int]:
         """One batch of one extractor: None when nothing is left to do (or the plugin can't be
         called now: turned off meanwhile; tried again in the next round)."""
-        from .plugin_host import PluginFailure, PluginStopped
+        from .plugin_host import PluginBusy, PluginCrashed, PluginFailure, PluginStartFailed, PluginStopped, PluginTimeout
 
         library, plugins = self.state.library, self.state.plugins
         extractor = f"{plugin_id}/{name}"
-        todo = library.plugin_pending(extractor, version, BATCH)
+        size = self._sizes.get(extractor, BATCH)
+        todo = library.plugin_pending(extractor, version, size)
         if not todo:
             return None
         try:
@@ -231,14 +235,23 @@ class Columns:
                                        {"parameters": {"files": [header_of(p, s) for p, _, s in todo]},
                                         "settings": plugins.settings.for_call(found.manifest, "extractors")},
                                        where=where)
-        except PluginStopped:
-            return None                               # turned off, or the viewer is stopping
+        except (PluginStopped, PluginBusy, PluginStartFailed):
+            return None                               # off, stopping, busy, or its process didn't start: not the
+            #                                           files' fault; tried again in the next round
+        except (PluginTimeout, PluginCrashed) as e:
+            if len(todo) > 1:                         # one file may be the cause: smaller calls, down to one file
+                self._sizes[extractor] = max(1, len(todo) // 2)
+                return 0
+            library.put_plugin_values(extractor, version, keys, [(p, v, {}, str(e)) for p, v, _ in todo])
+            return len(todo)
         except PluginFailure as e:
             library.put_plugin_values(extractor, version, keys, [(p, v, {}, str(e)) for p, v, _ in todo])
             return len(todo)
         except Exception as e:                        # noqa: BLE001 - refused (off since): said, tried again later
             _log.warning("Library columns of %s weren't made: %s", plugin_id, e)
             return None
+        if size < BATCH:
+            self._sizes[extractor] = min(BATCH, size * 2)     # it worked: back towards whole batches
         done = []
         value = result.value
         if not isinstance(value, list) or len(value) != len(todo):

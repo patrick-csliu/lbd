@@ -109,8 +109,9 @@ unit written on one side of a range is the other side's too).
 A column a plugin adds to the Library ([Plugins](plugins.md#columns-from-plugins)) is searched as
 a metadata entry is: `plugins.<plugin-id>.<column>:`, e.g. `plugins.lbd-demo.values:>2`. Numbers
 compare (with the column's unit, when it has one), text is found inside, `*` finds every file
-with a value. Its values are made while the column is shown, so the search finds by a column
-that is shown.
+with a value. Its values are made while the column is shown; the search finds by the values
+last made, so they are still found after the column is hidden or its plugin is turned off or
+removed (until the file changes), and a column never shown finds nothing.
 
 ## Patterns
 

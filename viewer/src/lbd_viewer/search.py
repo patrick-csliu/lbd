@@ -17,8 +17,9 @@ The rules (docs/viewer/search.md says them for users):
 - `meta.<key>:` one metadata entry; nested keys joined by `.`; a part of the key with `.`, `:`, a
   space or `"` is quoted (`meta."run id":42`, `meta.fridge."T mxc":<20mK`).
 - `plugins.<plugin-id>.<column>:` one Library column from a plugin (plan 30e, 3d), as `meta.`: its
-  text, number (with its unit) or date (`plugins.lbd-demo.points:>100`). Found only while that
-  column is shown (its values are made then).
+  text, number (with its unit) or date (`plugins.lbd-demo.points:>100`). It finds by the values
+  last made for the column (made while it is shown): kept, and found, after the column is hidden or
+  its plugin turned off or removed, until the file changes.
 - `/pattern/` is a regular expression (Python's, case-insensitive unless `(?-i)`; `\\/` for a
   slash), as a word or as the value of a text field.
 - A mistake (an unclosed quote, an unknown field, text for a number, a bad pattern, `OR` at an

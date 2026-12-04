@@ -166,3 +166,102 @@ def test_previews_and_lbds_own_workers_never_load_plugins(sweep, plugins):
     assert out.stdout.split() == ["True", "[]", "{}"], out.stdout + out.stderr
     assert "lbd_viewer.plugin_draw" not in previews.__dict__ and "plugin_draw" not in workers.__dict__
 
+
+
+# ---- review 30e (#3, #4, #5): a plugin's refusal in its words, its warnings said, each drawing in its log
+
+TALKER = """\
+import warnings
+
+from lbd.plugins import PluginError, PluginWarning
+
+
+def refuse(ax, **options):
+    raise PluginError("error bars need two or more traces. Draw the traces as a series.")
+
+
+def fault(ax, **options):
+    raise ValueError("no such trace.")
+
+
+def talk(ax, **options):
+    warnings.warn("the band is drawn from 3 traces only", PluginWarning)
+    warnings.warn("a library's note from the plugin's code", RuntimeWarning)
+"""
+
+
+def _additions(*names):
+    return "".join(f'\n[[contributions.drawing_additions]]\nname = "{n}"\ntitle = "{n.title()}"\n'
+                   f'function = "PACKAGE.calls:{n}"\n' for n in names)
+
+
+@pytest.fixture(scope="module")
+def talker(tmp_path_factory):
+    return found(make_plugin(tmp_path_factory.mktemp("talker"), "lbd-talker", TALKER,
+                             _additions("refuse", "fault", "talk"), name="Talker"))
+
+
+@pytest.fixture()
+def logged(tmp_path):
+    """Drawing workers that write into plugins' logs in `tmp_path`, with call ids 101, 102, …"""
+    from lbd_viewer.plugin_log import PluginLogs
+
+    logs, ids = PluginLogs(tmp_path), iter(range(101, 200))
+    w = plugin_draw.DrawWorkers(warm=False, logs=lambda: logs, new_call_id=lambda: next(ids))
+    yield w, logs, tmp_path
+    w.close()
+    logs.close()
+
+
+def _lines(folder, plugin_id):
+    from lbd_viewer import plugin_log
+
+    return plugin_log.read(plugin_log.path_of(folder, plugin_id))
+
+
+def test_a_plugins_own_refusal_while_drawing_is_said_in_its_words(logged, talker):
+    """#4: a PluginError is the plugin's message for the user: said as it is (no double period, no
+    "a problem in the plugin"), without a traceback; another exception is a fault, one period."""
+    w, _, _ = logged
+    with pytest.raises(ph.PluginFailure) as e:
+        w.run([talker], call_hook, "drawing_additions/lbd-talker:refuse", limit=30)
+    assert str(e.value) == "Talker 0.1.0: error bars need two or more traces. Draw the traces as a series."
+    assert e.value.kind == "error" and e.value.traceback == ""
+    with pytest.raises(ph.PluginFailure) as e:
+        w.run([talker], call_hook, "drawing_additions/lbd-talker:fault", limit=30)
+    assert str(e.value) == ("Talker 0.1.0 failed while drawing: ValueError: no such trace. It is a problem in the "
+                            "plugin, not in LBD or your data.")
+    assert e.value.kind == "fault" and "calls.py" in e.value.traceback
+
+
+def test_a_plugins_warnings_while_drawing_are_said_with_its_name(logged, talker):
+    """#3: a PluginWarning, and any warning raised in the plugin's code, comes back as a
+    PluginWarning starting with the plugin's name; the viewer says it (plugin_draw.said)."""
+    import lbd.plugins
+
+    w, _, _ = logged
+    r = w.run([talker], call_hook, "drawing_additions/lbd-talker:talk", limit=30)
+    said = [(c, t) for c, t in r.warnings if plugin_draw.said(c)]
+    assert (lbd.plugins.PluginWarning, "Talker 0.1.0: the band is drawn from 3 traces only") in said
+    assert (lbd.plugins.PluginWarning, "Talker 0.1.0: a library's note from the plugin's code") in said
+    assert plugin_draw.said(lbd.LBDWarning) and not plugin_draw.said(UserWarning)
+
+
+def test_each_drawing_is_a_call_in_the_plugins_log(logged, talker, plugins):
+    """#5: a drawing is a call in the log of every plugin loaded for it: asked, warnings, worked (or
+    failed, with the traceback, in the log of the plugin whose code failed); the failure carries
+    the call id (Show in Output filters to it)."""
+    w, _, folder = logged
+    w.run([talker], call_hook, "drawing_additions/lbd-talker:talk", limit=30, what="the figure of s.lbd")
+    lines = [(x["level"], x["call"], x["text"]) for x in _lines(folder, "lbd-talker")]
+    assert lines[0] == ("Info", 101, "asked: drawing the figure of s.lbd")
+    assert ("Warning", 101, "warned: Talker 0.1.0: the band is drawn from 3 traces only") in lines
+    assert lines[-1][:2] == ("Info", 101) and lines[-1][2].startswith("worked in ")
+    a, _ = plugins
+    with pytest.raises(ph.PluginFailure) as e:
+        w.run([a, talker], call_hook, "drawing_additions/lbd-talker:fault", limit=30, what="the figure of s.lbd")
+    assert e.value.call_id == 102 and e.value.page()["call"] == 102
+    failed = [x for x in _lines(folder, "lbd-talker") if x["call"] == 102 and x["level"] == "Error"]
+    assert len(failed) == 1 and failed[0]["text"].startswith("failed (fault) after ") and "calls.py" in failed[0]["detail"]
+    drawn = [x["text"] for x in _lines(folder, "lbd-drawn") if x["call"] == 102]
+    assert drawn == ["asked: drawing the figure of s.lbd"]          # loaded with it, but its code didn't fail

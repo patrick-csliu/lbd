@@ -20,7 +20,7 @@ as it reads any metadata. The cross-language checks read one of each shape in ev
 | `parameters` | the parameters it was called with, as JSON text (the files LBD filled in are in `files` instead) |
 | `files` | the sources' file names, never their folders: one entry per source, in order |
 | `ids` | each source's LBD id, in the order of `files` (`""` for a file that isn't `.lbd`) |
-| `sha256`, `size`, `modified` | for sources that aren't `.lbd` files (a converter's): each one's SHA-256 (hex), size in bytes and modification time (ISO 8601 with its UTC offset), in the order of `files` |
+| `sha256`, `size`, `modified` | a converter's source only: its SHA-256 (hex), size in bytes and modification time (ISO 8601 with its UTC offset), in the order of `files`. LBD tells a file converted before by them; a summary of files that aren't `.lbd` (`ctx.save_summary`) has only `files` and `ids` |
 | `steps` | analyses only: what made the numbers analysed, as JSON text (below) |
 | `errors` | when results have errors: a group, each result value's name → the name of the value holding its error |
 | `seed` | for a part that declares `random = true`: the seed of its random numbers ([the seed](kinds/seed.md)) |
@@ -31,10 +31,15 @@ The sources are lists even when there is one, so a reader never needs two cases.
 also has the source's id as its `parent_id`, and the source's metadata as `meta.source_meta`.
 
 **Steps** (analyses): a list, in the order they were applied: the value and its complex form shown
-(`{"value": "S21", "form": "db"}`), each operation that was on (a plugin's with its `plugin`,
-`version`, `params`, and its `seed` when it declares `random = true`), the equations, then the
-analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `points` and `failed` per
-row, `stopped`, and its `seed` when it declares `random = true`).
+(`{"value": "S21", "form": "db"}`), each operation that applied (a plugin's with its `plugin`,
+`version`, `params`, and its `seed` when it declares `random = true`), the equations that applied,
+then the analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `rows`,
+`stopped`, and its `seed` when it declares `random = true`). An operation that was on but didn't
+apply (its plugin off or missing, a failure) and an equation with an error made nothing shown, so
+they aren't listed. `rows` has one entry per row of results, in order: `trace` (the trace's place
+in the data analysed; `null` for an analysis of all traces at once), `at` (the trace as shown),
+`points` (the points it was given), `error` (`null`, or why it has no results) and, for
+`random = true`, the row's `seed`.
 
 ## Reading it
 

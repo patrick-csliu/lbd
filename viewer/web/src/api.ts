@@ -1057,6 +1057,8 @@ export interface FileInfo {
    *  makes (`beside`: kept beside an existing name.lbd), what keeps its data from making a valid
    *  file (empty: Recover can), and the note in words */
   rescue?: { error: string; becomes: string; beside: boolean; problems: string[]; note: string };
+  /** plan 30e: a file that isn't LBD's, opened read-only through a plugin's reader */
+  read_only?: { plugin: string; plugin_name: string; version: string; reader: string; title: string };
 }
 
 export interface Slice {

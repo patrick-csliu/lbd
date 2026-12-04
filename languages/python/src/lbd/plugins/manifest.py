@@ -656,6 +656,12 @@ def check(m: Manifest) -> List[str]:
             if c.name in seen:
                 problems.append(f"[[contributions.{kind}]] {i + 1}: the name {c.name!r} is used twice")
             seen.add(c.name)
+            for field in ("offered_on", "kinds"):        # the plot types a part is for: each once
+                listed = getattr(c, field, None) or []
+                twice = sorted({k for k in listed if listed.count(k) > 1})
+                if twice:
+                    problems.append(f"[[contributions.{kind}]] {i + 1}, {field}: {', '.join(repr(k) for k in twice)} "
+                                    "listed twice; name each plot type once")
     converters = {c.name for c in m.contributions.converters}
     for i, a in enumerate(m.contributions.file_actions):
         if a.converter is not None and a.converter not in converters:

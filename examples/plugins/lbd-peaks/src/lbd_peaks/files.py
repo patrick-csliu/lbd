@@ -12,13 +12,16 @@ from . import finding
 
 
 def peaks_of_file(path, *, prominence: float = 0.1):
-    """Every peak of the file's first value with numbers, along its last axis, trace by trace
-    (complex values: their magnitude). Returns (value name, axis name, x unit, value unit, rows),
-    each row (trace index, Peak)."""
+    """Every peak of the file's first value with numbers along an axis, along its last axis, trace by
+    trace (complex values: their magnitude). A single number (a value without axes) has no peaks
+    and is passed over. Returns (value name, axis name, x unit, value unit, rows), each row (trace
+    index, Peak)."""
     d = lbd.load(path)
-    name = next((n for n, v in d.values.items() if np.issubdtype(np.asarray(v.data).dtype, np.number)), None)
+    name = next((n for n, v in d.values.items()
+                 if v.axes and np.issubdtype(np.asarray(v.data).dtype, np.number)), None)
     if name is None:
-        raise PluginError(f"{d.title or 'this file'} has no value made of numbers to search for peaks")
+        raise PluginError(f"{d.title or 'this file'} has no value of numbers along an axis to search for peaks "
+                          "(single numbers have none)")
     v = d.values[name]
     data = np.asarray(v.data)
     if np.iscomplexobj(data):

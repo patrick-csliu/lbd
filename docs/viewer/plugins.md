@@ -227,7 +227,9 @@ A plugin can bring a converter or a reader for another program's data files:
   carried over). The conversion runs as a job: status bar → **Jobs**, with **Stop**.
 - **Open in Explore** on such a file (where a plugin page lists it) shows it read-only, as the
   plugin reads it: nothing is written to it or next to it, and nothing is saved from it until it
-  is converted.
+  is converted (it has no labels and no Library picture either). LBD keeps what the plugin read in
+  its own folder: at most 20 files and 2 GB together, the oldest removed first, never one open in
+  Explore.
 
 From a terminal: [`lbd convert`](command-line.md#lbd-convert).
 

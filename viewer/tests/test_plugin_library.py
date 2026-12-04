@@ -239,3 +239,73 @@ def test_a_failing_extractor_marks_its_files_with_its_words(cfg, folder, tmp_pat
         assert "not one value per file" in log
     finally:
         state.close()
+
+
+# ---- review 30e #6: a failure that isn't the files' doesn't mark them; one bad file marks only itself
+
+class _Library:
+    """The Library's index for Columns._batch: files still to do, and what was put."""
+
+    def __init__(self, paths):
+        self.pending, self.put = list(paths), {}
+
+    def plugin_pending(self, extractor, version, limit):
+        return [(p, "v1", {"name": p}) for p in self.pending[:limit]]
+
+    def put_plugin_values(self, extractor, version, keys, done):
+        for path, _, values, error in done:
+            self.put[path] = error or values
+            self.pending.remove(path)
+
+
+def _columns(paths, call):
+    from types import SimpleNamespace as NS
+
+    from lbd_viewer.plugin_library import Columns
+
+    x = NS(title="Counts", columns=[NS(name="n", unit="")])
+    found = NS(id="lbd-x", name="X", version="1.0", manifest=NS(contribution=lambda kind, name: x))
+    plugins = NS(get_on=lambda pid: found, settings=NS(for_call=lambda m, kind: {}), host=NS(call=call))
+    library = _Library(paths)
+    return Columns(NS(library=library, plugins=plugins)), library
+
+
+def _failure(cls, text="x"):
+    return cls(text, plugin="lbd-x", name="X", version="1.0", title="Counts")
+
+
+def test_a_busy_or_unstarted_plugin_leaves_the_files_for_the_next_round():
+    from lbd_viewer.plugin_host import PluginBusy, PluginStartFailed
+
+    for cls in (PluginBusy, PluginStartFailed):
+        def call(*args, cls=cls, **kwargs):
+            raise _failure(cls, "busy with other long work")
+
+        columns, library = _columns([f"f{i}.lbd" for i in range(5)], call)
+        assert columns._batch("lbd-x", "counts", "1.0") is None
+        assert library.put == {} and len(library.pending) == 5      # not marked: asked again later
+
+
+def test_a_crash_or_time_limit_marks_only_the_file_that_causes_it():
+    """Calls are made smaller (halved, down to one file) before one file is marked."""
+    from types import SimpleNamespace as NS
+
+    from lbd_viewer.plugin_host import PluginCrashed, PluginTimeout
+
+    for cls in (PluginCrashed, PluginTimeout):
+        sizes = []
+
+        def call(plugin_id, contribution, args, cls=cls, **kwargs):
+            files = [f["path"] for f in args["parameters"]["files"]]
+            sizes.append(len(files))
+            if "bad.lbd" in files:
+                raise _failure(cls, "X 1.0 stopped unexpectedly")
+            return NS(value=[{"n": 1}] * len(files), call_id=None)
+
+        paths = [f"f{i}.lbd" for i in range(7)] + ["bad.lbd"] + [f"g{i}.lbd" for i in range(40)]
+        columns, library = _columns(paths, call)
+        while columns._batch("lbd-x", "counts", "1.0") is not None:
+            pass
+        assert library.put["bad.lbd"] == "X 1.0 stopped unexpectedly"
+        assert all(library.put[p] == {"lbd-x.n": ("1", 1.0, "")} for p in paths if p != "bad.lbd")
+        assert sizes[0] == 48 and 1 in sizes

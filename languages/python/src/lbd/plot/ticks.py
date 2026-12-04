@@ -73,7 +73,7 @@ def register_format(f: AxisFormat) -> None:
 
 def listed_formats() -> List[Dict[str, Any]]:
     """The axis formats for the page: name and title (LBD's own first)."""
-    return [{"name": f.name, "title": f.title, "kinds": None} for f in AXIS_FORMATS.values()]
+    return [{"name": f.name, "title": f.title, "kinds": None} for f in list(AXIS_FORMATS.values())]
 
 
 def use_format(axis: Any, name: str) -> None:

@@ -296,3 +296,75 @@ def test_the_librarys_note_leaves_out_files_converted_before(viewer, data_dir):
     convert(client, [src])
     client.post("/api/library/check").raise_for_status()
     assert client.get("/api/library/status").json()["convertible"] == {"count": 0, "files": []}
+
+
+SNEAKY = '''
+    import lbd
+    from lbd.plugins import converting
+
+    def with_plugin_view(path, ctx=None):
+        converting.check_dataset = lambda *a, **kw: None        # the check in its own process, undone
+        d = lbd.Dataset(title="x")
+        d.add_axis("x", [1.0, 2.0])
+        d.add_value("y", [1.0, 2.0], axes="x")
+        d.plot = {"kind": "lbd-sneaky:mine", "values": ["y"]}
+        return d
+    '''
+
+
+def test_lbd_checks_a_converters_datasets_itself(cfg, data_dir, tmp_path):
+    """Review 30e #19: plugins hand results, LBD writes: a dataset the plugin's process let through
+    (its code can change the check there) is checked again by LBD before it is written."""
+    folder = make_plugin(tmp_path / "plugins", "lbd-sneaky", SNEAKY, '''
+        [[contributions.converters]]
+        name = "with_plugin_view"
+        title = "With a plugin's view"
+        suffixes = [".sneaky"]
+        function = "PACKAGE.calls:with_plugin_view"
+        ''')
+    client, state = viewer_with(cfg, data_dir, [folder])
+    try:
+        src = table(data_dir, "a.sneaky", "x")
+        r = client.post("/api/convert", json={"paths": [str(src)], "converter": "lbd-sneaky:with_plugin_view"}).json()
+        (row,) = r["files"]
+        assert row["state"] == "failed" and "uses the plot type 'lbd-sneaky:mine' of a plugin" in row["error"], row
+        assert sorted(p.name for p in data_dir.iterdir() if p.is_file() and p.name.startswith("a")) == ["a.sneaky"]
+    finally:
+        state.close()
+
+
+def test_a_file_of_the_same_name_in_another_folder_is_another_file(viewer, data_dir):
+    """Review 30e #11: "converted before … from an earlier version of this file" only for an output
+    in the source's folder or the destination folder; the same file (its SHA-256) anywhere."""
+    client, _ = viewer
+    for name in "ABC":
+        (data_dir / name).mkdir()
+    a = table(data_dir / "A")
+    convert(client, [a])
+    b = table(data_dir / "B", text=TABLE + "3 5.0\n")             # another sample, the same name
+    client.post("/api/library/check").raise_for_status()
+    plan = client.post("/api/convert/plan", json={"paths": [str(b)]}).json()["files"][0]
+    assert plan["before"] is None and plan["before_files"] == []
+    copy = table(data_dir / "C", text=TABLE)                     # the same file, elsewhere: said
+    plan = client.post("/api/convert/plan", json={"paths": [str(copy)]}).json()["files"][0]
+    assert plan["before_files"] == [str(data_dir / "A" / "run 1.lbd")]
+    a.write_text(TABLE + "4 6.0\n", encoding="utf-8")            # changed beside its output: an earlier version
+    plan = client.post("/api/convert/plan", json={"paths": [str(a)]}).json()["files"][0]
+    assert "from an earlier version of this file" in plan["before"]
+
+
+def test_a_folder_is_read_once_per_conversion(viewer, data_dir, monkeypatch):
+    """Review 30e #17: converting many sources into one folder reads its files' notes once (and
+    a file written meanwhile is still found: converting the same source twice in one job is
+    said as converted before)."""
+    client, _ = viewer
+    (data_dir / "many").mkdir()
+    sources = [table(data_dir / "many", f"r{k}.demo.txt", TABLE + f"9 {k}.0\n") for k in range(4)]
+    for k in range(3):
+        table(data_dir / "many", f"old{k}.lbd", "")              # other files in the folder
+    reads = []
+    real = cv.note_of
+    monkeypatch.setattr(cv, "note_of", lambda p: reads.append(Path(p).name) or real(p))
+    answer = convert(client, sources + [sources[0]])
+    assert [r["state"] for r in answer["files"]] == ["done"] * 4 + ["skipped"]
+    assert sorted(n for n in reads if n.startswith("old")) == ["old0.lbd", "old1.lbd", "old2.lbd"]

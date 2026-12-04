@@ -137,12 +137,15 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
   const poll = async (first: AnalysisPage) => {
     let page = first;
     let rows = first.rows;
-    while (live.current && runId.current === first.run && page.state === "running") {
-      await new Promise((r) => window.setTimeout(r, POLL_MS));
+    // until it has ended and every row is here (a run that ended with more rows than one answer holds
+    // sends the rest on asking: review 30e #10)
+    while (live.current && runId.current === first.run && (page.state === "running" || rows.length < page.done)) {
+      if (page.state === "running") await new Promise((r) => window.setTimeout(r, POLL_MS));
       if (!link || runId.current !== first.run) return;
       page = await link.call((id) => api.analysisPage(id, first.run, rows.length));
       rows = [...rows, ...page.rows];
       if (live.current && runId.current === first.run) setRun({ ...page, rows });
+      if (page.state !== "running" && page.rows.length === 0) break; // nothing more to fetch
     }
   };
 
