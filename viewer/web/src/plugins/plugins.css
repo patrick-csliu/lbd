@@ -23,6 +23,15 @@
 .app-menu-check { width: 1em; color: var(--accent); }
 .app-menu-sub { position: relative; }
 .app-menu-sep { border-top: 1px solid var(--line-soft); margin: 4px 0; }
+/* a narrow window (as styles.css' 699px rule): the bar keeps fitting with ☰ in it (no sideways
+   scroll at 360 px), the spaces a little tighter */
+@media (max-width: 699px) {
+  .topbar { gap: 4px; padding: 0 6px; }
+  .app-menu { margin-right: 0; }
+  .app-menu-button { padding: 3px 4px; }
+  .topbar .pages button { padding: 12px 5px; }
+  .topbar .pages button.top-more { padding: 10px 5px; }
+}
 
 /* ---- activity bars and side bars (Explore, Figure) ---- */
 .plugin-frame { flex: 1; display: flex; min-height: 0; position: relative; }
