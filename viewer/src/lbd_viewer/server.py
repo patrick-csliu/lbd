@@ -1581,7 +1581,9 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         number from /api/plugins/call-id, to Stop the call while it runs."""
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
         result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
-        return {"result": jsonable(plugin_state.result_json(result))}
+        # plan 30e, 3e: the files LBD wrote for it (a summary), a seed
+        extras = result.extras() if hasattr(result, "extras") else {}
+        return {"result": jsonable({**plugin_state.result_json(result), **extras})}
 
     @app.post("/api/plugins/{plugin_id}/stop")
     def plugins_stop(plugin_id: str, body: PluginStopBody):
@@ -3258,7 +3260,7 @@ def create_app(state: AppState) -> FastAPI:
         finally:
             plugin_outputs.drop_temp(temp)
         return {"path": str(target), "warnings": notes + list(result.warnings),
-                "result": jsonable(plugin_state.result_json(result))}
+                "result": jsonable({**plugin_state.result_json(result), **result.extras()})}
 
     # -- styles
 

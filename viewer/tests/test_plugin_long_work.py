@@ -66,7 +66,7 @@ def test_each_file_is_an_item_with_its_result(viewer, data_dir):
     assert answer["r"].json()["result"]["value"] == "LBD Demo: checked 3 files"
     done = state.jobs.wait(job["id"])
     assert done["state"] == "done"
-    assert [(i["state"], i["text"]) for i in done["items"]] == [
+    assert [(i["state"], i.get("text")) for i in done["items"]] == [
         ("done", "looked at"), ("done", "looked at"), ("skipped", "being measured")]
 
 
@@ -153,6 +153,6 @@ def test_a_row_of_a_name_of_its_own_adds_an_item():
     plugin_jobs.call(plugins, jobs, "lbd-demo", "actions", "a", {"files": ["/x/a.lbd", "/y/b.lbd"]})
     (job,) = jobs.list()
     job = jobs.wait(job["id"])
-    assert [(i["name"], i["state"], i["text"], i["error"]) for i in job["items"]] == [
+    assert [(i["name"], i["state"], i.get("text", ""), i["error"]) for i in job["items"]] == [
         ("a.lbd", "done", "ok", None), ("b.lbd", "skipped", "empty", None),
         ("the summary", "failed", "", "no rows")]

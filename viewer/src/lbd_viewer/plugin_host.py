@@ -115,6 +115,20 @@ class Result:
     plugin: str
     version: str
 
+    # plan 30e, 3e (not fields: the answer's fields stay as they were): `summaries`, the summary
+    # files it asked for (ctx.save_summary: {"name", "rows"}), written by LBD after the call
+    # (plugin_outputs.write_summary); `saved`, the paths LBD wrote; `seed`, a `random = true`
+    # contribution's seed. `extras()`: those of them the page gets.
+    def __post_init__(self):
+        self.summaries: List[Dict[str, Any]] = []
+        self.saved: List[str] = []
+        self.seed: Optional[int] = None
+
+    def extras(self) -> Dict[str, Any]:
+        """What the page gets besides the fields: the files LBD wrote, the seed (when there are)."""
+        return {**({"saved": list(self.saved)} if self.saved else {}),
+                **({"seed": self.seed} if self.seed is not None else {})}
+
 
 @dataclass
 class Progress:
@@ -1009,7 +1023,10 @@ class PluginHost:
             if "error" in message:
                 raise self._failure(message["error"], found, call, named, what, w)
             value = pw.decode(message["result"].get("value"), arrays)
-            return Result(value, warned, call.id, took, found.id, found.version)
+            summaries = pw.decode(message["result"].get("summaries") or [], arrays)
+            result = Result(value, warned, call.id, took, found.id, found.version)
+            result.summaries = summaries
+            return result
 
     @staticmethod
     def _ended_by_lbd(w: _Worker, what: str, named: Dict[str, Any], when: str) -> "PluginStopped":

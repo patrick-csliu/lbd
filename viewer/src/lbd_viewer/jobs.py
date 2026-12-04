@@ -66,7 +66,7 @@ class Item:
         self.text = ""
 
     def info(self) -> Dict[str, Any]:
-        return {"name": self.name, "state": self.state, "error": self.error, "text": self.text}
+        return {"name": self.name, "state": self.state, "error": self.error, **({"text": self.text} if self.text else {})}
 
 
 class Job(_Progress):

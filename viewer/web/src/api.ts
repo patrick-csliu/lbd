@@ -240,6 +240,10 @@ export interface PluginCallResult {
   seconds: number;
   plugin: string;
   version: string;
+  /** the files LBD wrote for it (a summary the plugin asked for: ctx.save_summary) */
+  saved?: string[];
+  /** the seed of a contribution with `random = true` (ctx.rng) */
+  seed?: number | null;
 }
 
 /** How a plugin's call failed (the error answer's fields besides `detail` and `cause`; server:

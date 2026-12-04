@@ -21,3 +21,13 @@ def check_files(paths, ctx=None):
             ctx.row(path, "done", "looked at")
     return f"LBD Demo: checked {len(paths)} files"
 # --8<-- [end:check_files]
+
+
+# --8<-- [start:summarize]
+def summarize(paths, ctx=None):
+    """An action that asks LBD for a summary file: per file, the length of its name and its place
+    in the selection (fixed results). LBD writes "Demo summary.lbd" beside the first file."""
+    rows = [{"file": p, "letters": len(Path(p).name), "place": (i + 1, 0.5)} for i, p in enumerate(paths)]
+    ctx.save_summary(rows, name="Demo summary")
+    return f"LBD Demo: a summary of {len(paths)} files"
+# --8<-- [end:summarize]

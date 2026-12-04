@@ -326,6 +326,7 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
     const r = await callPlugin(plugin, kind, part.name, args);
     const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
     toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
+    for (const path of r.saved ?? []) toast(`Saved ${path} (${plugin.name})`);
     for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
   } catch (e) {
     // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure

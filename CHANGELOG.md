@@ -201,6 +201,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   choose where in the system's Save dialog; the plugin writes a temporary file beside it, which LBD
   renames once the export worked, so a failed or stopped export leaves nothing behind. A data file
   is never replaced by an export, and the plugin may write no other file there.
+- **A plugin's action on several selected files is a job over them** from its start, one item per
+  file. A plugin may ask for a **summary file** (`ctx.save_summary`): LBD writes a new `.lbd`
+  beside the first file (never over another file), with an axis *file* naming each file, a value
+  per result (with its error, if given), and in its metadata which plugin made it (`made_by`) and
+  from which files (`derived_from`); its path is said when it is saved.
 
 ## 3.1.1 (2026-12-03)
 

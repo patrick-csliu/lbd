@@ -105,6 +105,16 @@ function = "lbd_demo.long_work:check_files"
   [contributions.actions.parameters.paths]
   x-lbd-kind = "files"
   title = "The selected files"
+
+# a summary file of the selected files, written by LBD (ctx.save_summary)
+[[contributions.actions]]
+name = "summarize"
+title = "Summary file of the selected files"
+function = "lbd_demo.long_work:summarize"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"
+  title = "The selected files"
 # --- end p30-3e ---
 
 # ---- side bar views (left: beside the page, on Explore, the Library and its own page; right:

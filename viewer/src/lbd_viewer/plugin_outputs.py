@@ -121,3 +121,105 @@ def default_name(source: Path, suffix: str, extra: Optional[str] = None) -> str:
     """The name the Save dialog suggests: the data file's, with the format's ending."""
     stem = source.name[:-len(".lbd")] if source.name.lower().endswith(".lbd") else source.stem
     return f"{stem}{'_' + extra if extra else ''}{suffix}"
+
+
+# ---- a summary file (ctx.save_summary; research 05-A15) --------------------------------------------
+
+
+def made_by(found: Any, contribution: str, parameters: Dict[str, Any]) -> Dict[str, Any]:
+    """Where a file made from a plugin's results came from, kept in its metadata as `made_by`: the
+    plugin, its version, the contribution (`"<kind>/<name>"`), its parameters, LBD's version and
+    when (UTC)."""
+    import datetime
+
+    from . import VERSION
+
+    return {"plugin": found.id, "version": found.version, "contribution": contribution,
+            "parameters": _plain(parameters), "lbd": VERSION,
+            "written": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+
+
+def _plain(v: Any) -> Any:
+    """Parameters as metadata keeps them: JSON values (arrays as lists)."""
+    if isinstance(v, dict):
+        return {str(k): _plain(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [_plain(x) for x in v]
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    if isinstance(v, np.generic):
+        return v.item()
+    return v
+
+
+def unique_path(folder: Path, name: str, suffix: str = ".lbd") -> Path:
+    """`folder/<name><suffix>`, or `<name> (2)<suffix>`, … : never an existing file."""
+    path = folder / f"{name}{suffix}"
+    n = 2
+    while os.path.lexists(path):
+        path = folder / f"{name} ({n}){suffix}"
+        n += 1
+    return path
+
+
+def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parameters: Dict[str, Any],
+                  given: List[str], folder: Optional[Path] = None) -> Path:
+    """Write a plugin's summary (`ctx.save_summary`: {"name", "rows"}) as a new `.lbd` file: an
+    axis `file` whose elements are the files' names, a value per key (`<key>_error` beside it when
+    errors were given; a `Number`'s unit kept), metadata `made_by` and `derived_from` (the files'
+    names, paths and ids, as three lists). `given`: the files the call was given (a row may name only
+    those); `folder`: where it goes (default: the first row's file's folder). Never over another
+    file. Raises OutputRefused saying what is wrong (nothing is written then)."""
+    import lbd
+
+    rows = summary["rows"]
+    name = str(summary["name"])
+    who = f"{found.name} {found.version}"
+    known = {os.path.normcase(os.path.abspath(g)): g for g in given}
+    files = []
+    for i, row in enumerate(rows):
+        f = known.get(os.path.normcase(os.path.abspath(row["file"])))
+        if f is None:
+            raise OutputRefused(f"{who} asked for a summary naming {Path(row['file']).name} (row {i + 1}), a file it "
+                                f"wasn't given; its summary {name!r} wasn't written. It is a problem in the plugin.")
+        files.append(f)
+    out_folder = Path(folder) if folder is not None else Path(files[0]).parent
+    elements: List[str] = []
+    for f in files:                                         # elements are unique: a second "a.lbd" is "a.lbd (2)"
+        e, n = Path(f).name, 2
+        while e in elements:
+            e, n = f"{Path(f).name} ({n})", n + 1
+        elements.append(e)
+    keys: List[str] = []
+    for row in rows:
+        keys += [k for k in row if k != "file" and k not in keys]
+    d = lbd.Dataset(title=name, description=f"A summary made by {who} ({contribution}) in LBD Viewer.")
+    d.add_axis("file", elements=elements, label="File")
+    for key in keys:
+        values, errors, unit = [], [], ""
+        for row in rows:
+            v = row.get(key)
+            err = None
+            if v is not None and type(v).__name__ == "Number":
+                v, err, unit = v.value, v.error, v.unit or unit
+            elif isinstance(v, (tuple, list)):
+                v, err = v
+            values.append(np.nan if v is None else float(v))
+            errors.append(np.nan if err is None else float(err))
+        d.add_value(key, np.asarray(values), axes="file", unit=unit)
+        if not np.all(np.isnan(errors)):
+            d.add_value(f"{key}_error", np.asarray(errors), axes="file", unit=unit, label=f"{key} error")
+    ids = []
+    for f in files:
+        try:
+            ids.append(lbd.info(f).id or "")
+        except Exception:                                   # noqa: BLE001 - not an .lbd file, or unreadable: no id
+            ids.append("")
+    # one list per kind of fact (metadata lists hold numbers or texts), in the axis's order
+    d.meta = {"made_by": made_by(found, contribution, parameters),
+              "derived_from": {"files": [Path(f).name for f in files], "paths": [str(f) for f in files], "ids": ids}}
+    if not out_folder.is_dir():
+        raise OutputRefused(f"the folder {out_folder} for {who}'s summary {name!r} doesn't exist; nothing was written")
+    path = unique_path(out_folder, name)
+    d.save(path)
+    return path

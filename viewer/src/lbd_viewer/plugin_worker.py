@@ -56,6 +56,8 @@ INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part o
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
 TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark")
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
+# The kinds whose calls may ask LBD for a summary file (ctx.save_summary; plan 30e, 3e)
+SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")
 
 
 class Unsendable(TypeError):
@@ -531,7 +533,8 @@ class _Worker:
         with self.lock:
             send(self.conn, {"jsonrpc": "2.0", "method": method, "params": params}, [], [])
 
-    def respond(self, request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None) -> None:
+    def respond(self, request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None,
+                summaries: Optional[List[Any]] = None) -> None:
         with self.lock:
             if error is not None:
                 send(self.conn, {"jsonrpc": "2.0", "id": request_id, "error": error}, [], [])
@@ -539,11 +542,14 @@ class _Worker:
             arrays: List[Any] = []
             try:
                 value = encode(result, arrays, "the result")
+                answer = {"value": value}
+                if summaries:                            # ctx.save_summary: written by LBD after the call
+                    answer["summaries"] = encode(summaries, arrays, "a summary (ctx.save_summary)")
             except Unsendable as e:
                 send(self.conn, {"jsonrpc": "2.0", "id": request_id,
                                  "error": {"code": BAD_RESULT, "message": str(e)}}, [], [])
                 return
-            send(self.conn, {"jsonrpc": "2.0", "id": request_id, "result": {"value": value}}, arrays, self.kept)
+            send(self.conn, {"jsonrpc": "2.0", "id": request_id, "result": answer}, arrays, self.kept)
 
     def log(self, level: str, text: str) -> None:
         try:
@@ -828,10 +834,15 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         def row(item: str, status: str, text: str) -> None:
             worker.notify("row", call=worker.call, item=item, status=status, text=text)
 
+        summaries: List[Dict[str, Any]] = []
+        kind = str(p.get("contribution", "")).partition("/")[0]
+        summary = ((lambda rows, name: summaries.append({"name": name, "rows": rows}))
+                   if kind in SUMMARY_KINDS else None)
+
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
                           temp_dir=temp, cache_dir=cache, on_progress=progress, on_warn=worker.warn,
-                          cancelled=worker.cancelled.is_set, on_row=row)
+                          cancelled=worker.cancelled.is_set, on_row=row, on_summary=summary)
         kwargs = decode(p.get("args") or {}, arrays)
         if _takes_ctx(function):
             kwargs["ctx"] = ctx
@@ -856,7 +867,7 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         if error is not None:
             worker.respond(request["id"], error=error)
         else:
-            worker.respond(request["id"], result=value)
+            worker.respond(request["id"], result=value, summaries=summaries)
     finally:
         worker.cleaning = True                           # a refusal now is LBD's cleanup's, in the log only
         try:

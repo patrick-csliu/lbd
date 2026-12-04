@@ -178,7 +178,8 @@ class Context:
                  on_progress: Optional[Callable[[float, float, str], None]] = None,
                  on_warn: Optional[Callable[[str], None]] = None,
                  cancelled: Optional[Callable[[], bool]] = None,
-                 on_row: Optional[Callable[[str, str, str], None]] = None):
+                 on_row: Optional[Callable[[str, str, str], None]] = None,
+                 on_summary: Optional[Callable[[list, str], None]] = None):
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
         self.lbd_version = lbd_version
@@ -189,6 +190,7 @@ class Context:
         self._on_warn = on_warn
         self._cancelled = cancelled
         self._on_row = on_row
+        self._on_summary = on_summary
 
     def row(self, item: str, status: str = "done", text: str = "") -> None:
         """Long work on several items (the selected files, say): how one item ended, shown in the
@@ -202,6 +204,22 @@ class Context:
         self.check_cancel()
         if self._on_row is not None:
             self._on_row(str(item), status, str(text))
+
+    def save_summary(self, rows: Any, name: str = "summary") -> None:
+        """Ask LBD to write a summary `.lbd` file once the call has worked: one row per file, e.g.
+        `[{"file": path, "width": 0.52, "height": (3.1, 0.2)}, …]`. `file` is one of the files the
+        call was given; every other key is a number, a (value, error) pair, a `Number` (with its
+        unit) or None (not known for that file). Each key becomes a value over an axis `file`
+        whose elements are the files' names. LBD writes the new file, `<name>.lbd`, never over
+        another file: beside the first row's file, or, for an automation, into the folder chosen
+        for its output. For commands, file actions, actions on selected files and automations."""
+        rows = _summary_rows(rows)
+        if not isinstance(name, str) or not name.strip() or any(c in name for c in r'\/:*?"<>|'):
+            raise ValueError(f"ctx.save_summary: name should be a file name without folder or ending, not {name!r}")
+        if self._on_summary is None:
+            raise RuntimeError(f"{self.plugin_id}: ctx.save_summary is only for commands, file actions, actions on "
+                               f"selected files and automations")
+        self._on_summary(rows, name.strip())
 
     def check_cancel(self) -> None:
         """Raise `Cancelled` if the user pressed **Stop**. Call it now and then in long work."""
@@ -224,6 +242,33 @@ class Context:
             import warnings
 
             warnings.warn(f"{self.plugin_id} {self.plugin_version}: {text}", PluginWarning, stacklevel=2)
+
+
+def _summary_rows(rows: Any) -> list:
+    """A summary's rows (`Context.save_summary`), checked: a list of dicts, each with `file` (text)
+    and numbers, (value, error) pairs, `Number`s or None. Raises ValueError saying which row and
+    key is wrong."""
+    if not isinstance(rows, (list, tuple)) or not rows:
+        raise ValueError("ctx.save_summary: rows should be a non-empty list of dicts, one per file")
+    out = []
+    for i, row in enumerate(rows):
+        if not isinstance(row, dict) or not isinstance(row.get("file"), str):
+            raise ValueError(f"ctx.save_summary: row {i + 1} should be a dict with 'file' (the file's path)")
+        for key, v in row.items():
+            if key == "file":
+                continue
+            if not isinstance(key, str) or not key or key.startswith(("_", "$")):
+                raise ValueError(f"ctx.save_summary: row {i + 1}: {key!r} isn't a name for a value")
+            pair = isinstance(v, (tuple, list)) and len(v) == 2 and all(_number(x) or x is None for x in v)
+            if not (v is None or _number(v) or pair or isinstance(v, Number)):
+                raise ValueError(f"ctx.save_summary: row {i + 1}, {key!r}: give a number, a (value, error) pair, "
+                                 f"a Number or None, not {type(v).__name__}")
+        out.append(dict(row))
+    return out
+
+
+def _number(v: Any) -> bool:
+    return isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool)
 
 
 class PluginLog:
