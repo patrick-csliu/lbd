@@ -45,6 +45,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Reference). `/extra` stays free space for people and other programs.
 - A saved view may record the plugins its parts come from, `plugins` (`{plugin id: version}`):
   every language module accepts the name when a program sets a view.
+- `lbd-view --no-plugins` starts a viewer with plugins turned off (none is looked for, listed or
+  run); `lbd-view --plugin-dev <folder>` loads a plugin project from its source, on for that run
+  (for writing a plugin; give it again for more folders). Both start a separate viewer.
+- LBD Viewer keeps which plugins are on (every plugin is off until turned on; a plugin whose files
+  changed since is turned off, with the list of changed files) and each plugin's settings, and
+  answers the plugin routes of the HTTP API (`/api/plugins`). The page shows none of it yet.
+- An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 
 ## 3.1.1 (2026-12-03)
 

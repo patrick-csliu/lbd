@@ -3,7 +3,8 @@
 How to start and stop LBD Viewer from a terminal, and how it runs.
 
 ```
-lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--stop] [--dev] [--version]
+lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--stop] [--dev]
+         [--no-plugins] [--plugin-dev FOLDER] [--version]
 ```
 
 | Argument | Meaning |
@@ -15,6 +16,8 @@ lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--s
 | `--new` | Start a separate viewer even if one is running. |
 | `--stop` | Stops the running viewer and exits; labels waiting are written first. The installers use it. |
 | `--dev` | For development: port 8765, session code `dev`, never stops by itself. |
+| `--no-plugins` | Start a separate viewer with plugins turned off: none is looked for, listed or run, also in the processes it starts. For checking whether a problem comes from a plugin. |
+| `--plugin-dev FOLDER` | For writing a plugin: start a separate viewer that loads the plugin project in `FOLDER` from its source, on for this run and marked as a development plugin. Give it again for more folders. See [Your first plugin](../developers/plugins/first-plugin.md). |
 | `--version` | Print the version. |
 
 On Windows, the installed program is `lbd-view.exe` in the install folder. On Linux,

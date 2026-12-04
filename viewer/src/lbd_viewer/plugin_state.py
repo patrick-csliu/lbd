@@ -447,6 +447,18 @@ class Plugins:
         self._host: Optional[Host] = None
         self._called: set = set()           # plugins whose code the host may be running
 
+    def use_options(self, *, no_plugins: bool = False, dev_folders: Sequence[Path] = ()) -> None:
+        """`lbd-view --no-plugins` and `--plugin-dev <folder>` (cli.py), before the first request."""
+        with self._lock:
+            self.enabled = self.enabled and not no_plugins
+            self.dev_folders = [Path(f).resolve() for f in dev_folders]
+            self._found = None
+
+    @property
+    def development(self) -> bool:
+        """Started with `--plugin-dev`: the plugins' logs also go to the terminal, with Debug."""
+        return bool(self.dev_folders)
+
     # -- finding
 
     @property
