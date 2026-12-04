@@ -1350,7 +1350,7 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
     data, resolved = r.value
     said: List[str] = list(early)
     for category, text in r.warnings:
-        if issubclass(category, lbd.LBDWarning) and "is still being written" not in text and text not in said:
+        if plugin_draw.said(category) and "is still being written" not in text and text not in said:
             said.append(log.Said(text, lbd.io.cause_of(category)))
     return data, resolved, said
 
@@ -4001,7 +4001,7 @@ def create_app(state: AppState) -> FastAPI:
             if drawing:
                 r = plugin_draw.shared().run(drawing, plugin_draw.draw_sample, body.sample, body.view, style, CREATOR,
                                              limit=RENDER_LIMIT, what=f"the sample {body.sample}")
-                (svg, spec), said = r.value, [t for c, t in r.warnings if issubclass(c, lbd.LBDWarning)]
+                (svg, spec), said = r.value, [log.Said(t, lbd.io.cause_of(c)) for c, t in r.warnings if plugin_draw.said(c)]
             else:
                 svg, spec = rnd.render_dataset(d, body.view, style, fmt="svg", display=True, creator=CREATOR)
                 said = []

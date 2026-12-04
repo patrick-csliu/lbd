@@ -132,6 +132,13 @@ process for LBD Demo 0.1.0 …", with the cause *the computer*, and no crash que
 Warnings during a call (`ctx.warn`, `warnings.warn(..., PluginWarning)`, a library's warnings)
 are kept with that call and shown with the plugin's name where its result is shown.
 
+Drawing parts (plot types, drawing additions, axis formats, plot options) are said the same way:
+a `PluginError` in its words ("Peaks 0.1.0: error bars need two or more traces …"), another
+exception as "… failed while drawing: ValueError: … It is a problem in the plugin, not in LBD or
+your data", and their warnings beside the figure. Every picture or export drawn with a plugin's
+part is a call in that plugin's log (asked, warnings, worked or failed with the traceback); when a
+figure uses parts of several plugins, it is in each of their logs.
+
 **The crash question.** After a crash or a time limit LBD asks "*LBD Demo stopped working*":
 **Keep it on** or **Turn it off**, with **Don't ask again for this plugin**. A plugin whose
 question is turned off this way still has its crashes counted and logged; the question comes back
