@@ -350,8 +350,32 @@ class Page(Contribution):
     icon: Optional[str] = Field(None, description="An SVG or PNG in the package.")
 
 
+def _template(*names: str):
+    """A text with the placeholders `names` only ("|{label}|²")."""
+    def check(v: str) -> str:
+        import string
+
+        try:
+            used = {field for _, field, _, _ in string.Formatter().parse(v) if field is not None}
+        except ValueError as e:
+            raise ValueError(f"{v!r} isn't a template: {e} (write {{ and }} only around {', '.join(names)})") from None
+        wrong = sorted(used - set(names))
+        if wrong:
+            raise ValueError(f"{v!r} uses {', '.join('{' + w + '}' for w in wrong)}; it may use "
+                             f"{' and '.join('{' + n + '}' for n in names)} only")
+        return v
+    return check
+
+
 class ValueForm(Called):
-    """A new form of a value in Explore's complex values list."""
+    """A new form of a value in Explore's complex values list: the function turns the stored
+    complex numbers into the numbers shown (`function(z, *, axis) -> numbers`)."""
+    label: Annotated[str, Field(min_length=1, max_length=60), AfterValidator(_template("label"))] = Field(
+        "{label}", description='The label of what is shown, made from the value\'s: `"|{label}|²"`.')
+    unit: Annotated[str, Field(max_length=30), AfterValidator(_template("unit"))] = Field(
+        "{unit}", description='Its unit, made from the value\'s: `"{unit}²"`; `""`: none.')
+    along: bool = Field(False, description="True: a point's number depends on its whole trace (as an unwrapped phase), so LBD hands whole traces.")
+    offered_on: List[PlotKindName] = Field(default_factory=lambda: ["curve", "heatmap"], description="The plot types it is offered on (in Explore).")
 
 
 class DrawingAddition(Called):

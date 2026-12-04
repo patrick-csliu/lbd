@@ -1,0 +1,41 @@
+"""The demo's calls in Explore besides its peak fit (lane p30-3a of plan 30): an operation, a value
+form and an analysis of complex values. Each gives results a test can know exactly.
+
+- `add_offset` (Processing → + Add operation): every value plus `offset`;
+- `magnitude_squared` (Complex values list): |z|²;
+- `mean_point` (Processing → Analysis, on complex values as stored): the mean of the trace's
+  complex numbers, as its real and imaginary parts, and a flat complex curve at that mean.
+- `slow_count` (Processing → Analysis): one row per trace after a short wait, to see the progress
+  and Stop on a large map.
+"""
+
+import time
+
+import numpy as np
+
+from lbd.plugins import Analysis, Curve, Grid, Number
+
+
+def add_offset(grid: Grid, *, offset: float = 1.0) -> Grid:
+    """Each value plus `offset` (the same unit)."""
+    return grid.with_values(grid.a + offset, label=f"{grid.value.label} + offset")
+
+
+def magnitude_squared(z: np.ndarray, *, axis: int = 0) -> np.ndarray:
+    """|z|² of complex numbers (each number on its own: `axis` isn't needed)."""
+    return np.abs(z) ** 2
+
+
+def mean_point(grid: Grid) -> Analysis:
+    """The trace's complex mean (it gets the complex numbers as stored: `input = "complex"`)."""
+    z = grid.a[0]
+    m = complex(np.nanmean(z))
+    return Analysis(numbers=[Number("re", m.real, unit=grid.value.unit), Number("im", m.imag, unit=grid.value.unit)],
+                    curves=[Curve(grid.x, np.full(grid.x.shape, m), label="mean")],
+                    notes=[f"shown as {grid.form}"])
+
+
+def slow_count(grid: Grid, *, wait: float = 0.01) -> Analysis:
+    """The number of points of the trace with a value, after waiting `wait` seconds."""
+    time.sleep(wait)
+    return Analysis(numbers=[Number("points", float(np.isfinite(grid.a[0]).sum()))])

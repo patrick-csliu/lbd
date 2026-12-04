@@ -2,7 +2,7 @@
 
 For a plugin's code (the plugin API, `lbd_plugin_api = 1`):
 
-    from lbd.plugins import Grid, Quantity, Context, Number, Curve, Mark, Output
+    from lbd.plugins import Grid, Quantity, Context, Number, Curve, Mark, Analysis, Output
     from lbd.plugins import PluginError, PluginWarning, Cancelled, log
 
 For scripts: `lbd.plugins.use("lbd-demo")` loads an installed plugin's drawing so `lp.plot` draws
@@ -16,6 +16,7 @@ nothing heavy: discovery and manifests (which need pydantic) load on first use.
 """
 
 from .api import (
+    Analysis,
     Cancelled,
     Context,
     Curve,
@@ -31,6 +32,7 @@ from .api import (
 )
 
 __all__ = [
+    "Analysis",
     "Cancelled",
     "Context",
     "Curve",

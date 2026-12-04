@@ -76,7 +76,7 @@ except Cancelled:
 ```
 
 What it returns are JSON values (numbers, text, lists, dicts), numpy arrays and the types of
-`lbd.plugins` (`Grid`, `Quantity`, `Number`, `Curve`, `Mark`). Anything else (a set, an open file,
+`lbd.plugins` (`Grid`, `Quantity`, `Number`, `Curve`, `Mark`, `Analysis`). Anything else (a set, an open file,
 an object of the plugin's own) is refused: "LBD Demo 0.1.0 (Lorentz fit) gave an answer LBD can't
 take: the result['fit'] is a lbd_demo.Model …".
 

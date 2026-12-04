@@ -257,3 +257,29 @@ def test_the_manifest_models_are_not_changed_by_reading():
     before = copy.deepcopy(m.settings)
     m.settings_schema()
     assert m.settings == before
+
+
+def test_explore_calls_of_the_demo_read():
+    """Plan 30e, 3a: an operation, a value form (its label and unit made from the value's) and
+    analyses with a range LBD crops to."""
+    m = mf.read(DEMO_MANIFEST)
+    op = m.contribution("operations", "add_offset")
+    assert op.along == ["x"] and op.parameters["offset"]["default"] == 1.0
+    form = m.contribution("value_forms", "magnitude_squared")
+    assert (form.label, form.unit, form.along) == ("|{label}|²", "{unit}²", False)
+    assert m.contribution("analyses", "peak_fit").parameters["fit_range"]["x-lbd-crop"] is True
+    assert m.contribution("analyses", "mean_point").input == "complex"
+
+
+@pytest.mark.parametrize("path, value, expected", [
+    (("contributions", "value_forms", 0, "label"), "{name}²",
+     "[[contributions.value_forms]] 1, label: '{name}²' uses {name}; it may use {label} only"),
+    (("contributions", "value_forms", 0, "unit"), "{unit", "[[contributions.value_forms]] 1, unit: '{unit' isn't a template"),
+    (("contributions", "analyses", 0, "parameters", "background", "x-lbd-crop"), True,
+     "[[contributions.analyses]] 1, parameters.background: 'x-lbd-crop' is for a range"),
+    (("contributions", "analyses", 0, "parameters", "fit_range", "x-lbd-crop"), "yes",
+     "[[contributions.analyses]] 1, parameters.fit_range: 'x-lbd-crop'"),
+])
+def test_explore_call_keys_are_checked(path, value, expected):
+    found = problems(edit(path, value))
+    assert any(p.startswith(expected) for p in found), found

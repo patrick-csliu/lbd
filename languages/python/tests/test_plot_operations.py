@@ -2,6 +2,8 @@
 lp.plot (and the Figure page, which draws with the same code) with lbd.plot.operations, the
 maths Explore uses. LBD's own pages never put any there."""
 
+import dataclasses
+
 import numpy as np
 import pytest
 
@@ -129,3 +131,48 @@ def test_a_view_with_operations_is_written_in_every_name_list():
     d = sweep()
     d.plot = {"kind": "curve", "steps": [{"op": "fft"}]}
     assert d.plot["steps"] == [{"op": "fft"}]
+
+
+# ---- a plugin's step (plan 30e, 3a): recorded with its plugin and version, run where a plugin runs
+
+PLUGIN_STEP = {"op": "lbd-demo:add_offset", "plugin": "lbd-demo", "version": "0.1.0", "params": {"offset": 2}}
+
+
+def test_a_plugin_step_is_taken_only_where_asked_for():
+    with pytest.raises(plot_ops.BadOps):
+        plot_ops.check([PLUGIN_STEP])
+    (step,) = plot_ops.check([PLUGIN_STEP], plugins=True)
+    assert step == {**PLUGIN_STEP, "on": True, "along": "x"}
+    with pytest.raises(plot_ops.BadOps, match="unknown key colour"):
+        plot_ops.check([{**PLUGIN_STEP, "colour": "red"}], plugins=True)
+
+
+def grid3():
+    return plot_ops.Grid(a=np.zeros((2, 3)), x=np.arange(3.0), t=np.arange(2.0), value=plot_ops.Quantity("v", "V"),
+                         xq=plot_ops.Quantity("x", "s"), tq=plot_ops.Quantity("n", ""))
+
+
+def test_a_plugin_step_runs_through_what_runs_it():
+    steps = plot_ops.check([PLUGIN_STEP, {"op": "subtract_mean"}], plugins=True)
+    done = plot_ops.run(grid3(), steps, plugin=lambda g, s: dataclasses.replace(g, a=g.a + s["params"]["offset"]))
+    assert done.notes == [None, None] and done.grid.a == pytest.approx(np.zeros((2, 3)))
+
+
+def test_a_step_not_run_here_is_said_and_the_chain_goes_on():
+    steps = plot_ops.check([PLUGIN_STEP, {"op": "subtract_mean"}], plugins=True)
+    done = plot_ops.run(grid3(), steps)
+    assert "isn't run here" in done.notes[0] and done.notes[1] is None
+
+
+def test_a_plugin_step_that_fails_stops_the_chain():
+    def fails(g, s):
+        raise plot_ops.OpError("the plugin said no")
+    done = plot_ops.run(grid3(), plot_ops.check([PLUGIN_STEP, {"op": "subtract_mean"}], plugins=True), plugin=fails)
+    assert done.notes[0] == "the plugin said no" and done.notes[1].startswith("not applied")
+
+
+def test_a_figure_with_a_plugin_step_says_so_and_draws_without_it():
+    with pytest.warns(RenderWarning, match="isn't run here"):
+        fig = lp.plot(sweep(), kind="curve", x="t", series="power", steps=[PLUGIN_STEP, {"op": "subtract_mean"}])
+    for y in lines_of(fig):
+        assert y == pytest.approx(np.arange(20.0) - 9.5)

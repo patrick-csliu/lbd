@@ -13,7 +13,9 @@ values the schema accepts. LBD's own needs are a few extra keywords:
 - `x-lbd-unit`: a fixed unit (stored units, no prefix: `"Hz"`, not `"GHz"`);
 - `x-lbd-default`: where a range or point starts when the form opens: a range `"all"`, `"view"`
   (the visible range) or `"cursors"`; a point `"cursor1"`;
-- `x-lbd-advanced`: `true` puts the field under **More**; `x-lbd-group`: a heading.
+- `x-lbd-advanced`: `true` puts the field under **More**; `x-lbd-group`: a heading;
+- `x-lbd-crop`: `true` on an analysis's range: LBD cuts the data to the range before the call
+  (the plugin gets only those points; `min_points` counts them).
 
 Only a part of JSON Schema is accepted (the keywords below): enough for forms, small enough that
 every keyword means the same in the form, here and in the plugin. Anything else is refused with its
@@ -40,6 +42,7 @@ _KEYWORDS = _ANNOTATIONS | {
     "items", "prefixItems", "minItems", "maxItems", "uniqueItems",
     "properties", "required", "additionalProperties",
     "x-lbd-kind", "x-lbd-unit-from", "x-lbd-unit", "x-lbd-default", "x-lbd-advanced", "x-lbd-group",
+    "x-lbd-crop",
 }
 TITLE_MAX = 60
 HELP_MAX = 200
@@ -61,7 +64,7 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
     for key in schema:
         if key not in _KEYWORDS:
             why = " (LBD's own keywords: x-lbd-kind, x-lbd-unit-from, x-lbd-unit, x-lbd-default, " \
-                  "x-lbd-advanced, x-lbd-group)" if str(key).startswith("x-") else \
+                  "x-lbd-advanced, x-lbd-group, x-lbd-crop)" if str(key).startswith("x-") else \
                   " (LBD accepts a part of JSON Schema: see the manifest reference)"
             problems.append(f"{where}: unknown keyword '{key}'{why}")
     get = schema.get
@@ -114,7 +117,9 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
     for key in ("format", "x-lbd-unit", "x-lbd-group"):
         if key in schema and not isinstance(get(key), str):
             problems.append(f"{where}: '{key}' should be text")
-    for key in ("uniqueItems", "x-lbd-advanced", "deprecated"):
+    if "x-lbd-crop" in schema and get("x-lbd-kind") != "range":
+        problems.append(f"{where}: 'x-lbd-crop' is for a range (x-lbd-kind = \"range\")")
+    for key in ("uniqueItems", "x-lbd-advanced", "x-lbd-crop", "deprecated"):
         if key in schema and not isinstance(get(key), bool):
             problems.append(f"{where}: '{key}' should be true or false")
     if "items" in schema:

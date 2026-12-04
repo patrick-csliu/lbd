@@ -135,9 +135,10 @@ name = "peak_fit"
 title = "Demo peak fit"
 function = "lbd_demo.analysis:peak_fit"
 per_trace = true
-offered_on = ["curve"]
+offered_on = ["curve", "heatmap"]
 input = "shown"
 seconds = 30
+min_points = 6
 results = [
   { name = "centre", title = "Centre", unit_from = "x" },
   { name = "width", title = "Width", unit_from = "x" },
@@ -148,6 +149,7 @@ results = [
   title = "Fit range"
   x-lbd-unit-from = "x"
   x-lbd-default = "view"
+  x-lbd-crop = true
 
   [contributions.analyses.parameters.background]
   type = "string"
@@ -195,3 +197,58 @@ file_kinds = ["lbd", "image", ".demo"]
 name = "sunset"
 title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
+
+# --- lane p30-3a ---
+# ---- Explore: an operation (Processing → + Add operation) ----
+[[contributions.operations]]
+name = "add_offset"
+title = "Demo offset"
+help = "Every value plus a number"
+function = "lbd_demo.explore_calls:add_offset"
+along = ["x"]
+offered_on = ["curve", "heatmap"]
+
+  [contributions.operations.parameters.offset]
+  type = "number"
+  title = "Offset"
+  x-lbd-unit-from = "value"
+  default = 1.0
+
+# ---- Explore: a value form (the Complex values list) ----
+[[contributions.value_forms]]
+name = "magnitude_squared"
+title = "Demo |value|²"
+function = "lbd_demo.explore_calls:magnitude_squared"
+label = "|{label}|²"
+unit = "{unit}²"
+
+# ---- Explore: an analysis of complex values as stored, and a slow one (Processing → Analysis) ----
+[[contributions.analyses]]
+name = "mean_point"
+title = "Demo mean point"
+function = "lbd_demo.explore_calls:mean_point"
+per_trace = true
+offered_on = ["curve"]
+input = "complex"
+accepts = ["abs", "db"]
+results = [
+  { name = "re", title = "Mean, real part", unit_from = "value" },
+  { name = "im", title = "Mean, imaginary part", unit_from = "value" },
+]
+
+[[contributions.analyses]]
+name = "slow_count"
+title = "Demo slow count"
+function = "lbd_demo.explore_calls:slow_count"
+per_trace = true
+offered_on = ["curve", "heatmap"]
+results = [{ name = "points", title = "Points with a value" }]
+
+  [contributions.analyses.parameters.wait]
+  type = "number"
+  title = "Wait per row"
+  x-lbd-unit = "s"
+  minimum = 0
+  maximum = 5
+  default = 0.01
+# --- end p30-3a ---

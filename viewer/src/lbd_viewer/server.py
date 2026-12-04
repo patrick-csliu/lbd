@@ -2810,9 +2810,10 @@ def create_app(state: AppState) -> FastAPI:
     def operations_list():
         """The one list of operations Explore offers (operations.py `descriptors`): the page
         draws its Operations section from it."""
-        from . import operations
+        from . import operations, plugin_explore
 
-        return {"operations": operations.descriptors()}
+        # LBD's own, then the plugins' that are on (plan 30, 3a)
+        return {"operations": operations.descriptors() + plugin_explore.operation_descriptors(_plugins_if_any())}
 
     @app.post("/api/explore")
     def explore_open(body: ExploreBody):
@@ -2829,6 +2830,7 @@ def create_app(state: AppState) -> FastAPI:
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
                                view_keys=FIRST_VIEW_KEYS)
+            s.plugins = _plugins_if_any                  # plan 30, 3a: a plugin's operations run there
             header = lbd.info(p)
             nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
             reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
@@ -2967,6 +2969,27 @@ def create_app(state: AppState) -> FastAPI:
         if _key(s.path.resolve()) in state.opened:              # a file opened by double-click: so is its cut
             state.opened.add(_key(saved))
         return {"path": str(saved)}
+
+    # -- plan 30, 3a: plugins in Explore (plugin_explore.py) ------------------------------------------
+
+    def _plugins_if_any() -> Any:
+        """The viewer's plugins, or None when plugins are off for this viewer."""
+        plugins = state.plugins
+        return plugins if plugins.enabled else None
+
+    @app.post("/api/explore/{session_id}/stop-plugin")
+    def explore_stop_plugin(session_id: str):
+        """Stop the plugin's step running for this panel's picture: a newer picture is wanted (the
+        older answer is dropped). Nothing running: nothing to do."""
+        s = _session(session_id)
+        call = getattr(s, "plugin_call", None)
+        stopped = False
+        if call is not None and state.plugins.enabled:
+            try:
+                stopped = bool(state.plugins.host.stop(call))
+            except Exception:                         # noqa: BLE001 - it ended meanwhile
+                stopped = False
+        return {"stopped": stopped}
 
     def _export_tables(body: ExportBody) -> Tuple[List[ExploreSession], Any, List[str]]:
         """The panels' sessions, the one table of the file (the first panel and those sharing
