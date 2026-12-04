@@ -45,6 +45,8 @@ NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 FUNCTION_PATTERN = re.compile(r"^[A-Za-z_]\w*(\.[A-Za-z_]\w*)*:[A-Za-z_]\w*(\.[A-Za-z_]\w*)*$")
 COLOR_PATTERN = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 PAGES = ("library", "explore", "figure")
+FILE_KINDS = ("lbd", "style", "image")                       # LBD's kinds of file; else an ending
+ENDING_PATTERN = re.compile(r"^\.[A-Za-z0-9._-]+$")
 
 
 class ManifestError(ValueError):
@@ -268,7 +270,8 @@ class Exporter(WithParameters):
 
 class Command(WithParameters):
     """A command in ☰ → Tools → the plugin."""
-    on: Literal["nothing", "folder", "selected_files"] = Field("nothing", description="What it works on.")
+    on: Literal["nothing", "folder", "selected_files"] = Field(
+        "nothing", description="What it works on: `\"nothing\"` or `\"selected_files\"` (the Library's selection). `\"folder\"` is not supported yet: LBD refuses it.")
 
 
 class FileAction(Contribution):
@@ -293,7 +296,7 @@ class Action(Called):
 class View(Called):
     """A view in the left or right bar of work pages."""
     side: Literal["left", "right"] = Field("left", description="Which bar.")
-    pages: List[Literal["library", "explore", "figure"]] = Field(default_factory=lambda: ["explore", "figure"], description="The work pages it is on.")
+    pages: List[str] = Field(default_factory=lambda: ["explore", "figure"], description="The work pages it is on: `\"library\"`, `\"explore\"`, `\"figure\"`, or the `name` of one of the plugin's own work pages.")
     prefers: Literal["float", "push"] = Field("float", description="Over the page, or beside it (a wide window; the right bar always floats).")
     icon: Optional[str] = Field(None, description="An SVG or PNG in the package.")
 
@@ -343,7 +346,7 @@ class Page(Contribution):
     kind: Literal["work", "settings"] = Field("work", description="A work page (with the left bar) or a settings-like page.")
     opens: Literal["page", "window"] = Field("page", description="In the top bar, or as a floating window.")
     files: bool = Field(False, description="True: it has LBD's Files view and the row of file tabs.")
-    file_kinds: List[str] = Field(default_factory=lambda: ["lbd"], description='Files its Files view lists: `"lbd"`, `"style"`, `"image"` or its own endings.')
+    file_kinds: List[str] = Field(default_factory=lambda: ["lbd"], description='Files its Files view lists: `"lbd"`, `"style"`, `"image"` or its own endings (`".demo"`: a dot, then letters, digits, `.`, `_`, `-`).')
     icon: Optional[str] = Field(None, description="An SVG or PNG in the package.")
 
 
@@ -551,6 +554,30 @@ def _file_parameter_problems(m: Manifest) -> List[str]:
     return problems
 
 
+def _place_problems(m: Manifest) -> List[str]:
+    """Where things show: a command's `on`, a view's pages, a page's file kinds."""
+    problems: List[str] = []
+    for i, c in enumerate(m.contributions.commands):
+        if c.on == "folder":
+            problems.append(f"[[contributions.commands]] {i + 1}: on = \"folder\" isn't supported yet (LBD doesn't give a "
+                            "command a folder); use on = \"nothing\" with a parameter for the folder typed in its form, "
+                            "or on = \"selected_files\"")
+    own = {p.name for p in m.contributions.pages if p.kind == "work" and p.opens == "page"}
+    for i, v in enumerate(m.contributions.views):
+        for page in v.pages:
+            if page not in PAGES and page not in own:
+                problems.append(f"[[contributions.views]] {i + 1}, pages: {page!r} isn't a work page: use "
+                                f"{', '.join(repr(p) for p in PAGES)} or the name of one of this plugin's work pages"
+                                + (f" ({', '.join(sorted(own))})" if own else " (it has none)"))
+    for i, p in enumerate(m.contributions.pages):
+        for k in p.file_kinds:
+            if k not in FILE_KINDS and not ENDING_PATTERN.match(k):
+                problems.append(f"[[contributions.pages]] {i + 1}, file_kinds: {k!r} is neither one of LBD's kinds "
+                                f"({', '.join(repr(x) for x in FILE_KINDS)}) nor a file ending such as \".demo\" "
+                                "(a dot, then letters, digits, '.', '_' or '-')")
+    return problems
+
+
 def check(m: Manifest) -> List[str]:
     """What the models can't check alone: every parameter and setting a valid schema, names
     unique per kind, references between contributions, at least one contribution."""
@@ -574,6 +601,7 @@ def check(m: Manifest) -> List[str]:
             problems.append(f"[[contributions.file_actions]] {i + 1}: converter {a.converter!r} isn't one of "
                             f"this plugin's converters ({', '.join(sorted(converters)) or 'it has none'})")
     problems += _file_parameter_problems(m)
+    problems += _place_problems(m)
     if not m.contributions.items():
         problems.append("[contributions]: the plugin adds nothing; add at least one [[contributions.<kind>]]")
     if m.lbd_plugin_api != PLUGIN_API:

@@ -35,7 +35,7 @@ def test_the_demo_manifest_reads():
     assert {"commands", "file_actions", "actions", "views", "library_sections", "converters", "analyses",
             "inspector_tabs", "exporters", "status_items", "pages", "themes"} <= kinds
     assert {(v.side, tuple(v.pages), v.prefers) for v in m.contributions.views} == {
-        ("left", ("explore", "library"), "push"), ("right", ("figure",), "float")}
+        ("left", ("explore", "library", "demo_page"), "push"), ("right", ("figure",), "float")}
     assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo"]
     assert m.default_settings() == {"decimals": 4, "start_from": "cursors", "notify": True}
     assert m.contribution("analyses", "peak_fit").parameters["fit_range"]["x-lbd-default"] == "view"
@@ -130,7 +130,7 @@ def test_names_are_unique_per_kind_and_references_exist():
     data["contributions"]["commands"][1]["name"] = data["contributions"]["commands"][0]["name"]
     data["contributions"]["file_actions"][0]["converter"] = "nothing"
     found = problems(data)
-    assert any("[[contributions.commands]] 2: the name 'convert_folder' is used twice" in p for p in found), found
+    assert any("[[contributions.commands]] 2: the name 'say_hello' is used twice" in p for p in found), found
     assert any("[[contributions.file_actions]] 1: converter 'nothing' isn't one of this plugin's converters" in p for p in found)
 
 
@@ -165,6 +165,26 @@ def test_files_reach_a_plugin_through_one_declared_parameter():
     mf.parse(edit(("contributions", "commands", 1, "parameters"), {"paths": files}))
     assert full_schema(files)["items"] == {"type": "string"}
     assert validate(["a.lbd", "b.lbd"], files) == [] and validate("a.lbd", files) != []
+
+
+def test_where_things_show_is_checked():
+    """A command's `on`, a view's pages (LBD's work pages or the plugin's own), a page's file kinds."""
+    cases = [
+        (("contributions", "commands", 0, "on"), "folder",
+         "[[contributions.commands]] 1: on = \"folder\" isn't supported yet"),
+        (("contributions", "views", 0, "pages"), ["explore", "styles"],
+         "[[contributions.views]] 1, pages: 'styles' isn't a work page"),
+        (("contributions", "pages", 0, "file_kinds"), ["lbd", "demo"],
+         "[[contributions.pages]] 1, file_kinds: 'demo' is neither one of LBD's kinds"),
+        (("contributions", "pages", 0, "file_kinds"), [".de mo"],
+         "[[contributions.pages]] 1, file_kinds: '.de mo' is neither"),
+    ]
+    for path, value, expected in cases:
+        found = problems(edit(path, value))
+        assert any(p.startswith(expected) for p in found), (expected, found)
+    m = mf.read(DEMO_MANIFEST)                       # its own page in a view's pages
+    assert "demo_page" in m.contribution("views", "runs").pages
+    mf.parse(edit(("contributions", "pages", 0, "file_kinds"), ["style", "image", ".tar.gz", ".x_y-1"]))
 
 
 def test_a_plugin_adds_something_and_names_its_api():

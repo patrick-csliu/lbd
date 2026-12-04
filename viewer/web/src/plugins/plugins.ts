@@ -27,7 +27,8 @@ export interface Contribution {
 }
 
 export interface CommandPart extends Contribution {
-  on: "nothing" | "folder" | "selected_files";
+  /** ("folder" is refused by the manifest's check: not supported yet) */
+  on: "nothing" | "selected_files";
 }
 export interface FileActionPart extends Contribution {
   converter?: string | null;
@@ -36,7 +37,7 @@ export interface FileActionPart extends Contribution {
 }
 export interface ViewPart extends Contribution {
   side: "left" | "right";
-  /** the work pages it is on: "library", "explore", "figure" */
+  /** the work pages it is on: "library", "explore", "figure", or the name of one of its plugin's own work pages */
   pages: string[];
   prefers: "float" | "push";
   /** an SVG or PNG in the plugin's package (api.pluginIcon) */

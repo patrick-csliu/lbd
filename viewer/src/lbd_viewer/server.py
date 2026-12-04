@@ -1494,6 +1494,8 @@ class PluginStopBody(_Body):
 
 PLUGIN_ICON_TYPES = {".svg": "image/svg+xml", ".png": "image/png"}   # a plugin's icons (the manifest's `icon`)
 PLUGIN_ICON_MAX = 64 * 1024
+LIST_ALSO_MAX = 32          # /api/list?also=: the endings a plugin page's Files view lists besides LBD's
+LIST_ENDING_MAX = 40
 
 
 class PluginSettingsBody(_Body):
@@ -1586,10 +1588,15 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         if folder not in path.parents or suffix not in PLUGIN_ICON_TYPES or not path.is_file():
             raise HTTPException(404, f"{found.name}'s icon {icon!r} isn't an SVG or PNG file in its package; "
                                      f"the plugin's author can fix its manifest (it is shown as a letter meanwhile)")
-        data = path.read_bytes()
-        if len(data) > PLUGIN_ICON_MAX:
+        if path.stat().st_size > PLUGIN_ICON_MAX:                  # its size first: a large file is never read
             raise HTTPException(400, f"{found.name}'s icon {icon!r} is larger than 64 KB; it is shown as a letter")
-        return Response(data, media_type=PLUGIN_ICON_TYPES[suffix])
+        data = path.read_bytes()
+        if len(data) > PLUGIN_ICON_MAX:                           # grew since
+            raise HTTPException(400, f"{found.name}'s icon {icon!r} is larger than 64 KB; it is shown as a letter")
+        # a plugin's SVG is a picture, never a page: no scripts, no other type guessed
+        return Response(data, media_type=PLUGIN_ICON_TYPES[suffix],
+                        headers={"Content-Security-Policy": "sandbox; default-src 'none'; style-src 'unsafe-inline'",
+                                 "X-Content-Type-Options": "nosniff"})
 
     @app.delete("/api/plugins/{plugin_id}")
     def plugins_remove(plugin_id: str):
@@ -2195,6 +2202,10 @@ def create_app(state: AppState) -> FastAPI:
         if not p.is_dir():
             raise HTTPException(404, f"not a folder: {path}")
         endings = [e.strip() for e in also.split(",") if e.strip()]
+        if len(endings) > LIST_ALSO_MAX or any(len(e) > LIST_ENDING_MAX for e in endings):
+            raise HTTPException(400, f"too many or too long file endings to list ({len(endings)}; at most "
+                                     f"{LIST_ALSO_MAX}, each at most {LIST_ENDING_MAX} characters): a plugin page's "
+                                     f"file_kinds name fewer")
         bad = [e for e in endings if not e.startswith(".") or len(e) < 2 or any(c in e for c in "/\\")]
         if bad:
             raise HTTPException(400, f"{', '.join(bad)} isn't a file ending (such as .demo)")

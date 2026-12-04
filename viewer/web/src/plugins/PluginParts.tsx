@@ -108,12 +108,19 @@ export interface PluginView {
   view: ViewPart;
 }
 
+/** Whether a view is on `page`: one of LBD's work pages by its name, or its plugin's own work page
+ * (its key `plugin:<plugin id>/<page name>`) by that page's name. */
+function viewOn(plugin: Plugin, view: ViewPart, page: string): boolean {
+  const own = `plugin:${plugin.id}/`;
+  return page.startsWith(own) ? view.pages.includes(page.slice(own.length)) : !page.startsWith("plugin:") && view.pages.includes(page);
+}
+
 /** The plugins' views for one side of a work page (`page`: "library", "explore", "figure", or a
  * plugin's page key), of the plugins that are on. The bars themselves: ActivityBar.tsx. */
 export function useViews(side: "left" | "right", page: string): PluginView[] {
   const { on } = usePlugins();
   return contributions(on, "views")
-    .filter(({ part }) => part.side === side && part.pages.includes(page))
+    .filter(({ plugin, part }) => part.side === side && viewOn(plugin, part, page))
     .map(({ plugin, part }) => ({ key: `${plugin.id}/${part.name}`, plugin, view: part }));
 }
 

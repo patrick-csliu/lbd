@@ -167,6 +167,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it on** or **Turn it off**, with **Don't ask again for this plugin** and **Show in Output**;
   answered in one tab, the question leaves the others. LBD's test plugin for failures gains a
   command that ends its own process.
+- A plugin's manifest is checked further: a command with `on = "folder"` is refused (LBD doesn't
+  give a command a folder yet), a page's `file_kinds` are LBD's kinds or file endings such as
+  `.demo`, and a view's `pages` may name the plugin's own work pages. An answer of a plugin's view,
+  Library section, panel tab or status item larger than 256 KB is refused as the plugin's failure.
+  A plugin's icon is served as a picture only (never run as a page) and its size is checked before
+  it is read.
 
 ## 3.1.1 (2026-12-03)
 

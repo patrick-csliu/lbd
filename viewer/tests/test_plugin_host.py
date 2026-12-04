@@ -248,6 +248,18 @@ def test_an_unknown_contribution_is_refused_with_its_name(host):
 # ---- failures named as the plugin's --------------------------------------------------------------
 
 
+def test_an_answer_too_large_to_show_is_the_plugins_failure(host, monkeypatch):
+    """A part of the page that shows a plugin's answer (a view's list, a status text) takes at most
+    DISPLAY_MAX of JSON; a larger answer is refused as the plugin's "result" failure."""
+    monkeypatch.setattr(ph, "DISPLAY_KINDS", ("commands",))          # echo's commands stand for them
+    monkeypatch.setattr(ph, "DISPLAY_MAX", 1000)
+    assert host.call("lbd-echo", "commands/echo", {"text": "x" * 500}, limit=10).value == {"text": "x" * 500}
+    with pytest.raises(ph.PluginFailure) as e:
+        host.call("lbd-echo", "commands/echo", {"text": "x" * 2000}, limit=10)
+    assert e.value.kind == "result" and "more than the 0 KB a part of the page shows" in str(e.value)
+    assert "a problem in the plugin" in str(e.value) and lbd.io.cause_of(e.value) == lbd.io.A_PLUGIN
+
+
 def test_a_crash_names_the_plugin_its_version_and_the_call(host):
     with pytest.raises(ph.PluginFailure) as e:
         host.call("lbd-crash", "commands/crash")

@@ -6,7 +6,7 @@ list of paths); LBD fills it with the right-clicked or selected files."""
 from pathlib import Path
 
 
-def convert_folder(ctx=None):
+def say_hello(ctx=None):
     return "LBD Demo: command ran"
 
 

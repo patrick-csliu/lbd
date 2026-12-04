@@ -34,10 +34,9 @@ default = true
 
 # ---- ☰ menu → Tools → LBD Demo ----
 [[contributions.commands]]
-name = "convert_folder"
-title = "Convert a folder…"
-function = "lbd_demo.commands:convert_folder"
-on = "folder"
+name = "say_hello"
+title = "Say hello"
+function = "lbd_demo.commands:say_hello"
 
 [[contributions.commands]]
 name = "fit_selected"
@@ -96,12 +95,13 @@ function = "lbd_demo.commands:count_files"
   title = "The selected files"
 # --8<-- [end:action]
 
-# ---- side bar views (left: beside the page, on Explore and the Library; right: floating, on Figure) ----
+# ---- side bar views (left: beside the page, on Explore, the Library and its own page; right:
+# floating, on Figure). A view's pages may name the plugin's own work pages. ----
 [[contributions.views]]
 name = "runs"
 title = "Demo runs"
 side = "left"
-pages = ["explore", "library"]
+pages = ["explore", "library", "demo_page"]
 prefers = "push"
 function = "lbd_demo.views:runs"
 icon = "ui/runs.svg"           # an SVG in the package (the bar shows the title's first letter without one)

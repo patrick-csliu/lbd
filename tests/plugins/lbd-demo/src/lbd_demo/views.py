@@ -6,7 +6,7 @@ from pathlib import Path
 
 
 def runs(ctx=None):
-    return [{"label": "Left view: Cooldown 12", "count": 41}, {"label": "Cooldown 11", "count": 128},
+    return [{"label": "Left view: group A", "count": 41}, {"label": "Group B", "count": 128},
             {"label": "Unsorted", "count": 9}]
 
 

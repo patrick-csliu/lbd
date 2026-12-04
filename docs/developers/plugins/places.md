@@ -133,7 +133,7 @@ icon = "ui/runs.svg"
 | Key | Means |
 |---|---|
 | `side` | `"left"` (default) or `"right"` |
-| `pages` | the work pages it is on: `"library"`, `"explore"`, `"figure"` (default: Explore and Figure). A bar with no view for the page is hidden |
+| `pages` | the work pages it is on: `"library"`, `"explore"`, `"figure"`, or the `name` of one of the plugin's own work pages (`"demo_page"`; see [Pages of its own](#pages-of-its-own)). Default: Explore and Figure. A bar with no view for the page is hidden |
 | `prefers` | `"float"` (default: over the page) or `"push"` (beside it, the page makes room). In a window narrower than 1280 px every view floats; a right bar's view always floats. The user's pin in the view's header overrides it in a wide window |
 | `icon` | an SVG or PNG in the package (at most 64 KB) for the bar; without one the bar shows the title's first letter |
 
@@ -142,7 +142,7 @@ and `detail`:
 
 ```python
 def runs(ctx=None):
-    return [{"label": "Cooldown 12", "count": 41}, {"label": "Cooldown 11", "count": 128}]
+    return [{"label": "Group A", "count": 41}, {"label": "Group B", "count": 128}]
 ```
 
 A view starts closed: the user opens it with its icon. One view is open at a time on each side; on
@@ -201,7 +201,7 @@ file_kinds = ["lbd", "image", ".demo"]
 |---|---|
 | `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
 | `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
-| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` |
+| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
 | `ui` | the page's own content, shown sandboxed (a later version of LBD shows it; until then LBD shows the page's frame) |
 
 A work page with `files = true` follows LBD's rules for files:
