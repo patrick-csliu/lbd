@@ -3,6 +3,7 @@
 // pages. Entries that aren't built yet say so.
 
 import { useRef, useState } from "react";
+import type { ReactNode, RefObject } from "react";
 
 import { useOutsideClose } from "../menu";
 import { useToast } from "../toast";
@@ -27,11 +28,9 @@ export function AppMenu(props: {
 }) {
   const [open, setOpen] = useState(false);
   const [sub, setSub] = useState<string | null>(null);
-  const box = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const toast = useToast();
   const demo = useDemoPlugin();
-  useOutsideClose(box, () => setOpen(false), button);
 
   const later = (what: string) => () => toast(`${what}: not built yet (layout experiment).`);
   const close = (f?: () => void) => () => {
@@ -126,7 +125,7 @@ export function AppMenu(props: {
   };
 
   return (
-    <div className="app-menu" ref={box}>
+    <div className="app-menu">
       <button
         ref={button}
         className="app-menu-button"
@@ -142,15 +141,27 @@ export function AppMenu(props: {
         ☰
       </button>
       {open && (
-        <div className="app-menu-panel" role="menu" aria-label="App menu">
+        <MenuPanel opener={button} onClose={() => setOpen(false)}>
           {groups.map(([title, entries]) => (
             <div key={title} className="app-menu-group" role="group" aria-label={title}>
               <div className="app-menu-title">{title}</div>
               {entries.map((e, i) => entry(e, i, title))}
             </div>
           ))}
-        </div>
+        </MenuPanel>
       )}
+    </div>
+  );
+}
+
+/** The open menu: it closes as LBD's other pop-ups (useOutsideClose: a click elsewhere, Escape).
+ * Only while it is open, so a closed menu never takes the page's Escape. */
+function MenuPanel({ opener, onClose, children }: { opener: RefObject<HTMLButtonElement | null>; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const onKeyDown = useOutsideClose(ref, onClose, opener);
+  return (
+    <div ref={ref} className="app-menu-panel" role="menu" aria-label="App menu" onKeyDown={onKeyDown}>
+      {children}
     </div>
   );
 }
