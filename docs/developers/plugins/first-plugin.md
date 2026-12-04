@@ -84,10 +84,11 @@ import sys
 
 sys.path.insert(0, "src")                     # the plugin's source, as the viewer loads it
 
+import lbd
 from lbd.plugins import Context
 from lbd_hello.commands import hello
 
-ctx = Context(plugin_id="lbd-hello", plugin_version="0.1.0", lbd_version="3.2.0",
+ctx = Context(plugin_id="lbd-hello", plugin_version="0.1.0", lbd_version=lbd.__version__,
               settings={"name": "Ada"})
 print(hello(ctx))                             # Hello, Ada!
 ```
