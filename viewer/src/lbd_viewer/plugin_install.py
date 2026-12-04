@@ -2,9 +2,12 @@
 unpacked bundle (plan 30f, §0.6 and §0.7).
 
 **What is added where.** Each plugin goes into its own folder, `<local data>/plugins/<id>/<version>/`
-(`lbd.plugins.discovery.in_plugin_folder` finds it there; only the plugin's own process puts that
-folder on `sys.path`, after LBD's own packages). The packages it lists (`Requires-Dist`) that LBD
-doesn't have go into the same folder, never anywhere else:
+(`lbd.plugins.discovery.in_plugin_folder` finds it there). The processes that run the plugin's
+code put that folder on `sys.path`, after LBD's own packages: its own process, and a drawing
+process of a figure using its drawing parts, which holds the folders of every plugin of that
+figure (plugins whose folders hold different versions of one package aren't drawn together:
+plugin_draw.py). The packages it lists (`Requires-Dist`) that LBD doesn't have go into the same
+folder (LBD writes nowhere else; what a package does when the plugin runs is the plugin's):
 
 1. **The plugin's wheel is unpacked** into a staging folder (`<local data>/plugin-staging/`, outside
    the plugin folder) and read there as LBD reads any installed plugin: its manifest, id, version,
@@ -18,11 +21,18 @@ doesn't have go into the same folder, never anywhere else:
    packages installed there by `uv pip install --target … --no-deps` (hash-pinned to the list that
    was shown), then the folder is moved to `<id>/<version>/` in one step.
 
+What is added is what was shown: preview and add each read a copy of the file made once
+(`snapshot`), and add is refused when that copy's checksum isn't the one the page was shown. A
+plugin's id and version must be plain (they name its folder); a package may not write over a file
+of the plugin or of another package, nor bring a module LBD holds itself (LBD's would be used).
+
 A wheel is unpacked by LBD itself (that is what `pip install --target --no-deps` does with a
 wheel): it works offline and in the installed app, which has no Python program `uv` could use.
 Every entry of a zip is checked first: a name that would land outside the target (`..`, an absolute
-path, a drive) refuses the whole file, and each file must match its checksum in the wheel's
-`RECORD`. A wheel made for another Python or system is refused with the reason.
+path, a drive), two names that are one on a disk ignoring case, too many files or bytes, refuse
+the whole file; each file must match its checksum (sha256 or stronger) in the wheel's `RECORD`,
+which finds a damaged file, not a changed wheel. A wheel made for another Python or system is
+refused with the reason.
 
 **A bundle** (`.lbdplugin`) is a zip of wheels, side by side at its top: one or more plugins (a
 wheel with an `lbd.plugins` entry point; several make a **pack**, each added on its own and each
@@ -968,16 +978,36 @@ def newer(a: str, b: str) -> bool:
     return _version(a) > _version(b)
 
 
-def remove_tree(path: Path) -> None:
+REMOVE_WAIT = 10.0      # seconds a plugin's folder still in use is waited for (its processes ending)
+
+
+def remove_tree(path: Path, aside: Optional[Path] = None) -> None:
     """Delete a folder; on Windows a file open elsewhere for a moment (an antivirus scan, the
-    plugin's process ending) is waited for, as files.py does."""
+    plugin's process ending) is waited for, as files.py does.
+
+    With `aside` (a folder on the same disk, outside LBD's plugin folder: the staging folder),
+    the folder is first moved there in one step, waited for up to `REMOVE_WAIT` s while a file
+    of it is still open (Windows refuses to move a folder whose file a process holds, e.g. a
+    plugin's compiled module), and only then deleted: a plugin is removed whole or left whole,
+    never half. What can't be deleted there is said in LBD's log and cleared at LBD's next start
+    (`clear_staging`)."""
     from .files import _while_in_use
 
-    def go() -> None:
-        if path.exists():
-            shutil.rmtree(path)
+    if aside is None:
+        _while_in_use(lambda: shutil.rmtree(path) if path.exists() else None)
+        return
+    if not path.exists():
+        return
+    aside.mkdir(parents=True, exist_ok=True)
+    gone = aside / f"removed-{secrets.token_hex(6)}"
+    _while_in_use(lambda: os.replace(path, gone), wait=REMOVE_WAIT)
+    try:
+        _while_in_use(lambda: shutil.rmtree(gone) if gone.exists() else None)
+    except OSError as e:
+        from . import log
 
-    _while_in_use(go)
+        log.write("Warning", f"{path} was taken out of LBD's plugin folder, but deleting it from {gone} failed "
+                  f"({e.strerror or e}); LBD deletes it at its next start.", cause=lbd.io.THE_COMPUTER)
 
 
 def _inside_or_refused(path: Path, folder: Path, what: str) -> None:
@@ -1201,7 +1231,7 @@ class Adding:
         dest = self.folder / item.id / item.found.version
         _inside_or_refused(dest, self.folder, item.wheel.path.name)
         if dest.exists():                               # left by an add cut short: never a plugin in use
-            remove_tree(dest)
+            remove_tree(dest, staging_folder(self.folder))
         dest.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.replace(item.staged, dest)
@@ -1218,6 +1248,6 @@ class Adding:
         gone = []
         for version in installed_versions(self.folder, plugin_id):
             if version != keep:
-                remove_tree(self.folder / plugin_id / version)
+                remove_tree(self.folder / plugin_id / version, staging_folder(self.folder))
                 gone.append(version)
         return gone

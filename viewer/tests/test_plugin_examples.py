@@ -112,7 +112,8 @@ UNTITLED = "# text-table 1\n# columns: x y\n1 2\n3 4\n"
 
 def test_lbd_textdata_updates_to_its_second_version(viewer, tmp_path):
     """Version 0.2.0 changes a fixed result (the title of a table without one); the update is
-    off until turned on again, the first version's folder is removed, the settings kept."""
+    off until turned on again, the first version's folder is removed once the second has started,
+    the settings kept."""
     client, state = viewer
     wheels = tmp_path / "wheels"
     add(client, bundle(tmp_path / "lbd-textdata-0.1.0.lbdplugin", [plugin_wheel(TEXTDATA, wheels)]))
@@ -132,9 +133,11 @@ def test_lbd_textdata_updates_to_its_second_version(viewer, tmp_path):
                    [plugin_wheel(TEXTDATA, wheels, version="0.2.0", change={"table.py": second})])
     plugins, _ = add(client, newer)
     assert plugins[0]["update_from"] == "0.1.0"
-    assert sorted(p.name for p in (state.plugins.folder / "lbd-textdata").iterdir() if p.is_dir()) == ["0.2.0"]
+    versions = lambda: sorted(p.name for p in (state.plugins.folder / "lbd-textdata").iterdir() if p.is_dir())  # noqa: E731
+    assert versions() == ["0.1.0", "0.2.0"]
     listed = {p["id"]: p for p in client.get("/api/plugins").json()["plugins"]}
     assert listed["lbd-textdata"]["version"] == "0.2.0" and listed["lbd-textdata"]["on"] is False
     client.post("/api/plugins/lbd-textdata/on").raise_for_status()
+    assert versions() == ["0.2.0"]
     again = call(client, "lbd-textdata", "file_actions", "describe", path=str(table))["result"]["value"]
     assert again == "Untitled text table: 2 rows; columns x, y"

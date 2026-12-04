@@ -228,13 +228,63 @@ def test_a_newer_version_replaces_the_old_one_and_keeps_its_settings(viewer, tmp
     r = add_shown(client, newer)
     assert r.status_code == 200 and r.json()["updated"] == {"lbd-hello": "0.1.0"}
     hello = _plugin(client, "lbd-hello")
-    assert (hello["version"], hello["on"], hello["changed"], hello["others"]) == ("0.2.0", False, None, [])
-    assert sorted(p.name for p in (state.plugins.folder / "lbd-hello").iterdir() if p.is_dir()) == ["0.2.0"]
+    assert (hello["version"], hello["on"], hello["changed"]) == ("0.2.0", False, None)
+    assert [o["version"] for o in hello["others"]] == ["0.1.0"]            # kept until the newer one has started
+    assert _versions(state) == ["0.1.0", "0.2.0"]
     assert "lbd-hello" in hosts[0].ended                                   # the old version's process ended first
     assert client.get("/api/plugins/lbd-hello/settings").json()["values"] == {"name": "Ann"}
     client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert hosts[0].loaded == ["lbd-hello"]                                # LBD's check call: it starts
+    assert _versions(state) == ["0.2.0"] and _plugin(client, "lbd-hello")["others"] == []
+    assert state.plugins.state.entry("lbd-hello").get("previous") is None
     assert client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).json()["result"]["value"] \
         == "Hello, Ann!"
+    client.post("/api/plugins/lbd-hello/off").raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert hosts[0].loaded == ["lbd-hello"]                                # only after an update
+
+
+def _versions(state):
+    return sorted(p.name for p in (state.plugins.folder / "lbd-hello").iterdir() if p.is_dir())
+
+
+@pytest.mark.parametrize("was_on", [True, False])
+def test_a_newer_version_that_fails_when_it_starts_puts_the_older_one_back(viewer, tmp_path, was_on):
+    """Review 30e-install #9: an update that passes the checks but fails on import leaves the
+    older version, as it was before the update (on if it was), and says why."""
+    client, state, events, hosts, _ = viewer
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
+    if was_on:
+        client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    commands = (HELLO / "src" / "lbd_hello" / "commands.py").read_text(encoding="utf-8")
+    broken = plugin_wheel(HELLO, tmp_path / "broken", version="0.2.0",
+                          change={"commands.py": "raise ImportError('a module it needs is missing')\n" + commands})
+    assert add_shown(client, broken).status_code == 200
+    assert _plugin(client, "lbd-hello")["version"] == "0.2.0" and _versions(state) == ["0.1.0", "0.2.0"]
+    r = client.post("/api/plugins/lbd-hello/on")
+    assert r.status_code == 409 and r.json()["cause"] == "a plugin", r.text
+    detail = r.json()["detail"]
+    assert "Hello 0.2.0 didn't start" in detail and "a module it needs is missing" in detail
+    assert f"Hello 0.1.0 is back{', on as before' if was_on else ''}" in detail
+    hello = _plugin(client, "lbd-hello")
+    assert (hello["version"], hello["on"], hello["usable"], hello["others"]) == ("0.1.0", was_on, True, [])
+    assert _versions(state) == ["0.1.0"] and state.plugins.state.entry("lbd-hello").get("previous") is None
+    if was_on:
+        r = client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"})
+        assert r.json()["result"]["value"] == "Hello, world!"
+    log = (state.plugins.folder / "lbd-hello" / "plugin.log").read_text(encoding="utf-8")
+    assert "didn't start after the update" in log
+
+
+def test_an_update_added_twice_before_it_started_keeps_the_version_that_worked(viewer, tmp_path):
+    client, state, *_ = viewer
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    add_shown(client, plugin_wheel(HELLO, tmp_path / "2", version="0.2.0")).raise_for_status()
+    add_shown(client, plugin_wheel(HELLO, tmp_path / "3", version="0.3.0")).raise_for_status()
+    assert _versions(state) == ["0.1.0", "0.3.0"]                          # 0.2.0 never started: gone
+    previous = state.plugins.state.entry("lbd-hello")["previous"]
+    assert (previous["version"], previous["on"]) == ("0.1.0", True)
 
 
 def test_a_newer_version_that_cant_be_used_leaves_the_old_one_working(viewer, tmp_path):
@@ -292,3 +342,44 @@ def test_removing_waits_for_a_file_open_for_a_moment(viewer, tmp_path, monkeypat
     monkeypatch.setattr(shutil, "rmtree", busy_once)
     assert client.delete("/api/plugins/lbd-hello").status_code == 200
     assert len(tries) == 2 and not (state.plugins.folder / "lbd-hello").exists()
+
+
+def test_a_plugin_being_removed_is_refused_before_its_processes_end(viewer, tmp_path, monkeypatch):
+    """Review 30e-install #10: between "its processes ended" and "its folder deleted", no call or
+    figure may start it again."""
+    client, state, *_ = viewer
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    seen = []
+    real = state.plugins._end
+
+    def end(plugin_id):
+        r = client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"})
+        seen.append((r.status_code, r.json()["detail"], state.plugins.is_on(state.plugins.get(plugin_id))))
+        real(plugin_id)
+
+    monkeypatch.setattr(state.plugins, "_end", end)
+    assert client.delete("/api/plugins/lbd-hello").status_code == 200
+    assert seen == [(409, "Hello 0.1.0 is being removed", False)]
+
+
+def test_a_plugin_whose_file_stays_open_is_left_whole(viewer, tmp_path, monkeypatch):
+    """Review 30e-install #10: on Windows a plugin's loaded module can't be deleted; its folder is
+    moved out in one step first, so a refusal leaves it whole (not half-deleted)."""
+    client, state, *_ = viewer
+    add_shown(client, _hello_wheel(tmp_path)).raise_for_status()
+    monkeypatch.setattr(plugin_install, "REMOVE_WAIT", 0.3)
+    target = state.plugins.folder / "lbd-hello"
+    real = plugin_install.os.replace
+
+    def held(src, dst):
+        if str(src) == str(target):
+            raise PermissionError(32, "The process cannot access the file because it is being used by another process")
+        return real(src, dst)
+
+    monkeypatch.setattr(plugin_install.os, "replace", held)
+    r = client.delete("/api/plugins/lbd-hello")
+    assert r.status_code == 500 and "Nothing of it was deleted" in r.json()["detail"], r.text
+    assert (target / "0.1.0" / "lbd_hello" / "commands.py").is_file() and _plugin(client, "lbd-hello")["usable"]
+    monkeypatch.setattr(plugin_install.os, "replace", real)
+    assert client.delete("/api/plugins/lbd-hello").status_code == 200 and not target.exists()

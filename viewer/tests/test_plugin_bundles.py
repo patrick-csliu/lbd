@@ -123,3 +123,29 @@ def test_a_damaged_bundle_is_refused(viewer, tmp_path):
     (tmp_path / "broken.lbdplugin").write_text(json.dumps({"not": "a zip"}))
     r = client.post("/api/plugins/preview", json={"path": str(tmp_path / "broken.lbdplugin")})
     assert r.status_code == 400 and "can't be read as a plugin bundle" in r.json()["detail"]
+
+
+def test_an_update_starts_in_its_own_process_before_the_older_version_goes(viewer, tmp_path):
+    """Review 30e-install #9, with the real plugin host: turning an updated plugin on is LBD's check
+    call (its process imports its modules; nothing is called). A newer version whose module fails
+    to import puts the older one back, on as before; one that imports removes the older folder."""
+    client, state = viewer
+    assert add_shown(client, plugin_wheel(HELLO, tmp_path / "1")).status_code == 200
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    commands = (HELLO / "src" / "lbd_hello" / "commands.py").read_text(encoding="utf-8")
+    broken = plugin_wheel(HELLO, tmp_path / "2", version="0.2.0",
+                          change={"commands.py": "import lbd_not_there  # a package it forgot to list\n" + commands})
+    assert add_shown(client, broken).status_code == 200
+    r = client.post("/api/plugins/lbd-hello/on")
+    assert r.status_code == 409 and "lbd_not_there" in r.json()["detail"], r.text
+    assert "Hello 0.1.0 is back, on as before" in r.json()["detail"]
+    assert _call(client, "lbd-hello", "hello").json()["result"]["value"] == "Hello, world!"
+    folder = state.plugins.folder / "lbd-hello"
+    assert sorted(p.name for p in folder.iterdir() if p.is_dir()) == ["0.1.0"]
+
+    fixed = plugin_wheel(HELLO, tmp_path / "3", version="0.3.0",
+                         change={"commands.py": commands.replace("Hello, ", "Hi, ")})
+    assert add_shown(client, fixed).status_code == 200
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert sorted(p.name for p in folder.iterdir() if p.is_dir()) == ["0.3.0"]
+    assert _call(client, "lbd-hello", "hello").json()["result"]["value"] == "Hi, world!"

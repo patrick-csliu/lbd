@@ -3,7 +3,8 @@
 One process per plugin (the user's choice B4), started by `plugin_host.PluginHost` on first use.
 It speaks **JSON-RPC 2.0** over a `multiprocessing` pipe:
 
-- LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`) and
+- LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`;
+  with `"load_only": true`, LBD's check call: the function's module is imported, nothing called) and
   the notifications `cancel` (Stop) and `release` (LBD has copied the result's shared memory).
 - The worker sends the notifications `ready` (started and warmed), `started` (the plugin's module
   is imported: the call's time limit starts), `progress`, `row` (one item of long work ended:
@@ -877,6 +878,9 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
                 "data": {"type": type(e).__name__, "traceback": _plugin_traceback(e)}})
             return
         worker.notify("started", call=worker.call)
+        if p.get("load_only"):                           # LBD's check call: imported, nothing called
+            worker.respond(request["id"], result=None)
+            return
 
         def progress(done: float, total: float, text: str) -> None:
             worker.notify("progress", call=worker.call, done=done, total=total, text=text)
