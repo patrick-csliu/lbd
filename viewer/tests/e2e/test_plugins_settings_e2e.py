@@ -94,7 +94,7 @@ def test_adding_a_plugin_lists_what_it_adds_first_and_it_is_off(viewer, new_page
     settings.get_by_role("button", name="Add a plugin…").click()
     expect(add.get_by_role("button", name="Add", exact=True)).to_be_disabled()
     monkeypatch.setattr(server, "native_folder_dialog", lambda title="": str(HELLO))
-    add.get_by_role("button", name="Browse…").click()
+    add.get_by_role("button", name="Choose folder…").click()
     hello = add.get_by_role("group", name="Hello")
     expect(hello).to_contain_text("☰ menu → Tools → Hello")             # read from its manifest
     expect(hello).to_contain_text("Internet: uses it")
@@ -115,7 +115,7 @@ def test_a_folder_that_isnt_a_plugin_says_why(viewer, new_page, tmp_path):
     page = new_page("Explore")
     app_menu(page).get_by_role("menuitem", name="Add a plugin…").click()   # ☰ → Plugins → Add a plugin…
     add = page.get_by_role("dialog", name="Add a plugin")
-    add.get_by_label("Plugin folder").fill(str(tmp_path))
+    add.get_by_label("Plugin file or folder").fill(str(tmp_path))
     add.get_by_role("button", name="Read it").click()
     expect(add.get_by_role("alert")).to_contain_text("not a plugin project")
     expect(add.get_by_role("button", name="Add", exact=True)).to_be_disabled()

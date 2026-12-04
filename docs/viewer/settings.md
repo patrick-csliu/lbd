@@ -124,7 +124,7 @@ See [Writing while measuring](../getting-started/writing-while-measuring.md).
 
 | Setting | What it does |
 |---|---|
-| **Plugins** | One card per plugin: on or off, what it adds and declares, its settings, **Check**, **Report…**, **Remove…**, and how often it stopped working. **Add a plugin…** adds one from its project folder, off until you turn it on; **Start without plugins…** turns them all off until LBD is started again. |
+| **Plugins** | One card per plugin: on or off, what it adds and declares, its settings, **Check**, **Report…**, **Remove…**, and how often it stopped working. **Add a plugin…** adds one from its file or folder, off until you turn it on; **Start without plugins…** turns them all off until LBD is started again. |
 
 See [Plugins](plugins.md).
 

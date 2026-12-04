@@ -1522,6 +1522,25 @@ class PluginMuteBody(_Body):
     muted: bool
 
 
+class PluginAddBody(_Body):
+    path: str
+    # per plugin id the packages the page showed (`name==version`, plan 30f): a plugin whose
+    # packages differ now isn't added
+    packages: Optional[Dict[str, List[str]]] = None
+
+
+def native_plugin_file_dialog() -> Optional[str]:
+    """The native "open file" dialog for a plugin's file (a wheel or a .lbdplugin bundle)."""
+    fallback = "type or paste the file's path"
+    if _dialog_backend() == "osascript":
+        return _mac_dialog('POSIX path of (choose file with prompt "Choose a plugin file (.whl or .lbdplugin)")',
+                           "file", fallback)
+    return _tk_dialog(
+        lambda fd, root: fd.askopenfilename(parent=root, title="Choose a plugin file",
+                                            filetypes=[("Plugin files", "*.whl *.lbdplugin"), ("All files", "*")]),
+        "file", fallback)
+
+
 def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     """The plugins: the list (with the revision the long poll's "plugins_changed" carries), on
     and off, settings, the page's generic call, adding a development folder, removing. With
@@ -1543,9 +1562,11 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         return state.plugins.listing()
 
     @app.post("/api/plugins/add")
-    def plugins_add(body: PathBody):
-        """Add a plugin from its project folder (development); off until turned on."""
-        return state.plugins.add(body.path)
+    def plugins_add(body: PluginAddBody):
+        """Add a plugin from its project folder (development), or from a wheel, a .lbdplugin
+        bundle or a folder of wheels into LBD's plugin folder with the packages it needs (30f);
+        off until turned on. {"added", "updated": {id: old version}, "refused": [{id, error}]}."""
+        return state.plugins.add(body.path, body.packages)
 
     @app.post("/api/plugins/{plugin_id}/on")
     def plugins_on(plugin_id: str):
@@ -1615,8 +1636,9 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
                                  "X-Content-Type-Options": "nosniff"})
 
     @app.delete("/api/plugins/{plugin_id}")
-    def plugins_remove(plugin_id: str):
-        return state.plugins.remove(plugin_id)
+    def plugins_remove(plugin_id: str, settings: bool = Query(False)):
+        """Remove a plugin (its folder, its log); `settings=true`: its settings file too."""
+        return state.plugins.remove(plugin_id, settings=settings)
 
     # -- Settings → Plugins (plan 30d, 2b)
 
@@ -1624,6 +1646,11 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_pick_folder():
         """The native folder dialog, to choose a plugin's project folder: {"path": null} if cancelled."""
         return {"path": native_folder_dialog("Choose a plugin's project folder")}
+
+    @app.post("/api/plugins/pick-file")
+    def plugins_pick_file():
+        """The native file dialog, to choose a plugin's file (.whl, .lbdplugin): {"path": null} if cancelled."""
+        return {"path": native_plugin_file_dialog()}
 
     @app.post("/api/plugins/preview")
     def plugins_preview(body: PathBody):

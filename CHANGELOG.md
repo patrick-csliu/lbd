@@ -220,6 +220,28 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   as yours, **Reset** goes back); `lp.plot(style=...)` uses them after `lbd.plugins.use`. **Show
   every part** lists a plugin's drawing additions and plot options, each with what it is and a link
   to Help, drawn in the preview where its plot type offers them.
+- **A plugin is added from its file** too: a wheel (`.whl`) or a folder of wheels is added into
+  LBD's plugin folder, one folder per plugin and version, after it was read (nothing of it runs);
+  it is off until you turn it on. A file with a name that would land outside its folder, or a file
+  that doesn't match its wheel's checksums, is refused whole; a wheel made for another Python or
+  system, or the same or an older version of a plugin already added, is refused with the reason.
+- **The packages a plugin needs** (those it lists, as any Python package does) that LBD doesn't
+  have are shown, with their sizes, before anything is added, then installed into that plugin's
+  own folder only. LBD's own packages are never installed again nor replaced: a plugin that needs
+  another version of one is refused with the names and the versions.
+- **Plugin bundles and packs.** A `.lbdplugin` file holds a plugin's wheel and the wheels of the
+  packages it includes, so it is added without the internet; a bundle of several plugins (a pack)
+  adds each of them on its own, each off until you turn it on, each with its own packages.
+- **Add a plugin…** takes a plugin's file too (**Choose file…**, **Choose folder…**, or a pasted
+  path): before anything is installed or run it lists, for each plugin, what it adds, the
+  packages it installs (with sizes, those to download marked), what it declares, and in plain
+  words what a plugin may do and what LBD checks. **Cancel** installs nothing.
+- **Updates only when you add a newer version.** Adding a newer version of a plugin replaces the
+  older one once the newer one can be used (a newer version that can't be used leaves the older
+  one working); its settings are kept, and it is off until you turn it on again. LBD never
+  updates a plugin by itself.
+- **Remove…** deletes the plugin's folder with the packages it installed there and its log, after
+  ending its process; you choose whether its settings are kept or removed too.
 
 ## 3.1.1 (2026-12-03)
 

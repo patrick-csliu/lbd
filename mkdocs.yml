@@ -242,6 +242,9 @@ nav:
           - Themes: developers/plugins/kinds/themes.md
           - Style presets: developers/plugins/kinds/style-presets.md
           # --- end p30-3c ---
+          # --- lane p30-4 ---
+          - Packaging and packages: developers/plugins/packaging.md
+          # --- end p30-4 ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md

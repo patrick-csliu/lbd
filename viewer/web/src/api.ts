@@ -294,10 +294,46 @@ export interface PluginSettings {
 
 // Settings → Plugins (plan 30d, 2b)
 
-/** POST /api/plugins/preview: a project folder's plugins, read from their manifests before it is added. */
+/** POST /api/plugins/preview: a project folder's plugins, read from their manifests before it is added;
+ *  for a wheel, a `.lbdplugin` bundle or a folder of wheels (plan 30f) also each plugin's packages. */
 export interface PluginPreview {
+  /** the path given, resolved (a folder or a file) */
   folder: string;
-  plugins: { id: string; name: string; version: string; usable: boolean; error: string | null; metadata: Record<string, string>; manifest: JsonObject | null }[];
+  /** "project" (added for development), "wheel", "bundle", "unpacked bundle" */
+  kind: "project" | "wheel" | "bundle" | "unpacked bundle";
+  plugins: PluginPreviewItem[];
+}
+
+/** A package a plugin needs that LBD doesn't have: installed into the plugin's own folder.
+ *  `source` "included": in the plugin's file; "download": fetched when it is added. */
+export interface PluginPackage {
+  name: string;
+  version: string;
+  source: "included" | "download";
+  size: number | null;
+}
+
+export interface PluginPreviewItem {
+  id: string;
+  name: string;
+  version: string;
+  usable: boolean;
+  error: string | null;
+  metadata: Record<string, string>;
+  manifest: JsonObject | null;
+  packages: PluginPackage[];
+  /** bytes to download (the "download" packages whose size is known) */
+  download: number;
+  /** the version it replaces (an update), or null */
+  update_from: string | null;
+}
+
+/** POST /api/plugins/add: the plugins added, those updated (id: the old version), those refused. */
+export interface PluginAdded {
+  added: string[];
+  updated?: Record<string, string>;
+  refused?: { id: string; error: string }[];
+  revision: number;
 }
 
 /** POST /api/plugins/{id}/check: the plugin read again; `problems` empty when it can be used. */
@@ -2064,12 +2100,19 @@ export const api = {
     call<{ plugin: string; kept_on: boolean; muted: boolean }>("POST", `/api/plugins/${encodeURIComponent(id)}/crash`,
       { question, keep_on: keepOn, dont_ask_again: dontAskAgain }),
 
-  /** Add a plugin from its project folder (development); off until turned on. */
-  addPlugin: (path: string) => call<{ added: string[]; revision: number }>("POST", "/api/plugins/add", { path }),
-  removePlugin: (id: string) => call<{ removed: string; revision: number }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`),
+  /** Add a plugin from its project folder (development), a wheel, a bundle or a folder of wheels;
+   *  off until turned on. `packages`: per plugin the packages shown (`name==version`): a plugin
+   *  whose packages changed since is refused. */
+  addPlugin: (path: string, packages?: Record<string, string[]>) =>
+    call<PluginAdded>("POST", "/api/plugins/add", packages ? { path, packages } : { path }),
+  /** Remove a plugin; `settings`: its settings file too. */
+  removePlugin: (id: string, settings = false) =>
+    call<{ removed: string; revision: number; settings_removed: boolean }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`, undefined, settings ? { settings: "true" } : undefined),
   // Settings → Plugins (plan 30d, 2b)
   /** The native folder dialog for a plugin's project folder; `path` null when cancelled (501: none here). */
   pluginPickFolder: () => call<{ path: string | null }>("POST", "/api/plugins/pick-folder"),
+  /** The native file dialog for a plugin's file (.whl, .lbdplugin); `path` null when cancelled (501: none here). */
+  pluginPickFile: () => call<{ path: string | null }>("POST", "/api/plugins/pick-file"),
   /** What adding the folder would add, read from its manifests: nothing is added or run. */
   pluginPreview: (path: string) => call<PluginPreview>("POST", "/api/plugins/preview", { path }),
   /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */

@@ -573,6 +573,8 @@ class Plugins:
         self._said: set = set()             # (id, version, what) already written this run (refused, development)
         self.on_end: List[Callable[[str], None]] = []   # also told when a plugin's processes end (its drawing workers)
         self.on_close: List[Callable[[], None]] = []    # also told when the viewer stops
+        self._adding: Any = None            # plugin_install.Adding, made on the first file added (30f)
+        self._add_lock = threading.Lock()
 
     def use_options(self, *, no_plugins: bool = False, dev_folders: Sequence[Path] = ()) -> None:
         """`lbd-view --no-plugins` and `--plugin-dev <folder>` (cli.py), before the first request."""
@@ -862,9 +864,13 @@ class Plugins:
 
     # -- adding and removing
 
-    def add(self, path: str) -> Dict[str, Any]:
-        """Add a plugin from a folder: a plugin project (development). It is off until turned on.
-        Wheels and bundles are added by the installed app's part of plan 30 (30f)."""
+    def add(self, path: str, packages: Optional[Dict[str, List[str]]] = None) -> Dict[str, Any]:
+        """Add a plugin from a folder: a plugin project (development); or from a wheel, a bundle
+        (`.lbdplugin`) or a folder of wheels (plugin_install.py, 30f), into LBD's plugin folder.
+        It is off until turned on. `packages`: per plugin id the packages the page showed."""
+        installing = self._install_source(path)
+        if installing is not None:
+            return self._add_from_file(installing, packages)
         p, results = self._project_folder(path)
         folder = str(p.resolve())
         with self._lock:
@@ -877,9 +883,98 @@ class Plugins:
         self._changed()
         return {"added": [f.id for f in results], "revision": self.revision}
 
-    def remove(self, plugin_id: str) -> Dict[str, Any]:
+    # -- adding from a file (plan 30f: plugin_install.py)
+
+    @property
+    def adding(self) -> Any:
+        """Adding plugins from files into LBD's plugin folder (plugin_install.Adding)."""
+        with self._lock:
+            if self._adding is None:
+                from .plugin_install import Adding, clear_staging
+
+                clear_staging(self.folder)          # what an add cut short (the viewer stopped) left
+                self._adding = Adding(self.folder)
+            return self._adding
+
+    def _install_source(self, path: str) -> Optional[Path]:
+        """`path` when it is a wheel, a bundle or a folder of wheels (not a project folder)."""
+        self._refuse_when_off()
+        from .plugin_install import BUNDLE, WHEEL, is_install_source
+
+        p = Path(path)
+        if not p.exists():
+            raise PluginRefused(f"{path} doesn't exist; choose a plugin's file ({WHEEL}, {BUNDLE}) or its folder",
+                                status=404)
+        return p if is_install_source(p) else None
+
+    def _add_from_file(self, path: Path, packages: Optional[Dict[str, List[str]]]) -> Dict[str, Any]:
+        """Add the plugins of a file: each into `<id>/<version>/`, off until turned on. An update
+        (a newer version than the one added) replaces the older one once the new one is found
+        usable; its settings stay. Refused whole when none could be added."""
+        with self._add_lock:                       # one add at a time: two would race for the same folder
+            added, refused = self.adding.add(path, packages)
+            with self._lock:
+                self._found = None
+            self.found()
+            done = []
+            for item in added:
+                with self._lock:
+                    used = next((f for f in self._found or [] if f.id == item.id and f.source == "folder"
+                                 and f.version == item.found.version), None)
+                if used is None or not used.usable:
+                    from .plugin_install import remove_tree
+
+                    remove_tree(self.folder / item.id / item.found.version)      # the old one stays as it was
+                    why = used.error if used is not None and used.error else "LBD didn't find it where it was put"
+                    item.error = f"{item.found.name} {item.found.version} wasn't added: {why}"
+                    refused.append(item)
+                    continue
+                if item.update_from is not None:
+                    self._end(item.id)             # its process runs the old version: ended before its folder goes
+                    self.state.update(item.id, on=False, version=None, sha256=None, stat=None, changed=None)
+                    try:
+                        self.adding.remove_other_versions(item.id, item.found.version)
+                    except OSError as e:           # still open elsewhere: the newer one is used all the same
+                        self._log(used, "Warning", f"the older version's folder couldn't be removed ({e.strerror or e}); "
+                                                   f"it isn't used. Remove it by hand from {self.folder / item.id} if "
+                                                   "it stays.")
+                installed = ", ".join(f"{p.name} {p.version}" for p in item.packages) or "none"
+                how = f"updated from {item.update_from}" if item.update_from else "added"
+                self._log(used, "Info", f"{how} from {path} (packages installed into its folder: {installed}; "
+                                        "off until turned on)")
+                done.append(item)
+            with self._lock:
+                self._found = None
+            for item in refused:
+                from . import log
+
+                log.write("Warning", f"{item.wheel.path.name} from {path}: {item.error}", cause=lbd.io.A_PLUGIN)
+            if not done:
+                raise PluginRefused("; ".join(i.error for i in refused) or f"{path.name} added nothing", status=409,
+                                    cause=lbd.io.A_PLUGIN)
+            self._changed()
+            return {"added": [i.id for i in done], "updated": {i.id: i.update_from for i in done if i.update_from},
+                    "refused": [{"id": i.id, "error": i.error} for i in refused], "revision": self.revision}
+
+    def remove(self, plugin_id: str, settings: bool = False) -> Dict[str, Any]:
         """Remove a plugin: an added development folder is forgotten; a plugin in LBD's plugin
-        folder is deleted from it. Its settings stay (`<config>/plugins/<id>.json`)."""
+        folder is deleted from it (every version, its log with it; on Windows a file still open
+        for a moment is waited for). Its settings (`<config>/plugins/<id>.json`) stay unless
+        `settings` (Remove its settings too)."""
+        result = self._remove(plugin_id)
+        if settings:
+            from .plugin_install import remove_tree
+
+            path = self.settings.path(plugin_id)
+            try:
+                remove_tree(path) if path.is_dir() else path.unlink(missing_ok=True)
+            except OSError as e:
+                raise PluginRefused(f"the plugin was removed, but its settings file {path} couldn't be deleted "
+                                    f"({e.strerror or e}); delete it by hand", status=500,
+                                    cause=lbd.io.THE_COMPUTER) from None
+        return {**result, "settings_removed": bool(settings)}
+
+    def _remove(self, plugin_id: str) -> Dict[str, Any]:
         found = self.get(plugin_id)
         if self.plugin_dev(found):
             raise PluginRefused(f"{found.name} was given with --plugin-dev; start the viewer without it", status=409)
@@ -918,8 +1013,10 @@ class Plugins:
             raise PluginRefused(f"{found.name} wasn't removed: {target} isn't a folder in LBD's plugin folder "
                                 f"{self.folder}. Nothing was deleted; remove the plugin's folder by hand.",
                                 status=409, cause=lbd.io.A_PLUGIN)
-        try:
-            shutil.rmtree(target)
+        from .files import _while_in_use
+
+        try:                                       # Windows: a file open for a moment is waited for (files.py)
+            _while_in_use(lambda: shutil.rmtree(target) if target.exists() else None)
         except FileNotFoundError:
             if target.exists():                    # a file inside went away meanwhile: once more
                 shutil.rmtree(target, ignore_errors=True)
@@ -1046,8 +1143,8 @@ class Plugins:
         if not p.exists():
             raise PluginRefused(f"{path} doesn't exist; choose a plugin's project folder", status=404)
         if not p.is_dir():
-            raise PluginRefused(f"{p.name} is a file; for now a plugin is added from its project folder "
-                                "(the folder with its pyproject.toml)")
+            raise PluginRefused(f"{p.name} isn't a plugin: add a wheel (.whl), a plugin bundle (.lbdplugin), a "
+                                "folder of them, or a plugin's project folder (the folder with its pyproject.toml)")
         holder = self._data_folder_holding(p)
         if holder is not None:
             raise PluginRefused(_in_data_folder(p, holder))
@@ -1065,14 +1162,21 @@ class Plugins:
     def preview(self, path: str) -> Dict[str, Any]:
         """What adding the folder would add (`POST /api/plugins/preview`), read from its manifests
         before anything is added or run (the user's choice B1/B2): its plugins with what they add
-        and declare. Refused as `add` refuses."""
+        and declare. Refused as `add` refuses. A wheel, a bundle or a folder of wheels (30f): also the
+        packages each plugin needs (`packages`, `download`), the version it updates (`update_from`),
+        and why one can't be added (`error`)."""
+        installing = self._install_source(path)
+        if installing is not None:
+            shown = self.adding.preview(installing)
+            return {"folder": str(installing.resolve()), **shown}
         p, results = self._project_folder(path)
         if self._added_already(p):
             raise PluginRefused(f"{p.resolve()} is added already", status=409)
-        return {"folder": str(p.resolve()), "plugins": [
+        return {"folder": str(p.resolve()), "kind": "project", "plugins": [
             {"id": f.id, "name": f.name, "version": f.version, "usable": f.usable, "error": f.error,
              "metadata": dict(f.metadata),
-             "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None}
+             "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None,
+             "packages": [], "download": 0, "update_from": None}      # a project uses LBD's Python as it is
             for f in results]}
 
     def check(self, plugin_id: str) -> Dict[str, Any]:
