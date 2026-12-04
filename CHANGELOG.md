@@ -201,6 +201,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   file is not changed; another version of the plugin draws it and says so. Library previews never
   run a plugin: a file whose saved view uses one is previewed without its saved view. Python:
   `lbd.plugins.PlotData` is what a drawing part gets.
+- **Plugin colours** (plan 30, 3c). A plugin's colour theme is chosen in Settings → General →
+  **Colours**, over **Theme** (its light colours in Light, its dark ones in Dark; System picks).
+  With its plugin turned off or removed, LBD's own colours are used with a note; settings.json is
+  never refused for it. Figures keep their own colours.
 
 ## 3.1.1 (2026-12-03)
 

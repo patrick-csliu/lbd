@@ -77,6 +77,12 @@ options on LBD's own plot types.
   saved view uses a plugin's drawing is previewed without it.
 - In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
   installed in that Python); without it, `lp.plot` says what is missing.
+
+A plugin can also bring colours for LBD's pages: choose them in Settings → General → **Colours**
+(shown when a plugin that is on has some). They go on top of **Theme**: its light colours in Light,
+its dark ones in Dark, and System picks as your system does; figures keep their own colours. With
+the plugin turned off or removed, LBD's own colours come back with a note, and the plugin's come
+back when it is on again.
 <!-- end p30-3c -->
 
 ## Start without plugins

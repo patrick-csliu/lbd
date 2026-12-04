@@ -62,6 +62,7 @@ from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
+from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from .updates import CheckError, Updates  # noqa: E402
@@ -591,6 +592,7 @@ class SettingsBody(_Body):
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
     display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}, tab_names?} (config.DISPLAY_DEFAULTS)
+    plugin_theme: Optional[str] = None        # a plugin's colours, "<plugin id>/<theme name>"; "" for LBD's own (plan 30)
 
 
 class SectionBody(_Body):
@@ -2122,6 +2124,10 @@ def create_app(state: AppState) -> FastAPI:
             if state.catalog.problem:                       # told once
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
+            # a plugin's colour theme (plan 30, 3c): its own setting; one not used is a note, never a refusal
+            colours = plugin_theme.answer(cfg, getattr(state, "plugins", None), s["theme"])
+            if colours["note"]:
+                problems.append(colours["note"])
         return {
             "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
@@ -2133,6 +2139,7 @@ def create_app(state: AppState) -> FastAPI:
             "auto_units": sorted(AUTO_UNITS),
             # what Explore takes from a file's saved figure view, the first time only (20.2)
             "explore_first_view": list(FIRST_VIEW_KEYS),
+            "plugin_theme": colours,
         }
 
     @app.post("/api/open")
@@ -3604,7 +3611,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None
                 and body.theme is None and body.library is None and body.memory is None
                 and body.measurements is None and body.explore is None and body.first_start_done is None
-                and body.check_updates is None and body.display is None):
+                and body.check_updates is None and body.display is None and body.plugin_theme is None):
             raise HTTPException(400, "nothing to change: send default_style, open_files_in, open_data_in, theme, "
                                      "library, memory, measurements, explore, display, first_start_done and/or check_updates")
         if body.display is not None:
@@ -3628,6 +3635,8 @@ def create_app(state: AppState) -> FastAPI:
             cfg.set_open_data_in(body.open_data_in)
         if body.theme is not None:
             cfg.set_theme(body.theme)
+        if body.plugin_theme is not None:
+            cfg.set_plugin_theme(body.plugin_theme or None)
         if body.library is not None:
             before = cfg.settings()["library"]["read_headers"]
             if cfg.set_library(body.library)["read_headers"] != before:
@@ -3635,7 +3644,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.open_files_in is not None or body.open_data_in is not None or body.theme is not None
                 or body.library is not None or body.memory is not None or body.measurements is not None
                 or body.explore is not None or body.first_start_done is not None or body.check_updates is not None
-                or body.display is not None):
+                or body.display is not None or body.plugin_theme is not None):
             state.pages.broadcast("settings_changed")      # every page shows the new setting
         return get_state()
 
