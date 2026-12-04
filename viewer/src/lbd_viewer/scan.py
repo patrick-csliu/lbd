@@ -27,7 +27,10 @@ def is_writing(name: str) -> bool:
 
 
 def is_lbd(name: str) -> bool:
-    return name.lower().endswith(".lbd") or is_writing(name)
+    """A data file (also one being written); never a converted file LBD hasn't checked and renamed
+    yet (`name.lbd.tmp-convert-….lbd`, plan 30e: a temporary file, left behind if LBD stopped)."""
+    low = name.lower()
+    return (low.endswith(".lbd") and ".lbd.tmp-convert-" not in low) or is_writing(name)
 
 
 # A save that failed keeps what it was given in `name.lbd.rescue` (or `name.lbd.2.rescue` …, when

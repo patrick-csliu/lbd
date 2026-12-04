@@ -7,7 +7,8 @@ tests (and a developer looking at the viewer) can check that each place works an
 the ☰ menu's Tools (commands, an action on several selected files), the left and right side bars,
 the Library's section and selected-file box, a file's right-click menu, Explore's analyses, the
 file panel's tab on Explore and Figure, Figure's export, the status bar and jobs, Settings →
-Plugins with its settings form, a page of its own, a converter, a theme. Each item's function
+Plugins with its settings form, a page of its own, a converter and a reader (of a made-up text
+table, `# demo-table 1` then rows of time and signal, `*.demo.txt` / `*.demo`), a theme. Each item's function
 returns a fixed text naming its place (the command: "LBD Demo: command ran"; the status item:
 "Demo: 0 jobs"), so a test can see which place called it.
 

@@ -63,6 +63,7 @@ from . import jobs, live, memory, reading, screen, summaries, versions, workers 
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
+from . import plugin_files  # noqa: E402  (plan 30e, 3b: converters and readers)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -172,8 +173,13 @@ class AppState:
         if self._plugins is None:
             self._plugins = plugin_state.Plugins(
                 self.config.dir, data_folders=lambda: self.config.settings()["roots"],
-                on_change=lambda revision: self.pages.broadcast("plugins_changed", revision=revision))
+                on_change=self._plugins_changed)
         return self._plugins
+
+    def _plugins_changed(self, revision: int) -> None:
+        self.pages.broadcast("plugins_changed", revision=revision)
+        if self._library is not None:           # plan 30e (3b): the files a converter takes, looked at again
+            self._library.wake()
 
     @plugins.setter
     def plugins(self, plugins: "plugin_state.Plugins") -> None:
@@ -195,6 +201,10 @@ class AppState:
             self._library = LibraryIndex(catalog_dir(cfg.dir), lambda: cfg.settings()["roots"],
                                          lambda: cfg.settings()["library"]["read_headers"])
             self._library.edit_method = lambda: cfg.settings()["library"]["data_file_edits"]
+            # plan 30e (3b): the files the converters of the plugins that are on take (none before a
+            # page asked for the plugins, and none without plugins: the Library as before)
+            self._library.converters = lambda: (plugin_files.converters_on(self._plugins)
+                                                if self._plugins is not None else [])
             # labels go into the data files too, a moment after each edit (plan 17)
             self._label_writer = LabelWriter(self._library, self._library.edit_method)
             self._library.after_apply.append(self._label_writer.check)
@@ -483,6 +493,17 @@ class DuplicateBody(_Body):
 
 class PathsBody(_Body):
     paths: List[str]
+
+
+class ConvertPlanBody(_Body):            # plan 30e (3b)
+    paths: List[str] = Field(min_length=1)
+    to: Optional[str] = None
+
+
+class ConvertBody(ConvertPlanBody):
+    converter: str                      # "<plugin id>:<name>"
+    parameters: Optional[Dict[str, Any]] = None
+    again: List[str] = []               # files converted before, to convert again
 
 
 class LibraryTextBody(_Body):
@@ -1568,6 +1589,28 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
         return {"result": jsonable(plugin_state.result_json(result))}
 
+    # -- plan 30e (3b): converters and readers (plugin_files.py)
+
+    @app.post("/api/convert/plan")
+    def convert_plan(body: ConvertPlanBody):
+        """What Convert to .lbd… would do with each file: the converters that take it (their
+        parameters), why it can't be converted, whether it was converted before. Writes nothing."""
+        paths = [state.check_allowed(p) for p in body.paths]
+        to = state.check_allowed(body.to) if body.to else None
+        return plugin_files.plan(state.plugins, state.library, paths, to)
+
+    @app.post("/api/convert")
+    def convert_files(body: ConvertBody):
+        """Convert the files with one converter (`"<plugin id>:<name>"`) as a job (Jobs: progress,
+        Stop): new .lbd files next to each (or in `to`), never over another file; a file converted
+        before only if it is in `again`. Answers when the job ends: {job, files, text}."""
+        paths = [state.check_allowed(p) for p in body.paths]
+        to = state.check_allowed(body.to) if body.to else None
+        if to is not None and not to.is_dir():
+            raise HTTPException(400, f"{to} isn't a folder; choose the folder for the new files")
+        return plugin_files.convert(state.plugins, state.jobs, state.library, paths, body.converter,
+                                    body.parameters or {}, to, body.again)
+
     @app.post("/api/plugins/{plugin_id}/stop")
     def plugins_stop(plugin_id: str, body: PluginStopBody):
         """Stop the plugin's running call `call`: its cancel flag now, its process ended 5 s later
@@ -2456,7 +2499,7 @@ def create_app(state: AppState) -> FastAPI:
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
                 "unreachable": lib.away_folders(),
-                "left_behind": lib.left_behind()}
+                "left_behind": lib.left_behind(), "convertible": lib.convertible()}
 
     @app.post("/api/library/left-behind/trash")
     def library_left_behind_trash(body: PathsBody):
@@ -2589,11 +2632,23 @@ def create_app(state: AppState) -> FastAPI:
 
     # -- files
 
+    def _foreign(p: Path) -> Optional["plugin_files.ReadCopy"]:
+        """Plan 30e (3b): a file that isn't LBD's, read by a plugin's reader (LBD's own copy, read
+        only); None for LBD's files (and when plugins are off)."""
+        if scan.is_lbd(p.name) or scan.is_rescue(p.name) or not state.plugins.enabled:
+            return None
+        return plugin_files.read_foreign(state.plugins, p, catalog_dir(cfg.dir) / "plugin-reads")
+
     @app.get("/api/file")
     def get_file(path: str = Query(...)):
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
+        foreign = _foreign(p)
+        if foreign is not None:                         # plan 30e (3b): as the plugin reads it, read-only
+            summary = read_summary(foreign.copy)
+            return {**summary, "path": str(p), "name": p.name, "read_only": foreign.info(),
+                    "warnings": [foreign.note()] + foreign.warnings + summary["warnings"]}
         return read_summary(p)
 
     @app.get("/api/axis")
@@ -2773,6 +2828,14 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, "this Explore view was closed on the server (unused for a while, or the "
                                      "viewer restarted); it reopens by itself")
 
+    def _refuse_read_only(s: ExploreSession, what: str) -> None:
+        """Plan 30e (3b): a file a plugin's reader opened is read-only; nothing is saved from it."""
+        foreign = getattr(s, "read_only", None)
+        if foreign is not None:
+            raise HTTPException(409, f"LBD can't {what} {foreign.path.name}: it is opened read-only through "
+                                     f"{foreign.found.name}. To save from it, convert it to .lbd first (a plugin's "
+                                     f"Convert to .lbd…), then save from the new .lbd file.")
+
     @app.post("/api/kinds")
     def plot_kinds(body: KindsBody):
         """The plot types for a file, from its header (no data is read): for each, `why` it can't
@@ -2821,17 +2884,23 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         refuse_rescue(p, "show")
         notes: List[str] = []
+        foreign = _foreign(p)                          # plan 30e (3b): a plugin's reader, read-only
+        if foreign is not None:
+            notes += [foreign.note()] + foreign.warnings
+        shown = foreign.copy if foreign is not None else p
         with collect_warnings() as warns:
             # Explore's own look: LBD's built-in style, never a preset, a style file or the file's
             # own style (20.2): a figure's settings never change Explore
             preset, style = "", explore_style()
-            s = ExploreSession(p, file_version(p), body.spec or {}, style, body.width, body.height, body.dpr,
+            s = ExploreSession(shown, file_version(shown), body.spec or {}, style, body.width, body.height, body.dpr,
                                looks=lambda: cfg.settings()["explore"]["looks"],
                                point_px=lambda: POINT_SIZES[cfg.settings()["explore"]["point_size"]],
                                view_keys=FIRST_VIEW_KEYS)
-            header = lbd.info(p)
-            nothing_measured(p, header)                # nothing measured yet: said (refused once stopped, item 24)
-            reader_checks(p, header)                   # the reader's warnings on values not drawn yet (item 22)
+            header = lbd.info(shown)
+            nothing_measured(shown, header)            # nothing measured yet: said (refused once stopped, item 24)
+            reader_checks(shown, header)               # the reader's warnings on values not drawn yet (item 22)
+        if foreign is not None:
+            s.read_only = foreign                      # nothing is saved from it (save-cut, export-csv refuse)
         state.explore.add(s)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None), "preset": preset,
                 "full": [list(s.full[0]), list(s.full[1])], "data_labels": s.data_labels(), "warnings": notes + warns + (taken := s.take_notes()),
@@ -2957,6 +3026,7 @@ def create_app(state: AppState) -> FastAPI:
         """Save a cut (a map's row or column, or a trace) as a new .lbd file; without a path,
         suggest one next to the file."""
         s = _session(session_id)
+        _refuse_read_only(s, "save a cut of")
         if body.path is None:
             return {"path": str(reading.suggest_cut_path(s, body.which, body.index, body.trace))}
         target = Path(body.path).expanduser().resolve()
@@ -2974,6 +3044,8 @@ def create_app(state: AppState) -> FastAPI:
         sessions = [_session(sid) for sid in body.sessions]
         if not sessions:
             raise HTTPException(400, "no panel to save")
+        for s in sessions:
+            _refuse_read_only(s, "save the numbers of")
         if body.zoomed and (not body.views or len(body.views) != len(sessions)):
             raise HTTPException(400, "the zoomed range needs each panel's view")
         names = body.names or [f"Panel {k + 1}" for k in range(len(sessions))]

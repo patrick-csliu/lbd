@@ -46,4 +46,11 @@ stored](settings.md#where-things-are-stored).
   stop with it, and also stop by themselves if the viewer was ended another way (killed,
   crashed).
 
+## lbd convert
+
+`lbd convert FILE...` converts other programs' data files into new `.lbd` files with an installed
+plugin's converter, as the viewer's **Convert to .lbd…** does: it comes with the Python `lbd`
+package (`pip install "lbd[plugins]"`), not with the installed viewer. Its options and what it
+prints: [Converters](../developers/plugins/kinds/converters.md#lbd-convert).
+
 Next: [Troubleshooting](../getting-started/troubleshooting.md), when something doesn't work.

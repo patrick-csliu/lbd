@@ -128,3 +128,11 @@
 .add-plugin-list { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .add-plugin-list ul, .crash-question ul { margin: 4px 0 4px 18px; padding: 0; }
 .crash-question .crash-what { max-height: 8em; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+
+/* --- lane p30-3b: Convert to .lbd… (plan 30e) --- */
+.convert-form { display: flex; flex-direction: column; gap: 8px; }
+.convert-files { max-height: 40vh; overflow: auto; margin: 0; padding-left: 20px; font-size: 12px; word-break: break-all; }
+.convert-files li { margin: 2px 0; }
+.convert-before { margin: 2px 0 4px; }
+.convert-choice select { margin-left: 4px; }
+/* --- end p30-3b --- */

@@ -575,6 +575,51 @@ export interface LibraryStatus {
   /** files left after a program stopped (temporary files over an hour old), per open folder: only
    * shown, moved to the Recycle Bin when the user says so (plan 24) */
   left_behind: LeftBehind;
+  /** files a plugin's converter takes (plan 30e), found from the manifests: none without plugins */
+  convertible?: Convertible;
+}
+
+/** The files in the open folders a plugin's converter takes (GET /api/library/status). */
+export interface Convertible {
+  count: number;
+  files: { path: string; folder: string; converters: string[] }[];
+}
+
+/** One converter of a plugin that is on (POST /api/convert/plan). */
+export interface ConverterChoice {
+  /** "<plugin id>:<name>" */
+  ref: string;
+  plugin: string;
+  plugin_name: string;
+  version: string;
+  name: string;
+  title: string;
+  help: string | null;
+  parameters: Record<string, JsonObject>;
+}
+
+/** What converting a file would do (plugin_files.plan): no file written. */
+export interface ConvertPlanFile {
+  path: string;
+  name: string;
+  folder: string;
+  converters: ConverterChoice[];
+  /** why it can't be converted */
+  problem: string | null;
+  /** the words when it was converted before (05-A13) */
+  before: string | null;
+  before_files: string[];
+}
+
+/** How each file of a conversion ended (POST /api/convert). */
+export interface ConvertedFile {
+  path: string;
+  state: "done" | "skipped" | "failed" | "stopped";
+  written: string[];
+  notes: string[];
+  error: string | null;
+  /** the plugin's call (Show in Output) */
+  call: number | null;
 }
 
 export interface LeftBehind {
@@ -2187,6 +2232,11 @@ export const api = {
   /** An open folder that can't be found is now at `newPlace`: the Library follows it. */
   moveRoot: (old: string, newPlace: string) => call<{ roots: string[]; moved: number }>("POST", "/api/roots/move", { old, new: newPlace }),
   /** Move files left behind by a stopped program to the Recycle Bin, each checked again first. */
+  // ---- converters (plan 30e, 3b: plugin_files.py)
+  convertPlan: (paths: string[]) => call<{ files: ConvertPlanFile[] }>("POST", "/api/convert/plan", { paths }),
+  /** Convert as a job (Jobs: progress, Stop); answers when it ends. */
+  convert: (paths: string[], converter: string, parameters: JsonObject, again: string[]) =>
+    call<{ job: string; files: ConvertedFile[]; text: string }>("POST", "/api/convert", { paths, converter, parameters, again }),
   libraryTrashLeftBehind: (paths: string[]) =>
     call<{ trashed: string[]; skipped: { path: string; reason: string }[] }>("POST", "/api/library/left-behind/trash", { paths }),
   // ---- Library search (search.py): the text read by the rules, never re-implemented here

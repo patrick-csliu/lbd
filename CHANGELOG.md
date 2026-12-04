@@ -192,6 +192,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **Convert to .lbd…** (plan 30e): a plugin's converter makes new `.lbd` files from another
+  program's data files, from a file's right-click menu or the Library's status line ("N files can
+  be converted to .lbd"). The plugin reads, LBD writes: under a temporary name, read back, then
+  renamed, never over another file; the source isn't changed. Each new file notes where it came
+  from in `/meta/converted_from` (file, size, SHA-256, converter and version, parameters, when).
+  A file converted before is said and only converted again when asked. It runs as a job with
+  **Stop**. The same from a terminal: `lbd convert FILE...` (Python, with `lbd[plugins]`).
+- **Open in Explore** for another program's file a plugin's reader opens: shown read-only, as the
+  plugin reads it; nothing is written to it or next to it, and nothing is saved from it.
 
 ## 3.1.1 (2026-12-03)
 
