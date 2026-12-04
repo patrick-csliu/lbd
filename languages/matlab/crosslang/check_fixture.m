@@ -354,6 +354,14 @@ end
 % the writer's view and style, with their versions (spec 1.5)
 expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
 expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
+% the places added later (plan 30, 0f)
+if folder == "plotkeep", return; end                 % (a view of its own: run_all.PLOT_KEEP)
+drawings = d.Plot.drawings;
+if iscell(drawings), drawings = drawings{1}; end
+expect(numel(drawings) == 1 && string(drawings(1).type) == "crosslang_mark" && drawings(1).options.x == 1, ...
+    "plot drawings");
+expect(string(d.Plot.lbd.heatmap.axis_formats.x) == "number" && d.Plot.lbd.heatmap.plugins.crosslang.on == true, ...
+    "plot lbd.heatmap axis_formats and plugins");
 end
 
 function expect(cond, what)

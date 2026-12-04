@@ -69,6 +69,12 @@ function check(path)
     # the writer's view and style, with their versions (spec §1.5)
     @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
     @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
+    basename(dirname(path)) == "plotkeep" && return     # (a view of its own: run_all.PLOT_KEEP)
+    # the places added later (plan 30, 0f)
+    @test length(d.plot["drawings"]) == 1 && d.plot["drawings"][1]["type"] == "crosslang_mark" &&
+          d.plot["drawings"][1]["options"]["x"] == 1
+    @test d.plot["lbd"]["heatmap"]["axis_formats"]["x"] == "number" &&
+          d.plot["lbd"]["heatmap"]["plugins"]["crosslang"]["on"] == true
 end
 
 function check_live(path)

@@ -25,7 +25,12 @@ d.Meta.names = ["a" "b"];
 d.Meta.vec = [1 2 3];
 d.Meta.mat = [0 1 2; 3 4 5];
 d.Meta.vna = struct('ifbw_Hz', 1000, 'averages', int64(4));
-d.Plot = struct('kind', "heatmap", 'values', {{"M"}});   % set without its version: saved with "lbd_view": 2
+% set without its version: saved with "lbd_view": 2; with the places added later (plan 30, 0f): a
+% drawing addition, an axis format, options of another part
+d.Plot = struct('kind', "heatmap", 'values', {{"M"}}, ...
+    'drawings', {{struct('type', "crosslang_mark", 'options', struct('x', 1))}}, ...
+    'lbd', struct('heatmap', struct('axis_formats', struct('x', "number"), ...
+                                    'plugins', struct('crosslang', struct('on', true)))));
 d.Style = '{"rcparams": {"font.size": 9}}';               % ... and "lbd_style": 4
 d.StyleName = "thesis";
 d.Matplotlib = "3.9.0";   % MATLAB has no matplotlib: a fixed version for the test

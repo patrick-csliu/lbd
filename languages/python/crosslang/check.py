@@ -103,12 +103,15 @@ def check(path: Path) -> None:
         assert d.style is None and d.style_older and d.style_base is None and d.style_base_older, "older styles"
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
-    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot
+    places = path.parent.name != "plotkeep"              # (plotkeep/ has a view of its own: run_all.PLOT_KEEP)
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], **({
+        "drawings": [{"type": "crosslang_mark", "options": {"x": 1}}],
+        "lbd": {"heatmap": {"axis_formats": {"x": "number"}, "plugins": {"crosslang": {"on": True}}}}} if places else {})}         and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
-    drawn(d)
+    drawn(d, places)
 
 
-def drawn(d: lbd.Dataset) -> None:
+def drawn(d: lbd.Dataset, places: bool = False) -> None:
     """`d` drawn by lbd.plot with its saved view and style, without a single warning (an older or
     unreadable view or style would warn). The preset "thesis" isn't on every computer: the
     built-in style is chosen."""
@@ -119,10 +122,23 @@ def drawn(d: lbd.Dataset) -> None:
     import matplotlib.pyplot as plt
     import lbd.plot as lp
 
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        fig = lp.plot(d, style="default")
-    plt.close(fig)
+    from lbd.plot import additions, kinds
+
+    # the view's drawing addition and plot options, as a plugin would register them (plan 30, 0f)
+    drawn_by = []
+    additions.register(additions.Addition("crosslang_mark", "Mark", lambda o: o,
+                                          lambda fig, ax, model, d, spec, style, o: drawn_by.append("mark")))
+    kinds.register_option(kinds.PlotOption("crosslang", "heatmap", "Options", lambda o: o,
+                                           lambda fig, ax, model, d, spec, style, o: drawn_by.append("option")))
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            fig = lp.plot(d, style="default")
+        plt.close(fig)
+    finally:
+        additions.ADDITIONS.pop("crosslang_mark")
+        kinds.PLOT_OPTIONS.pop(("heatmap", "crosslang"))
+    assert drawn_by == (["option", "mark"] if places else []), drawn_by
 
 
 def check_live(path: Path) -> None:
