@@ -291,3 +291,86 @@ class StateFile:
             if folder in self._data["added_folders"]:
                 self._data["added_folders"].remove(folder)
                 self._save()
+
+
+# ---- a plugin's settings
+
+
+class PluginSettings:
+    """`<config>/plugins/<id>.json`: a plugin's settings, `{name: value}`, each checked against the
+    manifest's `[settings.<name>]` (a JSON Schema with a default).
+
+    Reading never refuses: a value that no longer fits (the plugin changed its settings) or a file
+    that can't be read gives the default, said in `notes`; the file stays as it is until the next
+    change is saved. Saving refuses a wrong value, naming the setting."""
+
+    def __init__(self, folder: Path):
+        self.folder = Path(folder)
+        self._lock = threading.RLock()
+
+    def path(self, plugin_id: str) -> Path:
+        return self.folder / f"{plugin_id}.json"
+
+    def _stored(self, plugin_id: str) -> Tuple[Dict[str, Any], List[str]]:
+        data, problem = _read_json(self.path(plugin_id))
+        if problem is not None:
+            return {}, [f"{problem}; the defaults are used until the settings are saved again"]
+        if data is None:
+            return {}, []
+        if not isinstance(data, dict):
+            return {}, [f"{self.path(plugin_id)} should hold an object of settings; the defaults are used "
+                        "until the settings are saved again"]
+        return data, []
+
+    def read(self, manifest: Any) -> Dict[str, Any]:
+        """{"values": every setting's value (stored, else its default), "notes": what was set
+        aside and why}."""
+        from lbd.plugins.schema import validate
+
+        with self._lock:
+            stored, notes = self._stored(manifest.id)
+        values = manifest.default_settings()
+        for key, value in stored.items():
+            if key not in manifest.settings:
+                notes.append(f"'{key}' is no longer a setting of {manifest.name}; it is left out")
+                continue
+            problems = validate(value, manifest.settings[key], key)
+            if problems:
+                notes.append(f"{'; '.join(problems)}; the default {values[key]!r} is used")
+            else:
+                values[key] = value
+        return {"values": values, "notes": notes}
+
+    def check(self, manifest: Any, values: Any) -> List[str]:
+        """What is wrong with `values` (some of the plugin's settings) for its manifest."""
+        from lbd.plugins.schema import validate
+
+        if not isinstance(values, dict):
+            return ["the settings should be an object {name: value}"]
+        problems = []
+        for key, value in values.items():
+            if key not in manifest.settings:
+                known = ", ".join(sorted(manifest.settings)) or "it has none"
+                problems.append(f"'{key}' isn't a setting of {manifest.name} (its settings: {known})")
+            else:
+                problems += validate(value, manifest.settings[key], key)
+        return problems
+
+    def write(self, manifest: Any, values: Dict[str, Any]) -> Dict[str, Any]:
+        """Save `values` (some or all of the plugin's settings; the others keep theirs). Refuses
+        with every problem, each naming its setting; nothing is saved then."""
+        problems = self.check(manifest, values)
+        if problems:
+            raise PluginRefused(f"{manifest.name}'s settings weren't saved: " + "; ".join(problems),
+                                problems=problems)
+        with self._lock:
+            now = self.read(manifest)["values"]
+            now.update(values)
+            _write_json(self.path(manifest.id), now)
+        return self.read(manifest)
+
+    def for_call(self, manifest: Any, kind: str) -> Dict[str, Any]:
+        """The settings a call of `kind` gets: none for operations and analyses (05-A5)."""
+        if kind in NO_SETTINGS_KINDS:
+            return {}
+        return self.read(manifest)["values"]
