@@ -60,6 +60,7 @@ from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -160,6 +161,11 @@ class AppState:
         self.last_heartbeat: Optional[float] = None
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
         self.updates = Updates(config)      # the check for a new version; automatic only at a real start (cli)
+        # plugins (plugin_state.py, plan 30): nothing is looked for before a page asks; cli.py
+        # replaces it for --no-plugins and --plugin-dev
+        self.plugins = plugin_state.Plugins(
+            config.dir, data_folders=lambda: config.settings()["roots"],
+            on_change=lambda revision: self.pages.broadcast("plugins_changed", revision=revision))
 
     @property
     def catalog(self) -> Catalog:
@@ -252,6 +258,7 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+        self.plugins.close()                # every plugin's process ends
 
     def rebuild_library(self) -> None:
         """Rebuild the Library (Settings → Library, plan 29 item 4 row 13): the labels waiting are
@@ -1459,6 +1466,74 @@ class RemindBody(_Body):
     choice: str
 
 
+# ---- plugins (plan 30, 1c: plugin_state.py) --------------------------------------------------
+
+
+class PluginCallBody(_Body):
+    kind: str = Field(max_length=40)             # the manifest's kind of contribution: "commands", …
+    name: str = Field(max_length=40)
+    args: Dict[str, Any] = Field(default_factory=dict)
+
+
+class PluginSettingsBody(_Body):
+    values: Dict[str, Any]
+
+
+def add_plugin_routes(app: FastAPI, state: AppState) -> None:
+    """The plugins: the list (with the revision the long poll's "plugins_changed" carries), on
+    and off, settings, the page's generic call, adding a development folder, removing. With
+    `--no-plugins` the list is empty and the rest is refused. Token-protected as every route."""
+
+    @app.exception_handler(plugin_state.PluginRefused)
+    async def _plugin_refused(request: Request, exc: plugin_state.PluginRefused):
+        body = {"detail": str(exc), **({"problems": exc.problems} if exc.problems else {})}
+        response = JSONResponse({**body, "cause": lbd.io.cause_of(exc)}, status_code=exc.status)
+        if exc.status != 404:
+            log.write("Error" if exc.status >= 500 else "Warning", body["detail"], cause=lbd.io.cause_of(exc),
+                      where=_where(request))
+        return response
+
+    @app.get("/api/plugins")
+    def plugins_list():
+        """Every plugin found (one per id): its manifest, where it comes from, on or off, why it
+        can't be used, its crashes; `enabled` false with --no-plugins."""
+        return state.plugins.listing()
+
+    @app.post("/api/plugins/add")
+    def plugins_add(body: PathBody):
+        """Add a plugin from its project folder (development); off until turned on."""
+        return state.plugins.add(body.path)
+
+    @app.post("/api/plugins/{plugin_id}/on")
+    def plugins_on(plugin_id: str):
+        return state.plugins.turn_on(plugin_id)
+
+    @app.post("/api/plugins/{plugin_id}/off")
+    def plugins_off(plugin_id: str):
+        """Off: its process ends."""
+        return state.plugins.turn_off(plugin_id)
+
+    @app.get("/api/plugins/{plugin_id}/settings")
+    def plugins_settings(plugin_id: str):
+        """{"values", "notes", "schema"}: every setting's value (stored, else its default)."""
+        return state.plugins.get_settings(plugin_id)
+
+    @app.put("/api/plugins/{plugin_id}/settings")
+    def plugins_settings_put(plugin_id: str, body: PluginSettingsBody):
+        """Save some or all settings; a wrong value is refused with its name (`problems`)."""
+        return state.plugins.put_settings(plugin_id, body.values)
+
+    @app.post("/api/plugins/{plugin_id}/call")
+    def plugins_call(plugin_id: str, body: PluginCallBody):
+        """Call one of the plugin's contributions with its parameters, in the plugin's own
+        process: {"result"}."""
+        return {"result": jsonable(plugin_state.result_json(state.plugins.call(plugin_id, body.kind, body.name, body.args)))}
+
+    @app.delete("/api/plugins/{plugin_id}")
+    def plugins_remove(plugin_id: str):
+        return state.plugins.remove(plugin_id)
+
+
 def add_update_routes(app: FastAPI, state: AppState) -> None:
     """The check for a new version (updates.py): what is known, a check by hand, the reminder's
     choice. Only the page that passes claim=true can get the reminder, and only once per start."""
@@ -1829,6 +1904,7 @@ def create_app(state: AppState) -> FastAPI:
 
     add_stop_route(app, state)
     add_update_routes(app, state)
+    add_plugin_routes(app, state)
 
     # -- summaries of maps bigger than memory (summaries.py)
 

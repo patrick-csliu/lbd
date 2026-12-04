@@ -220,6 +220,7 @@ nav:
           - The Library: developers/http-api-library.md
           - Pages: developers/http-api-pages.md
           - Explore: developers/http-api-explore.md
+          - Plugins: developers/http-api-plugins.md
       - Library label file: developers/library-sidecar.md
       - Extending LBD: developers/extending.md
       - UI parts: developers/ui-parts.md
