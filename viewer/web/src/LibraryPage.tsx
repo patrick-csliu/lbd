@@ -56,6 +56,8 @@ import { LabelChip } from "./LabelChip";
 import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
+import { newNotes, pluginCellText, pluginCellTip, pluginColumnTip, setPluginColumns, usePluginColumns } from "./pluginColumns";
+import type { PluginColumn } from "./api";
 import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths } from "./libraryColumns";
 import { borderMoved } from "./columnWidths";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
@@ -121,6 +123,9 @@ const UNREADABLE_TIP = "This file can't be read, so it can't be opened: see why 
 
 
 /** "newest first", "A to Z", "largest first" …: a sort's order in words. */
+/** A column the list shows: one of LBD's, or one from a plugin (plan 30e, 3d: `plugin` set). */
+type ShownColumn = { id: string; title: string; width: string; min: number; plugin?: PluginColumn };
+
 function orderWords(sort: string, order: "asc" | "desc"): string {
   if (sort === "date" || sort === "modified") return order === "desc" ? "newest first" : "oldest first";
   if (sort === "size" || sort === "sweep" || sort === "copies") return order === "desc" ? "largest first" : "smallest first";
@@ -167,7 +172,7 @@ function madeFromSearched(r: LibraryRow, q: string): boolean {
 }
 
 export default function LibraryPage(props: Props) {
-  const { state, query, onQuery, selected, onSelect, onRootsChanged, onLibrarySettings, onOpenIn, onOpenInNewBrowserTab, onRenamed, onDeleted } = props;
+  const { state, query: asked, onQuery, selected, onSelect, onRootsChanged, onLibrarySettings, onOpenIn, onOpenInNewBrowserTab, onRenamed, onDeleted } = props;
   const toast = useToast();
   const settings: LibrarySettings = state.library;
   // the filters on the left: a column of their own in a wide window (it can be hidden, per
@@ -235,11 +240,21 @@ export default function LibraryPage(props: Props) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [filtersOpen, onePane, detailOpen]);
-  const chosenColumns = chosenColumnsOf(settings.columns);
+  const chosenColumns: ShownColumn[] = chosenColumnsOf(settings.columns);
+  // the columns from plugins (plan 30e, 3d): after LBD's own, kept in their own setting
+  const pluginCols = usePluginColumns();
+  const pluginShown: ShownColumn[] = pluginCols.shown.map((c) => ({ id: c.id, title: c.title, width: "minmax(80px, 1fr)", min: 80, plugin: c }));
+  useEffect(() => {
+    for (const n of newNotes(pluginCols)) toast(n, "warning");
+  }, [pluginCols, toast]);
+  // a list sorted by a plugin's column that isn't shown now (its plugin off): by date meanwhile
+  const query: LibraryQuery =
+    pluginCols.loaded && asked.sort.startsWith("plugins.") && !pluginCols.shown.some((c) => c.id === asked.sort) ? { ...asked, sort: "date", order: "desc" } : asked;
   // widths dragged at the titles' edges: shown at once, saved when the mouse is let go
   const [liveWidths, setLiveWidths] = useState<Widths | null>(null);
-  const widths: Widths = liveWidths ?? settings.column_widths ?? {};
-  useEffect(() => setLiveWidths(null), [settings.column_widths]);
+  const savedPluginWidths: Widths = Object.fromEntries(pluginCols.shown.filter((c) => c.width).map((c) => [c.id, c.width!]));
+  const widths: Widths = liveWidths ?? { ...(settings.column_widths ?? {}), ...savedPluginWidths };
+  useEffect(() => setLiveWidths(null), [settings.column_widths, pluginCols]);
 
   // ---- what is listed
   // the filters belong to this browser tab (App): the Files sidebar lists the same files
@@ -415,8 +430,8 @@ export default function LibraryPage(props: Props) {
   const cardH = CARD_BASE + CARD_LINE * cardFields.length; // the same for every card: only those in view are drawn
   const lineH = pictures ? cardH : ROW_H;
   const head = pictures ? 0 : ROW_H; // the column titles above the rows
-  // every chosen column, always: they share the list's width (plan 28, item 14)
-  const columns = chosenColumns;
+  // every chosen column, always: they share the list's width (plan 28, item 14); then the plugins' (3d)
+  const columns: ShownColumn[] = [...chosenColumns, ...pluginShown];
   // the file name beside a title that differs from it (F-1212), unless its own column shows it or
   // the column titles' menu turned it off (plan 28, item 9)
   const fileColumnShown = columns.some((c) => c.id === "file");
@@ -770,14 +785,37 @@ export default function LibraryPage(props: Props) {
       toast((e as Error).message, "error");
     }
   };
-  /** Move a shown column to `to` (among the shown ones); columns not shown keep their places. */
+  /** The columns from plugins shown, with their widths (`ws`: new widths by id), in this order. */
+  const savePluginColumns = async (order: PluginColumn[], ws: Widths = {}) => {
+    try {
+      await setPluginColumns(order.map((c) => ({ id: c.id, width: ws[c.id] ?? c.width ?? null })));
+    } catch (e) {
+      setLiveWidths(null);
+      toast((e as Error).message, "error");
+    }
+  };
+  /** Save widths: LBD's columns' in its setting, the plugins' columns' in theirs (plan 30e, 3d). */
+  const saveWidths = (ws: Widths) => {
+    const own = Object.fromEntries(Object.entries(ws).filter(([id]) => !id.startsWith("plugins.")));
+    const theirs = Object.fromEntries(Object.entries(ws).filter(([id]) => id.startsWith("plugins.")));
+    void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...own } });
+    if (Object.keys(theirs).length && pluginCols.shown.length) void savePluginColumns(pluginCols.shown, theirs);
+  };
+  /** Move a shown column to `to` (among the shown ones); columns not shown keep their places. A
+   *  column from a plugin moves among those (they stay after LBD's own). */
   const moveColumn = (id: string, to: number) => {
-    const shown = columns.map((c) => c.id);
+    if (id.startsWith("plugins.")) {
+      const own = chosenColumns.length;
+      const from = pluginCols.shown.findIndex((c) => c.id === id);
+      if (from >= 0) void savePluginColumns(reorder(pluginCols.shown, from, Math.max(0, Math.min(pluginCols.shown.length - 1, to - own))));
+      return;
+    }
+    const shown = chosenColumns.map((c) => c.id);
     const from = shown.indexOf(id as LibraryColumn);
     if (from < 0) return;
     const next = reorder(shown, from, to);
     let k = 0;
-    setColumns(settings.columns.map((c) => (shown.includes(c) ? next[k++] : c)));
+    setColumns(settings.columns.map((c) => (shown.includes(c) ? (next[k++] as LibraryColumn) : c)));
   };
   const columnMove = useColumnMove(headRef, moveColumn);
   /** Each column's smallest width: its title's first letter and the title's padding, so a
@@ -799,7 +837,7 @@ export default function LibraryPage(props: Props) {
    *  widths and move, the room freed or taken at the right end (`withNeighbour`: it trades width
    *  with the next column instead); every shown column's width is saved, in px. */
   const setColumnWidth = (i: number, want: number, withNeighbour = false) =>
-    setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(borderMoved(widthsNow(), i, want, withNeighbour, minsNow(), listRoom())) } });
+    saveWidths(asWidths(borderMoved(widthsNow(), i, want, withNeighbour, minsNow(), listRoom())));
   /** Drag a column's right edge: this column only, or with Shift its neighbour too (dragBorder). */
   const resizeColumn = (e: React.PointerEvent<HTMLElement>, i: number) =>
     dragBorder(
@@ -809,7 +847,7 @@ export default function LibraryPage(props: Props) {
       minsNow(),
       listRoom(),
       (ws) => setLiveWidths({ ...widths, ...asWidths(ws) }),
-      (ws) => void setLibraryColumns({ column_widths: { ...(settings.column_widths ?? {}), ...asWidths(ws) } }),
+      (ws) => saveWidths(asWidths(ws)),
     );
   /** Double-click an edge: the column as wide as its title (text, sort arrow, padding), not its
    *  contents, which differ from row to row. */
@@ -840,9 +878,23 @@ export default function LibraryPage(props: Props) {
   };
   const columnMenu = (e: MouseEvent | KeyboardEvent) => {
     e.preventDefault();
-    const at = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col as LibraryColumn | undefined;
+    const at = (e.target as HTMLElement).closest<HTMLElement>("[data-col]")?.dataset.col;
     const i = at ? columns.findIndex((c) => c.id === at) : -1;
-    const title = (id: LibraryColumn) => (id === "star" ? "★ Star" : COLUMNS.find((c) => c.id === id)?.title ?? id);
+    const title = (id: string) => (id === "star" ? "★ Star" : columns.find((c) => c.id === id)?.title ?? COLUMNS.find((c) => c.id === id)?.title ?? id);
+    // the columns the plugins that are on offer (plan 30e, 3d): after LBD's own, ticked when shown
+    const offered: MenuEntry[] = pluginCols.available.length
+      ? [
+          "-",
+          { label: "From plugins", onClick: () => undefined, disabled: true },
+          ...pluginCols.available.map((c) => {
+            const on = pluginCols.shown.some((s) => s.id === c.id);
+            return {
+              label: `${on ? "✓" : "\u2003"} ${c.title} (${c.plugin_name})`,
+              onClick: () => void savePluginColumns(on ? pluginCols.shown.filter((s) => s.id !== c.id) : [...pluginCols.shown, c]),
+            };
+          }),
+        ]
+      : [];
     const moves: MenuEntry[] =
       i >= 0
         ? [
@@ -876,6 +928,7 @@ export default function LibraryPage(props: Props) {
             onClick: () => setColumns(on ? settings.columns.filter((x) => x !== c.id) : [...settings.columns, c.id]), // a new one at the end
           };
         }),
+        ...offered,
         "-",
         {
           // the grey file name after a title that differs from it; the File name column shows it instead
@@ -892,7 +945,7 @@ export default function LibraryPage(props: Props) {
     );
   };
 
-  const sortBy = (c: LibraryColumn) => {
+  const sortBy = (c: LibraryQuery["sort"]) => {
     if (c === sort) patch({ order: order === "asc" ? "desc" : "asc" });
     else patch({ sort: c, order: c === "date" || c === "size" || c === "modified" || c === "sweep" ? "desc" : "asc" });
   };
@@ -1024,7 +1077,7 @@ export default function LibraryPage(props: Props) {
             {!pictures && !columns.some((c) => c.id === sort) && (
               // the list is sorted by a column it can't show now (too narrow): it says so (F-1215)
               <span className="muted library-order" title="Click a column title to sort by it; make the list wider to see this column">
-                by {COLUMNS.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
+                by {COLUMNS.find((c) => c.id === sort)?.title ?? pluginCols.shown.find((c) => c.id === sort)?.title ?? sort}, {orderWords(sort, order)}
               </span>
             )}
             <SearchChips parts={parse?.parts ?? []} onRemove={removePart} />
@@ -1156,7 +1209,7 @@ export default function LibraryPage(props: Props) {
                 className={(columnMove.dragging === c.id ? "col-dragging" : "") + (columnMove.drop === i ? " col-drop-before" : "") + (columnMove.drop === columns.length && i === columns.length - 1 ? " col-drop-after" : "")}
                 onPointerDown={(e) => columnMove.start(e, c.id)}
               >
-                <button className="link" title={c.id === "date" ? (dateZoneName() ? `In ${dateZoneName()} (Settings → Library)` : "As written in each file (Settings → Library)") : undefined} onClick={() => !columnMove.wasDrag() && sortBy(c.id)}>
+                <button className="link" title={c.plugin ? pluginColumnTip(c.plugin) : c.id === "date" ? (dateZoneName() ? `In ${dateZoneName()} (Settings → Library)` : "As written in each file (Settings → Library)") : undefined} onClick={() => !columnMove.wasDrag() && sortBy(c.id as LibraryQuery["sort"])}>
                   {c.title}
                   {sort === c.id ? (order === "asc" ? " ▴" : " ▾") : ""}
                 </button>
@@ -1222,9 +1275,10 @@ export default function LibraryPage(props: Props) {
                     <div
                       key={c.id}
                       role="gridcell"
-                      className={`cell-${c.id}` + (c.id === "date" && r.date_from_file ? " muted" : "")}
-                      title={cellTip(r, c.id)}
+                      className={c.plugin ? "cell-plugin" : `cell-${c.id}` + (c.id === "date" && r.date_from_file ? " muted" : "")}
+                      title={c.plugin ? pluginCellTip(r, c.plugin) : cellTip(r, c.id as LibraryColumn)}
                     >
+                      {c.plugin ? pluginCellText(r, c.plugin) : null}
                       {c.id === "name" && r.error ? (
                         <span className="mark-conflict" aria-label="can't be read">
                           ⚠{" "}
@@ -1242,7 +1296,7 @@ export default function LibraryPage(props: Props) {
                       ) : null}
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
                       {c.id === "name" && madeFromSearched(r, q) ? <span className="mark-made-from muted small" title="This file was made from the file with the id searched for">made from this file · </span> : null}
-                      {c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id)}
+                      {c.plugin ? null : c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id as LibraryColumn)}
                       {c.id === "name" && fileAfterTitle && fileBeside(r.title, r.path) ? (
                         <span className="mark-file muted small" title="The file name (the title differs from it)">
                           {" "}

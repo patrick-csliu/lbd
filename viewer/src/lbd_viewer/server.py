@@ -63,6 +63,7 @@ from . import jobs, live, memory, reading, screen, summaries, versions, workers 
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
+from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -270,6 +271,8 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+        if getattr(self, "_plugin_columns", None) is not None:
+            self._plugin_columns.stop()     # the Library's columns from plugins (plugin_library.py)
         if self._plugins is not None:
             self._plugins.close()           # every plugin's process ends
 
@@ -1633,6 +1636,27 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         return state.plugins.set_muted(plugin_id, body.muted)
 
 
+def add_plugin_library_routes(app: FastAPI, state: AppState) -> None:
+    """Plan 30e, 3d: the Library's columns from plugins (plugin_library.py). Token-protected as
+    every route."""
+
+    @app.get("/api/library/plugin-columns")
+    def library_plugin_columns():
+        """The columns the plugins that are on offer (`available`), those chosen and shown (with
+        their widths), and a note for each chosen column that isn't shown (its plugin off or gone)."""
+        return plugin_library.answer(state)
+
+    @app.put("/api/library/plugin-columns")
+    def library_plugin_columns_put(body: Dict[str, Any] = Body(...)):
+        """Choose the columns from plugins: {"columns": [{"id", "width"}]}, in order (after LBD's
+        own). Chosen columns not offered now are kept (they come back with their plugin)."""
+        try:
+            plugin_library.for_state(state).choose(body.get("columns"))
+        except ValueError as e:                 # ConfigError too: what is wrong, in words
+            raise HTTPException(400, str(e))
+        return plugin_library.answer(state)
+
+
 def add_update_routes(app: FastAPI, state: AppState) -> None:
     """The check for a new version (updates.py): what is known, a check by hand, the reminder's
     choice. Only the page that passes claim=true can get the reminder, and only once per start."""
@@ -2085,6 +2109,7 @@ def create_app(state: AppState) -> FastAPI:
     add_stop_route(app, state)
     add_update_routes(app, state)
     add_plugin_routes(app, state)
+    add_plugin_library_routes(app, state)          # plan 30e, 3d: Library columns, results in files
 
     # -- summaries of maps bigger than memory (summaries.py)
 
@@ -2265,7 +2290,8 @@ def create_app(state: AppState) -> FastAPI:
         mistakes in `q`, labels that no file has, and a pattern that took too long."""
         try:
             out = state.library.list(_library_folder(folder), q, date, sort, order, offset, limit,
-                                     project, tags, users, starred, conflicts, paths)
+                                     project, tags, users, starred, conflicts, paths,
+                                     plugin_columns=plugin_library.for_state(state).shown_ids())
         except ValueError as e:
             raise HTTPException(400, str(e))
         for r in out["rows"]:

@@ -65,6 +65,22 @@ started again, as `lbd-view --no-plugins` does: their parts leave every page and
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
 them back. Use it to see whether a problem comes from a plugin.
 
+## Columns from plugins
+
+A plugin may offer columns for the Library's list, made from what the Library knows of each file
+(its title, date, metadata, axes and values; nothing is read from the file for them). Right-click
+the column titles: they are listed under **From plugins**, each with the plugin's name; tick one
+to show it after LBD's own columns. It sorts, can be moved among the other plugin columns and made
+wider like any column, and the search finds by it (`plugins.<plugin-id>.<column>:`, see
+[Searching the Library](search.md#columns-from-plugins)).
+
+- Its values are made in the background while it is shown, and made again only when a file
+  changes or the plugin is updated.
+- A cell with ⚠ is a file the plugin couldn't give a value for; its tooltip says why, and the
+  plugin's log in the Output panel has more.
+- When the plugin is off or removed, its columns aren't shown and the Library says so once; they
+  come back when the plugin is on again.
+
 ## What a plugin can and can't do
 
 - It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin

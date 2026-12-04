@@ -192,6 +192,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **Library columns from plugins** (plan 30e, 3d): a plugin may offer columns made from each file's
+  header (right-click the column titles → **From plugins**). They sort, are found by the search
+  (`plugins.<plugin-id>.<column>:`), are made again only when a file or the plugin changes, and
+  show ⚠ with the plugin's words where it failed. A plugin that is off or gone: its columns are
+  hidden with a note, and come back with it.
 
 ## 3.1.1 (2026-12-03)
 

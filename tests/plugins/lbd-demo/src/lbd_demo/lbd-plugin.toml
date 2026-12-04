@@ -195,3 +195,17 @@ file_kinds = ["lbd", "image", ".demo"]
 name = "sunset"
 title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
+
+# --- lane p30-3d ---
+# ---- the Library: columns made from each file's header (right-click the column titles) ----
+# --8<-- [start:extractor]
+[[contributions.extractors]]
+name = "counts"
+title = "Demo counts"
+function = "lbd_demo.library_parts:counts"
+columns = [
+  { name = "values", title = "Demo values" },
+  { name = "first_word", title = "Demo first word" },
+]
+# --8<-- [end:extractor]
+# --- end p30-3d ---
