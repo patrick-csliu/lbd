@@ -127,3 +127,46 @@ def test_the_viewers_plugins_make_a_host_whose_questions_reach_the_pages(cfg, tm
     finally:
         host.close()
         state.close()
+
+
+def test_a_page_call_without_a_limit_can_be_stopped_and_busy_answers_at_once(cfg, tmp_path):
+    """The page's call of long work (a command) with a call number from /api/plugins/call-id: Stop
+    names it; a second long call of the same plugin meanwhile answers 409 busy at once."""
+    import threading
+    import time
+
+    from lbd_viewer.plugin_state import Plugins
+
+    state = AppState(cfg, token="t", pages=Pages(offline_grace=600))
+    state.plugins = Plugins(cfg.dir, dev_folders=[TEST_PLUGINS / "lbd-crash"], environment=False,
+                            host_factory=lambda p: ph.PluginHost(p, warm=False, reap_every=None, stop_wait=2.0))
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+    client.headers["X-LBD-Token"] = "t"
+    try:
+        n = client.post("/api/plugins/call-id").json()["call"]
+        out = {}
+        t = threading.Thread(target=lambda: out.setdefault("r", client.post(
+            "/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "slow", "call": n})))
+        t.start()
+        end = time.monotonic() + 30
+        while state.plugins.host.running(n) is None or not any(p["busy"] for p in state.plugins.host.processes()):
+            assert time.monotonic() < end
+            time.sleep(0.05)
+        started = time.monotonic()
+        busy = client.post("/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "print"})
+        assert busy.status_code == 409 and busy.json()["failure"] == "busy" and busy.json()["cause"] == YOUR_ACTION
+        assert time.monotonic() - started < 2 and "busy with other long work" in busy.json()["detail"]
+        assert client.post("/api/plugins/lbd-other/stop", json={"call": n}).status_code == 404
+        assert client.post("/api/plugins/lbd-crash/stop", json={"call": n}).json() == {"stopping": n}
+        t.join(20)
+        r = out["r"]
+        assert r.status_code == 409 and r.json()["failure"] == "stopped" and r.json()["call"] == n
+        assert client.post("/api/plugins/lbd-crash/stop", json={"call": n}).status_code == 404      # ended
+        again = client.post("/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "print", "call": n})
+        assert again.status_code == 200 and again.json()["result"]["call_id"] == n   # a number may be used again once ended
+        assert set(again.json()["result"]) == {"value", "warnings", "call_id", "seconds", "plugin", "version"}
+        r = client.post("/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "print", "call": 10**6})
+        assert r.status_code == 409 and "isn't a call number the viewer gave" in r.json()["detail"]
+    finally:
+        state.close()
+        assert state.plugins._host.processes() == []

@@ -30,6 +30,7 @@ class FakeHost:
         self.plugins = plugins
         self.calls = []
         self.ended = []
+        self.closed = False
 
     def call(self, plugin_id, contribution, args, arrays, limit, on_progress):
         self.calls.append((plugin_id, contribution, args, arrays, limit))
@@ -53,6 +54,10 @@ class FakeHost:
 
     def end(self, plugin_id):
         self.ended.append(plugin_id)
+
+    def close(self):
+        self.closed = True
+
 
 
 @pytest.fixture()
@@ -85,7 +90,7 @@ def _plugin(client, pid):
 
 def test_nothing_is_listed_without_plugins(viewer):
     client, *_ = viewer
-    assert client.get("/api/plugins").json() == {"enabled": True, "revision": 0, "plugins": []}
+    assert client.get("/api/plugins").json() == {"enabled": True, "revision": 0, "plugins": [], "problems": []}
 
 
 def test_the_routes_need_the_token(viewer):
@@ -256,3 +261,96 @@ def test_a_plugin_in_a_data_folder_is_never_found(viewer, data_dir, monkeypatch)
     monkeypatch.chdir(REPO)
     state.plugins._found = None
     assert "lbd-hello" in [p["id"] for p in client.get("/api/plugins").json()["plugins"]]
+
+
+# ---- the host review's findings (plan 30c, p30-1fix) ----------------------------------------------
+
+
+def test_a_project_folder_in_a_data_folder_is_never_added_or_loaded(viewer, data_dir, tmp_path):
+    client, state, events, hosts, make = viewer
+    inside = data_dir / "lbd-hello"
+    shutil.copytree(HELLO, inside)
+    r = client.post("/api/plugins/add", json={"path": str(inside)})
+    assert r.status_code == 400 and "LBD never loads a plugin from a data folder" in r.json()["detail"]
+    assert state.plugins.state.added_folders() == []
+    # added before its folder became a data folder (or given with --plugin-dev): listed, never read
+    outside = tmp_path / "later" / "hello-project"
+    shutil.copytree(HELLO, outside)
+    client.post("/api/plugins/add", json={"path": str(outside)}).raise_for_status()
+    client.post("/api/roots", json={"path": str(tmp_path / "later")}).raise_for_status()
+    make(dev_folders=[inside])
+    listed = client.get("/api/plugins").json()["plugins"]
+    assert [p["usable"] for p in listed] == [False, False] and all("data folder" in p["error"] for p in listed)
+    assert all(p["manifest"] is None for p in listed)
+    assert client.post(f"/api/plugins/{listed[0]['id']}/on").status_code == 409
+
+
+def test_an_added_plugin_whose_files_change_is_turned_off(viewer, tmp_path):
+    client, state, events, hosts, make = viewer
+    project = tmp_path / "lbd-hello"
+    shutil.copytree(HELLO, project, ignore=shutil.ignore_patterns("__pycache__"))
+    client.post("/api/plugins/add", json={"path": str(project)}).raise_for_status()
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    assert "lbd_hello/commands.py" in "".join(state.plugins.state.entry("lbd-hello")["sha256"])
+    code = project / "src" / "lbd_hello" / "commands.py"
+    code.write_text(code.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    # before its process starts: refused, and off
+    with pytest.raises(Exception, match="was turned off: its files changed since it was turned on"):
+        state.plugins.check_before_start(state.plugins.get("lbd-hello"))
+    hello = _plugin(client, "lbd-hello")
+    assert hello["on"] is False and hello["changed"] == ["src/lbd_hello/commands.py (changed)"]
+    # turned on again: on, and found so at the next start
+    client.post("/api/plugins/lbd-hello/on").raise_for_status()
+    make()
+    assert _plugin(client, "lbd-hello")["on"] is True
+
+
+def test_a_kind_that_isnt_one_is_refused_not_a_bug(viewer):
+    client, *_ = viewer
+    client.post("/api/plugins/add", json={"path": str(HELLO)})
+    client.post("/api/plugins/lbd-hello/on")
+    for kind in ("model_fields", "items", "__class__"):
+        r = client.post("/api/plugins/lbd-hello/call", json={"kind": kind, "name": "hello"})
+        assert r.status_code == 400 and "isn't a kind of contribution" in r.json()["detail"], r.text
+
+
+def test_state_problems_are_listed(viewer):
+    client, state, events, hosts, make = viewer
+    folder = state.plugins.folder
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "state.json").write_text('{"lbd_plugin_state": 1, "plugins": {"lbd-hello": {"on": "yes"}}}',
+                                       encoding="utf-8")
+    make()
+    problems = client.get("/api/plugins").json()["problems"]
+    assert len(problems) == 1 and "the entry of lbd-hello ('on' should be true or false" in problems[0]
+
+
+def test_removing_never_reaches_outside_the_plugin_folder_and_a_gone_folder_is_fine(viewer, tmp_path):
+    from types import SimpleNamespace
+
+    from lbd_viewer.plugin_state import PluginRefused
+
+    client, state, *_ = viewer
+    plugins = state.plugins
+    keep = plugins.folder.parent / "keep.txt"
+    plugins.folder.mkdir(parents=True, exist_ok=True)
+    keep.write_text("mine")
+    with pytest.raises(PluginRefused, match="isn't a folder in LBD's plugin folder") as e:
+        plugins._delete_folder_of(SimpleNamespace(id="..", name="Odd"))
+    assert keep.exists() and plugins.folder.is_dir() and e.value.status == 409
+    plugins._delete_folder_of(SimpleNamespace(id="lbd-gone", name="Gone"))     # nothing there: nothing to do
+
+
+def test_a_plugin_that_is_off_is_never_found_by_the_host_and_close_ends_the_host(viewer):
+    client, state, events, hosts, make = viewer
+    from lbd_viewer.plugin_state import PluginRefused
+
+    client.post("/api/plugins/add", json={"path": str(HELLO)})
+    with pytest.raises(PluginRefused, match="is off") as e:
+        state.plugins.get_on("lbd-hello")
+    assert e.value.status == 409
+    client.post("/api/plugins/lbd-hello/on")
+    assert state.plugins.get_on("lbd-hello").id == "lbd-hello"
+    client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).raise_for_status()
+    state.plugins.close()
+    assert hosts[0].closed

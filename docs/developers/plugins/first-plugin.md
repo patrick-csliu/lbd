@@ -158,9 +158,12 @@ A setting that doesn't fit is refused: `{"values": {"name": ""}}` answers 400 wi
 A plugin you don't work on is added once and stays: from a folder with `POST /api/plugins/add`
 (later from ☰ → Plugins), or installed as a package. Such a plugin is **off until you turn it on**
 (`POST /api/plugins/lbd-hello/on`), and stays on at the next start. If one of its files changes
-after it was turned on, LBD turns it off and lists the changed files; turn it on again if the
-change is yours. A development plugin is never checked this way: its files change while you write
-it.
+after it was turned on (for an added folder: its `pyproject.toml` and the package with the
+manifest), LBD turns it off and lists the changed files: when it next looks for plugins, and
+before it starts the plugin's process. Turn it on again if the change is yours. A plugin given with
+`--plugin-dev` is never checked this way: its files change while you write it. A folder in one of
+your data folders is never added or loaded: LBD never takes code from a data folder.
+
 
 Where things are kept, per computer:
 

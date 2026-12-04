@@ -23,7 +23,7 @@ def demo_in_folder(folder: Path, version: str = "0.1.0"):
 def test_every_plugin_is_off_by_default(tmp_path):
     state = StateFile(tmp_path / "state.json")
     assert not state.is_on("lbd-demo")
-    assert state.entry("lbd-demo") == {"on": False, "source": None, "version": None, "sha256": None,
+    assert state.entry("lbd-demo") == {"on": False, "source": None, "version": None, "sha256": None, "stat": None,
                                        "changed": None, "crashes": 0, "muted": False}
     assert not (tmp_path / "state.json").exists()            # nothing written by looking
 
@@ -107,3 +107,59 @@ def test_added_folders_are_kept(tmp_path):
     assert StateFile(tmp_path / "state.json").added_folders() == ["C:/plugins/lbd-hello"]
     state.remove_folder("C:/plugins/lbd-hello")
     assert StateFile(tmp_path / "state.json").added_folders() == []
+
+
+# ---- the host review's findings (plan 30c, p30-1fix) ----------------------------------------------
+
+
+def test_wrong_typed_entries_are_set_aside_and_said(tmp_path):
+    path = tmp_path / "state.json"
+    path.write_text(json.dumps({"lbd_plugin_state": 1, "added_folders": [3, "C:/plugins/lbd-hello"], "plugins": {
+        "lbd-demo": {"on": "false"},                                   # text, not true or false
+        "lbd-crash": {"on": True, "sha256": [1, 2]},                   # not {file: checksum}
+        "lbd-fine": {"on": True, "crashes": 2, "muted": False}}}), encoding="utf-8")
+    state = StateFile(path)
+    assert not state.is_on("lbd-demo") and not state.is_on("lbd-crash") and state.is_on("lbd-fine")
+    assert "the entry of lbd-demo ('on' should be true or false, not 'false')" in state.problem
+    assert "the entry of lbd-crash ('sha256' should be {file: checksum})" in state.problem
+    assert "'added_folders'" in state.problem and state.added_folders() == ["C:/plugins/lbd-hello"]
+    assert state.entry("lbd-fine")["crashes"] == 2
+
+
+def test_a_file_whose_size_and_time_are_unchanged_isnt_read_again(tmp_path, monkeypatch):
+    import os
+
+    from lbd_viewer import plugin_state
+
+    found = demo_in_folder(tmp_path / "plugins")
+    state = StateFile(tmp_path / "state.json")
+    state.turn_on(found)
+    hashed = []
+    real = plugin_state._sha256
+    monkeypatch.setattr(plugin_state, "_sha256", lambda p: hashed.append(p.name) or real(p))
+    assert state.check_files(found) == [] and hashed == []
+    code = Path(found.path_entry) / "lbd_demo" / "commands.py"
+    os.utime(code, ns=(code.stat().st_atime_ns, code.stat().st_mtime_ns + 10**9))      # touched, not changed
+    assert state.check_files(found) == [] and hashed == ["commands.py"] and state.is_on("lbd-demo")
+    assert state.check_files(found) == [] and hashed == ["commands.py"]                # its new time kept
+    code.write_text(code.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+    assert state.check_files(found) == ["lbd_demo/commands.py (changed)"] and not state.is_on("lbd-demo")
+
+
+def test_an_added_project_folder_is_checked_a_plugin_dev_one_isnt(tmp_path):
+    import shutil
+
+    from lbd.plugins.discovery import in_development_folder
+
+    project = tmp_path / "lbd-demo"
+    shutil.copytree(DEMO, project, ignore=shutil.ignore_patterns("__pycache__"))
+    [found] = in_development_folder(project)
+    assert checksums(found) is None                                # --plugin-dev: never checked
+    files = checksums(found, project)
+    assert "pyproject.toml" in files and any(f.endswith("lbd-plugin.toml") for f in files)
+    state = StateFile(tmp_path / "state.json")
+    state.turn_on(found, project)
+    assert state.check_files(found, project) == []
+    (project / "pyproject.toml").write_text((project / "pyproject.toml").read_text(encoding="utf-8") + "\n",
+                                            encoding="utf-8")
+    assert state.check_files(found, project) == ["pyproject.toml (changed)"] and not state.is_on("lbd-demo")

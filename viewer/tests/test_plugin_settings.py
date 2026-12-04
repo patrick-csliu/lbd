@@ -64,3 +64,13 @@ def test_operations_and_analyses_never_get_settings(tmp_path, demo):
     s.write(demo, {"decimals": 7})
     assert s.for_call(demo, "analyses") == {} and s.for_call(demo, "operations") == {}
     assert s.for_call(demo, "commands")["decimals"] == 7
+
+
+def test_only_values_that_differ_from_their_default_are_written(tmp_path, demo):
+    """A later version's new default applies to a setting the user never changed."""
+    s = PluginSettings(tmp_path)
+    s.write(demo, {"decimals": 6})
+    assert json.loads((tmp_path / "lbd-demo.json").read_text(encoding="utf-8")) == {"decimals": 6}
+    s.write(demo, {"decimals": 4, "notify": False})               # back to its default: left out
+    assert json.loads((tmp_path / "lbd-demo.json").read_text(encoding="utf-8")) == {"notify": False}
+    assert s.read(demo)["values"] == {"decimals": 4, "start_from": "cursors", "notify": False}

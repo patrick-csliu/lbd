@@ -141,12 +141,28 @@ def test_idle_drawing_workers_end(plugins):
         w.close()
 
 
-def test_previews_and_lbds_own_workers_never_load_plugins(sweep, tmp_path):
-    for module in (previews, workers):
-        source = open(module.__file__, encoding="utf-8").read()
-        assert "plugin_draw" not in source and "plugin_host" not in source and "plugins.use" not in source
-    picture = previews.draw_automatic(sweep, lp.default_style())
-    assert picture[:4] == b"RIFF"                     # drawn (WebP), without the plugin
-    from lbd.plugins import using
+PREVIEW_IN_A_PROCESS = """
+import sys
+import lbd.plot as lp
+from lbd_viewer import previews, workers
+picture = previews.draw_automatic(sys.argv[1], lp.default_style())
+from lbd.plugins import using
+loaded = sorted(m for m in sys.modules if m.split(".")[0] in ("lbd_drawn", "lbd_second")
+                or m in ("lbd_viewer.plugin_draw", "lbd_viewer.plugin_host", "lbd_viewer.plugin_worker"))
+print(picture[:4] == b"RIFF", loaded, using.used())
+"""
 
-    assert using.used() == {}
+
+def test_previews_and_lbds_own_workers_never_load_plugins(sweep, plugins):
+    """A file whose saved view names a plugin is previewed, in a process as LBD's preview and
+    drawing workers are, with the plugin importable: nothing of a plugin (nor of LBD's plugin
+    host) is loaded, and the preview is drawn without it."""
+    import subprocess
+    import sys
+
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(plugins[0].path_entry), os.environ.get("PYTHONPATH", "")]))
+    out = subprocess.run([sys.executable, "-c", PREVIEW_IN_A_PROCESS, str(sweep)], capture_output=True, text=True,
+                         timeout=120, env=env)
+    assert out.stdout.split() == ["True", "[]", "{}"], out.stdout + out.stderr
+    assert "lbd_viewer.plugin_draw" not in previews.__dict__ and "plugin_draw" not in workers.__dict__
+

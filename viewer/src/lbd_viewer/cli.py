@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, List, Optional, Sequence
 
 import platformdirs
 
@@ -252,15 +252,20 @@ def _open_tabs(port: int, token: str, files: List[str], no_browser: bool) -> Non
             webbrowser.open(u)
 
 
-def _plugin_options(args: argparse.Namespace) -> Optional[str]:
+def _plugin_options(args: argparse.Namespace, data_folders: Sequence[str] = ()) -> Optional[str]:
     """--no-plugins and --plugin-dev (plan 30): checked, and both start a new viewer (a running
     one has its own plugins). --no-plugins also turns plugins off for the viewer's processes and
-    scripts it starts (LBD_NO_PLUGINS=1). Returns what is wrong, or None."""
+    scripts it starts (LBD_NO_PLUGINS=1). A --plugin-dev folder in one of `data_folders` is
+    refused: LBD never loads a plugin from a data folder. Returns what is wrong, or None."""
     if args.no_plugins and args.plugin_dev:
-        return "--no-plugins and --plugin-dev can't be used together"
+        return ("--no-plugins and --plugin-dev can't be used together: leave out --no-plugins to load the plugin, "
+                "or --plugin-dev to start without plugins")
     for folder in args.plugin_dev:
         if not Path(folder).is_dir():
             return f"--plugin-dev {folder}: not a folder; give a plugin's project folder (with its pyproject.toml)"
+        holder = next((d for d in data_folders if plugin_state._inside(Path(folder), Path(d))), None)
+        if holder is not None:
+            return f"--plugin-dev {plugin_state._in_data_folder(Path(folder).resolve(), Path(holder))}"
     if args.no_plugins:
         os.environ[plugin_state.NO_PLUGINS_ENV] = "1"
     if args.no_plugins or args.plugin_dev:
@@ -268,7 +273,17 @@ def _plugin_options(args: argparse.Namespace) -> Optional[str]:
     return None
 
 
+def _data_folders(dirs: Sequence[str]) -> List[str]:
+    """The data folders a new viewer will have: the settings' folders and those given now."""
+    try:
+        roots = list(Config().settings()["roots"])
+    except Exception:  # noqa: BLE001 - settings that can't be read: the viewer says so when it starts
+        roots = []
+    return roots + list(dirs)
+
+
 def build_parser() -> argparse.ArgumentParser:
+
     ap = argparse.ArgumentParser(prog="lbd-view", description="LBD Viewer")
     ap.add_argument("paths", nargs="*", help=".lbd files to open, or folders to add to the folder panel")
     ap.add_argument("--port", type=_port, default=0, help="port (default: any free port)")
@@ -429,7 +444,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.paths and not files and not dirs:
         print("lbd-view: none of the given files or folders exist", file=sys.stderr)
         return 2
-    problem = _plugin_options(args)
+    problem = _plugin_options(args, _data_folders(dirs) if args.plugin_dev else ())
+
     if problem:
         print(f"lbd-view: {problem}", file=sys.stderr)
         return 2

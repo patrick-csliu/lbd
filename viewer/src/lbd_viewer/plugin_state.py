@@ -3,9 +3,13 @@
 Plan 30 (30c, step 1c). What lives where (per computer, never synced):
 
 - `<local data>/plugins/state.json` (`StateFile`): per plugin id whether it is **on** (every plugin
-  is **off until turned on**), where it comes from, the sha256 of its files when it was turned on
-  (a changed file turns it off, with the list of changed files), its crash count and whether its
-  crash question is muted; and the development folders added with `POST /api/plugins/add`.
+  is **off until turned on**), where it comes from, the sha256 (and size and time) of its files
+  when it was turned on (a changed file turns it off, with the list of changed files; checked when
+  the plugins are looked for and again before its process starts), its crash count and whether its
+  crash question is muted; and the development folders added with `POST /api/plugins/add` (their
+  files are checked too; `--plugin-dev` folders never are). A project folder in a data folder is
+  never added nor loaded.
+
 - `<config>/plugins/<id>.json` (`PluginSettings`): the plugin's settings, checked against its
   manifest's `[settings]`. Operations and analyses never get settings: anything that changes a
   result is a parameter, recorded with the result.
@@ -106,14 +110,30 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
-def plugin_files(found: Any) -> Optional[Dict[str, Path]]:
-    """The files of an installed plugin by their names (with `/`), or None for a development
-    plugin (its files change while it is written: never checked).
+def plugin_files(found: Any, project: Optional[Path] = None) -> Optional[Dict[str, Path]]:
+    """The files of a plugin by their names (with `/`), or None when it is never checked.
 
     - LBD's plugin folder: everything in `<id>/<version>/`;
-    - the Python environment: the files its package lists (RECORD).
+    - the Python environment: the files its package lists (RECORD);
+    - a project folder added in the viewer (`project`, `POST /api/plugins/add`): its
+      `pyproject.toml` and everything in the package that holds the manifest. Without `project` a
+      development plugin (`--plugin-dev`) is never checked: its files change while it is written.
     Python's own cache files (`__pycache__`, `.pyc`) are left out: they change when it runs.
     """
+    if found.source == "development":
+        if project is None or found.manifest is None:
+            return None
+        project = Path(project)
+        out = {"pyproject.toml": project / "pyproject.toml"}
+        package = Path(found.where).parent                  # the folder of lbd-plugin.toml
+        for p in sorted(package.rglob("*")):
+            try:
+                rel = p.relative_to(project).as_posix()
+            except ValueError:
+                rel = p.as_posix()
+            if p.is_file() and not _skipped(rel):
+                out[rel] = p
+        return out
     if found.source == "folder" and found.path_entry is not None:
         root = Path(found.path_entry)
         out = {}
@@ -141,18 +161,36 @@ def plugin_files(found: Any) -> Optional[Dict[str, Path]]:
     return None
 
 
-def checksums(found: Any) -> Optional[Dict[str, str]]:
-    """sha256 of each of the plugin's files (`plugin_files`); None for a development plugin."""
-    files = plugin_files(found)
+def _hash(p: Path) -> str:
+    try:
+        return _sha256(p)
+    except OSError:
+        return "unreadable"
+
+
+def _stat(p: Path) -> List[int]:
+    """[size, modification time in ns]: a file whose stat is unchanged isn't hashed again."""
+    try:
+        s = p.stat()
+        return [int(s.st_size), int(s.st_mtime_ns)]
+    except OSError:
+        return [-1, -1]
+
+
+def checksums(found: Any, project: Optional[Path] = None) -> Optional[Dict[str, str]]:
+    """sha256 of each of the plugin's files (`plugin_files`); None when it is never checked."""
+    files = plugin_files(found, project)
     if files is None:
         return None
-    out = {}
-    for rel, p in files.items():
-        try:
-            out[rel] = _sha256(p)
-        except OSError:
-            out[rel] = "unreadable"
-    return out
+    return {rel: _hash(p) for rel, p in files.items()}
+
+
+def stats(found: Any, project: Optional[Path] = None) -> Optional[Dict[str, List[int]]]:
+    """Size and modification time of each of the plugin's files; None when it is never checked."""
+    files = plugin_files(found, project)
+    if files is None:
+        return None
+    return {rel: _stat(p) for rel, p in files.items()}
 
 
 def changed_files(recorded: Dict[str, str], now: Dict[str, str]) -> List[str]:
@@ -172,8 +210,35 @@ def changed_files(recorded: Dict[str, str], now: Dict[str, str]) -> List[str]:
 
 
 def _empty_entry() -> Dict[str, Any]:
-    return {"on": False, "source": None, "version": None, "sha256": None, "changed": None,
+    return {"on": False, "source": None, "version": None, "sha256": None, "stat": None, "changed": None,
             "crashes": 0, "muted": False}
+
+
+def _entry_problem(entry: Dict[str, Any]) -> Optional[str]:
+    """What is wrong with an entry of state.json (a value of the wrong type), or None."""
+    def texts(v: Any) -> bool:
+        return isinstance(v, dict) and all(isinstance(k, str) and isinstance(x, str) for k, x in v.items())
+
+    for key in ("on", "muted"):
+        if key in entry and not isinstance(entry[key], bool):
+            return f"'{key}' should be true or false, not {entry[key]!r}"
+    for key in ("source", "version"):
+        if entry.get(key) is not None and not isinstance(entry[key], str):
+            return f"'{key}' should be text, not {entry[key]!r}"
+    if entry.get("sha256") is not None and not texts(entry["sha256"]):
+        return "'sha256' should be {file: checksum}"
+    stat = entry.get("stat")
+    if stat is not None and not (isinstance(stat, dict) and all(
+            isinstance(k, str) and isinstance(v, list) and len(v) == 2 and all(type(n) is int for n in v)
+            for k, v in stat.items())):
+        return "'stat' should be {file: [size, time]}"
+    changed = entry.get("changed")
+    if changed is not None and not (isinstance(changed, list) and all(isinstance(c, str) for c in changed)):
+        return "'changed' should be a list of files"
+    crashes = entry.get("crashes", 0)
+    if type(crashes) is not int or crashes < 0:
+        return f"'crashes' should be a count, not {crashes!r}"
+    return None
 
 
 class StateFile:
@@ -199,10 +264,21 @@ class StateFile:
             return {"lbd_plugin_state": STATE_VERSION, "plugins": {}, "added_folders": [], "_broken": True}
         if data is None:
             return {"lbd_plugin_state": STATE_VERSION, "plugins": {}, "added_folders": []}
-        for entry in data["plugins"].values():
+        problems = []
+        for pid, entry in list(data["plugins"].items()):
+            wrong = _entry_problem(entry)
+            if wrong is not None:                  # that plugin off (its crash count and mute forgotten)
+                problems.append(f"the entry of {pid} ({wrong})")
+                data["plugins"][pid] = _empty_entry()
             for k, v in _empty_entry().items():
-                entry.setdefault(k, v)
-        data.setdefault("added_folders", [])
+                data["plugins"][pid].setdefault(k, v)
+        folders = data.setdefault("added_folders", [])
+        if not all(isinstance(f, str) for f in folders):
+            problems.append("'added_folders' (only text is kept)")
+            data["added_folders"] = [f for f in folders if isinstance(f, str)]
+        if problems:
+            self.problem = (f"{self.path} has values LBD can't use: {'; '.join(problems)}; those were set aside "
+                            f"(such a plugin is off until turned on again)")
         return data
 
     @staticmethod
@@ -239,37 +315,49 @@ class StateFile:
     def is_on(self, plugin_id: str) -> bool:
         return bool(self.entry(plugin_id)["on"])
 
-    def turn_on(self, found: Any) -> Dict[str, Any]:
-        """On, with where it comes from and the checksums of its files now."""
+    def turn_on(self, found: Any, project: Optional[Path] = None) -> Dict[str, Any]:
+        """On, with where it comes from and the checksums (and sizes and times) of its files now.
+        `project`: an added project folder (its files are checked too, `plugin_files`)."""
+        sizes = stats(found, project)
         return self.update(found.id, on=True, source=found.source, version=found.version,
-                           sha256=checksums(found), changed=None)
+                           sha256=checksums(found, project), stat=sizes, changed=None)
 
     def turn_off(self, plugin_id: str) -> Dict[str, Any]:
         return self.update(plugin_id, on=False)
 
-    def check_files(self, found: Any) -> List[str]:
+    def check_files(self, found: Any, project: Optional[Path] = None) -> List[str]:
         """For a plugin that is on: its files compared with those it was turned on with. Any
         change (another version, an edited, added or removed file) turns it off; the changed
         files are kept in `changed` and returned. Empty: nothing changed (or it is off, or a
-        development plugin)."""
+        `--plugin-dev` plugin). A file whose size and time are those recorded isn't read again;
+        only the others are hashed, and never while the state is locked."""
+        entry = self.entry(found.id)
+        if not entry["on"]:
+            return []
+        if entry["source"] not in (None, found.source):
+            changed = [f"it comes from another place now ({found.source}; it was turned on from {entry['source']})"]
+            self.update(found.id, on=False, changed=changed)
+            return changed
+        recorded = entry["sha256"]
+        files = plugin_files(found, project)
+        if recorded is None or files is None:
+            return []
+        known = entry.get("stat") or {}
+        sizes = {rel: _stat(p) for rel, p in files.items()}
+        now = {rel: (recorded[rel] if rel in recorded and known.get(rel) == sizes[rel] else _hash(p))
+               for rel, p in files.items()}
+        changed = changed_files(recorded, now)
+        if entry["version"] not in (None, found.version):
+            changed.insert(0, f"version {entry['version']} → {found.version}")
         with self._lock:
-            entry = self.entry(found.id)
-            if not entry["on"]:
-                return []
-            if entry["source"] not in (None, found.source):
-                changed = [f"it comes from another place now ({found.source}; it was turned on from {entry['source']})"]
-                self.update(found.id, on=False, changed=changed)
-                return changed
-            recorded = entry["sha256"]
-            now = checksums(found)
-            if recorded is None or now is None:
-                return []
-            changed = changed_files(recorded, now)
-            if entry["version"] not in (None, found.version):
-                changed.insert(0, f"version {entry['version']} → {found.version}")
+            if not self.entry(found.id)["on"]:
+                return []                          # turned off meanwhile
             if changed:
                 self.update(found.id, on=False, changed=changed)
-            return changed
+            elif sizes != known:
+                self.update(found.id, stat=sizes)   # touched, not changed: not hashed again next time
+        return changed
+
 
     def record_crash(self, plugin_id: str) -> Dict[str, Any]:
         """One more crash (the plugin host counts them; a muted plugin's crashes still count)."""
@@ -369,10 +457,18 @@ class PluginSettings:
         if problems:
             raise PluginRefused(f"{manifest.name}'s settings weren't saved: " + "; ".join(problems),
                                 problems=problems)
+        from lbd.plugins.schema import validate
+
         with self._lock:
-            now = self.read(manifest)["values"]
-            now.update(values)
-            _write_json(self.path(manifest.id), now)
+            stored, _ = self._stored(manifest.id)
+            kept = {k: v for k, v in stored.items()                # what was set before and still fits
+                    if k in manifest.settings and not validate(v, manifest.settings[k], k)}
+            kept.update(values)
+            defaults = manifest.default_settings()
+            # only values that differ from their default are written: a later version's new
+            # default then applies to every setting the user never changed
+            kept = {k: v for k, v in kept.items() if _json(v) != _json(defaults.get(k))}
+            _write_json(self.path(manifest.id), kept)
         return self.read(manifest)
 
     def for_call(self, manifest: Any, kind: str) -> Dict[str, Any]:
@@ -387,14 +483,26 @@ class PluginSettings:
 
 class Host(Protocol):
     """What the plugin host (`plugin_host.py`) gives the routes: a call in the plugin's own
-    process, Stop, and ending a plugin's processes (turned off, removed, the viewer stops)."""
+    process, call numbers and Stop, and ending a plugin's processes (turned off, removed) or all
+    of them (the viewer stops)."""
 
     def call(self, plugin_id: str, contribution: str, args: Dict[str, Any], arrays: Dict[str, Any],
-             limit: Optional[float], on_progress: Optional[Callable[..., None]]) -> Any: ...
+             limit: Optional[float], on_progress: Optional[Callable[..., None]], **kw: Any) -> Any: ...
+
+    def new_call_id(self) -> int: ...
+
+    def running(self, call_id: int) -> Optional[str]: ...
 
     def stop(self, call_id: Any) -> Any: ...
 
     def end(self, plugin_id: str) -> Any: ...
+
+    def close(self) -> Any: ...
+
+
+def _json(value: Any) -> str:
+    """A value as JSON text, to compare values as JSON does (1 and True differ)."""
+    return json.dumps(value, sort_keys=True)
 
 
 def _version_key(version: str) -> Tuple[int, ...]:
@@ -447,7 +555,6 @@ class Plugins:
         self._found: Optional[List[Any]] = None
         self._dev_off: set = set()          # --plugin-dev plugins turned off for this run
         self._host: Optional[Host] = None
-        self._called: set = set()           # plugins whose code the host may be running
         self._logs: Any = None
         self._debug: Optional[set] = None   # plugins whose Write Debug is on (settings group `plugins`)
         self._said: set = set()             # (id, version, what) already written this run (refused, development)
@@ -539,35 +646,80 @@ class Plugins:
 
     def found(self) -> List[Any]:
         """Every plugin found (`lbd.plugins.Found`), usable or not; found once, again after a
-        plugin is added or removed. A plugin that is on and whose files changed is turned off."""
+        plugin is added or removed. A plugin that is on and whose files changed is turned off
+        (its files are checked outside the lock: a plugin with many files doesn't hold up the
+        other requests)."""
         self._refuse_when_off()
         with self._lock:
-            if self._found is None:
+            fresh = self._found is None
+            if fresh:
                 self._found = self._discover()
-                changed = False
-                for f in self._used().values():
-                    if f.usable and self.state.check_files(f):
-                        changed = True
-                        from . import log
-
-                        log.write("Warning", f"{f.name} {f.version} was turned off: its files changed since it was "
-                                             f"turned on ({', '.join(self.state.entry(f.id)['changed'])}); turn it on "
-                                             "again if the change is yours", cause=lbd.io.A_PLUGIN)
-                if changed:
-                    self._changed()
+                used = list(self._used().values())
+            found = list(self._found)
+        if fresh:
+            changed = [f for f in used if f.usable and self._check_files(f)]
+            if changed:
+                self._changed()
+            with self._lock:
                 self._log_found()
-            return list(self._found)
+        return found
+
+    def _check_files(self, found: Any) -> List[str]:
+        """`StateFile.check_files` for the plugin (an added project folder's files too); a change
+        turned it off: said in LBD's log."""
+        if self.plugin_dev(found):
+            return []
+        changed = self.state.check_files(found, self._project_of(found))
+        if changed:
+            from . import log
+
+            log.write("Warning", f"{found.name} {found.version} was turned off: its files changed since it was "
+                                 f"turned on ({', '.join(changed)}); turn it on again if the change is yours",
+                      cause=lbd.io.A_PLUGIN)
+        return changed
+
+    def check_before_start(self, found: Any) -> None:
+        """The plugin host asks before it starts a plugin's process: its files are checked again
+        (a change since it was turned on turns it off: refused, 409)."""
+        changed = self._check_files(found)
+        if changed:
+            self._changed()
+            raise PluginRefused(f"{found.name} {found.version} was turned off: its files changed since it was turned "
+                                f"on ({', '.join(changed)}). Turn it on again in Settings → Plugins if the change "
+                                "is yours.", status=409, cause=lbd.io.A_PLUGIN)
+
+    def _project_of(self, found: Any) -> Optional[Path]:
+        """The project folder of a plugin added with `POST /api/plugins/add` (its files are
+        checked); None for any other (a --plugin-dev one is never checked)."""
+        if self.plugin_dev(found):
+            return None
+        return self._dev_folder_of(found)
+
+    def _data_folders(self) -> List[Path]:
+        try:
+            return [Path(p) for p in self.data_folders()]
+        except Exception:  # noqa: BLE001 - settings that can't be read: no data folder to leave out
+            return []
+
+    def _data_folder_holding(self, folder: Path, data: Optional[List[Path]] = None) -> Optional[Path]:
+        """The data folder `folder` is in (or is), or None."""
+        return next((d for d in (self._data_folders() if data is None else data) if _inside(folder, d)), None)
 
     def _discover(self) -> List[Any]:
-        from lbd.plugins.discovery import discover
+        from lbd.plugins.discovery import Found, discover
 
-        try:
-            data = [Path(p) for p in self.data_folders()]
-        except Exception:  # noqa: BLE001 - settings that can't be read: no data folder to leave out
-            data = []
-        folders = self.dev_folders + [Path(f) for f in self.state.added_folders()]
-        return discover(environment=self.environment, plugin_folder=self.folder, dev_folders=folders,
-                        data_folders=data)
+        data = self._data_folders()
+        folders, refused = [], []
+        for f in self.dev_folders + [Path(f) for f in self.state.added_folders()]:
+            holder = self._data_folder_holding(f, data)
+            if holder is None:
+                folders.append(f)
+            else:                                  # a data folder can't bring code: listed, never read
+                refused.append(Found(id=f.name, version="", source="development", where=f / "pyproject.toml",
+                                     path_entry=None, distribution=f.name, found_by="pyproject.toml",
+                                     error=_in_data_folder(f, holder)))
+        return refused + discover(environment=self.environment, plugin_folder=self.folder, dev_folders=folders,
+                                  data_folders=data)
 
     def _dev_folder_of(self, found: Any) -> Optional[Path]:
         if found.source != "development":
@@ -609,6 +761,15 @@ class Plugins:
             return found.usable and found.id not in self._dev_off
         return found.usable and self.state.is_on(found.id)
 
+    def get_on(self, plugin_id: str) -> Any:
+        """The plugin used for `plugin_id` when it is on; refused (409) when it is off. The plugin
+        host finds plugins this way, so no code of a plugin that is off runs."""
+        found = self.get(plugin_id)
+        if not self.is_on(found):
+            why = f": {found.error}" if found.error else "; turn it on first (Settings → Plugins)"
+            raise PluginRefused(f"{found.name} {found.version} is off{why}", status=409)
+        return found
+
     # -- the list the page reads
 
     def listing(self) -> Dict[str, Any]:
@@ -616,6 +777,7 @@ class Plugins:
         if not self.enabled:
             return {"enabled": False, "revision": self.revision, "plugins": []}
         found = self.found()
+        problems = [self.state.problem] if self.state.problem else []
         with self._lock:
             used = self._used()
             plugins = []
@@ -632,7 +794,7 @@ class Plugins:
                     "others": [{"version": o.version, "source": o.source, "where": str(o.where), "error": o.error}
                                for o in found if o.id == pid and o is not f],
                 })
-            return {"enabled": True, "revision": self.revision, "plugins": plugins}
+            return {"enabled": True, "revision": self.revision, "plugins": plugins, "problems": problems}
 
     def _changed(self) -> None:
         with self._lock:
@@ -650,7 +812,7 @@ class Plugins:
         if self.plugin_dev(found):
             self._dev_off.discard(plugin_id)
         else:
-            self.state.turn_on(found)
+            self.state.turn_on(found, self._project_of(found))
         self._log(found, "Info", f"turned on ({found.source}: {found.where})")
         self._changed()
         return {"on": True, "revision": self.revision}
@@ -678,6 +840,9 @@ class Plugins:
         if not p.is_dir():
             raise PluginRefused(f"{p.name} is a file; for now a plugin is added from its project folder "
                                 "(the folder with its pyproject.toml)")
+        holder = self._data_folder_holding(p)
+        if holder is not None:
+            raise PluginRefused(_in_data_folder(p, holder))
         from lbd.plugins.discovery import in_development_folder
 
         results = in_development_folder(p)
@@ -711,14 +876,7 @@ class Plugins:
                 if folder is not None:
                     self.state.remove_folder(str(folder))
             else:
-                import shutil
-
-                try:
-                    shutil.rmtree(self.folder / plugin_id)
-                except OSError as e:
-                    raise PluginRefused(f"{found.name} couldn't be removed ({e.strerror or e}): a file of it may be "
-                                        "open in another program; close it and try again", status=500,
-                                        cause=lbd.io.THE_COMPUTER) from None
+                self._delete_folder_of(found)
             self.state.forget(plugin_id)
             self._found = None
         self.logs.remove(plugin_id)
@@ -727,6 +885,34 @@ class Plugins:
         log.write("Info", f"{found.name} {found.version}: removed ({found.source}: {found.where})")
         self._changed()
         return {"removed": plugin_id, "revision": self.revision}
+
+    def _delete_folder_of(self, found: Any) -> None:
+        """Delete `<plugin folder>/<id>`: only a folder right inside LBD's plugin folder (an id
+        like `..` never reaches anything else). Already gone: nothing to do."""
+        import shutil
+
+        target = self.folder / found.id
+        try:
+            inside = target.resolve().parent == self.folder.resolve() and found.id not in ("", ".", "..")
+        except OSError:
+            inside = False
+        if not inside:
+            raise PluginRefused(f"{found.name} wasn't removed: {target} isn't a folder in LBD's plugin folder "
+                                f"{self.folder}. Nothing was deleted; remove the plugin's folder by hand.",
+                                status=409, cause=lbd.io.A_PLUGIN)
+        try:
+            shutil.rmtree(target)
+        except FileNotFoundError:
+            if target.exists():                    # a file inside went away meanwhile: once more
+                shutil.rmtree(target, ignore_errors=True)
+            if target.exists():
+                raise PluginRefused(f"{found.name} couldn't be removed completely: some of its files were removed "
+                                    f"while LBD deleted them. Try again.", status=500,
+                                    cause=lbd.io.THE_COMPUTER) from None
+        except OSError as e:
+            raise PluginRefused(f"{found.name} couldn't be removed ({e.strerror or e}): a file of it may be "
+                                "open in another program; close it and try again", status=500,
+                                cause=lbd.io.THE_COMPUTER) from None
 
     # -- settings
 
@@ -785,16 +971,19 @@ class Plugins:
                                 + "; ".join(problems), problems=problems)
         return out
 
-    def call(self, plugin_id: str, kind: str, name: str, args: Any) -> Any:
+    def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None) -> Any:
         """A page's call of a plugin's contribution (`POST /api/plugins/{id}/call`): checked here,
         run by the plugin host in the plugin's own process. The host gets the contribution as
         `"<kind>/<name>"` and the args `{"parameters": …, "settings": …}` (no settings for
-        operations and analyses). What the host raises (a plugin's failure, a time limit) goes
-        on to the server's answer unchanged."""
-        found = self.get(plugin_id)
-        if not self.is_on(found):
-            why = f": {found.error}" if found.error else "; turn it on first"
-            raise PluginRefused(f"{found.name} {found.version} is off{why}", status=409)
+        operations and analyses). `call_id`: a number `new_call_id` gave, so the page can Stop
+        the call (`stop`). What the host raises (a plugin's failure, a time limit) goes on to the
+        server's answer unchanged."""
+        from lbd.plugins.manifest import Contributions
+
+        found = self.get_on(plugin_id)
+        if kind not in Contributions.model_fields:
+            raise PluginRefused(f"{kind!r} isn't a kind of contribution (the kinds: "
+                                f"{', '.join(Contributions.model_fields)})")
         try:
             contribution = found.manifest.contribution(kind, name)
         except KeyError:
@@ -802,32 +991,54 @@ class Plugins:
         if getattr(contribution, "function", None) is None:
             raise PluginRefused(f"{found.name}'s {contribution.title} isn't a function to call")
         parameters = self.parameters(found, contribution, args)
-        from .plugin_host import DEFAULT          # the kind's time limit: plugin_host.LIMITS, or `seconds`
-        with self._lock:
-            self._called.add(plugin_id)
-        return self.host.call(plugin_id, f"{kind}/{name}",
-                              {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
-                              {}, DEFAULT, None)
+        from .plugin_host import DEFAULT, CallRefused     # the kind's time limit: plugin_host.LIMITS, or `seconds`
+        try:
+            return self.host.call(plugin_id, f"{kind}/{name}",
+                                  {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
+                                  {}, DEFAULT, None, **({"call_id": call_id} if call_id is not None else {}))
+        except CallRefused as e:
+            raise PluginRefused(str(e), status=409) from None
+
+    def new_call_id(self) -> int:
+        """A call number for `call(..., call_id=)`, given before the call so the page can Stop it."""
+        self._refuse_when_off()
+        return self.host.new_call_id()
+
+    def stop(self, plugin_id: str, call_id: int) -> Dict[str, Any]:
+        """Stop the plugin's running call `call_id` (its cancel flag now; its process ended if it
+        goes on for 5 s). Refused (404) when no such call of this plugin runs: it had ended."""
+        found = self.get(plugin_id)
+        host = self.host
+        if host.running(call_id) != found.id or not host.stop(call_id):
+            raise PluginRefused(f"no call {call_id} of {found.name} is running: it had ended", status=404)
+        return {"stopping": call_id}
 
     def _end(self, plugin_id: str) -> None:
+        """End the plugin's processes (turned off, removed): the host checks no more than that."""
         with self._lock:
-            host = self._host if plugin_id in self._called else None
-            self._called.discard(plugin_id)
+            host = self._host
         if host is not None:
             host.end(plugin_id)
 
     def close(self) -> None:
         """The viewer stops: every plugin's process ends."""
         with self._lock:
-            ids = list(self._called)
-        for pid in ids:
+            host = self._host
+        if host is not None:
             with contextlib.suppress(Exception):
-                self._end(pid)
+                host.close()
         if self._logs is not None:
             self._logs.close()
 
 
+def _in_data_folder(folder: Path, data_folder: Path) -> str:
+    """Why a plugin project in a data folder isn't loaded (data can't bring code)."""
+    return (f"{folder} is in the data folder {data_folder}: LBD never loads a plugin from a data folder. Move the "
+            f"plugin's project out of your data folders, then add it from there.")
+
+
 def result_json(result: Any) -> Any:
+
     """What a call gave, as JSON values: a dataclass (the host's `Result`) as its fields, a
     mapping or list as it is (the server makes numbers and arrays JSON)."""
     import dataclasses

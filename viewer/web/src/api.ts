@@ -205,6 +205,32 @@ export interface PluginList {
   enabled: boolean;
   revision: number;
   plugins: PluginInfo[];
+  /** what is wrong with the plugins' state.json (such a plugin is off until turned on again) */
+  problems?: string[];
+}
+
+/** What a plugin's call answered (`result` of POST /api/plugins/{id}/call): its value, its
+ *  warnings (each with the plugin's name), its number in the plugin's log, how long it took. */
+export interface PluginCallResult {
+  value: Json;
+  warnings: string[];
+  call_id: number;
+  seconds: number;
+  plugin: string;
+  version: string;
+}
+
+/** How a plugin's call failed (the error answer's fields besides `detail` and `cause`; server:
+ *  plugin_host.PluginFailure.page). `question`: the crash question asked ("<plugin> stopped
+ *  working"); `plugins`: every plugin loaded where a figure was drawn, when several were. */
+export type PluginFailureKind = "error" | "fault" | "crash" | "timeout" | "load" | "result" | "busy" | "stopped";
+export interface PluginFailureAnswer {
+  plugin: string;
+  version: string;
+  failure: PluginFailureKind;
+  call: number | null;
+  question?: number;
+  plugins?: string[];
 }
 
 /** A plugin's settings: every value (stored, else its default), notes on values set aside, and
@@ -1455,8 +1481,9 @@ export class ApiError extends Error {
   problems?: { path: string; message: string }[];
   /** whose problem it is (plan 30 §3d.2): your action, your file, the computer, a bug in LBD */
   cause?: Cause;
-  /** a plugin's failure (plan 30c): the plugin and its call, for Show in Output */
-  plugin?: { id: string; call: number | null };
+  /** a plugin's failure (plan 30c): the plugin and its call, for Show in Output; how it failed,
+   *  the crash question asked, every plugin involved (PluginFailureAnswer) */
+  plugin?: { id: string; call: number | null; version?: string; failure?: PluginFailureKind; question?: number; plugins?: string[] };
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -1516,7 +1543,13 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
       if (j && j.ask) ask = j.ask;
       if (j && j.again) again = true;
       if (j && typeof j.cause === "string") cause = j.cause as Cause;
-      if (j && typeof j.plugin === "string") plugin = { id: j.plugin, call: typeof j.call === "number" ? j.call : null };
+      if (j && typeof j.plugin === "string") {
+        plugin = { id: j.plugin, call: typeof j.call === "number" ? j.call : null };
+        if (typeof j.version === "string") plugin.version = j.version;
+        if (typeof j.failure === "string") plugin.failure = j.failure as PluginFailureKind;
+        if (typeof j.question === "number") plugin.question = j.question;
+        if (Array.isArray(j.plugins)) plugin.plugins = j.plugins.filter((p: unknown): p is string => typeof p === "string");
+      }
     } catch {
       /* not JSON */
     }
@@ -1923,9 +1956,22 @@ export const api = {
   /** Save some or all settings; a wrong value is refused naming it. */
   setPluginSettings: (id: string, values: JsonObject) =>
     call<PluginSettings>("PUT", `/api/plugins/${encodeURIComponent(id)}/settings`, { values }),
-  /** Call a contribution (`kind`: the manifest's, e.g. "commands") in the plugin's own process. */
-  pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}) =>
-    call<{ result: Json }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`, { kind, name, args }),
+  /** Call a contribution (`kind`: the manifest's, e.g. "commands") in the plugin's own process.
+   *  `callId`: a number from pluginCallId, so the call can be stopped (pluginStop) while it runs. */
+  pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}, callId?: number) =>
+    call<{ result: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
+      callId !== undefined ? { kind, name, args, call: callId } : { kind, name, args }),
+  /** A call number for the next pluginCall, given before it so it can be stopped. */
+  pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),
+  /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */
+  pluginStop: (id: string, callId: number) =>
+    call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
+  /** The answer to the crash question "<plugin> stopped working": keep it on or turn it off, and
+   *  Don't ask again for this plugin. 404 when another page answered it already. */
+  answerPluginCrash: (id: string, question: number, keepOn: boolean, dontAskAgain = false) =>
+    call<{ plugin: string; kept_on: boolean; muted: boolean }>("POST", `/api/plugins/${encodeURIComponent(id)}/crash`,
+      { question, keep_on: keepOn, dont_ask_again: dontAskAgain }),
+
   /** Add a plugin from its project folder (development); off until turned on. */
   addPlugin: (path: string) => call<{ added: string[]; revision: number }>("POST", "/api/plugins/add", { path }),
   removePlugin: (id: string) => call<{ removed: string; revision: number }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`),

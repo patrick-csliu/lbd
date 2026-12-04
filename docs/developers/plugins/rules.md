@@ -74,23 +74,27 @@ line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
 
 | Call | Limit | Over the limit |
 |---|---|---|
-| The first import of the plugin's module | 20 s | *failed to load* |
-| An operation | 10 s (the manifest's `seconds`, at most 60) | its process is ended; the next call starts a new one |
+| The first import of the plugin's module | 20 s | "LBD Demo 0.1.0 failed to load: importing Lorentz fit's code took longer than 20 s. Try again …" |
+| An operation | 10 s (the manifest's `seconds`, at most 60) | "LBD Demo 0.1.0 (Lorentz fit) took longer than 10 s and was stopped. LBD is fine and your data is unchanged; try again with less data, or turn the plugin off in Settings → Plugins."; its process is ended, the next call starts a new one, and the crash question below is asked |
 | An analysis | 30 s (`seconds`, at most 300) | the same |
-| A plot type, a drawing part | 60 s | "took too long" |
+| A plot type, a drawing part | 60 s | "Drawing the figure of sweep.lbd with LBD Demo 0.1.0 took longer than 60 s and was stopped. …" |
 | A view's items, a status item, an inspector tab | 10 s | the same as an operation |
-| A converter, exporter, command, action | none | it reports progress at least every 30 s, or LBD says "<plugin> hasn't reported progress for 30 s" and offers **Stop** |
+| A converter, exporter, command, action | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s". While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
 
 A call over its limit has its process ended: Python can't stop a function in the middle, and
-ending the process always works.
+ending the process always works. Ending a plugin's process (a time limit, **Stop**, turned off,
+the viewer stops) also ends the programs it started (`subprocess`), and theirs.
 
 ## Stop
 
-**Stop** sets the call's cancel flag: the plugin's next `ctx.progress()` or `ctx.check_cancel()`
-raises `lbd.plugins.Cancelled`. Let it pass (it is a `BaseException`, so `except Exception`
-doesn't catch it by mistake). A call still running 5 s after Stop has its process ended. Either
-way the call ends as *stopped*, not as a failure. A converter's or exporter's output is written
-under a temporary name and renamed by LBD only after success, so a stopped call leaves nothing
+**Stop** (for a call the page made: `POST /api/plugins/{id}/stop` with the call's number, see
+[the HTTP API](../http-api-plugins.md)) sets the call's cancel flag: the plugin's next
+`ctx.progress()` or `ctx.check_cancel()` raises `lbd.plugins.Cancelled`. Let it pass (it is a
+`BaseException`, so `except Exception` doesn't catch it by mistake). A call still running 5 s
+after Stop has its process ended. Either way the call ends as *stopped*, not as a failure; so
+does a call whose process LBD ended for its own reasons (a newer copy of the plugin, idle).
+Converters and exporters, once LBD runs them, hand their output to LBD, which writes it under a
+temporary name and renames it only after success, so a stopped one will leave nothing
 half-written.
 
 ## When a plugin fails
@@ -102,7 +106,8 @@ plugin*, never *a bug in LBD*:
 |---|---|
 | The plugin raised `PluginError` | its words: "LBD Demo 0.1.0 (Lorentz fit): fewer than 5 points in the fit range" |
 | Another exception | "LBD Demo 0.1.0 (Lorentz fit) failed: ValueError: … It is a problem in the plugin, not in LBD or your data"; the traceback is in the plugin's log |
-| Its process ended (a crash), or a time limit | "LBD Demo 0.1.0 stopped unexpectedly while running Lorentz fit (exit code …)", and the question below |
+| Its process ended (a crash) | "LBD Demo 0.1.0 stopped unexpectedly while running Lorentz fit (exit code …). LBD is fine and your data is unchanged; try again, or turn the plugin off in Settings → Plugins.", and the question below |
+| A time limit | as in [Time limits](#time-limits), and the question below |
 | Its code can't be imported | "LBD Demo 0.1.0 failed to load: importing … failed: …" |
 
 Warnings during a call (`ctx.warn`, `warnings.warn(..., PluginWarning)`, a library's warnings)
@@ -118,9 +123,11 @@ there, since any of them may be the cause.
 
 - **Measured data never changes.** A plugin gets no writable handle to a data file: it hands
   results, LBD writes them (a new `.lbd` file, or the plugin's own part `/plugins/<plugin-id>/` of
-  a file after you confirm). For the labels, the Library, views, presets and settings this is an
-  agreement: LBD gives a plugin no way to change them, but the file watcher below doesn't watch
-  them.
+  a file after you confirm).
+- **The labels, the Library, views, presets and settings: an agreement.** LBD gives a plugin no
+  way to change them, but the file watcher below doesn't watch LBD's settings and database
+  folders: a plugin must not write there.
+
 - **The file watcher.** Before a plugin's code is imported, its process watches what it does with
   files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`, wherever it is) or
   anything in your data folders can't be changed:
