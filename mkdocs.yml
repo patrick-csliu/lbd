@@ -152,6 +152,7 @@ nav:
       - The Files sidebar: viewer/files-sidebar.md
       - Tabs and browser tabs: viewer/tabs.md
       - Messages and the Output panel: viewer/output.md
+      - Plugins: viewer/plugins.md
       - Styles: viewer/styles-page.md
       - Settings: viewer/settings.md
       - Language modules: viewer/language-modules.md
