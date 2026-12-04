@@ -11,7 +11,7 @@ requires_lbd = ">=3.1"
 [declares]
 network = { uses = false }
 files = { reads = "given" }
-extra = { writes = false }
+extra = { writes = true }               # its file actions ask LBD to keep results in a file
 
 # ---- its settings (Settings → Plugins → LBD Demo) ----
 [settings.decimals]
@@ -196,6 +196,43 @@ name = "sunset"
 title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
 
+# --- lane p30-3d ---
+# ---- the Library: columns made from each file's header (right-click the column titles) ----
+# --8<-- [start:extractor]
+[[contributions.extractors]]
+name = "counts"
+title = "Demo counts"
+function = "lbd_demo.library_parts:counts"
+columns = [
+  { name = "values", title = "Demo values" },
+  { name = "first_word", title = "Demo first word" },
+]
+# --8<-- [end:extractor]
+
+# ---- results kept in a file (/plugins/lbd-demo/), and proposed metadata: written by LBD once
+# the user confirms ----
+# --8<-- [start:file_results]
+[[contributions.file_actions]]
+name = "keep_results"
+title = "Keep demo results in this file…"
+function = "lbd_demo.library_parts:keep_results"
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The file"
+# --8<-- [end:file_results]
+
+# --8<-- [start:meta_proposal]
+[[contributions.file_actions]]
+name = "propose_meta"
+title = "Propose demo metadata…"
+function = "lbd_demo.library_parts:propose_meta"
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The file"
+# --8<-- [end:meta_proposal]
+# --- end p30-3d ---
 # --- lane p30-3c ---
 # ---- drawing: a plot type, a drawing addition, an axis format, plot options on LBD's curves ----
 # --8<-- [start:plot_types]

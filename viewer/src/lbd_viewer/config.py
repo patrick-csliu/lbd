@@ -124,6 +124,14 @@ PLUGIN_ID = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*$")   # as lbd.plugins.
 # checked on its own: a wrong value means LBD's own colours, with a note, never a refused settings.json
 PLUGIN_THEME = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*/[a-z][a-z0-9_]*$")
 # ---- end of the settings group `plugins`
+# ---- the Library's columns from plugins (plan 30e, 3d) ----
+# `library.plugin_columns`: the columns a plugin's extractor fills, shown after LBD's own, in the
+# order chosen: [{"id": "plugins.<plugin-id>.<column>", "width": px or null}]. Kept in its own key
+# and checked on its own: a bad value is set aside with a one-line note (`Config.problems`) and
+# never makes settings.json refused; LBD's own column checks (LIBRARY_COLUMNS) stay as they are.
+PLUGIN_COLUMN_ID = re.compile(r"^plugins\.(lbd-[a-z][a-z0-9]*(?:-[a-z0-9]+)*)\.([a-z][a-z0-9_]{0,39})$")
+PLUGIN_COLUMNS_MAX = 40
+# ---- end of the Library's columns from plugins
 
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
@@ -321,11 +329,45 @@ class Config:
             self._save_settings({"plugins": {"debug": debug}})      # the rest of the file stays as it is
             return debug
 
+    # -- the Library's columns from plugins (plan 30e, 3d): checked alone, never refusing settings.json
+
+    def _plugin_columns(self) -> tuple:
+        """(the chosen plugin columns, checked; a note when they were set aside, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None                       # the whole file is refused elsewhere, and said there
+        library = data.get("library") if isinstance(data, dict) else None
+        value = library.get("plugin_columns") if isinstance(library, dict) else None
+        if value is None:
+            return [], None
+        try:
+            return _check_plugin_columns(value), None
+        except ConfigError as e:
+            return [], (f"{self.settings_path}: {e}; no plugin columns are shown until they are chosen again "
+                        "(right-click the Library's column titles)")
+
+    def plugin_columns(self) -> List[Dict[str, Any]]:
+        """The Library's columns from plugins, as chosen: [{"id", "width"}]; none when the setting
+        is wrong (said once in `problems`)."""
+        return self._plugin_columns()[0]
+
+    def set_plugin_columns(self, columns: Any) -> List[Dict[str, Any]]:
+        """Choose the Library's columns from plugins (the whole list, in order); returns them."""
+        checked = _check_plugin_columns(columns)
+        with self._lock:
+            self._save_settings({"library": {"plugin_columns": checked}})   # the rest stays as it is
+        return checked
+
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
         out = []
         stored = self._stored()
         note = self._plugins_group()[1]
+        if note:
+            out.append(note)
+        note = self._plugin_columns()[1]
         if note:
             out.append(note)
         if stored["default_style"] and stored["default_style"] not in self.style_names():
@@ -780,6 +822,27 @@ def _check_plugins(p: Any) -> Dict[str, Any]:
     if not isinstance(debug, list) or not all(isinstance(x, str) and PLUGIN_ID.match(x) for x in debug):
         raise ConfigError(f"plugin setting 'debug' must be a list of plugin ids, not {debug!r}")
     return {"debug": sorted(set(debug))}
+
+
+def _check_plugin_columns(value: Any) -> List[Dict[str, Any]]:
+    """`library.plugin_columns` checked: [{"id": "plugins.<plugin-id>.<column>", "width": px or
+    null}], each id once; or ConfigError saying what is wrong."""
+    if not isinstance(value, list) or len(value) > PLUGIN_COLUMNS_MAX:
+        raise ConfigError(f"Library setting 'plugin_columns' must be a list of at most {PLUGIN_COLUMNS_MAX} "
+                          f"columns, not {value!r}")
+    out: List[Dict[str, Any]] = []
+    for c in value:
+        if not isinstance(c, dict) or set(c) - {"id", "width"} or not isinstance(c.get("id"), str) \
+                or not PLUGIN_COLUMN_ID.match(c["id"]):
+            raise ConfigError(f"Library setting 'plugin_columns': {c!r} isn't a column from a plugin "
+                              "({\"id\": \"plugins.<plugin-id>.<column>\", \"width\": pixels or null})")
+        w = c.get("width")
+        if w is not None and (isinstance(w, bool) or not isinstance(w, int) or not 1 <= w <= 10000):
+            raise ConfigError(f"Library setting 'plugin_columns': the width of {c['id']} must be 1 to 10000 "
+                              f"pixels or null, not {w!r}")
+        if all(o["id"] != c["id"] for o in out):
+            out.append({"id": c["id"], "width": w})
+    return out
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

@@ -13,6 +13,7 @@ import { useSyncExternalStore } from "react";
 import { api, ApiError, IMAGE_ENDINGS } from "../api";
 import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList } from "../api";
 import { showInOutput } from "../OutputPanel";
+import { askProposals } from "./proposals";
 import { askConvert } from "./ConvertDialog";
 
 // ---- what the page reads of a manifest (lbd/plugins/manifest.py; only the places 30d draws) ----
@@ -356,10 +357,14 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
   if (asked === null) return; // cancelled
   args = { ...asked, ...args, ...filled };
   try {
-    const r = await callPlugin(plugin, kind, part.name, args);
-    const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
-    toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
+    const { result: r, proposals } = await api.pluginCall(plugin.id, kind, part.name, args);
+    // what it handed back to write into a file is asked first (plan 30e, 3d): no "done" before that
+    if (r.value !== null || !proposals?.length) {
+      const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
+      toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
+    }
     for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
+    askProposals(toast, proposals);
   } catch (e) {
     // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure
     if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: “${part.title}” was stopped.`);

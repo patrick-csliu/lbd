@@ -104,6 +104,14 @@ unit written on one side of a range is the other side's too).
   has a unit ("leave out mK to compare plain numbers"), or they are in another one ("no entry is
   in dBm (they are in K)").
 
+## Columns from plugins
+
+A column a plugin adds to the Library ([Plugins](plugins.md#columns-from-plugins)) is searched as
+a metadata entry is: `plugins.<plugin-id>.<column>:`, e.g. `plugins.lbd-demo.values:>2`. Numbers
+compare (with the column's unit, when it has one), text is found inside, `*` finds every file
+with a value. Its values are made while the column is shown, so the search finds by a column
+that is shown.
+
 ## Patterns
 
 A pattern between slashes is a regular expression (Python's), as a word or as the value of a

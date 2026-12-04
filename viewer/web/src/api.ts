@@ -271,6 +271,85 @@ export interface PluginCallResult {
   version: string;
 }
 
+// ---- plan 30e, 3d: the Library's columns from plugins (plugin_library.py), a plugin's results kept
+// in a file and its metadata proposals (plugin_results.py) ----
+
+/** A Library column from a plugin's extractor: "plugins.<plugin-id>.<column>". */
+export type PluginColumnId = `plugins.${string}`;
+export interface PluginColumn {
+  id: PluginColumnId;
+  plugin: string;
+  plugin_name: string;
+  version: string;
+  extractor: string;
+  name: string;
+  title: string;
+  unit: string;
+  help: string | null;
+  /** a shown column's width (px), null until it is changed */
+  width?: number | null;
+}
+/** GET /api/library/plugin-columns: what the plugins that are on offer, what is shown, and a note
+ *  for each chosen column that isn't (its plugin off or gone). */
+export interface PluginColumns {
+  available: PluginColumn[];
+  shown: PluginColumn[];
+  notes: string[];
+}
+/** A row's value in a plugin column (LibraryRow.plugin_values), or the plugin's failure for it. */
+export type PluginCell = { text: string; number: number | null; unit: string; error?: undefined } | { error: string };
+
+/** Something a plugin's call handed back for LBD to write into a file, after you confirm. */
+export interface ProposalBase {
+  id: number;
+  plugin: string;
+  plugin_name: string;
+  version: string;
+  /** the file, and its name */
+  path: string;
+  name: string;
+}
+/** Results to keep in the file's /plugins/<plugin-id>/ part. */
+export interface ResultsProposal extends ProposalBase {
+  kind: "results";
+  /** the plugin's own words about them, and what they are ("2 numbers, 1 array of 401 numbers") */
+  text: string;
+  contents: string;
+  /** the file has results of this plugin already: they are replaced */
+  replaces: boolean;
+}
+export interface MetaChange {
+  key: string;
+  old_text: string | null;
+  new_text: string;
+}
+/** Changes to the file's metadata: each shown old → new, written only when ticked. */
+export interface MetaProposal extends ProposalBase {
+  kind: "meta";
+  why: string;
+  changes: MetaChange[];
+}
+/** A proposal LBD couldn't take (said with the plugin's name; Show in Output). */
+export interface RefusedProposal {
+  kind: "refused";
+  plugin: string;
+  version: string;
+  text: string;
+  call: number;
+}
+export type Proposal = ResultsProposal | MetaProposal | RefusedProposal;
+/** A plugin's part in a data file (/plugins/<plugin-id>/), as the file's details list it. */
+export interface FilePluginPart {
+  plugin: string;
+  /** the plugin's name when it is in this viewer, else null */
+  plugin_name: string | null;
+  version: string;
+  written: string;
+  from: Json;
+  contents: string;
+}
+// ---- end of plan 30e, 3d
+
 /** How a plugin's call failed (the error answer's fields besides `detail` and `cause`; server:
  *  plugin_host.PluginFailure.page). `question`: the crash question asked ("<plugin> stopped
  *  working"); `plugins`: every plugin loaded where a figure was drawn, when several were. */
@@ -528,6 +607,8 @@ export interface LibraryRow {
   labels_pending?: boolean;
   /** why its labels couldn't be written into the data file yet (tried again later), or null */
   labels_problem?: string | null;
+  /** its values in the shown columns from plugins (plan 30e, 3d); absent when none is shown */
+  plugin_values?: Record<string, PluginCell>;
 }
 
 /** The state of a file being written (name.lbd.writing); null for every other file. */
@@ -733,7 +814,8 @@ export interface LibraryCheck {
  *  `in:"…"`, `date:`, `tag:"…"`, `is:starred` … into it, plan 22.4) and the order. */
 export interface LibraryQuery {
   q: string;
-  sort: LibraryColumn;
+  /** LBD's column, or a shown column from a plugin (plan 30e, 3d) */
+  sort: LibraryColumn | PluginColumnId;
   order: "asc" | "desc";
 }
 
@@ -2126,8 +2208,24 @@ export const api = {
   /** Call a contribution (`kind`: the manifest's, e.g. "commands") in the plugin's own process.
    *  `callId`: a number from pluginCallId, so the call can be stopped (pluginStop) while it runs. */
   pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}, callId?: number) =>
-    call<{ result: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
+    call<{ result: PluginCallResult; proposals?: Proposal[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
       callId !== undefined ? { kind, name, args, call: callId } : { kind, name, args }),
+  // -- plan 30e, 3d: the Library's columns from plugins, results in files, metadata proposals
+  libraryPluginColumns: () => call<PluginColumns>("GET", "/api/library/plugin-columns"),
+  /** The columns from plugins shown, in order (each with its width or null). */
+  setLibraryPluginColumns: (columns: { id: string; width: number | null }[]) =>
+    call<PluginColumns>("PUT", "/api/library/plugin-columns", { columns }),
+  /** Write a proposal into its file (`keys`: a metadata proposal's ticked keys). */
+  applyPluginProposal: (id: number, keys?: string[]) =>
+    call<{ path: string; written: string[] }>("POST", `/api/plugins/proposals/${id}`, keys ? { keys } : {}),
+  /** Drop a proposal (Cancel): nothing is written. */
+  dropPluginProposal: (id: number) => call<{ dropped: boolean }>("DELETE", `/api/plugins/proposals/${id}`),
+  filePluginParts: (path: string) =>
+    call<{ parts: FilePluginPart[]; version: string | null }>("GET", `/api/file/plugin-parts?${new URLSearchParams({ path })}`),
+  /** Remove one plugin's part from a data file (`version`: the file's as shown; changed since: refused). */
+  removeFilePluginPart: (path: string, plugin: string, version: string) =>
+    call<{ parts: FilePluginPart[]; version: string }>("POST", "/api/file/plugin-parts/remove", { path, plugin, version }),
+  // -- end of plan 30e, 3d
   /** A call number for the next pluginCall, given before it so it can be stopped. */
   pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */

@@ -16,6 +16,9 @@ The rules (docs/viewer/search.md says them for users):
   or `YYYY-MM-DDTHH:MM[:SS][zone]`.
 - `meta.<key>:` one metadata entry; nested keys joined by `.`; a part of the key with `.`, `:`, a
   space or `"` is quoted (`meta."run id":42`, `meta.fridge."T mxc":<20mK`).
+- `plugins.<plugin-id>.<column>:` one Library column from a plugin (plan 30e, 3d), as `meta.`: its
+  text, number (with its unit) or date (`plugins.lbd-demo.points:>100`). Found only while that
+  column is shown (its values are made then).
 - `/pattern/` is a regular expression (Python's, case-insensitive unless `(?-i)`; `\\/` for a
   slash), as a word or as the value of a text field.
 - A mistake (an unclosed quote, an unknown field, text for a number, a bad pattern, `OR` at an
@@ -58,6 +61,7 @@ FIELD_HELP: Dict[str, str] = {
     "folder": "the folder path (any part)", "in": "one folder and the folders inside it",
     "value": "value names and labels", "axis": "axis names and labels", "unit": "a value's or axis's unit",
     "meta": "metadata keys and values as text", "meta.": "one metadata entry (meta.<key>:)",
+    "plugins.": "a Library column from a plugin (plugins.<plugin-id>.<column>:)",
     "project": "project label", "user": "user label", "tag": "tag label", "comment": "the comment label",
     "id": "the file's id (whole, its start or its end)", "from": "files made from that id", "date": "the file's date",
     "points": "the sweep's number of points", "size": "file size (KB, MB, GB)",
@@ -511,6 +515,10 @@ class _Parser:
         if lead is not None:
             key, after = lead
             return self._value(start, "meta", key, after)
+        lead = _meta_key(s, start, PLUGINS_PREFIX)        # plugins.<plugin-id>.<column>: (plan 30e, 3d)
+        if lead is not None and len(lead[0]) == 2:
+            key, after = lead
+            return self._value(start, "plugins", key, after)
         m = _FIELD_NAME.match(s, start)
         if m:
             name = m.group(0).lower()
@@ -585,7 +593,7 @@ class _Parser:
         if problem:
             self._problem(start, end, problem)
             return self._as_text(start, end)
-        if kind == "meta" and not any(term.quoted):
+        if kind == "meta" and name == "meta" and not any(term.quoted):     # (a plugin column: its declared unit)
             numbers = [n for n in term_numbers(term) if n is not None]
             if numbers and len(numbers) == len([v for v in term.values if v != "*"]) and not any(u for _, u in numbers):
                 shown = term.values[0] if term.values[0] != "*" else term.values[-1]
@@ -674,13 +682,17 @@ def _and_with(a: Node, b: Node) -> Node:
     return And([a, b])
 
 
-def _meta_key(s: str, start: int) -> Optional[Tuple[List[str], int]]:
+PLUGINS_PREFIX = "plugins."     # plugins.<plugin-id>.<column>: a Library column from a plugin (3d)
+
+
+def _meta_key(s: str, start: int, prefix: str = "meta.") -> Optional[Tuple[List[str], int]]:
     """`meta.<key>:` at s[start]: (the key's parts, index after the ':'), else None. Parts are
-    joined by '.'; a part in quotes may hold '.', ':', spaces and `\\"`."""
-    if not s[start:start + 5].lower() == "meta.":
+    joined by '.'; a part in quotes may hold '.', ':', spaces and `\\"`. With `prefix`
+    "plugins.": `plugins.<plugin-id>.<column>:` the same way."""
+    if not s[start:start + len(prefix)].lower() == prefix:
         return None
     parts: List[str] = []
-    k = start + 5
+    k = start + len(prefix)
     while True:
         if k < len(s) and s[k] == '"':
             part, k, closed = _Parser(s)._read_quoted(k)
@@ -737,7 +749,9 @@ def quote_value(value: str) -> str:
 
 
 def _field_text(name: str, key: Optional[List[str]]) -> str:
-    return "meta." + ".".join(quote_key_part(p) for p in key) if key is not None else name
+    if key is None:
+        return name
+    return ("plugins." if name == "plugins" else "meta.") + ".".join(quote_key_part(p) for p in key)
 
 
 def term_text(t: Term) -> str:

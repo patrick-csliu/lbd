@@ -677,13 +677,15 @@ class _Sql:
     def meta(self, t: "search.Term") -> str:
         """meta.<key>: one entry: its text; its number (with a unit: compared in the unit's base, so
         mK and K compare, and an entry in another unit doesn't match; without a unit: the stored
-        number, whatever its unit); or its date (an ISO text)."""
+        number, whatever its unit); or its date (an ISO text). `plugins.<plugin-id>.<column>:` the
+        same, in the values of the Library's columns from plugins (`plugin_meta`, plan 30e, 3d)."""
+        table = "plugin_meta" if t.field == "plugins" else "meta"
         name = ".".join(t.key)
         # NOCASE folds A-Z only: a key with other letters is compared by casefold (F-1604)
         key = f"m.key = {self.arg(name)} COLLATE NOCASE" if name.isascii() else f"lbd_same(m.key, {self.arg(name)})"
         if t.regex:
             cond = self.text("COALESCE(m.text, '')", t.values[0], regex=True)
-            return f"EXISTS (SELECT 1 FROM meta m WHERE m.path = files.path AND {key} AND {cond})"
+            return f"EXISTS (SELECT 1 FROM {table} m WHERE m.path = files.path AND {key} AND {cond})"
         numbers = search.term_numbers(t)
         if t.op != ":":
             ends = [v for v in t.values if v != "*"]       # a range's open ends say nothing
@@ -694,7 +696,7 @@ class _Sql:
         else:
             ors = [self.meta_value(t, (v.strip() or v) if q else v, q, n) for v, q, n in zip(t.values, t.quoted, numbers)]
             cond = ors[0] if len(ors) == 1 else "(" + " OR ".join(ors) + ")"
-        return f"files.path IN (SELECT m.path FROM meta m WHERE {key} AND {cond})"
+        return f"files.path IN (SELECT m.path FROM {table} m WHERE {key} AND {cond})"
 
     def meta_value(self, t: "search.Term", v: str, quoted: bool, n: Optional[Tuple[float, str]]) -> str:
         """meta.<key>:v: a number equal to it, a date in it, or text containing it. (The SQL is
@@ -1039,6 +1041,18 @@ class LibraryIndex:
             if "live" not in have:
                 db.execute("ALTER TABLE files ADD COLUMN live TEXT")
             db.execute("CREATE TABLE IF NOT EXISTS sidecars (folder TEXT PRIMARY KEY)")
+            # ---- the Library's columns from plugins (plan 30e, 3d): the values a plugin's extractor
+            # gave, in the meta table's form (key "<plugin-id>.<column>"), and per file and extractor
+            # ("<plugin-id>/<name>") the file's and the plugin's versions they were made for (made again
+            # when either changes) and the plugin's failure. Added to an older index as they are (no
+            # schema change: an index without them gets them empty).
+            db.execute("CREATE TABLE IF NOT EXISTS plugin_meta (path TEXT NOT NULL, key TEXT NOT NULL, text TEXT, "
+                       "number REAL, unit TEXT, base TEXT, scaled REAL)")
+            db.execute("CREATE INDEX IF NOT EXISTS plugin_meta_path ON plugin_meta (path)")
+            db.execute("CREATE INDEX IF NOT EXISTS plugin_meta_key ON plugin_meta (key COLLATE NOCASE, number, path)")
+            db.execute("CREATE TABLE IF NOT EXISTS plugin_done (path TEXT NOT NULL, extractor TEXT NOT NULL, "
+                       "plugin_version TEXT, file_version TEXT, error TEXT, PRIMARY KEY (path, extractor))")
+            # ---- end of the columns from plugins
             # folders that can't be reached or listed now, since when (plan 29, item 4)
             db.execute("CREATE TABLE IF NOT EXISTS away (folder TEXT PRIMARY KEY, since REAL, reason TEXT)")
             db.execute("CREATE INDEX IF NOT EXISTS files_id ON files (id)")
@@ -1101,6 +1115,9 @@ class LibraryIndex:
             paths = [(r["path"],) for r in rows]
             db.executemany("DELETE FROM items WHERE path = ?", paths)
             db.executemany("DELETE FROM meta WHERE path = ?", paths)
+            # a file read again: its plugin columns' values are made again (plan 30e, 3d)
+            db.executemany("DELETE FROM plugin_meta WHERE path = ?", paths)
+            db.executemany("DELETE FROM plugin_done WHERE path = ?", paths)
             db.executemany(f"INSERT OR REPLACE INTO files ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
                            [[r[c] for c in cols] for r in rows])
             db.executemany("INSERT INTO items (path, kind, name, label, unit) VALUES (?, ?, ?, ?, ?)", items)
@@ -1226,7 +1243,7 @@ class LibraryIndex:
             with self._lock:
                 db = self._connect()
                 db.execute("BEGIN")
-                for table in ("files", "items", "meta"):
+                for table in ("files", "items", "meta", "plugin_meta", "plugin_done"):
                     db.executemany(f"DELETE FROM {table} WHERE path = ?", [(g,) for g in gone])
                 db.execute("COMMIT")
         moved_to = set(renames.values())
@@ -1654,14 +1671,26 @@ class LibraryIndex:
     def list(self, folder: Optional[str] = None, q: str = "", date: str = "", sort: str = "date",
              order: str = "desc", offset: int = 0, limit: int = 200, project: str = "",
              tags: Iterable[str] = (), users: Iterable[str] = (), starred: bool = False,
-             conflicts: bool = False, paths: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+             conflicts: bool = False, paths: Optional[Iterable[str]] = None,
+             plugin_columns: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """One page of the files under `folder` (None: every open folder) matching the search
         text `q` (search.py: words, fields, OR, …) and the separate filters (the date "2026",
         "2026-03" or "2026-03-14", labels), sorted; `problems`: the text's mistakes (with their
         place), labels typed that no file has, and, when patterns took too long, how many files
-        weren't checked. `paths`: only among these files (the Files sidebar's Recent list)."""
+        weren't checked. `paths`: only among these files (the Files sidebar's Recent list).
+        `plugin_columns`: the columns from plugins shown, {"plugins.<plugin-id>.<column>": its
+        extractor "<plugin-id>/<name>"} (plan 30e, 3d): each row's `plugin_values` holds theirs, and
+        the list may be sorted by one."""
         self.last_request = time.monotonic()
         sorts = {**SORTS, **LABEL_SORTS}
+        plugin_columns = dict(plugin_columns or {})
+        sort_args: List[Any] = []
+        if sort in plugin_columns:                    # by a plugin's column: its number, else its text
+            key = sort[len("plugins."):]
+            sorts[sort] = ("(SELECT pm.number FROM plugin_meta pm WHERE pm.path = files.path AND pm.key = ?) "
+                           f"{'DESC' if order == 'desc' else 'ASC'}, "
+                           "(SELECT pm.text FROM plugin_meta pm WHERE pm.path = files.path AND pm.key = ?) COLLATE NOCASE")
+            sort_args = [key, key]
         if sort not in sorts:
             raise ValueError(f"sort must be one of {', '.join(sorts)}, not {sort!r}")
         direction = "DESC" if order == "desc" else "ASC"
@@ -1679,7 +1708,7 @@ class LibraryIndex:
             ids = [i for (i,) in db.execute(f"SELECT rowid FROM files{where}", args)]
             cur = db.execute(f"SELECT {', '.join(ROW_FIELDS)}, rowid FROM files WHERE rowid IN (SELECT value FROM json_each(?)) "
                              f"ORDER BY {sorts[sort]} {direction}, path LIMIT ? OFFSET ?",
-                             [json.dumps(ids), max(1, min(limit, 1000)), max(0, offset)])
+                             [json.dumps(ids), *sort_args, max(1, min(limit, 1000)), max(0, offset)])
             total = len(ids)
             found = [(dict(zip(ROW_FIELDS, r)), r[-1]) for r in cur]
             # the page's summaries (for the sweep's axes' names) read after the sort, only for the
@@ -1687,11 +1716,80 @@ class LibraryIndex:
             summaries = dict(db.execute("SELECT rowid, summary FROM files WHERE rowid IN (SELECT value FROM json_each(?))",
                                         [json.dumps([i for _, i in found])]).fetchall())
             rows = [_with_sweep_axes(r, summaries.get(i)) for r, i in found]
+            if plugin_columns:
+                self._plugin_values(db, rows, plugin_columns)
         for r in rows:
             self._shown(r)
         return {"rows": rows, "total": total, "generation": self.generation,
                 "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
                 + unchecked}
+
+    # ---- the Library's columns from plugins (plan 30e, 3d; plugin_library.py runs the extractors)
+
+    @staticmethod
+    def _plugin_values(db: sqlite3.Connection, rows: List[Dict[str, Any]], columns: Dict[str, str]) -> None:
+        """Each row's `plugin_values`: {column id: {"text", "number", "unit"} or {"error"}} for the
+        shown `columns` ({"plugins.<plugin-id>.<column>": its extractor}); a column without a value
+        isn't in it."""
+        keys = {c[len("plugins."):]: c for c in columns}
+        paths = json.dumps([r["path"] for r in rows])
+        found: Dict[str, Dict[str, Any]] = {r["path"]: {} for r in rows}
+        for path, key, text, number, unit in db.execute(
+                "SELECT path, key, text, number, unit FROM plugin_meta WHERE path IN (SELECT value FROM json_each(?))",
+                [paths]):
+            if key in keys and path in found:
+                found[path][keys[key]] = {"text": text, "number": number, "unit": unit or ""}
+        for path, extractor, error in db.execute(
+                "SELECT path, extractor, error FROM plugin_done WHERE error IS NOT NULL AND path IN "
+                "(SELECT value FROM json_each(?))", [paths]):
+            if path in found:
+                for column, by in columns.items():
+                    if by == extractor:
+                        found[path].setdefault(column, {"error": error})
+        for r in rows:
+            r["plugin_values"] = found[r["path"]]
+
+    def plugin_pending(self, extractor: str, plugin_version: str, limit: int) -> List[Tuple[str, str, Dict[str, Any]]]:
+        """Up to `limit` files whose values from `extractor` ("<plugin-id>/<name>") are still to be
+        made: read files (their header in the index) without values made for their version and
+        this plugin version. Each as (path, file version, header summary). Nothing is read from
+        the files themselves."""
+        with self._lock:
+            found = self._connect().execute(
+                "SELECT f.path, f.version, f.summary FROM files f LEFT JOIN plugin_done d ON d.path = f.path "
+                "AND d.extractor = ? WHERE f.read = 1 AND f.error IS NULL AND f.summary IS NOT NULL "
+                "AND lower(f.name) NOT LIKE '%.writing' AND "
+                "(d.path IS NULL OR d.file_version != f.version OR d.plugin_version IS NOT ?) LIMIT ?",
+                [extractor, plugin_version, max(1, limit)]).fetchall()
+        return [(p, v, json.loads(s)) for p, v, s in found]
+
+    def put_plugin_values(self, extractor: str, plugin_version: str, keys: List[str],
+                          done: List[Tuple[str, str, Dict[str, Tuple[str, Optional[float], str]], Optional[str]]]) -> None:
+        """The values `extractor` made: per file (path, the file version they were made for,
+        {key "<plugin-id>.<column>": (text, number, unit)}, the plugin's failure or None). A file
+        changed meanwhile is left for the next round. Its `keys` (every column it fills) are
+        replaced; the list's generation changes so the pages ask again."""
+        if not done:
+            return
+        with self._lock:
+            db = self._connect()
+            now = dict(db.execute("SELECT path, version FROM files WHERE path IN (SELECT value FROM json_each(?))",
+                                  [json.dumps([d[0] for d in done])]).fetchall())
+            fresh = [d for d in done if now.get(d[0]) == d[1]]
+            db.execute("BEGIN")
+            for path, version, values, error in fresh:
+                db.execute(f"DELETE FROM plugin_meta WHERE path = ? AND key IN ({', '.join('?' * len(keys))})",
+                           [path, *keys])
+                db.executemany("INSERT INTO plugin_meta (path, key, text, number, unit, base, scaled) "
+                               "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                               [_meta_row(path, k, t, n, u) for k, (t, n, u) in values.items() if k in keys])
+                db.execute("INSERT OR REPLACE INTO plugin_done (path, extractor, plugin_version, file_version, error) "
+                           "VALUES (?, ?, ?, ?, ?)", [path, extractor, plugin_version, version, error])
+            db.execute("COMMIT")
+            if fresh:
+                self.generation += 1
+
+    # ---- end of the columns from plugins
 
     def row(self, path: str) -> Optional[Dict[str, Any]]:
         """One file's row as `list` gives it (its labels too), or None when the Library doesn't
@@ -1881,7 +1979,7 @@ class LibraryIndex:
             return []
         out = self.label_problems(text)
         for t in _terms(search.parse(text).tree):
-            if t.key is not None and not t.regex and not any(t.quoted):
+            if t.key is not None and t.field == "meta" and not t.regex and not any(t.quoted):
                 out += self._unit_problems(t)
             elif not t.regex and (t.field in ("id", "from") or (t.field is None and not t.quoted[0])):
                 out += self._id_problems(t)

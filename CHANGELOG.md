@@ -192,6 +192,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **Library columns from plugins** (plan 30e, 3d): a plugin may offer columns made from each file's
+  header (right-click the column titles → **From plugins**). They sort, are found by the search
+  (`plugins.<plugin-id>.<column>:`), are made again only when a file or the plugin changes, and
+  show ⚠ with the plugin's words where it failed. A plugin that is off or gone: its columns are
+  hidden with a note, and come back with it.
+- **Plugin results in the file** (plan 30e, 3d): a plugin's file action may offer to keep its
+  results in the file (its part `/plugins/<plugin-id>/`). LBD shows what will be written and writes
+  it only after **Keep**; the file's details list each plugin's results with **Remove**. The data,
+  metadata, labels and saved views stay as they are; a file changed meanwhile or being measured is
+  never written.
+- **Metadata proposals** (plan 30e, 3d): a plugin's file action may propose changes to a file's
+  metadata. LBD shows each key old → new with a tick box and writes only the ticked ones
+  (**Write ticked**), only if the file hasn't changed since; the plugin's log records what changed.
 - **Updating files to a style preset** (Styles → **Files using it…**, and the bar after **Save**)
   compares each file's saved style with this computer's preset, not only its name: the files are
   grouped into *the same settings as this preset* and *other settings* (a same-named preset of
