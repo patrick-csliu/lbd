@@ -1,0 +1,738 @@
+"""The plugin host: runs a plugin's calls in that plugin's own process (plan 30, §0.1, §0.2, 1b).
+
+Plugin code never runs in the viewer's server and never in LBD's own drawing and preview workers.
+`PluginHost` keeps, per plugin, a worker process (`plugin_worker.py`), started on first use:
+
+- `call(plugin_id, contribution, args, arrays, limit, on_progress) -> Result` runs one of the
+  plugin's contributions (`"<kind>/<name>"`, e.g. `"analyses/peak_fit"`) with its arguments
+  (JSON values, numpy arrays, lbd.plugins' types) and returns its value and warnings.
+- Calls with a time limit run in the plugin's worker; calls without one (long work: converters,
+  exporters, actions, commands) in a second worker of the same plugin, so a conversion never
+  blocks Explore. Two plugins never share a process.
+- **Time limits** (`LIMITS`, research 04 §4.5): the first import of a module may take
+  `IMPORT_LIMIT` s ("failed to load"); a call over its limit has its worker ended (a new one
+  starts on the next call). A call without a limit reports progress at least every `QUIET` s, or
+  `on_progress` hears "<plugin> hasn't reported progress for 30 s" (the page offers Stop).
+- **Stop** (`stop(call_id)`): the call's cancel flag is set (`ctx.progress()` and
+  `ctx.check_cancel()` raise `lbd.plugins.Cancelled` in the plugin); a call still running
+  `STOP_WAIT` s later has its worker ended. Either way the call raises `PluginStopped`.
+- A worker idle for `IDLE_AFTER` s (10 min) ends (`end_idle`, run every `REAP_EVERY` s); `end(id)`
+  ends a plugin's workers at once (turned off, removed). A worker that crashed is replaced by a
+  new one on the next call.
+- **Failures are the plugin's** (`PluginFailure`, cause *a plugin*): its own message
+  (`PluginError`), a fault (any other exception, with its traceback), a crash (the process ended),
+  a time limit, a failed import. Each names the plugin, its version and the contribution; the
+  server's handler answers with it, never "a bug in LBD".
+- **The crash question** (the user's choice B5): each crash or time limit asks "<plugin> stopped
+  working: keep it on / turn it off" (`CrashQuestions`), with **Don't ask again for this plugin**
+  (a mute kept in the plugins' state); a muted plugin's crashes are still counted (and logged).
+
+The host learns about plugins through `find(plugin_id) -> lbd.plugins.Found` (the plugins that
+are on: LBD's plugin state decides), the data folders through `data_folders()` (the file watcher
+refuses writing into them), a plugin's settings through `settings_of(plugin_id)` (analyses and
+operations never get them, 05-A5), and writes the plugin's log lines through
+`on_log(plugin_id, version, call_id, level, text)` (the plugin logs, 1d). Made with the viewer's
+plugins instead (`PluginHost(plugins)`, plugin_state.Plugins), it takes all of these from them:
+`plugins.get`, their data folders, and their `state.json` for crash counts and mutes (`StateBook`).
+"""
+
+from __future__ import annotations
+
+import itertools
+import logging
+import multiprocessing
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
+
+import lbd.io
+
+from . import VERSION, plugin_worker as pw
+
+IMPORT_LIMIT = 20.0      # seconds the first import of a plugin's module may take
+START_LIMIT = 60.0       # seconds a worker may take to start (warming included) before a call fails
+STOP_WAIT = 5.0          # seconds a stopped call may go on before its worker is ended
+QUIET = 30.0             # a call without a limit says how far it is at least this often
+IDLE_AFTER = 600.0       # a worker without calls for 10 min ends
+REAP_EVERY = 30.0        # seconds between the checks for idle workers
+END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
+POLL = 0.1               # seconds between the checks of Stop while a call runs
+
+# The time limit of a call by its contribution's kind (seconds; None: no limit, but progress at
+# least every QUIET s). Operations and analyses may declare their own (`seconds`, at most 60 / 300).
+LIMITS: Dict[str, Optional[float]] = {
+    "operations": 10.0, "analyses": 30.0, "plot_types": 60.0, "converters": None, "exporters": None,
+    "actions": None, "commands": None, "file_actions": None, "automations": None, "readers": 60.0,
+    "views": 10.0, "library_sections": 10.0, "inspector_tabs": 10.0, "status_items": 10.0,
+    "extractors": 10.0, "value_forms": 10.0, "drawing_additions": 60.0, "axis_formats": 60.0,
+    "plot_options": 60.0, "pages": 10.0,
+}
+NO_SETTINGS = ("operations", "analyses")     # anything that changes a result is a parameter (05-A5)
+DEFAULT = object()                           # `call(limit=DEFAULT)`: the kind's limit (LIMITS, `seconds`)
+
+_log = logging.getLogger("lbd_viewer.plugins")
+
+
+# ---- what a call gives back, and how it fails ---------------------------------------------------
+
+
+@dataclass
+class Result:
+    """A call's answer: its value, the warnings it raised (each with the plugin's name), its id
+    and how long it took (seconds)."""
+    value: Any
+    warnings: List[str]
+    call_id: int
+    seconds: float
+    plugin: str
+    version: str
+
+
+@dataclass
+class Progress:
+    """How far a call is: `done` of `total` and a few words. `quiet`: set (seconds) when a call
+    without a time limit hasn't said anything for that long; `text` then says so."""
+    call_id: int
+    done: float
+    total: float
+    text: str
+    quiet: Optional[float] = None
+
+
+class PluginFailure(Exception):
+    """A plugin's call failed: the plugin's message or fault, never LBD's. `str()` is the message
+    for the user (it names the plugin, its version and the contribution); `traceback` the
+    plugin's own (for its log); `call_id` ties it to the call's lines in the log (Show in Output).
+
+    `kind`: "error" (the plugin's PluginError: its words), "fault" (another exception),
+    "crash" (its process ended), "timeout", "load" (importing its module failed or took too long),
+    "result" (an answer LBD can't take), "busy", "stopped"."""
+
+    cause = lbd.io.A_PLUGIN
+
+    def __init__(self, text: str, *, plugin: str, name: str, version: str, title: str, kind: str = "fault",
+                 call_id: Optional[int] = None, traceback: str = "", question: Optional[int] = None,
+                 plugins: Optional[List[Tuple[str, str, str]]] = None):
+        super().__init__(text)
+        self.text, self.plugin, self.name, self.version, self.title = text, plugin, name, version, title
+        self.kind, self.call_id, self.traceback, self.question = kind, call_id, traceback, question
+        self.plugins = plugins or [(plugin, name, version)]       # (id, name, version) of each involved
+
+    def __reduce__(self):                    # it travels back from LBD's drawing workers (plugin_draw.py)
+        return _rebuild, (type(self), self.text, dict(plugin=self.plugin, name=self.name, version=self.version,
+                                                      title=self.title, kind=self.kind, call_id=self.call_id,
+                                                      traceback=self.traceback, question=self.question,
+                                                      plugins=self.plugins))
+
+    def page(self) -> Dict[str, Any]:
+        """What the page needs besides the words: the plugin, the call (Show in Output filters the
+        plugin's log to it) and the crash question to show, if any."""
+        return {"plugin": self.plugin, "version": self.version, "failure": self.kind, "call": self.call_id,
+                **({"question": self.question} if self.question is not None else {}),
+                **({"plugins": [p[0] for p in self.plugins]} if len(self.plugins) > 1 else {})}
+
+
+def _rebuild(cls: type, text: str, fields: Dict[str, Any]) -> PluginFailure:
+    return cls(text, **fields)
+
+
+class PluginCrashed(PluginFailure):
+    """The plugin's process ended while it ran the call (a crash in a library, out of memory)."""
+
+
+class PluginTimeout(PluginFailure):
+    """The call ran over its time limit; the plugin's process was ended."""
+
+
+class PluginStopped(PluginFailure):
+    """The call was stopped (Stop, or the plugin turned off) before it finished."""
+
+    cause = lbd.io.YOUR_ACTION
+
+
+class UnknownContribution(LookupError):
+    """The plugin has no such contribution (the page asked for one its manifest doesn't declare)."""
+
+    cause = lbd.io.YOUR_ACTION
+
+
+# ---- the crash question (choice B5) -------------------------------------------------------------
+
+
+class CrashBook(Protocol):
+    """Where crashes are counted and mutes kept: the plugins' state (`state.json`, plugin_state.py)."""
+
+    def crashed(self, plugin_id: str) -> int: ...          # count one more crash; the count now
+
+    def muted(self, plugin_id: str) -> bool: ...           # "Don't ask again for this plugin"
+
+    def mute(self, plugin_id: str, muted: bool) -> None: ...
+
+    def turn_off(self, plugin_id: str) -> None: ...
+
+
+class MemoryBook:
+    """A CrashBook kept in memory (tests, and a host made without the plugins' state)."""
+
+    def __init__(self):
+        self.counts: Dict[str, int] = {}
+        self.mutes: set = set()
+        self.off: List[str] = []
+
+    def crashed(self, plugin_id: str) -> int:
+        self.counts[plugin_id] = self.counts.get(plugin_id, 0) + 1
+        return self.counts[plugin_id]
+
+    def muted(self, plugin_id: str) -> bool:
+        return plugin_id in self.mutes
+
+    def mute(self, plugin_id: str, muted: bool) -> None:
+        (self.mutes.add if muted else self.mutes.discard)(plugin_id)
+
+    def turn_off(self, plugin_id: str) -> None:
+        self.off.append(plugin_id)
+
+
+class StateBook:
+    """The CrashBook of the viewer's plugins (plugin_state.Plugins): counts and mutes in
+    `state.json`; "turn it off" as the page's Turn off does."""
+
+    def __init__(self, plugins: Any):
+        self.plugins = plugins
+
+    def crashed(self, plugin_id: str) -> int:
+        return int(self.plugins.state.record_crash(plugin_id)["crashes"])
+
+    def muted(self, plugin_id: str) -> bool:
+        try:
+            return bool(self.plugins.state.entry(plugin_id)["muted"])
+        except (KeyError, LookupError):
+            return False
+
+    def mute(self, plugin_id: str, muted: bool) -> None:
+        self.plugins.state.set_muted(plugin_id, muted)
+
+    def turn_off(self, plugin_id: str) -> None:
+        self.plugins.turn_off(plugin_id)
+
+
+@dataclass
+class CrashQuestion:
+    """"<name> stopped working: keep it on / turn it off", with Don't ask again for this plugin."""
+    id: int
+    plugin: str
+    name: str
+    version: str
+    what: str                    # the message of the crash
+    count: int                   # crashes so far (also those not asked about)
+
+    def page(self) -> Dict[str, Any]:
+        """The command sent to every page (2b draws the dialog)."""
+        return {"question": self.id, "plugin": self.plugin, "name": self.name, "version": self.version,
+                "text": f"{self.name} stopped working", "what": self.what, "count": self.count}
+
+
+class CrashQuestions:
+    """The crash questions waiting for an answer. `on_ask(question)` sends one to the pages;
+    `on_answered(question)` tells them it was answered (another page drops its copy);
+    `on_turn_off(plugin_id)` ends the plugin's workers when the answer is "turn it off"."""
+
+    def __init__(self, book: Optional[CrashBook] = None, on_ask: Optional[Callable[[CrashQuestion], None]] = None,
+                 on_answered: Optional[Callable[[CrashQuestion], None]] = None,
+                 on_turn_off: Optional[Callable[[str], None]] = None):
+        self.book: CrashBook = book if book is not None else MemoryBook()
+        self.on_ask, self.on_answered, self.on_turn_off = on_ask, on_answered, on_turn_off
+        self._pending: Dict[int, CrashQuestion] = {}
+        self._ids = itertools.count(1)
+        self._lock = threading.Lock()
+
+    def crashed(self, plugin: str, name: str, version: str, what: str) -> Optional[CrashQuestion]:
+        """Count a crash and ask (None: muted). A question already waiting for this plugin is
+        updated, not asked twice."""
+        count = self.book.crashed(plugin)
+        if self.book.muted(plugin):
+            return None
+        with self._lock:
+            q = next((q for q in self._pending.values() if q.plugin == plugin), None)
+            if q is None:
+                q = CrashQuestion(next(self._ids), plugin, name, version, what, count)
+                self._pending[q.id] = q
+            else:
+                q.what, q.count = what, count
+        if self.on_ask is not None:
+            self.on_ask(q)
+        return q
+
+    def pending(self) -> List[CrashQuestion]:
+        with self._lock:
+            return list(self._pending.values())
+
+    def answer(self, question_id: int, keep_on: bool, dont_ask_again: bool = False) -> CrashQuestion:
+        """The user's answer. KeyError if the question was already answered (by another page)."""
+        with self._lock:
+            q = self._pending.pop(question_id, None)
+        if q is None:
+            raise KeyError(f"the question {question_id} was already answered")
+        if dont_ask_again:
+            self.book.mute(q.plugin, True)
+        if not keep_on:
+            self.book.turn_off(q.plugin)
+            if self.on_turn_off is not None:
+                self.on_turn_off(q.plugin)
+        if self.on_answered is not None:
+            self.on_answered(q)
+        return q
+
+
+# ---- the host side of a worker ------------------------------------------------------------------
+
+
+class _Ended(Exception):
+    """The worker's pipe closed (the process ended) while a call waited for it."""
+
+    cause = lbd.io.A_PLUGIN
+
+
+class _Worker:
+    """One plugin process, seen from the viewer."""
+
+    def __init__(self, ctx: Any, found: Any, lane: str, warm: bool):
+        self.found, self.lane = found, lane
+        self.conn, child = ctx.Pipe()
+        setup = {"id": found.id, "name": found.name, "version": found.version,
+                 "path_entry": str(found.path_entry) if found.path_entry else None,
+                 "lbd_version": VERSION, "warm": warm,
+                 "network": bool(found.manifest is not None and found.manifest.declares.network.uses)}
+        self.process = ctx.Process(target=pw.serve, args=(child, os.getpid(), setup),
+                                   name=f"lbd-plugin-{found.id}", daemon=True)
+        self.process.start()
+        child.close()
+        self.ready = False
+        self.busy = threading.Lock()                # one call at a time
+        self.send_lock = threading.Lock()
+        self.last_used = 0.0
+        self.ended = False
+
+    def send(self, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
+        with self.send_lock:
+            pw.send(self.conn, message, arrays, kept)
+
+    def notify(self, method: str, **params: Any) -> None:
+        try:
+            self.send({"jsonrpc": "2.0", "method": method, "params": params}, [], [])
+        except (OSError, EOFError, ValueError):
+            pass                                    # gone: nothing to tell it
+
+    def receive(self, timeout: float) -> Optional[Tuple[Dict[str, Any], List[Any], List[str]]]:
+        """The next message within `timeout` s, or None. Raises _Ended when the process is gone."""
+        try:
+            if not self.conn.poll(timeout):
+                if self.process.is_alive() or self.conn.poll(0):
+                    return None
+                raise _Ended()                      # ended without the pipe saying so (before it began)
+            return pw.receive(self.conn)
+        except (EOFError, OSError, BrokenPipeError):
+            raise _Ended() from None
+
+    def end(self) -> Optional[int]:
+        """End the process now (also in the middle of a call); its exit code."""
+        self.ended = True
+        try:
+            if self.process.is_alive():
+                self.process.terminate()
+                self.process.join(END_WAIT)
+                if self.process.is_alive():
+                    self.process.kill()
+                    self.process.join(END_WAIT)
+            else:
+                self.process.join(END_WAIT)
+        finally:
+            try:
+                self.conn.close()
+            except OSError:
+                pass
+        return self.process.exitcode
+
+
+@dataclass
+class _Call:
+    id: int
+    plugin: str
+    stop: threading.Event = field(default_factory=threading.Event)
+    why: str = "stopped"                            # "stopped" (Stop) or "turned off"
+
+
+def _default_cache_root() -> Path:
+    from lbd.plugins.discovery import default_plugin_folder
+
+    return default_plugin_folder().parent / "plugin-cache"
+
+
+class PluginHost:
+    """The plugins' processes, one per plugin (and a second for its long work)."""
+
+    def __init__(self, find: Any, *, data_folders: Optional[Callable[[], List[str]]] = None,
+                 settings_of: Optional[Callable[[str], Dict[str, Any]]] = None,
+                 on_log: Optional[Callable[[str, str, Optional[int], str, str], None]] = None,
+                 questions: Optional[CrashQuestions] = None, cache_root: Optional[Path] = None,
+                 warm: bool = True, clock: Callable[[], float] = time.monotonic,
+                 idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
+                 import_limit: float = IMPORT_LIMIT, start_limit: float = START_LIMIT,
+                 stop_wait: float = STOP_WAIT, quiet: float = QUIET):
+        plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
+        if plugins is not None:
+            find = plugins.get
+            data_folders = data_folders or (lambda: [str(f) for f in plugins.data_folders()])
+            questions = questions or CrashQuestions(StateBook(plugins))
+        self.find, self.data_folders, self.settings_of = find, data_folders or (lambda: []), settings_of
+        self.on_log = on_log if on_log is not None else _log_line
+        self.questions = questions if questions is not None else CrashQuestions()
+        if self.questions.on_turn_off is None:
+            self.questions.on_turn_off = self.end
+        self.cache_root = cache_root
+        self.warm, self.clock, self.idle_after = warm, clock, idle_after
+        self.import_limit, self.start_limit, self.stop_wait, self.quiet = import_limit, start_limit, stop_wait, quiet
+        self._ctx = multiprocessing.get_context("spawn")
+        self._workers: Dict[Tuple[str, str], _Worker] = {}
+        self._calls: Dict[int, _Call] = {}
+        self._lock = threading.Lock()
+        self._ids = itertools.count(1)
+        self._closed = False
+        self._reaper: Optional[threading.Thread] = None
+        self._reap_every = reap_every
+
+    def tell(self, broadcast: Callable[..., None]) -> None:
+        """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's
+        `Pages.broadcast`) gets "plugin_crashed" with `CrashQuestion.page()` when one is asked and
+        "plugin_crash_answered" (`question`) when a page answered it."""
+        self.questions.on_ask = lambda q: broadcast("plugin_crashed", **q.page())
+        self.questions.on_answered = lambda q: broadcast("plugin_crash_answered", question=q.id)
+
+    # -- ids, stop, end
+
+    def new_call_id(self) -> int:
+        """A call id to give `call(..., call_id=)`, so the caller can `stop` it while it runs."""
+        return next(self._ids)
+
+    def stop(self, call_id: int) -> bool:
+        """Stop a running call: its cancel flag now, its worker ended after STOP_WAIT s. False if
+        no such call is running (it had ended)."""
+        with self._lock:
+            c = self._calls.get(call_id)
+        if c is None:
+            return False
+        c.stop.set()
+        return True
+
+    def end(self, plugin_id: str) -> None:
+        """End every process of the plugin now (turned off, removed, updated). Its running calls
+        raise PluginStopped."""
+        with self._lock:
+            mine = [k for k in self._workers if k[0] == plugin_id]
+            ended = [self._workers.pop(k) for k in mine]
+            for c in self._calls.values():
+                if c.plugin == plugin_id:
+                    c.why = "turned off"
+                    c.stop.set()
+        for w in ended:
+            w.end()
+
+    def end_idle(self) -> List[str]:
+        """End the workers without a call for `idle_after` s; the plugin ids whose worker ended."""
+        now = self.clock()
+        with self._lock:
+            idle = [k for k, w in self._workers.items()
+                    if not w.busy.locked() and w.last_used and now - w.last_used >= self.idle_after]
+            ended = [self._workers.pop(k) for k in idle]
+        for w in ended:
+            w.end()
+        return [w.found.id for w in ended]
+
+    def close(self) -> None:
+        """End every plugin process (the viewer is stopping)."""
+        with self._lock:
+            self._closed = True
+            ended = list(self._workers.values())
+            self._workers.clear()
+            for c in self._calls.values():
+                c.why = "turned off"
+                c.stop.set()
+        for w in ended:
+            w.end()
+
+    def processes(self) -> List[Dict[str, Any]]:
+        """The plugin processes running now: plugin id, lane ("call" or "long"), process id, busy."""
+        with self._lock:
+            return [{"plugin": k[0], "lane": k[1], "pid": w.process.pid, "busy": w.busy.locked()}
+                    for k, w in self._workers.items() if w.process.is_alive()]
+
+    # -- a call
+
+    def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
+             arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
+             on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None) -> Result:
+        """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
+        lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
+        keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
+        "settings": {…}}` (the page's calls, plugin_state.py), the settings then the context's. `limit`: seconds (None: no limit, the
+        plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
+        `on_progress(Progress)`: each report of the call. Raises PluginFailure (or a subclass)."""
+        found = self.find(plugin_id)
+        kind, c = self._contribution(found, contribution)
+        settings = None
+        if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
+            args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
+        function = getattr(c, "function", None)
+        if not function:
+            raise UnknownContribution(f"{found} {contribution} runs no function of its own")
+        if limit is DEFAULT:
+            limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
+        title = getattr(c, "title", None) or c.name
+        call = _Call(call_id if call_id is not None else self.new_call_id(), found.id)
+        named = dict(plugin=found.id, name=found.name, version=found.version, title=title, call_id=call.id)
+        with self._lock:
+            if self._closed:
+                raise PluginStopped(f"{title} of {found.name} {found.version} didn't start: the viewer is stopping",
+                                    kind="stopped", **named)
+            self._calls[call.id] = call
+        try:
+            return self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
+                             settings)
+        finally:
+            with self._lock:
+                self._calls.pop(call.id, None)
+
+    def _contribution(self, found: Any, contribution: str) -> Tuple[str, Any]:
+        kind, _, name = contribution.partition("/")
+        if found.manifest is None:
+            raise UnknownContribution(f"{found}: its manifest can't be read")
+        try:
+            return kind, found.manifest.contribution(kind, name)
+        except (KeyError, AttributeError):
+            raise UnknownContribution(f"{found} has no contribution {contribution!r} "
+                                      f"(give \"<kind>/<name>\", e.g. \"commands/hello\")") from None
+
+    def _worker(self, found: Any, lane: str) -> _Worker:
+        """The plugin's worker of `lane`, started if needed (a newer version replaces an older one)."""
+        key = (found.id, lane)
+        with self._lock:
+            w = self._workers.get(key)
+            if w is not None and (w.found.version != found.version or w.found.path_entry != found.path_entry
+                                  or not w.process.is_alive()):
+                self._workers.pop(key)
+                old, w = w, None
+            else:
+                old = None
+            if w is None:
+                w = _Worker(self._ctx, found, lane, self.warm)
+                self._workers[key] = w
+            if self._reaper is None and self._reap_every:
+                self._reaper = threading.Thread(target=self._reap, name="plugin-idle", daemon=True)
+                self._reaper.start()
+        if old is not None:
+            old.end()
+        return w
+
+    def _reap(self) -> None:
+        while not self._closed:
+            time.sleep(self._reap_every)
+            try:
+                self.end_idle()
+            except Exception:                             # noqa: BLE001 - the next round tries again
+                _log.exception("ending idle plugin workers")
+
+    def _forget(self, w: _Worker) -> Optional[int]:
+        """End `w` and take it out (the next call starts a new one); its exit code."""
+        with self._lock:
+            if self._workers.get((w.found.id, w.lane)) is w:
+                self._workers.pop((w.found.id, w.lane))
+        return w.end()
+
+    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings) -> Result:
+        lane = "long" if limit is None else "call"
+        what = f"{found.name} {found.version} ({named['title']})"
+        # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
+        # ended meanwhile (the call before crashed or ran over its limit) is replaced by a new one
+        waited = time.monotonic() + (limit if limit is not None else float("inf"))
+        while True:
+            w = self._worker(found, lane)
+            while not w.busy.acquire(timeout=POLL):
+                if call.stop.is_set():
+                    raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
+                if time.monotonic() > waited:
+                    raise PluginFailure(f"{what} didn't start: {found.name} was busy with another call for "
+                                        f"{limit:g} s; try again in a moment", kind="busy", **named)
+            if not w.ended:
+                break
+            w.busy.release()
+            if call.stop.is_set():                       # turned off while this call waited
+                raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
+        kept: List[Any] = []
+        started = time.monotonic()
+        try:
+            self._wait_ready(w, call, what, named)
+            if kind in NO_SETTINGS:
+                settings = {}
+            elif settings is None:
+                settings = self.settings_of(found.id) if self.settings_of is not None else found.manifest.default_settings()
+            payload = dict(args)
+            for k, v in arrays.items():
+                payload[k] = v
+            encoded_arrays: List[Any] = []
+            encoded = pw.encode(payload, encoded_arrays, "the arguments")
+            cache = str((self.cache_root or _default_cache_root()) / found.id)
+            folders = [str(f) for f in self.data_folders()]
+            request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
+                       "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
+                                  "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders}}
+            try:
+                w.send(request, encoded_arrays, kept)
+            except (OSError, EOFError, ValueError) as e:
+                code = self._forget(w)
+                raise PluginCrashed(f"{found.name} {found.version} stopped unexpectedly before running "
+                                    f"{named['title']} (exit code {code}; {e})", kind="crash", **named) from None
+            return self._answer(w, found, call, named, what, limit, on_progress, started)
+        finally:
+            pw.free(kept)
+            w.last_used = self.clock()
+            w.busy.release()
+
+    def _wait_ready(self, w: _Worker, call: _Call, what: str, named: Dict[str, Any]) -> None:
+        if w.ready:
+            return
+        end = time.monotonic() + self.start_limit
+        while time.monotonic() < end:
+            if call.stop.is_set():
+                self._forget(w)
+                raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
+            try:
+                got = w.receive(POLL)
+            except _Ended:
+                code = self._forget(w)
+                if call.stop.is_set():
+                    raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named) from None
+                raise PluginCrashed(f"{named['name']} {named['version']} couldn't start its process "
+                                    f"(exit code {code}); try again, or turn the plugin off in Settings → Plugins",
+                                    kind="crash", **named) from None
+            if got is None:
+                continue
+            message = got[0]
+            if message.get("method") == "ready":
+                w.ready = True
+                return
+            if message.get("method") == "log":
+                self._logged(w.found, message["params"])
+        self._forget(w)
+        raise PluginFailure(f"{named['name']} {named['version']} couldn't start its process within "
+                            f"{self.start_limit:g} s; try again", kind="load", **named)
+
+    def _logged(self, found: Any, p: Dict[str, Any]) -> None:
+        try:
+            self.on_log(found.id, found.version, p.get("call"), p.get("level", "Info"), str(p.get("text", "")))
+        except Exception:                                 # noqa: BLE001 - a log that fails mustn't stop the call
+            _log.exception("writing a plugin's log line")
+
+    def _answer(self, w, found, call, named, what, limit, on_progress, started) -> Result:
+        warned: List[str] = []
+        loaded_by = time.monotonic() + self.import_limit     # until "started": the module's import
+        deadline: Optional[float] = None                       # after it: the call's limit
+        stop_by: Optional[float] = None
+        heard = time.monotonic()
+        quiet_said = False
+        while True:
+            now = time.monotonic()
+            if call.stop.is_set() and stop_by is None:
+                w.notify("cancel", call=call.id)
+                stop_by = now + self.stop_wait
+            if stop_by is not None and now >= stop_by:
+                self._forget(w)
+                raise PluginStopped(f"{what} was {call.why}; it didn't stop within {self.stop_wait:g} s, "
+                                    f"so its process was ended", kind="stopped", **named)
+            if deadline is None and now >= loaded_by:
+                self._forget(w)
+                raise PluginFailure(f"{found.name} {found.version} failed to load: importing {named['title']}'s "
+                                    f"code took longer than {self.import_limit:g} s", kind="load", **named)
+            if deadline is not None and limit is not None and now >= deadline:
+                self._forget(w)
+                q = self.questions.crashed(found.id, found.name, found.version,
+                                           f"{named['title']} took longer than {limit:g} s")
+                raise PluginTimeout(f"{what} took longer than {limit:g} s and was stopped. LBD is fine and your "
+                                    f"data is unchanged; try again with less data, or turn the plugin off in "
+                                    f"Settings → Plugins.", kind="timeout", question=q.id if q else None, **named)
+            if deadline is not None and limit is None and not quiet_said and now - heard >= self.quiet:
+                quiet_said = True
+                if on_progress is not None:
+                    on_progress(Progress(call.id, 0.0, 0.0, f"{found.name} hasn't reported progress for "
+                                                            f"{self.quiet:g} s", quiet=now - heard))
+            try:
+                got = w.receive(POLL)
+            except _Ended:
+                by_lbd = w.ended
+                code = self._forget(w)
+                if by_lbd and call.stop.is_set():       # ended by LBD: turned off, or the viewer stops
+                    raise PluginStopped(f"{what} was {call.why}", kind="stopped", **named) from None
+                q = self.questions.crashed(found.id, found.name, found.version,
+                                           f"its process ended while running {named['title']} (exit code {code})")
+                raise PluginCrashed(f"{found.name} {found.version} stopped unexpectedly while running "
+                                    f"{named['title']} (exit code {code}). LBD is fine and your data is unchanged; "
+                                    f"try again, or turn the plugin off in Settings → Plugins.",
+                                    kind="crash", question=q.id if q else None, **named) from None
+            if got is None:
+                continue
+            message, arrays, shared = got
+            method = message.get("method")
+            if method is not None:
+                p = message.get("params") or {}
+                if p.get("call") not in (None, call.id):
+                    continue                              # a late line of an earlier, stopped call
+                if method == "started":
+                    deadline = time.monotonic() + (limit or 0.0)
+                    heard = time.monotonic()
+                elif method == "progress":
+                    heard, quiet_said = time.monotonic(), False
+                    if on_progress is not None:
+                        on_progress(Progress(call.id, float(p.get("done", 0)), float(p.get("total", 1)),
+                                             str(p.get("text", ""))))
+                elif method == "log":
+                    self._logged(found, {**p, "call": call.id})
+                elif method == "warn":
+                    warned.append(f"{found.name}: {p.get('text', '')}")
+                continue
+            if message.get("id") != call.id:
+                if shared:
+                    w.notify("release", names=shared)
+                continue                                  # the answer of an earlier, stopped call
+            if shared:
+                w.notify("release", names=shared)
+            took = time.monotonic() - started
+            if "error" in message:
+                raise self._failure(message["error"], found, call, named, what, w)
+            value = pw.decode(message["result"].get("value"), arrays)
+            return Result(value, warned, call.id, took, found.id, found.version)
+
+    def _failure(self, error: Dict[str, Any], found, call, named, what, w) -> Exception:
+        code, text = error.get("code"), str(error.get("message", ""))
+        trace = (error.get("data") or {}).get("traceback", "")
+        if code == pw.INTERNAL:                          # LBD's own part of the worker: a bug in LBD
+            return RuntimeError(f"LBD's process for {found.name} {found.version} couldn't run {named['title']}: {text}")
+        if code == pw.PLUGIN_ERROR:
+            return PluginFailure(f"{what}: {text}", kind="error", **named)
+        if code == pw.CANCELLED:
+            return PluginStopped(f"{what} was {call.why}", kind="stopped", **named)
+        if code == pw.LOAD:
+            return PluginFailure(f"{found.name} {found.version} failed to load: {text}. It is a problem in the "
+                                 f"plugin: reinstall it or tell its author.", kind="load", traceback=trace, **named)
+        if code == pw.BAD_RESULT:
+            return PluginFailure(f"{what} gave an answer LBD can't take: {text}. It is a problem in the plugin.",
+                                 kind="result", **named)
+        return PluginFailure(f"{what} failed: {text}. It is a problem in the plugin, not in LBD or your data; "
+                             f"the details are in its log.", kind="fault", traceback=trace, **named)
+
+
+def _log_line(plugin_id: str, version: str, call_id: Optional[int], level: str, text: str) -> None:
+    """Without the plugin logs (1d): a plugin's line into Python's logging, never lost."""
+    number = {"Trace": 5, "Debug": logging.DEBUG, "Info": logging.INFO, "Warning": logging.WARNING}.get(level, logging.ERROR)
+    _log.log(number, "[%s %s] [call %s] %s", plugin_id, version, call_id, text)

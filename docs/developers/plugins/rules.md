@@ -1,0 +1,133 @@
+---
+search:
+  boost: 0.3
+---
+# Plugins: how they run, and the rules
+
+This page says how LBD Viewer runs a plugin's code, what happens when it fails or takes too long,
+and which rules LBD enforces while it runs. What a plugin adds and how it is found are in the
+[overview](index.md); its manifest in [the manifest reference](manifest.md).
+
+## Where the code runs
+
+Never in the viewer's server, and never in LBD's own drawing and preview workers. LBD starts:
+
+- **the plugin's own process**, on the first use of anything the plugin adds, one per plugin.
+  Every call of that plugin runs there: a command, an analysis, a converter, a view's items. Long
+  work (calls without a time limit: converters, exporters, commands, actions) runs in a second
+  process of the same plugin, so a conversion never blocks Explore. Two plugins never share a
+  process. A process without calls for 10 minutes ends; turning the plugin off ends its processes
+  at once.
+- **a drawing process** for a figure whose saved view uses a plugin's drawing parts (plot types,
+  drawing additions, axis formats, plot options). It loads exactly the plugins the view names. A
+  figure is one matplotlib drawing, so these plugins meet in one process: their drawing parts are
+  functions with a fixed signature, never free code. Previews never load a plugin: such a file is
+  previewed without its saved view.
+
+LBD and the plugin's process exchange only JSON values and arrays (numpy), never Python objects
+or code: a call goes in, its progress, log lines and warnings come out while it runs, then its
+answer. Arrays up to 1 MB go through the pipe between the processes; bigger ones through shared
+memory, which both processes read, so a large grid isn't copied through the pipe.
+
+## A call and its context
+
+A plugin's function gets its arguments by name, and a `Context` if it takes an argument `ctx`:
+the plugin's settings (read-only; none for operations and analyses), an empty temporary folder for
+this call (deleted after it), its cache folder (kept), progress, **Stop** and warnings. Outside
+LBD a plugin's function is an ordinary function: a test can make the context itself.
+
+```python
+from lbd.plugins import Cancelled, Context
+
+
+def count_to(n, ctx):
+    """A long command: reports how far it is, and stops when the user presses Stop."""
+    for i in range(n):
+        ctx.progress(i, n, f"step {i + 1} of {n}")       # raises Cancelled after Stop
+    ctx.warn("counted without looking at any data")
+    return n
+
+
+said = []
+ctx = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version="3.2.0",
+              on_progress=lambda done, total, text: said.append(text), on_warn=said.append)
+print(count_to(3, ctx), said)
+
+stopped = Context(plugin_id="lbd-count", plugin_version="0.1.0", lbd_version="3.2.0",
+                  cancelled=lambda: True)
+try:
+    count_to(3, stopped)
+except Cancelled:
+    print("stopped")
+```
+
+What it returns are JSON values (numbers, text, lists, dicts), numpy arrays and the types of
+`lbd.plugins` (`Grid`, `Quantity`, `Number`, `Curve`, `Mark`). Anything else (a set, an open file,
+an object of the plugin's own) is refused: "LBD Demo 0.1.0 (Lorentz fit) gave an answer LBD can't
+take: the result['fit'] is a lbd_demo.Model …".
+
+What a plugin prints goes into its log (standard output as Info, standard error as Warning), each
+line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
+
+## Time limits
+
+| Call | Limit | Over the limit |
+|---|---|---|
+| The first import of the plugin's module | 20 s | *failed to load* |
+| An operation | 10 s (the manifest's `seconds`, at most 60) | its process is ended; the next call starts a new one |
+| An analysis | 30 s (`seconds`, at most 300) | the same |
+| A plot type, a drawing part | 60 s | "took too long" |
+| A view's items, a status item, an inspector tab | 10 s | the same as an operation |
+| A converter, exporter, command, action | none | it reports progress at least every 30 s, or LBD says "<plugin> hasn't reported progress for 30 s" and offers **Stop** |
+
+A call over its limit has its process ended: Python can't stop a function in the middle, and
+ending the process always works.
+
+## Stop
+
+**Stop** sets the call's cancel flag: the plugin's next `ctx.progress()` or `ctx.check_cancel()`
+raises `lbd.plugins.Cancelled`. Let it pass (it is a `BaseException`, so `except Exception`
+doesn't catch it by mistake). A call still running 5 s after Stop has its process ended. Either
+way the call ends as *stopped*, not as a failure. A converter's or exporter's output is written
+under a temporary name and renamed by LBD only after success, so a stopped call leaves nothing
+half-written.
+
+## When a plugin fails
+
+Every failure is said as the plugin's, with its name, version and what it ran; its cause is *a
+plugin*, never *a bug in LBD*:
+
+| What happened | What you see |
+|---|---|
+| The plugin raised `PluginError` | its words: "LBD Demo 0.1.0 (Lorentz fit): fewer than 5 points in the fit range" |
+| Another exception | "LBD Demo 0.1.0 (Lorentz fit) failed: ValueError: … It is a problem in the plugin, not in LBD or your data"; the traceback is in the plugin's log |
+| Its process ended (a crash), or a time limit | "LBD Demo 0.1.0 stopped unexpectedly while running Lorentz fit (exit code …)", and the question below |
+| Its code can't be imported | "LBD Demo 0.1.0 failed to load: importing … failed: …" |
+
+Warnings during a call (`ctx.warn`, `warnings.warn(..., PluginWarning)`, a library's warnings)
+are kept with that call and shown with the plugin's name where its result is shown.
+
+**The crash question.** After a crash or a time limit LBD asks "*LBD Demo stopped working*":
+**Keep it on** or **Turn it off**, with **Don't ask again for this plugin**. A plugin whose
+question is turned off this way still has its crashes counted and logged; the question comes back
+when you undo it in Settings → Plugins. A crash in a drawing process names every plugin loaded
+there, since any of them may be the cause.
+
+## The data rules
+
+- **Measured data never changes.** A plugin gets no writable handle to a data file, the labels,
+  the Library, views, presets or settings: it hands results, LBD writes them (a new `.lbd` file,
+  or the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm).
+- **The file watcher.** Before a plugin's code is imported, its process watches what it opens: a
+  measurement file (`.lbd`, also one being measured) or anything in your data folders opened for
+  writing (`open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+`) is
+  refused with a `PermissionError`, and you see "LBD Demo 0.1.0 tried to write into sweep.lbd.
+  Plugins may not change measurement files; nothing was written." Reading is allowed, and the
+  plugin's own folders (its cache, a call's temporary folder) stay writable. It is a tripwire for
+  mistakes, not a lock: compiled code can get around it.
+- **Internet only if declared** (`[declares] network`). A connection a plugin didn't declare is
+  written in its log as a Warning, with the address.
+- **Files it reads:** only those LBD hands it, unless it declares more (`[declares] files`). An
+  agreement, not checked.
+- **No plugin needs another**, for now: a plugin never calls, imports or reads another plugin
+  (`requires_plugins` is refused).

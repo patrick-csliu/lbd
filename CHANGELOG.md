@@ -47,6 +47,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   every language module accepts the name when a program sets a view.
 - Explore: a view the viewer closed after a long pause draws its picture again when the window is
   resized (it could stay on its old picture).
+- LBD Viewer runs each plugin's code in that plugin's own process, with time limits and **Stop**;
+  a plugin's failure is said as the plugin's (its name, version and what it ran; cause *a
+  plugin*), never as a bug in LBD. When a plugin crashes or hangs, LBD asks whether to keep it on
+  or turn it off, with **Don't ask again for this plugin**. A plugin can't open a measurement file
+  or anything in your data folders for writing (it is told so, and nothing is written), and
+  internet use it didn't declare is written in its log.
 
 ## 3.1.1 (2026-12-03)
 

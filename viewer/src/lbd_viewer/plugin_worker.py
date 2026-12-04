@@ -1,0 +1,626 @@
+"""A plugin's own process: where its code runs (plan 30, §0.1, §0.2; the host is plugin_host.py).
+
+One process per plugin (the user's choice B4), started by `plugin_host.PluginHost` on first use.
+It speaks **JSON-RPC 2.0** over a `multiprocessing` pipe:
+
+- LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`) and
+  the notifications `cancel` (Stop) and `release` (LBD has copied the result's shared memory).
+- The worker sends the notifications `ready` (started and warmed), `started` (the plugin's module
+  is imported: the call's time limit starts), `progress`, `log` and `warn` while a call runs, and
+  then the response: `result` (`{"value", "arrays"}`) or `error` (`{"code", "message", "data"}`).
+
+Only JSON values and arrays cross the pipe, so a plugin can never hand LBD code. Each message is
+one JSON frame; the arrays it names follow it: up to `SMALL` bytes as raw buffers through the
+pipe, larger ones through **shared memory** (named in the message; the sender keeps it until the
+other side has copied it). `encode`/`decode` turn values into that form and back: JSON values,
+numpy arrays (anywhere in lists and dicts) and the data types of `lbd.plugins` (`Grid`,
+`Quantity`, `Number`, `Curve`, `Mark`).
+
+Before the plugin's code is imported the worker installs **the file watcher** (`Watch`): an audit
+hook that refuses opening a measurement file (`.lbd`) or anything in a data folder for writing,
+and `h5py.File` wrapped the same way (HDF5 opens files in C, which the audit hook doesn't see). The
+plugin gets a PermissionError; LBD shows "<plugin> tried to write into <file> …" and the plugin's
+log gets the details. The same hook notes internet use a plugin didn't declare (a Warning in its
+log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
+
+This module imports nothing at the top beyond Python's own small modules (a test checks it): a
+bare worker starts in about 0.15 s; numpy, matplotlib and `lbd.plot` are loaded by `_warm`.
+"""
+
+from __future__ import annotations
+
+import os
+import sys
+import threading
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+SMALL = 1 << 20                  # arrays up to 1 MB go through the pipe; bigger ones by shared memory
+PARENT_CHECK = 2.0               # seconds between the worker's checks that the viewer still runs
+
+# JSON-RPC 2.0 error codes of a call (the range -32000…-32099 is the server's own)
+PLUGIN_ERROR = -32001            # the plugin raised PluginError: a message for the user
+CANCELLED = -32002               # Stop: the plugin raised Cancelled
+FAULT = -32003                   # any other exception: a fault in the plugin
+BAD_RESULT = -32004              # a result that can't cross the pipe (not JSON values and arrays)
+LOAD = -32005                    # importing the plugin's module failed
+NO_METHOD = -32601               # JSON-RPC's "method not found"
+INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part of the worker failed
+
+# The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark")
+LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
+
+
+class Unsendable(TypeError):
+    """A value that can't cross the pipe: only JSON values, numpy arrays and lbd.plugins' types."""
+
+    cause = "a plugin"           # lbd.io.A_PLUGIN (not imported here: this module stays light)
+
+
+# ---- values <-> JSON and arrays ------------------------------------------------------------------
+
+
+def encode(value: Any, arrays: List[Any], where: str = "the value") -> Any:
+    """`value` as JSON values, its numpy arrays appended to `arrays` and named {"$array": i}.
+    Raises Unsendable naming where the value was found."""
+    if value is None or isinstance(value, (bool, str)):
+        return value
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return value
+    if isinstance(value, complex):
+        return {"$complex": [value.real, value.imag]}
+    np = sys.modules.get("numpy")
+    if np is not None:
+        if isinstance(value, np.ndarray):
+            if value.dtype.hasobject:
+                raise Unsendable(f"{where} is an array of Python objects; only arrays of numbers, "
+                                 f"booleans or text can be passed")
+            arrays.append(value)
+            return {"$array": len(arrays) - 1}
+        if isinstance(value, np.generic):
+            return encode(value.item(), arrays, where)
+    if isinstance(value, dict):
+        out = {}
+        for k, v in value.items():
+            if not isinstance(k, str):
+                raise Unsendable(f"{where} has the key {k!r}; keys must be text")
+            out[k] = encode(v, arrays, f"{where}[{k!r}]")
+        if any(k.startswith("$") for k in out):
+            return {"$dict": out}           # a plugin's own key starting with $ stays its own
+        return out
+    if isinstance(value, (list, tuple)):
+        return [encode(v, arrays, f"{where}[{i}]") for i, v in enumerate(value)]
+    name = type(value).__name__
+    if name in TYPES and type(value).__module__ == "lbd.plugins.api":
+        import dataclasses
+
+        fields = {f.name: encode(getattr(value, f.name), arrays, f"{where}.{f.name}")
+                  for f in dataclasses.fields(value)}
+        return {"$type": name, "fields": fields}
+    raise Unsendable(f"{where} is a {type(value).__module__}.{name}, which LBD can't take: "
+                     f"use JSON values (numbers, text, lists, dicts), numpy arrays or lbd.plugins' types")
+
+
+def decode(value: Any, arrays: List[Any]) -> Any:
+    """The value `encode` made, with its arrays put back."""
+    if isinstance(value, list):
+        return [decode(v, arrays) for v in value]
+    if not isinstance(value, dict):
+        return value
+    if "$array" in value and len(value) == 1:
+        return arrays[value["$array"]]
+    if "$complex" in value and len(value) == 1:
+        re, im = value["$complex"]
+        return complex(re, im)
+    if "$dict" in value and len(value) == 1:
+        return {k: decode(v, arrays) for k, v in value["$dict"].items()}
+    if "$type" in value and set(value) == {"$type", "fields"}:
+        if value["$type"] not in TYPES:
+            raise Unsendable(f"unknown type {value['$type']!r}")
+        from lbd.plugins import api
+
+        fields = {k: decode(v, arrays) for k, v in value["fields"].items()}
+        for k in ("labels",):
+            if isinstance(fields.get(k), list):
+                fields[k] = tuple(fields[k])
+        return getattr(api, value["$type"])(**fields)
+    return {k: decode(v, arrays) for k, v in value.items()}
+
+
+def _attach(name: str) -> Any:
+    """Open the shared memory `name` someone else made, without this process's resource tracker
+    taking it over (before Python 3.13 it would unlink it at exit, and warn)."""
+    from multiprocessing import shared_memory
+
+    if sys.version_info >= (3, 13):
+        return shared_memory.SharedMemory(name=name, track=False)
+    shm = shared_memory.SharedMemory(name=name)
+    if os.name != "nt":                                      # pragma: no cover - POSIX only
+        from multiprocessing import resource_tracker
+
+        resource_tracker.unregister(shm._name, "shared_memory")
+    return shm
+
+
+def free(blocks: List[Any]) -> None:
+    """Close and remove shared memory this process made (the other side has its copy)."""
+    for shm in blocks:
+        try:
+            shm.close()
+            shm.unlink()
+        except (FileNotFoundError, OSError, BufferError):
+            pass
+    blocks.clear()
+
+
+def send(conn: Any, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
+    """Send one JSON-RPC message with its arrays: their descriptions go into the message's
+    `params` or `result` (key `arrays`), small ones follow as raw frames, big ones go into shared
+    memory, appended to `kept` (freed by the sender once the other side has copied them)."""
+    import json
+
+    descs, frames = [], []
+    for a in arrays:
+        np = sys.modules["numpy"]
+        a = np.ascontiguousarray(a)
+        desc = {"dtype": a.dtype.str, "shape": list(a.shape)}
+        if a.nbytes > SMALL:
+            from multiprocessing import shared_memory
+
+            shm = shared_memory.SharedMemory(create=True, size=a.nbytes)
+            kept.append(shm)
+            np.ndarray(a.shape, a.dtype, buffer=shm.buf)[...] = a
+            desc["shm"] = shm.name
+        else:
+            frames.append(a)
+        descs.append(desc)
+    if descs:
+        body = message.get("params") if "params" in message else message.get("result")
+        body["arrays"] = descs
+    data = json.dumps(message, allow_nan=True).encode("utf-8")
+    conn.send_bytes(data)
+    for a in frames:
+        conn.send_bytes(memoryview(a).cast("B") if a.nbytes else b"")
+
+
+def receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any], List[str]]:
+    """One message, its arrays (copies: the sender may free its memory) and the names of the
+    shared memory they came from (to tell the sender it may free them)."""
+    import json
+
+    message = json.loads(conn.recv_bytes().decode("utf-8"))
+    body = message.get("params") if "params" in message else message.get("result")
+    descs = body.pop("arrays", []) if isinstance(body, dict) else []
+    arrays, names = [], []
+    if descs:
+        import numpy as np
+    for desc in descs:
+        dtype, shape = np.dtype(desc["dtype"]), tuple(desc["shape"])
+        if "shm" in desc:
+            shm = _attach(desc["shm"])
+            try:
+                a = np.ndarray(shape, dtype, buffer=shm.buf).copy()
+            finally:
+                shm.close()
+            names.append(desc["shm"])
+        else:
+            a = np.frombuffer(conn.recv_bytes(), dtype=dtype).reshape(shape)
+            a = a.copy() if not readonly else a
+        if readonly:
+            a.setflags(write=False)
+        arrays.append(a)
+    return message, arrays, names
+
+
+# ---- the file watcher ----------------------------------------------------------------------------
+
+PROTECTED_SUFFIXES = (".lbd", ".lbd.writing")     # measurement files, and files being measured
+
+
+def _norm(path: str) -> str:
+    return os.path.normcase(os.path.abspath(path))
+
+
+def _inside(p: str, folders: List[str]) -> bool:
+    return any(p == f or p.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
+
+
+class Watch:
+    """What the plugin's process may not write, and what it does about it.
+
+    `folders`: the data folders (nothing in them is opened for writing); `writable`: the
+    plugin's own folders (its cache, a call's temporary folder), allowed even inside a data folder;
+    `network`: whether the plugin declared internet use. `on_refused(path, how)` and
+    `on_network(address)` tell LBD (the worker sends a warning and a log line)."""
+
+    def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
+                 on_refused: Optional[Callable[[str, str], None]] = None,
+                 on_network: Optional[Callable[[str], None]] = None):
+        self.name = name
+        self.folders = [_norm(f) for f in folders]
+        self.writable = [_norm(f) for f in writable]
+        self.network = network
+        self.on_refused = on_refused
+        self.on_network = on_network
+        self.networked: set = set()          # addresses already said (once each per call)
+
+    def set_folders(self, folders: List[str], writable: List[str]) -> None:
+        self.folders = [_norm(f) for f in folders]
+        self.writable = [_norm(f) for f in writable]
+
+    def protected(self, path: Any) -> Optional[str]:
+        """The file as said to the user, when `path` is a measurement file or in a data folder and
+        not in the plugin's own folders; else None."""
+        if isinstance(path, int):
+            return None                                   # an open file's number: opened before
+        try:
+            text = os.fsdecode(os.fspath(path))
+        except TypeError:
+            return None
+        p = _norm(text)
+        if _inside(p, self.writable):
+            return None
+        if p.lower().endswith(PROTECTED_SUFFIXES) or _inside(p, self.folders):
+            return text
+        return None
+
+    def refuse(self, path: str, how: str) -> PermissionError:
+        if self.on_refused is not None:
+            self.on_refused(path, how)
+        return PermissionError(f"{self.name} tried to write into {path}. Plugins may not change "
+                               f"measurement files; nothing was written.")
+
+    # the audit hook (sys.addaudithook): called for every audited event of this process
+    def audit(self, event: str, args: tuple) -> None:
+        if event == "open":
+            path, mode, flags = args
+            if _writes(mode, flags):
+                shown = self.protected(path)
+                if shown is not None:
+                    raise self.refuse(shown, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})")
+        elif event == "socket.connect" and not self.network:
+            address = args[1]
+            if isinstance(address, tuple) and len(address) >= 2:      # internet addresses only (not a local pipe)
+                said = f"{address[0]}:{address[1]}"
+                if said not in self.networked:
+                    self.networked.add(said)
+                    if self.on_network is not None:
+                        self.on_network(said)
+
+    def wrap_h5py(self) -> None:
+        """`h5py.File` refuses the modes that write (a, w, w-, x, r+) on protected files; "r" is
+        allowed. HDF5 opens files in C, which the audit hook doesn't see."""
+        import h5py
+        from h5py._hl import files
+
+        original = files.File.__init__
+        if getattr(original, "_lbd_watched", False):
+            return
+        watch = self
+
+        def __init__(self, name, mode=None, *args, **kwargs):
+            if isinstance(name, (str, bytes, os.PathLike)) and (mode or "r") != "r":
+                shown = watch.protected(name)
+                if shown is not None:
+                    raise watch.refuse(shown, f"h5py.File(..., {mode!r})")
+            original(self, name, mode, *args, **kwargs)
+
+        __init__._lbd_watched = True
+        __init__.__wrapped__ = original
+        files.File.__init__ = __init__
+        assert h5py.File is files.File
+
+    def install(self) -> None:
+        """Watch this process from now on (an audit hook can't be removed: the process is the plugin's)."""
+        self.wrap_h5py()
+        sys.addaudithook(self.audit)
+
+
+def _writes(mode: Any, flags: Any) -> bool:
+    if isinstance(mode, str):
+        return any(c in mode for c in "wax+")
+    if isinstance(flags, int):
+        return bool(flags & (os.O_WRONLY | os.O_RDWR | os.O_APPEND | os.O_CREAT | os.O_TRUNC))
+    return False
+
+
+# ---- inside the worker ---------------------------------------------------------------------------
+
+
+class _Worker:
+    """The worker's state: the pipe, the current call, the plugin's functions."""
+
+    def __init__(self, conn: Any, setup: Dict[str, Any]):
+        self.conn = conn
+        self.setup = setup
+        self.name = f"{setup['name']} {setup['version']}"
+        self.lock = threading.Lock()                     # one sender at a time
+        self.call: Optional[int] = None                  # the call running now
+        self.cancelled = threading.Event()
+        self.kept: List[Any] = []                        # shared memory of the last result
+        self.functions: Dict[str, Callable[..., Any]] = {}
+        self.watch: Optional[Watch] = None
+        self.warned: List[str] = []                      # this call's warnings, in order
+
+    def notify(self, method: str, **params: Any) -> None:
+        with self.lock:
+            send(self.conn, {"jsonrpc": "2.0", "method": method, "params": params}, [], [])
+
+    def respond(self, request_id: Any, result: Any = None, error: Optional[Dict[str, Any]] = None) -> None:
+        with self.lock:
+            if error is not None:
+                send(self.conn, {"jsonrpc": "2.0", "id": request_id, "error": error}, [], [])
+                return
+            arrays: List[Any] = []
+            try:
+                value = encode(result, arrays, "the result")
+            except Unsendable as e:
+                send(self.conn, {"jsonrpc": "2.0", "id": request_id,
+                                 "error": {"code": BAD_RESULT, "message": str(e)}}, [], [])
+                return
+            send(self.conn, {"jsonrpc": "2.0", "id": request_id, "result": {"value": value}}, arrays, self.kept)
+
+    def log(self, level: str, text: str) -> None:
+        try:
+            self.notify("log", call=self.call, level=level, text=text)
+        except Exception:                                # the pipe is gone: the viewer is stopping
+            pass
+
+    def warn(self, text: str) -> None:
+        self.warned.append(text)
+        try:
+            self.notify("warn", call=self.call, text=text)
+        except Exception:
+            pass
+
+
+class _Lines:
+    """sys.stdout or sys.stderr of the worker: each line the plugin prints becomes a log line of the
+    call (stdout as Info, stderr as Warning)."""
+
+    def __init__(self, worker: _Worker, level: str):
+        self.worker, self.level, self.buffer = worker, level, ""
+        self.encoding, self.errors = "utf-8", "replace"
+
+    def write(self, text: str) -> int:
+        self.buffer += str(text)
+        while "\n" in self.buffer:
+            line, self.buffer = self.buffer.split("\n", 1)
+            self.worker.log(self.level, line.rstrip("\r"))
+        return len(text)
+
+    def flush(self) -> None:
+        if self.buffer:
+            line, self.buffer = self.buffer, ""
+            self.worker.log(self.level, line)
+
+    def isatty(self) -> bool:
+        return False
+
+    def writable(self) -> bool:
+        return True
+
+
+def _log_handler(worker: _Worker) -> Any:
+    """A handler of the logger "lbd.plugins" (`lbd.plugins.log`): each line to LBD, with its level."""
+    import logging
+
+    class ToLBD(logging.Handler):
+        def emit(self, record: logging.LogRecord) -> None:
+            level = max((n for n in LEVELS if n <= record.levelno), default=5)
+            try:
+                text = record.getMessage()
+            except Exception as e:                       # a wrong format: said, not lost
+                text = f"{record.msg!r} (couldn't be formatted: {e})"
+            worker.log(LEVELS[level], text)
+
+    return ToLBD()
+
+
+def _watch_parent(parent_pid: int) -> None:
+    """End this worker when the viewer that started it is gone (its start time is compared too)."""
+    import time
+
+    import psutil
+
+    def started() -> Optional[float]:
+        try:
+            return psutil.Process(parent_pid).create_time()
+        except (psutil.NoSuchProcess, psutil.ZombieProcess):
+            return None
+
+    first = started()
+    while True:
+        if first is None or started() != first:
+            os._exit(0)
+        time.sleep(PARENT_CHECK)
+
+
+def _warm() -> None:
+    """numpy, matplotlib (no windows) and LBD's plotting, loaded once: what most plugins use."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import numpy  # noqa: F401
+
+    import lbd.plot.render  # noqa: F401
+
+
+def _takes_ctx(function: Callable[..., Any]) -> bool:
+    import inspect
+
+    try:
+        params = inspect.signature(function).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.name == "ctx" or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
+
+
+def _function(worker: _Worker, ref: str) -> Callable[..., Any]:
+    """The plugin's function `module:name`, imported on first use."""
+    if ref not in worker.functions:
+        import importlib
+
+        module, _, attr = ref.partition(":")
+        obj: Any = importlib.import_module(module)
+        for part in attr.split("."):
+            obj = getattr(obj, part)
+        if not callable(obj):
+            raise TypeError(f"{ref} is not a function")
+        worker.functions[ref] = obj
+    return worker.functions[ref]
+
+
+def _plugin_traceback(e: BaseException) -> str:
+    """The traceback without the worker's own frames (they say nothing about the plugin)."""
+    import traceback
+
+    tb = e.__traceback__
+    while tb is not None and tb.tb_frame.f_code.co_filename == __file__:
+        tb = tb.tb_next
+    return "".join(traceback.format_exception(type(e), e, tb)).rstrip()
+
+
+def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> None:
+    import shutil
+    import tempfile
+    import warnings
+
+    from lbd.plugins import api
+
+    p = request["params"]
+    worker.call = p["call"]
+    worker.cancelled.clear()
+    worker.warned = []
+    worker.watch.networked = set()
+    free(worker.kept)                                    # the last result's memory: copied long ago
+    temp = tempfile.mkdtemp(prefix=f"{worker.setup['id']}-call{p['call']}-")
+    cache = p.get("cache_dir")
+    if cache:
+        os.makedirs(cache, exist_ok=True)
+    worker.watch.set_folders(p.get("folders") or [], [temp] + ([cache] if cache else []))
+    try:
+        try:
+            function = _function(worker, p["function"])
+        except BaseException as e:                       # noqa: BLE001 - the plugin's failure to load, named
+            worker.respond(request["id"], error={
+                "code": LOAD, "message": f"importing {p['function']} failed: {type(e).__name__}: {e}",
+                "data": {"type": type(e).__name__, "traceback": _plugin_traceback(e)}})
+            return
+        worker.notify("started", call=worker.call)
+
+        def progress(done: float, total: float, text: str) -> None:
+            worker.notify("progress", call=worker.call, done=done, total=total, text=text)
+
+        ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
+                          lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
+                          temp_dir=temp, cache_dir=cache, on_progress=progress, on_warn=worker.warn,
+                          cancelled=worker.cancelled.is_set)
+        kwargs = decode(p.get("args") or {}, arrays)
+        if _takes_ctx(function):
+            kwargs["ctx"] = ctx
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            try:
+                value = function(**kwargs)
+                error = None
+            except api.PluginError as e:
+                error = {"code": PLUGIN_ERROR, "message": str(e), "data": {"type": type(e).__name__}}
+            except api.Cancelled as e:
+                error = {"code": CANCELLED, "message": str(e) or "stopped", "data": {"type": "Cancelled"}}
+            except BaseException as e:                   # noqa: BLE001 - a fault in the plugin, named by LBD
+                error = {"code": FAULT, "message": f"{type(e).__name__}: {e}",
+                         "data": {"type": type(e).__name__, "traceback": _plugin_traceback(e)}}
+        for w in caught:                                 # library warnings and PluginWarning, per call
+            worker.warn(str(w.message) if issubclass(w.category, api.PluginWarning)
+                        else f"{w.category.__name__}: {w.message}")
+        for stream in (sys.stdout, sys.stderr):
+            if isinstance(stream, _Lines):
+                stream.flush()
+        if error is not None:
+            worker.respond(request["id"], error=error)
+        else:
+            worker.respond(request["id"], result=value)
+    finally:
+        worker.call = None
+        shutil.rmtree(temp, ignore_errors=True)
+
+
+def _read(worker: _Worker, calls: Any) -> None:
+    """The reader thread: requests go to the main thread's queue; `cancel` and `release` are done
+    here, at once, while a call runs."""
+    while True:
+        try:
+            message, arrays, names = receive(worker.conn, readonly=True)
+        except (EOFError, OSError):
+            calls.put(None)                              # LBD closed the pipe: the worker ends
+            return
+        method = message.get("method")
+        if method == "cancel":
+            if message["params"].get("call") == worker.call:
+                worker.cancelled.set()
+        elif method == "release":
+            free(worker.kept)
+        else:
+            calls.put((message, arrays, names))
+
+
+def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
+    """A plugin worker's life (the target of its process). `setup`: the plugin's `id`, `name`,
+    `version`, `path_entry` (put on sys.path, last), `lbd_version`, `network` (declared), `warm`."""
+    import queue
+    import signal
+
+    signal.signal(signal.SIGINT, signal.SIG_IGN)       # Ctrl+C in a console is the viewer's to answer
+    if hasattr(signal, "SIGBREAK"):
+        signal.signal(signal.SIGBREAK, signal.SIG_IGN)
+    threading.Thread(target=_watch_parent, args=(parent_pid,), name="watch-viewer", daemon=True).start()
+    worker = _Worker(conn, setup)
+    sys.stdout, sys.stderr = _Lines(worker, "Info"), _Lines(worker, "Warning")
+    if setup.get("warm"):
+        try:
+            _warm()
+        except Exception as e:                          # the plugin's own imports will say more
+            worker.log("Warning", f"LBD couldn't load numpy, matplotlib and lbd.plot in advance: {e}")
+    import logging
+
+    import lbd.plugins  # noqa: F401 - the API the plugin imports; light
+
+    # the file watcher, before any of the plugin's code is imported
+    worker.watch = Watch(worker.name, network=bool(setup.get("network")),
+                         on_refused=lambda path, how: (
+                             worker.warn(f"{worker.name} tried to write into {path}. Plugins may not change "
+                                         f"measurement files; nothing was written."),
+                             worker.log("Warning", f"the file watcher refused {how} on {path}")),
+                         on_network=lambda address: worker.log(
+                             "Warning", f"{worker.name} connected to {address} without declaring internet use "
+                                        f"(the manifest's [declares] network)"))
+    worker.watch.install()
+    if setup.get("path_entry"):
+        sys.path.append(setup["path_entry"])
+    logger = logging.getLogger("lbd.plugins")
+    logger.addHandler(_log_handler(worker))
+    logger.setLevel(5)                                  # every line goes to LBD; it decides what is written
+    logger.propagate = False
+
+    calls: "queue.Queue[Any]" = queue.Queue()
+    threading.Thread(target=_read, args=(worker, calls), name="read-viewer", daemon=True).start()
+    worker.notify("ready", pid=os.getpid())
+    while True:
+        item = calls.get()
+        if item is None:
+            os._exit(0)                                  # nothing of the worker's to save
+        message, arrays, _ = item
+        if message.get("method") == "call":
+            try:
+                _run_call(worker, message, arrays)
+            except Exception as e:                       # noqa: BLE001 - LBD's part, not the plugin's: said, the worker goes on
+                import traceback
+
+                worker.call = None
+                worker.respond(message["id"], error={"code": INTERNAL, "message": f"{type(e).__name__}: {e}",
+                                                     "data": {"traceback": traceback.format_exc()}})
+        elif "id" in message:
+            worker.respond(message["id"], error={"code": NO_METHOD, "message": f"no method {message.get('method')!r}"})
