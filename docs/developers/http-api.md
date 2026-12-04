@@ -32,6 +32,10 @@ All routes are under `/api/`, take and return JSON unless noted otherwise, and r
 `X-LBD-Token: <session code>`. Request bodies are strict: a missing field, a wrong type or an
 unknown field is a 422, so a typo in a field name is an error instead of being ignored.
 
+A refused request answers `{detail, cause}`: `detail` the message in words, `cause` whose problem
+it is (`your action`, `your file`, `the computer`, `a bug in LBD`; see [LBD's log](log.md)). The
+answers that carry a file's notes (`warnings`) also carry `causes`, `{note: cause}`.
+
 ## Security
 
 - The server binds to `127.0.0.1` only.

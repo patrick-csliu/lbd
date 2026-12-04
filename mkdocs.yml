@@ -151,6 +151,7 @@ nav:
       - Saving views and exporting: viewer/saving-and-exporting.md
       - The Files sidebar: viewer/files-sidebar.md
       - Tabs and browser tabs: viewer/tabs.md
+      - Messages and the Output panel: viewer/output.md
       - Styles: viewer/styles-page.md
       - Settings: viewer/settings.md
       - Language modules: viewer/language-modules.md
@@ -209,6 +210,7 @@ nav:
   - Developers:
       - developers/index.md
       - Testing: developers/testing.md
+      - LBD's log and causes: developers/log.md
       - Oracles and random runs: developers/oracles.md
       - Mock data: developers/mock-data.md
       - HTTP API:
