@@ -31,3 +31,5 @@ another format than LBD's shows its label with the stored unit.
 - `options` in the manifest aren't used by axis formats yet: the view stores only the format's
   name.
 - Time limit: within the figure's 60 s.
+
+`examples/plugins/lbd-textdata` in LBD's repository writes tick numbers with their thousands separated (`drawing.py`, `thousands`).

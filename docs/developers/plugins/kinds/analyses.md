@@ -45,7 +45,8 @@ results = [
   call with every trace shown, one row.
 - `results`: the numbers it returns, in the table's order: `unit_from` the data's (`"x"`, `"value"`,
   `"t"`, `"1/x"`, `"x/value"`, `"value/x"`) or a fixed `unit`. A name like `center_{k}` with
-  `count_from = "<parameter>"` makes as many columns as that whole-number parameter says.
+  `count_from = "<parameter>"` makes as many columns as that whole-number parameter says
+  (`center_1`, `center_2` …; `{k}` also in its `title`); the function returns each of them.
 - `x-lbd-kind = "range"` with `x-lbd-crop = true`: LBD cuts the data to that range before the
   call, so the function gets only those points. `x-lbd-default` fills the range when it is left
   empty: `"view"` (the panel's horizontal range), `"cursors"` (between the two cursors), `"all"`.
@@ -61,7 +62,9 @@ results = [
 
 ## The function
 
-`function(grid, **parameters) -> Analysis`: it gets an `lbd.plugins.Grid` and returns an
+`function(grid, **parameters, [ctx]) -> Analysis`: it gets an `lbd.plugins.Grid` (and a `Context`
+if it takes `ctx`: for `ctx.rng` with `random = true`, and `ctx.check_cancel()` in a long row) and
+returns an
 `lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="")`, each a declared
 result), `curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
 `input = "complex"`, drawn in the form shown), `marks` (`Mark(x, y, label)`, at most 1000) and
@@ -129,3 +132,20 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").
+
+## In an example plugin
+
+`examples/plugins/lbd-peaks` in LBD's repository finds peaks without fitting: one row per trace,
+as many peaks as its parameter `peaks` says (`count_from`), and errors from random noise whose
+seed LBD records (`random = true`):
+
+```toml
+--8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:find_peaks"
+```
+
+```python
+--8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/explore.py:find_peaks"
+```
+
+A peak it doesn't find is a NaN with a note saying why. Its tests (`tests/test_lbd_peaks.py`) find a
+known peak within a stated tolerance and get the same numbers from the same seed.

@@ -34,3 +34,5 @@ dark_colors = { accent = "#f0a070" }
   kept, so with the plugin on again its colours come back. A wrong value in settings.json is the
   same note: settings.json is never refused for it.
 - **Reset** in Settings → General goes back to LBD's own colours.
+
+`examples/plugins/lbd-textdata` in LBD's repository has a theme, **Paper**, in its manifest.

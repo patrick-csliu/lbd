@@ -69,3 +69,5 @@ fig = lp.plot("sweep.lbd")      # a saved view with lbd-demo's plot type draws a
 
 - **Time limit:** the whole figure is drawn within LBD's 60 s; longer, and it is stopped with
   "took too long". A crash or a time limit names every plugin loaded for that figure.
+
+`examples/plugins/lbd-textdata` in LBD's repository has a plot type that stacks the values as areas (`drawing.py`, `stacked`).

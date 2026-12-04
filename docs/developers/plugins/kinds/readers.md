@@ -63,3 +63,5 @@ print(read(Path("run 3.mytable.txt"))["signal"].data)
 - Explore says that the file is shown read-only and through which plugin, and refuses to save a
   cut or the numbers from it ("convert it to .lbd first").
 - The Library doesn't list such a file as data; its index holds only `.lbd` files.
+
+`examples/plugins/lbd-textdata` in LBD's repository has a reader beside its converter, sharing their reading code (`formats.py`, `read`).

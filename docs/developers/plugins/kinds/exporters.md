@@ -51,3 +51,16 @@ A long export is listed in [Jobs](jobs.md).
 ## Time limit
 
 None (an export may be large); **Stop** in Jobs ends it.
+
+## In an example plugin
+
+`examples/plugins/lbd-textdata` in LBD's repository writes a data file back as a text table (`takes = "file"`); a table converted to `.lbd` and
+exported again is the same text:
+
+```toml
+--8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/lbd-plugin.toml:exporter"
+```
+
+```python
+--8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/formats.py:export"
+```

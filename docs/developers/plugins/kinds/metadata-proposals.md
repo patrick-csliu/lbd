@@ -45,3 +45,5 @@ an entry. A call may return one `MetaProposal`, or a list holding some beside it
   data is needed and no `edited` entry is added. Files being measured (`.lbd.writing`) are never
   written.
 - **The log** of the plugin records what changed: each key, old → new.
+
+`examples/plugins/lbd-peaks` in LBD's repository proposes the number of peaks and where the highest is (`files.py`, `propose_metadata`).

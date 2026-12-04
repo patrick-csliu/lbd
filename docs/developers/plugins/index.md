@@ -45,7 +45,12 @@ lbd-demo = "lbd_demo:lbd-plugin.toml"     # the plugin's id = its package : its 
 ```
 
 The version, description, author and licence come from `pyproject.toml`; the manifest never
-repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind.
+repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind. Two example
+plugins in LBD's repository use the kinds together, each with a README and tests:
+`examples/plugins/lbd-peaks` (Explore: an operation, an analysis with a seed, a value form; error
+bars on figures; results kept in a file; a metadata proposal; a package it needs, scipy) and
+`examples/plugins/lbd-textdata` (a file format: converter, reader, exporter, Library column,
+automation, actions, its own page; a plot type, an axis format, a theme and a style preset).
 
 ## Declare first, run later
 

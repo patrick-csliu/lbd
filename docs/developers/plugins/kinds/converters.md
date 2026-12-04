@@ -142,3 +142,20 @@ prints one line per file (`run 3.mytable.txt -> run 3.lbd (lbd-mytable:my_table 
 `skipped: … converted before`). Exit status 0 when every file was converted or skipped as
 converted before, 1 when one couldn't be, 2 for a wrong command. With `LBD_NO_PLUGINS=1` it
 converts nothing.
+
+## In an example plugin
+
+`examples/plugins/lbd-textdata` in LBD's repository converts a text table; its reader, its exporter (which writes the same table back) and its
+other parts share the code that reads and writes the format (`table.py`):
+
+```toml
+--8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/lbd-plugin.toml:converter"
+```
+
+```python
+--8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/formats.py:convert"
+```
+
+A data file lists its values by name, not in the order a converter added them; a format whose
+order matters (as the columns of a table written back) keeps it in the metadata
+(`text_table_columns` there).

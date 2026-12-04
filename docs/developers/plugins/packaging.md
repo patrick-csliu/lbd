@@ -26,12 +26,13 @@ with the reason, naming its tags and this LBD's Python.
 
 ## The packages it needs
 
-A plugin lists the packages it needs as any Python package does, in `pyproject.toml`:
+A plugin lists the packages it needs as any Python package does, in `pyproject.toml`. The
+example plugin `examples/plugins/lbd-peaks` in LBD's repository needs scipy:
 
 ```toml
 [project]
-name = "lbd-peakfinder"
-version = "1.0.0"
+name = "lbd-peaks"
+version = "0.1.0"
 requires-python = ">=3.11"
 dependencies = ["scipy>=1.11"]
 ```
@@ -48,7 +49,7 @@ LBD needs) are what the plugin gets, at LBD's versions:
 - a listed package LBD has is not installed again; its version must fit what the plugin asks for;
 - the packages to install are resolved with LBD's versions held as constraints, so a package the
   plugin needs can't bring another numpy either;
-- a clash is refused with the names and the versions, e.g. *lbd-peakfinder needs numpy<2, and LBD
+- a clash is refused with the names and the versions, e.g. *lbd-peaks needs numpy<2, and LBD
   has numpy 2.3.1. LBD's own packages are never replaced; ask the plugin's author for a version
   that works with these.*
 
@@ -67,8 +68,8 @@ fetch a Python of the app's version, once, into `<local data>/plugin-tools/`.
 A bundle is a zip file holding wheels side by side at its top, and nothing else:
 
 ```text
-lbd-peakfinder-1.0.0.lbdplugin
-├── lbd_peakfinder-1.0.0-py3-none-any.whl          the plugin (it has the lbd.plugins entry point)
+lbd-peaks-0.1.0.lbdplugin
+├── lbd_peaks-0.1.0-py3-none-any.whl               the plugin (it has the lbd.plugins entry point)
 ├── scipy-1.14.1-cp311-cp311-win_amd64.whl         a package it needs, included
 └── scipy-1.14.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 ```
@@ -87,14 +88,25 @@ lbd-peakfinder-1.0.0.lbdplugin
 
 A folder holding such wheels (an unpacked bundle) is added the same way; its wheels are copied, the
 folder stays as it is. `lbd plugin bundle` will make a bundle from a plugin's project; until
-then, a bundle is a zip of the wheels, as this script makes from a folder of them:
+then, a bundle is a zip of the wheels. The wheels of the packages it needs are fetched with pip,
+one system at a time (`--platform` and `--python-version` for a system other than your own):
+
+```text
+uv build --wheel                                                   # the plugin: dist/lbd_peaks-0.1.0-py3-none-any.whl
+pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist
+pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist     --platform manylinux2014_x86_64 --python-version 3.12
+```
+
+(`--no-deps` leaves out what a package needs in turn: scipy needs only numpy, which LBD has; for a
+package that needs others LBD lacks, download those too.) This script makes
+the bundle from the folder of wheels:
 
 ```python
 import zipfile
 from pathlib import Path
 
 wheels = sorted(Path("dist").glob("*.whl"))        # the plugin's wheel and those of its packages
-with zipfile.ZipFile("lbd-peakfinder-1.0.0.lbdplugin", "w", zipfile.ZIP_DEFLATED) as bundle:
+with zipfile.ZipFile("lbd-peaks-0.1.0.lbdplugin", "w", zipfile.ZIP_DEFLATED) as bundle:
     for wheel in wheels:
         bundle.write(wheel, wheel.name)            # at the top: no folders inside the bundle
 ```

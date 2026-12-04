@@ -8,7 +8,8 @@ A file action is in a file's right-click menu and in the selected file's actions
 Library). An action on several files is offered for the Library's selection, and in ☰ →
 **Tools**. Files reach a plugin only through the one parameter LBD fills:
 `x-lbd-kind = "file"` (a file action: that file) or `x-lbd-kind = "files"` (an action: the
-selected files). Its other parameters are asked in a form first.
+selected files). Its other parameters are asked in a form first. A file action is offered on `.lbd` files; with
+`suffixes` (`suffixes = [".table.txt"]`), on files with those endings instead.
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"
@@ -65,3 +66,7 @@ with one row per file:
 ## Time limit
 
 None; **Stop** in Jobs ends a long one.
+
+`examples/plugins/lbd-textdata` in LBD's repository has an action on several files (`work.py`, `table_sizes`: one item per file, a file that
+isn't a table skipped with why, and a summary file) and a file action on its own kind of file
+(`describe`, with `suffixes`).
