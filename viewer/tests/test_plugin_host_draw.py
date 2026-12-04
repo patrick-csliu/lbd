@@ -3,6 +3,8 @@ drawn in a process that loaded exactly those plugins' drawing hooks; a crash nam
 loaded; previews never load plugins; LBD's own drawing workers stay plugin-free."""
 
 import os
+import threading
+import time
 
 import numpy as np
 import pytest
@@ -11,7 +13,7 @@ import lbd
 import lbd.plot as lp
 from lbd_viewer import plugin_draw, plugin_host as ph, previews, workers
 
-from plugin_draw_tasks import call_hook, crash, lbd_error, probe
+from plugin_draw_tasks import call_hook, crash, lbd_error, probe, slow
 from plugin_helpers import found, make_plugin
 
 DRAW = """\
@@ -166,3 +168,55 @@ def test_previews_and_lbds_own_workers_never_load_plugins(sweep, plugins):
     assert out.stdout.split() == ["True", "[]", "{}"], out.stdout + out.stderr
     assert "lbd_viewer.plugin_draw" not in previews.__dict__ and "plugin_draw" not in workers.__dict__
 
+
+
+def test_a_figure_being_drawn_is_stopped_when_its_plugin_is_turned_off_or_removed(plugins):
+    """Review 30e-install #10: ending a plugin ends its busy drawing workers too, at once (not when
+    their figure is done), so no process of it is left; the figure says it was stopped by LBD."""
+    a, _ = plugins
+    w = plugin_draw.DrawWorkers(warm=False)
+    failed = []
+
+    def draw():
+        try:
+            w.run([a], slow, 60, limit=120, what="the figure of sweep.lbd")
+        except Exception as e:  # noqa: BLE001 - looked at below
+            failed.append(e)
+
+    try:
+        w.run([a], probe, limit=30)                    # its process started
+        thread = threading.Thread(target=draw)
+        thread.start()
+        time.sleep(1.0)
+        started = time.monotonic()
+        w.end("lbd-drawn")
+        thread.join(30)
+        assert not thread.is_alive() and time.monotonic() - started < 20
+        assert isinstance(failed[0], ph.PluginStopped) and "was stopped: a plugin of it was turned off" in str(failed[0])
+        assert w.processes() == []
+    finally:
+        w.close()
+
+
+def test_plugins_whose_folders_hold_different_versions_of_a_package_arent_drawn_together(tmp_path):
+    """Review 30e-install #11: one drawing process holds every plugin's folder, so a package two
+    of them installed would be imported once, from the first folder."""
+    from types import SimpleNamespace
+
+    def plugin(pid, packages):
+        folder = tmp_path / pid
+        for name, version in packages.items():
+            info = folder / f"{name}-{version}.dist-info"
+            info.mkdir(parents=True)
+            (info / "METADATA").write_text(f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n", encoding="utf-8")
+        return SimpleNamespace(id=pid, name=pid.title(), version="0.1.0", path_entry=folder, source="folder",
+                               distribution=pid)
+
+    a = plugin("lbd-a", {"lbd-a": "0.1.0", "scipy": "1.10.0", "same": "1.0"})
+    b = plugin("lbd-b", {"lbd-b": "0.1.0", "scipy": "1.14.1", "same": "1.0"})
+    c = plugin("lbd-c", {"lbd-c": "0.1.0", "other": "2.0"})
+    assert plugin_draw.packages_in(a) == {"scipy": "1.10.0", "same": "1.0"}
+    with pytest.raises(ph.PluginFailure) as e:
+        plugin_draw.DrawWorkers(warm=False).run([a, b], probe, limit=30, what="the figure of a.lbd")
+    assert "scipy (Lbd-A has 1.10.0, Lbd-B has 1.14.1)" in str(e.value) and "same" not in str(e.value)
+    plugin_draw._refuse_clashes([a, c], "the figure")                 # nothing in common: drawn together

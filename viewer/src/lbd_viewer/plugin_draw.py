@@ -12,7 +12,9 @@ here instead:
   nothing else: one pool per set of plugins, started on first use, ended after `IDLE_AFTER` s
   without work or when one of its plugins is turned off (`end`).
 - Before a plugin's code is imported the worker installs the file watcher (as a plugin's own
-  worker: plugin_worker.Watch), and puts each plugin's folder on `sys.path`.
+  worker: plugin_worker.Watch), and puts each plugin's folder on `sys.path` (after LBD's own
+  packages). So the packages the plugins installed in their folders meet in one process: plugins
+  whose folders hold different versions of one package are refused together (`_refuse_clashes`).
 - The hooks are registered where `lp.plot` finds them after `lbd.plugins.use` (`lbd.plugins.using`),
   so a script and the viewer draw the same figure.
 - A failure in a plugin's code (its file in the traceback) becomes a `PluginFailure` naming that
@@ -139,6 +141,43 @@ def run_task(plugins: List[Any], data_folders: List[str], task: Callable[..., An
 # ---- in the viewer -------------------------------------------------------------------------------
 
 
+def packages_in(found: Any) -> Dict[str, str]:
+    """{package: version} of the packages in a plugin's folder besides the plugin itself (those
+    it installed there: plugin_install.py); none for a plugin without a folder of its own."""
+    import importlib.metadata as md
+
+    from packaging.utils import canonicalize_name
+
+    if not getattr(found, "path_entry", None) or getattr(found, "source", None) != "folder":
+        return {}
+    out = {}
+    for dist in md.distributions(path=[str(found.path_entry)]):
+        name = dist.metadata["Name"]
+        if name and str(canonicalize_name(name)) != str(canonicalize_name(found.distribution)):
+            out[str(canonicalize_name(name))] = dist.version
+    return out
+
+
+def _refuse_clashes(plugins: Sequence[Any], what: str) -> None:
+    """One process puts every plugin's folder on `sys.path`, so a package two of them installed is
+    imported once, from the first folder: plugins whose folders hold different versions of one
+    package aren't drawn together (PluginFailure, naming them), rather than one running against a
+    version it wasn't installed with."""
+    held: Dict[str, List[Tuple[str, Any]]] = {}
+    for f in plugins:
+        for name, version in packages_in(f).items():
+            held.setdefault(name, []).append((version, f))
+    clashes = [f"{name} ({', '.join(f'{f.name} has {v}' for v, f in pairs)})"
+               for name, pairs in sorted(held.items()) if len({v for v, _ in pairs}) > 1]
+    if clashes:
+        first = plugins[0]
+        raise ph.PluginFailure(f"{what} can't be drawn: it uses {_names(plugins)}, which installed different versions "
+                               f"of {'; '.join(clashes)}, and one drawing process can load only one of them. Turn one "
+                               f"of these plugins off, or ask their authors for versions that agree.",
+                               plugin=first.id, name=", ".join(f.name for f in plugins), version=first.version,
+                               title=what, kind="load")
+
+
 class DrawWorkers:
     """The plugin drawing workers: one pool (one process) per set of plugins a view names."""
 
@@ -163,6 +202,7 @@ class DrawWorkers:
         if not plugins:
             raise ValueError("a figure without plugins is drawn by LBD's own workers (workers.shared())")
         key = self._key(plugins)
+        _refuse_clashes(plugins, what)
         with self._lock:
             pool, used = self._pools.get(key) or (None, None)
             if pool is None:
@@ -181,6 +221,9 @@ class DrawWorkers:
                                    f"stopped. One of these plugins may be the cause; LBD is fine and your data is "
                                    f"unchanged.", kind="timeout", question=q, **named) from None
         except workers.WorkerCrashed as e:
+            if pool.ended_busy:                  # LBD ended it: one of its plugins was turned off or removed
+                raise ph.PluginStopped(f"Drawing {what} with {_names(plugins)} was stopped: a plugin of it was turned "
+                                       f"off, updated or removed. Draw it again.", kind="stopped", **named) from None
             q = self._ask(plugins, f"its drawing process ended (exit code {e.exitcode})")
             raise ph.PluginCrashed(f"Drawing {what} with {_names(plugins)} stopped unexpectedly (exit code "
                                    f"{e.exitcode}). One of these plugins may be the cause; LBD is fine and your data "
@@ -206,12 +249,13 @@ class DrawWorkers:
             return [tuple(k[0] for k in key) for key in self._pools]
 
     def end(self, plugin_id: str) -> None:
-        """End every drawing worker that loaded `plugin_id` (turned off, removed, updated)."""
+        """End every drawing worker that loaded `plugin_id` (turned off, removed, updated), a busy
+        one too: its figure is stopped (PluginStopped), so no process of the plugin is left."""
         with self._lock:
             keys = [k for k in self._pools if any(p[0] == plugin_id for p in k)]
             pools = [self._pools.pop(k)[0] for k in keys]
         for pool in pools:
-            pool.close()
+            pool.close(end_busy=True)
 
     def end_idle(self) -> int:
         """End the drawing workers without work for `idle_after` s; how many."""
