@@ -184,6 +184,26 @@ def test_choose_its_new_place_keeps_the_rows_and_labels(two, tmp_path):
     assert lib.row("three.lbd")["tags"] == ["in B"] and lib.ix.away_folders() == [] and lib.ix.missing == []
 
 
+def test_choose_its_new_place_keeps_the_plugin_columns_values(two, tmp_path):
+    """Review 30e #12: a plugin column's values move with their files (not made again, no rows left
+    at the old paths)."""
+    lib, a, b = two
+    pending = [r for r in lib.ix.plugin_pending("lbd-x/counts", "1.0", 50) if r[0] == str(b / "three.lbd")]
+    lib.ix.put_plugin_values("lbd-x/counts", "1.0", ["lbd-x.n"], [(p, v, {"lbd-x.n": ("3", 3.0, "")}, None)
+                                                                  for p, v, _ in pending])
+    moved = tmp_path / "B moved"
+    b.rename(moved)
+    lib.ix.scan()
+
+    def change_roots(old, new):
+        lib.roots[lib.roots.index(str(b))] = new
+    lib.ix.move_root(str(b), str(moved), change_roots)
+    assert str(moved / "three.lbd") not in [r[0] for r in lib.ix.plugin_pending("lbd-x/counts", "1.0", 50)]
+    assert lib.ix.list(q="plugins.lbd-x.n:3")["total"] == 1
+    db = lib.ix._connect()
+    assert db.execute("SELECT COUNT(*) FROM plugin_meta WHERE path = ?", [str(b / "three.lbd")]).fetchone()[0] == 0
+
+
 def test_choose_its_new_place_refuses_another_folder(two, tmp_path):
     lib, a, b = two
     other = tmp_path / "other"

@@ -1429,7 +1429,7 @@ class LibraryIndex:
                 db = self._connect()
                 db.execute("BEGIN")
                 db.executemany("UPDATE files SET path = ?, root = ? WHERE path = ?", [(q, new_r, p) for p, q in moved])
-                for table in ("items", "meta"):
+                for table in ("items", "meta", "plugin_meta", "plugin_done"):     # (plan 30e: plugins' columns too)
                     db.executemany(f"UPDATE {table} SET path = ? WHERE path = ?", [(q, p) for p, q in moved])
                 for (folder,) in db.execute("SELECT folder FROM sidecars").fetchall():
                     if is_inside(folder, old_r):
