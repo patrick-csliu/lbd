@@ -65,6 +65,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   newer copy of the plugin, idle) is said as stopped, not as a crash, and asks nothing. A plugin's
   long work that is busy answers at once ("busy with other long work") instead of waiting; arrays
   without dimensions and arrays with named fields reach a plugin and come back unchanged.
+- A plugin also can't make a hard link to a measurement file, open one to be deleted when closed,
+  change its permissions or times, or make a folder in a data folder; deleting a link or junction
+  in its own folders removes only the link. A plugin that starts Python worker processes
+  (`multiprocessing`, `ProcessPoolExecutor`) is told it can't for now and to use threads, instead
+  of Python's "daemonic processes are not allowed to have children". A plugin whose files change
+  while its process runs is turned off at its next call and its processes end at once (before, the
+  old process went on running); so do those of a plugin project that is now in a data folder. On
+  Windows a program a plugin started through a launcher ends with the plugin's process too. A
+  crash seen first by another call is still said as the crash; a process that can't start at all
+  is said as the computer's, not the plugin's; a masked array is refused instead of losing its
+  mask; two viewers no longer delete each other's plugin temporary folders; a call's `seconds`
+  leaves out starting the plugin's process; `state.json` with entries set aside is kept as
+  `state.broken.json` before it is written over.
 - A plugin added from a project folder (`POST /api/plugins/add`) is turned off when its files
   change, as an installed one is; the files are checked again before a plugin's process starts,
   and only files whose size or time changed are read. A project folder in a data folder is never

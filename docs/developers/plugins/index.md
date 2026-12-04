@@ -12,8 +12,12 @@ step; the keys of its manifest are in the [manifest reference](manifest.md); its
 
 !!! note "Being built"
     Plugin support is being built (plan 30). The package `lbd.plugins` exists: manifests,
-    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. The viewer's part
-    (running plugins, their places in the window) comes next.
+    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. LBD Viewer runs a
+    plugin's calls in its own process, with the rules of [How they run](rules.md), keeps which
+    plugins are on, their settings and logs, and answers [the plugin routes of its HTTP
+    API](../http-api-plugins.md); each plugin's log is in the Output panel. The plugins' places in
+    the window (Settings → Plugins, Explore, Figure, the side bars) and drawing with a plugin's
+    parts come next.
 
 ## What a plugin is
 
@@ -97,12 +101,16 @@ which rules it enforces and which are agreements a plugin's author makes.
 **LBD enforces:**
 
 - its own process per plugin, and time limits (a call that runs too long is ended);
-- off until turned on; never found in a data folder;
+- off until turned on; never found in a data folder; turned off when its files change after it
+  was turned on (checked before its process starts and, while it runs, before its calls; its
+  processes end at once);
 - **plugins hand results, LBD writes**: a plugin gets no writable handle to a data file, the
   labels, the Library, views, presets or settings; LBD writes its results (a new `.lbd` file, or
   the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm);
-- a tripwire in the plugin's process refuses opening a measurement file for writing (with
-  `open` and with `h5py`). A tripwire for mistakes, not a lock: compiled code can get around it;
+- a tripwire in the plugin's process refuses changing a measurement file or anything in your data
+  folders (writing, deleting, moving, cutting short, linking; with `open`, `os`, `shutil` and
+  `h5py`). A tripwire for mistakes, not a lock: compiled code can get around it ([what it
+  doesn't see](rules.md#the-data-rules));
 - unknown manifest keys and invalid settings are refused, never ignored.
 
 **Agreements (checked where LBD can, not enforced):**
