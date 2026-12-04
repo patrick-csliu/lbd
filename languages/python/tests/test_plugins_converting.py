@@ -73,9 +73,10 @@ def test_convert_here_writes_a_new_file_with_its_note(tmp_path):
     assert "didn't say when the data of run.demo.txt was made" in done.notes[0]
     d = lbd.load(tmp_path / "run.lbd")
     np.testing.assert_array_equal(d["signal"].data, [1.5, 2.5, 4.0])
-    note = d.meta["converted_from"]
-    assert (note["file"], note["size"], note["sha256"]) == ("run.demo.txt", len(TABLE), digest)
-    assert d.created == note["modified"] and d.parent_id is None
+    note = d.meta["derived_from"]
+    assert (note["files"], list(note["size"]), note["sha256"], note["ids"]) == (["run.demo.txt"], [len(TABLE)], [digest], [""])
+    assert (note["layout"], note["plugin"], note["contribution"]) == (1, "lbd-demo", "converters/demo_table")
+    assert d.created == note["modified"][0] and d.parent_id is None
     assert sorted(p.name for p in tmp_path.iterdir()) == ["run.demo.txt", "run.lbd"]
 
 
@@ -124,8 +125,8 @@ def test_what_a_converter_hands_back_is_checked():
         cv.outputs_of({"axes": 1}, "p")
     with pytest.raises(cv.ConvertFailed, match="handed back nothing"):
         cv.outputs_of(None, "p")
-    d.meta["converted_from"] = {"file": "mine"}
-    with pytest.raises(cv.ConvertFailed, match="its metadata has 'converted_from'"):
+    d.meta["derived_from"] = {"file": "mine"}
+    with pytest.raises(cv.ConvertFailed, match="its metadata has 'derived_from'"):
         cv.check_dataset(d, "p")
     e = lbd.Dataset()
     e.new_id()

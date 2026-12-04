@@ -169,9 +169,12 @@ def call(plugins: Any, jobs: jobs_.Jobs, plugin_id: str, kind: str, name: str, a
     try:
         result = plugins.call(plugin_id, kind, name, args, call_id=call_id, on_progress=run.on_progress, **lbd_part)
         given = given_files(contribution, args) if files is None else list(files)
+        # the parameters its note keeps: the files LBD filled in are its sources (names only, never folders)
+        schema = getattr(contribution, "parameters", None) or {}
+        params = {k: v for k, v in args.items() if (schema.get(k) or {}).get("x-lbd-kind") not in ("file", "files")}
         for summary in getattr(result, "summaries", None) or []:
-            result.saved.append(str(plugin_outputs.write_summary(summary, found, f"{kind}/{name}", args, given,
-                                                                 summary_folder)))
+            result.saved.append(str(plugin_outputs.write_summary(summary, found, f"{kind}/{name}", params, given,
+                                                                 summary_folder, getattr(result, "seed", None))))
         if getattr(result, "summaries", None):
             result.summaries = []                    # written: the page gets their paths (`saved`)
         return result

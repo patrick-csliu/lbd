@@ -150,6 +150,7 @@ def plot_keep_file(langs, root: Path) -> bool:
 
 
 DERIVED_SOURCE_ID = "01936d2a-7e10-7000-8000-00000000c0de"
+DERIVED_SEED = 2 ** 53 - 1             # the largest seed: exact in every language
 
 
 def derived_file(root: Path) -> bool:
@@ -178,7 +179,7 @@ def derived_file(root: Path) -> bool:
     run = pe.Run(id=1, plugin="lbd-demo", plugin_name="LBD Demo", version="0.1.0", name="peak_fit",
                  title="Demo peak fit", params={"background": "constant"}, along="x",
                  columns=[{"name": "centre", "title": "Centre", "unit": "Hz"}, {"name": "width", "title": "Width", "unit": "Hz"}],
-                 total=2, form=None, source=source, rows=rows, state="done")
+                 total=2, form=None, source=source, rows=rows, state="done", seed=DERIVED_SEED)
     out = root / "derived"
     out.mkdir(exist_ok=True)
     pe.save_results(run, out / "derived.lbd")

@@ -333,14 +333,19 @@ def check_derived(path: Path) -> None:
     assert d["centre"].unit == "Hz" and d["centre"].axes == ["power"]
     np.testing.assert_array_equal(d["curve"].data, [[0.5, 5, 0.5], [np.nan] * 3])
     df = d.meta["derived_from"]
-    assert df["layout"] == 1 and df["file"] == "sweep.lbd" and df["id"] == d.parent_id, df
-    assert df["lbd"].startswith("LBD Viewer ") and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", df["made"]), df
+    assert set(df) == {"layout", "plugin", "plugin_version", "contribution", "parameters", "files", "ids", "steps",
+                       "errors", "seed", "made", "lbd"}, sorted(df)
+    assert df["seed"] == 2 ** 53 - 1, df["seed"]
+    assert df["layout"] == 1 and df["files"] == ["sweep.lbd"] and df["ids"] == [d.parent_id], df
+    assert (df["plugin"], df["plugin_version"], df["contribution"]) == ("lbd-demo", "0.1.0", "analyses/peak_fit"), df
+    assert json.loads(df["parameters"]) == {"background": "constant"}, df["parameters"]
+    assert df["lbd"].startswith("python lbd ") and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", df["made"]), df
     assert df["errors"] == {"centre": "centre_error", "width": "width_error"}, df["errors"]
     steps = json.loads(df["steps"])
     assert len(steps) == 3 and steps[0] == {"value": "S21", "form": None}, steps
     assert steps[1]["op"] == "lbd-demo:add_offset" and steps[1]["params"]["offset"] == 2, steps[1]
     assert steps[2]["analysis"] == "lbd-demo:peak_fit" and steps[2]["version"] == "0.1.0", steps[2]
-    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False, steps[2]
+    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False and steps[2]["seed"] == 2 ** 53 - 1, steps[2]
     assert d.meta["source_meta"] == {"sample": "chip – é"}, d.meta
 
 
@@ -354,12 +359,14 @@ def check_converted(path: Path) -> None:
     np.testing.assert_array_equal(d["signal"].data, [1.5, 2.5, 4.0])
     assert (d["time"].unit, d["time"].label, d["signal"].unit, d["signal"].label) == ("s", "Time", "V", "Signal")
     assert d.meta["rows"] == 3 and d.id is not None and d.parent_id is None
-    note = dict(d.meta["converted_from"])
-    assert set(note) == {"file", "size", "sha256", "modified", "converter", "converter_version", "parameters",
-                         "converted", "lbd"}, sorted(note)
-    assert (note["file"], note["size"], note["converter"], note["converter_version"], note["parameters"]) == (
-        "converted.demo.txt", 69, "lbd-demo:demo_table", "0.1.0", "{}"), note
-    assert re.fullmatch(r"[0-9a-f]{64}", note["sha256"]) and note["lbd"].startswith("python lbd"), note
+    note = dict(d.meta["derived_from"])
+    assert set(note) == {"layout", "plugin", "plugin_version", "contribution", "parameters", "files", "ids",
+                         "sha256", "size", "modified", "made", "lbd"}, sorted(note)
+    assert (note["layout"], note["plugin"], note["plugin_version"], note["contribution"], note["parameters"]) == (
+        1, "lbd-demo", "0.1.0", "converters/demo_table", "{}"), note
+    assert note["files"] == ["converted.demo.txt"] and note["ids"] == [""] and list(note["size"]) == [69], note
+    assert len(note["sha256"]) == 1 and re.fullmatch(r"[0-9a-f]{64}", note["sha256"][0]), note
+    assert len(note["modified"]) == 1 and note["lbd"].startswith("python lbd"), note
 
 
 root = Path(sys.argv[1])

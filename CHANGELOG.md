@@ -205,6 +205,24 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the analysis with its plugin and version). Every language reads such a file. Without such a
   plugin, Explore has no Analysis block.
 - The developer docs' Plugins part has pages for three kinds: operations, value forms and analyses.
+- **One note of where a file came from** for every file LBD writes for a plugin (a converted file,
+  an analysis's results, a summary): `meta.derived_from`, with the plugin and its version, which of
+  its parts, its parameters, the source files (names and ids; a converted file's size, SHA-256 and
+  time), when and by which program. Every language reads it; the developer docs describe it
+  (Plugins → Where a file came from).
+- **A plugin's random numbers in Explore come back the same**: an operation that uses them keeps
+  its seed in its step (shown in its row, remembered with the panel), so the plot is drawn with the
+  same numbers each time; an analysis shows its run's seed, and **Save as .lbd** keeps it (and the
+  operations' seeds) in the new file.
+- **A plugin's operations on complex values**: listed with Electrical delay and Rotation in **+ Add
+  operation** (for a complex value), they change the complex numbers before the complex form makes
+  numbers of them, so the plot, cursors, cuts and analyses all see them.
+- **A plugin's analysis on a map** draws each row's curves in the cut through cursor 1 (its marks
+  stay on the map), and one run across the traces draws its marks up their columns and its curves in
+  the cut beside the map; on a curve plot, the card says why such a run isn't drawn.
+- **A plugin's own screen** that calls a part proposing metadata or results to keep in a file: LBD
+  asks in its own dialog, as from a menu, and writes only what you confirm (before, such a call's
+  proposal was never asked).
 - **A plugin's long work in Jobs, file by file** (lane 3e): work on files lists one item per
   file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
   says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin
@@ -217,8 +235,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A plugin's action on several selected files is a job over them** from its start, one item per
   file. A plugin may ask for a **summary file** (`ctx.save_summary`): LBD writes a new `.lbd`
   beside the first file (never over another file), with an axis *file* naming each file, a value
-  per result (with its error, if given), and in its metadata which plugin made it (`made_by`) and
-  from which files (`derived_from`); its path is said when it is saved.
+  per result (with its error, if given), and in its metadata which plugin made it from which files
+  (`derived_from`); its path is said when it is saved.
 - **Random numbers that can be made again**: a contribution that declares `random = true` gets
   `ctx.rng`, seeded with a seed LBD chooses (or the one asked for) and hands back with its result;
   the same data, parameters and seed give the same numbers.
@@ -298,7 +316,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   program's data files, from a file's right-click menu or the Library's status line ("N files can
   be converted to .lbd"). The plugin reads, LBD writes: under a temporary name, read back, then
   renamed, never over another file; the source isn't changed. Each new file notes where it came
-  from in `/meta/converted_from` (file, size, SHA-256, converter and version, parameters, when).
+  from in `/meta/derived_from` (file, size, SHA-256, converter and version, parameters, when).
   A file converted before is said and only converted again when asked. It runs as a job with
   **Stop**. The same from a terminal: `lbd convert FILE...` (Python, with `lbd[plugins]`).
 - **Open in Explore** for another program's file a plugin's reader opens: shown read-only, as the

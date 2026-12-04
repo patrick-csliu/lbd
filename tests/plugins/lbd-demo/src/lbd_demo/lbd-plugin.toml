@@ -95,7 +95,6 @@ function = "lbd_demo.commands:count_files"
   title = "The selected files"
 # --8<-- [end:action]
 
-# --- lane p30-3e ---
 # long work on several files: a job in the status bar's Jobs, one item per file (lbd_demo.long_work)
 # --8<-- [start:check_files]
 [[contributions.actions]]
@@ -119,7 +118,6 @@ function = "lbd_demo.long_work:summarize"
   x-lbd-kind = "files"
   title = "The selected files"
 # --8<-- [end:summarize]
-# --- end p30-3e ---
 
 # ---- side bar views (left: beside the page, on Explore, the Library and its own page; right:
 # floating, on Figure). A view's pages may name the plugin's own work pages. ----
@@ -155,7 +153,6 @@ suffixes = [".demo.txt"]
 signature = { starts_with = "# demo-table 1" }
 function = "lbd_demo.converter:convert"
 
-# --- lane p30-3e ---
 # random numbers with a seed LBD records (random = true gives ctx.rng): an Explore operation
 # --8<-- [start:add_noise]
 [[contributions.operations]]
@@ -183,7 +180,6 @@ suffixes = [".lbd"]
   x-lbd-kind = "file"                  # LBD fills it: the new file
   title = "The new file"
 # --8<-- [end:note_new_file]
-# --- end p30-3e ---
 
 # ---- Explore: an analysis (Processing → Analysis) ----
 [[contributions.analyses]]
@@ -234,7 +230,6 @@ suffix = ".csv"
 takes = "table"
 function = "lbd_demo.exporter:export"
 
-# --- lane p30-3e ---
 # an exporter of the whole data file (Figure → Export; Explore's Save as CSV dialog)
 # --8<-- [start:value_list]
 [[contributions.exporters]]
@@ -244,7 +239,6 @@ suffix = ".txt"
 takes = "file"
 function = "lbd_demo.exporter:value_list"
 # --8<-- [end:value_list]
-# --- end p30-3e ---
 
 # ---- the status bar ----
 [[contributions.status_items]]
@@ -260,7 +254,6 @@ kind = "work"
 files = true
 file_kinds = ["lbd", "image", ".demo"]
 
-# --- lane p30-3e ---
 # the same screen in a floating window (☰ → Tools → LBD Demo → Demo window)
 # --8<-- [start:demo_window]
 [[contributions.pages]]
@@ -269,7 +262,6 @@ title = "Demo window"
 ui = "ui/index.html"
 opens = "window"
 # --8<-- [end:demo_window]
-# --- end p30-3e ---
 
 # ---- a colour theme (colours only) ----
 [[contributions.themes]]
@@ -277,7 +269,16 @@ name = "sunset"
 title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
 
-# --- lane p30-3a ---
+# ---- Explore: an operation on the complex values as stored (with LBD's complex operations) ----
+# --8<-- [start:turn]
+[[contributions.operations]]
+name = "turn"
+title = "Demo quarter turn"
+help = "Every complex number times i"
+function = "lbd_demo.explore_calls:turn"
+input = "complex"
+# --8<-- [end:turn]
+
 # ---- Explore: an operation (Processing → + Add operation) ----
 [[contributions.operations]]
 name = "add_offset"
@@ -301,7 +302,8 @@ function = "lbd_demo.explore_calls:magnitude_squared"
 label = "|{label}|²"
 unit = "{unit}²"
 
-# ---- Explore: an analysis of complex values as stored, and a slow one (Processing → Analysis) ----
+# ---- Explore: more analyses (Processing → Analysis): of complex values as stored, across a map's
+# traces, with random numbers, and a slow one ----
 [[contributions.analyses]]
 name = "mean_point"
 title = "Demo mean point"
@@ -314,6 +316,24 @@ results = [
   { name = "re", title = "Mean, real part", unit_from = "value" },
   { name = "im", title = "Mean, imaginary part", unit_from = "value" },
 ]
+
+[[contributions.analyses]]
+name = "column_max"
+title = "Demo largest in each column"
+function = "lbd_demo.explore_calls:column_max"
+per_trace = true
+offered_on = ["heatmap"]
+along = ["traces"]
+results = [{ name = "at", title = "Largest at", unit_from = "x" }]
+
+[[contributions.analyses]]
+name = "noisy_mean"
+title = "Demo noisy mean"
+function = "lbd_demo.explore_calls:noisy_mean"
+per_trace = true
+offered_on = ["curve"]
+random = true
+results = [{ name = "mean", title = "Mean plus noise", unit_from = "value" }]
 
 [[contributions.analyses]]
 name = "slow_count"
@@ -330,8 +350,7 @@ results = [{ name = "points", title = "Points with a value" }]
   minimum = 0
   maximum = 5
   default = 0.01
-# --- end p30-3a ---
-# --- lane p30-3d ---
+
 # ---- the Library: columns made from each file's header (right-click the column titles) ----
 # --8<-- [start:extractor]
 [[contributions.extractors]]
@@ -367,8 +386,7 @@ function = "lbd_demo.library_parts:propose_meta"
   x-lbd-kind = "file"
   title = "The file"
 # --8<-- [end:meta_proposal]
-# --- end p30-3d ---
-# --- lane p30-3c ---
+
 # ---- drawing: a plot type, a drawing addition, an axis format, plot options on LBD's curves ----
 # --8<-- [start:plot_types]
 [[contributions.plot_types]]
@@ -424,8 +442,7 @@ name = "print"
 title = "Demo print"
 file = "styles/print.lbd.json"
 # --8<-- [end:style_presets]
-# --- end p30-3c ---
-# --- lane p30-3b ---
+
 # ---- a reader: a demo text table opened read-only in Explore, not converted ----
 [[contributions.readers]]
 name = "demo_table"
@@ -433,4 +450,3 @@ title = "Demo text table"
 suffixes = [".demo.txt", ".demo"]
 signature = { starts_with = "# demo-table 1" }
 function = "lbd_demo.reader:read"
-# --- end p30-3b ---

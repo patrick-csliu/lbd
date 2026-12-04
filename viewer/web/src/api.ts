@@ -1962,6 +1962,10 @@ export interface OperationInfo {
   /** A plugin's operation (plan 30, 3a): its parameters (JSON Schema, by name) and its plugin. */
   parameters?: Record<string, unknown>;
   plugin?: { id: string; name: string; version: string };
+  /** A plugin's operation that makes random numbers (`random = true`): its step keeps a seed. */
+  random?: boolean;
+  /** A plugin's: "complex" works on the complex values as stored (group "complex"). */
+  input?: "shown" | "complex";
 }
 export interface Op {
   op: OpName;
@@ -1977,6 +1981,8 @@ export interface Op {
   plugin?: string;
   version?: string;
   params?: Record<string, unknown>; // its parameters (the plugin's JSON Schema)
+  seed?: number; // a plugin's step with random numbers: their seed, so the same numbers come back
+  input?: "complex"; // a plugin's step on the complex values as stored (with LBD's complex operations)
   [param: string]: string | number | boolean | undefined | Record<string, unknown>; // another operation's parameters (its `params`)
 }
 export interface OpsInfo {
@@ -2037,6 +2043,8 @@ export interface AnalysisPage {
   kind: string;
   along: "x" | "traces";
   seconds: number;
+  /** random = true: the seed of its random numbers (kept with the results, saved in Save as .lbd) */
+  seed?: number;
 }
 
 export interface ExploreFrame {
@@ -2257,7 +2265,7 @@ export const api = {
     call<{ value: number; unit: string }>("POST", `/api/explore/${encodeURIComponent(session)}/calculate`, { what, index, xlim, trace }),
   /** Save a cut as a new .lbd file; without a path, only suggest one. */
   exploreStopPlugin: (session: string) => call<{ stopped: boolean }>("POST", `/api/explore/${encodeURIComponent(session)}/stop-plugin`),
-  analysisStart: (session: string, body: { plugin: string; name: string; params: Record<string, unknown>; along?: string; trace?: number }) =>
+  analysisStart: (session: string, body: { plugin: string; name: string; params: Record<string, unknown>; along?: string; trace?: number; seed?: number }) =>
     call<AnalysisPage>("POST", `/api/explore/${encodeURIComponent(session)}/analyses`, body),
   analysisPage: (session: string, run: number, since: number) =>
     call<AnalysisPage>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}?since=${since}`),

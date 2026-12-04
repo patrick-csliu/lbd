@@ -852,6 +852,7 @@ class AnalysisBody(_Body):
     params: Dict[str, Any] = Field(default_factory=dict)
     along: Optional[str] = None           # "x" or "traces" (None: its first)
     trace: Optional[int] = None           # cursor 1's trace (traces = "cursor1")
+    seed: Optional[int] = None            # random = true: the seed to use (None: LBD chooses one)
 
 
 class AnalysisSaveBody(_Body):
@@ -3351,7 +3352,8 @@ def create_app(state: AppState) -> FastAPI:
         plugins = _plugins_if_any()
         if plugins is None:
             raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
-        run = plugin_explore.start_analysis(s, plugins, body.plugin, body.name, body.params, body.along, body.trace)
+        run = plugin_explore.start_analysis(s, plugins, body.plugin, body.name, body.params, body.along, body.trace,
+                                            body.seed)
         return run.page()
 
     @app.get("/api/explore/{session_id}/analyses/{run_id}")

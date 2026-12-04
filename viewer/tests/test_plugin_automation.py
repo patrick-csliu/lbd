@@ -71,8 +71,8 @@ def test_a_new_file_is_acted_on_once_into_the_output_folder(setup):
     looks(autos, 1)
     assert [p.name for p in out.iterdir()] == ["new.lbd (demo note).lbd"]
     d = lbd.load(out / "new.lbd (demo note).lbd")
-    assert d.axes["file"].elements == ["new.lbd"] and d.meta["made_by"]["contribution"] == "automations/note_new_file"
-    assert d.meta["derived_from"]["paths"] == [str(new)]
+    assert d.axes["file"].elements == ["new.lbd"] and d.meta["derived_from"]["contribution"] == "automations/note_new_file"
+    assert d.meta["derived_from"]["files"] == ["new.lbd"]
     assert digest(new) == before                             # read, never edited
     assert sorted(p.name for p in watched.iterdir()) == ["before.lbd", "new.lbd"]
     (job,) = [j for j in state.jobs.list() if j["title"].startswith("Demo note of each new file")]

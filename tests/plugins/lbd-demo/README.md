@@ -2,17 +2,39 @@
 
 **For LBD's own tests only. Not for users; never installed, never shipped.**
 
-It is not useful on purpose: it puts one item in **every place a plugin can use** (plan 30), so the
-tests (and a developer looking at the viewer) can check that each place works and looks right:
-the ☰ menu's Tools (commands, an action on several selected files), the left and right side bars,
-the Library's section and selected-file box, a file's right-click menu, Explore's analyses, the
-file panel's tab on Explore and Figure, Figure's export, the status bar and jobs, Settings →
-Plugins with its settings form, a page of its own, a converter and a reader (of a made-up text
-table, `# demo-table 1` then rows of time and signal, `*.demo.txt` / `*.demo`), a theme (Settings →
-General → Colours), a plot type, a drawing addition, an axis format, plot options on curves and a
-style preset (`lbd-demo.print`, `src/lbd_demo/styles/`). Each item's function
-returns a fixed text naming its place (the command: "LBD Demo: command ran"; the status item:
-"Demo: 0 jobs"), so a test can see which place called it.
+It is not useful on purpose: it puts an item in **every place a plugin can use** (plan 30), so the
+tests (and a developer looking at the viewer) can check that each place works and looks right.
+Each item gives a fixed result (the command: "LBD Demo: command ran"; the status item: "Demo: 0
+jobs"), so a test knows exactly what to expect, and which place called it.
+
+| Kind (manifest table) | Its items | Where | Module |
+|---|---|---|---|
+| commands | `say_hello`, `fit_selected`, `summary`, `show_settings`, `count_slowly` (long work: a job) | ☰ → Tools | `commands.py` |
+| file actions (`file_actions`) | `convert` (runs the converter), `fit_file`; `keep_results` (results in the file, `/plugins/lbd-demo/`), `propose_meta` (a metadata proposal) | a file's right-click menu, the selected file's actions | `commands.py`, `library_parts.py` |
+| actions on several files (`actions`) | `count_files`; `check_files` (a job, one item per file); `summarize` (a summary file, `ctx.save_summary`) | the Library's selection, ☰ → Tools | `commands.py`, `long_work.py` |
+| side bar views (`views`) | `runs` (left), `results` (right, on Figure) | the side bars | `views.py` |
+| Library sections (`library_sections`) | `groups` | the Library's left column | `views.py` |
+| file panel tabs (`inspector_tabs`) | `demo` | Explore's and Figure's file panel | `views.py` |
+| status bar items (`status_items`) | `status` | the status bar | `views.py` |
+| pages (`pages`) | `demo_page` (a work page with Files), `demo_window` (a floating window): its own screen, `ui/` | the top bar, ☰ → Tools | `ui/` |
+| converters | `demo_table`: a made-up text table (`# demo-table 1`, then rows of time and signal, `*.demo.txt`) | Convert to .lbd…, `lbd convert` | `converter.py` |
+| readers | `demo_table` (`*.demo.txt`, `*.demo`) | opening such a file in Explore | `reader.py` |
+| operations | `add_offset` (values as shown), `turn` (complex values as stored: times i), `add_noise` (random numbers from its seed) | Explore → Processing → + Add operation | `explore_calls.py`, `long_work.py` |
+| value forms (`value_forms`) | `magnitude_squared` | Explore's Complex values | `explore_calls.py` |
+| analyses | `peak_fit` (curves, marks, a cropped range), `mean_point` (complex values as stored), `column_max` (across a map's traces), `noisy_mean` (random numbers from its seed), `slow_count` (progress and Stop) | Explore → Processing → Analysis | `analysis.py`, `explore_calls.py` |
+| exporters | `demo_table` (the numbers shown), `value_list` (the whole file) | Figure → Export, Explore's Save as CSV | `exporter.py` |
+| extractors | `counts`: two Library columns | the Library's columns | `library_parts.py` |
+| automations | `note_new_file` (a summary of each new file in a folder it is turned on for) | Settings → Plugins | `long_work.py` |
+| plot types (`plot_types`) | `polar` | the plot type menu | `drawing.py` |
+| drawing additions (`drawing_additions`) | `mean_line` | curves | `drawing.py` |
+| axis formats (`axis_formats`) | `degrees` | an axis's format | `drawing.py` |
+| plot options (`plot_options`) | `baseline` | curves; the Styles page's Show every part | `drawing.py` |
+| themes | `sunset` (colours only) | Settings → General → Colours | the manifest |
+| style presets (`style_presets`) | `print` (listed as `lbd-demo.print`) | the Styles page | `styles/print.lbd.json` |
+
+Besides: its settings (`decimals`, `start_from`, `notify`: Settings → Plugins → LBD Demo), its
+declarations (`[declares]`: no internet, reads the files it is given, writes results into a file
+through LBD), and every call's lines in its log (the Output panel).
 
 - `src/lbd_demo/lbd-plugin.toml`: the manifest (what it adds and declares). LBD reads it without
   importing the plugin's code.

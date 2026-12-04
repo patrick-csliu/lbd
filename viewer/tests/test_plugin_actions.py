@@ -71,11 +71,12 @@ def test_a_summary_file_written_by_lbd(viewer, data_dir):
     assert d.axes["file"].elements == ["curve.lbd", "curve.lbd (2)"]
     assert np.array_equal(d.values["letters"].data, [9, 9])
     assert np.array_equal(d.values["place"].data, [1, 2]) and np.array_equal(d.values["place_error"].data, [0.5, 0.5])
-    made = d.meta["made_by"]
-    assert (made["plugin"], made["contribution"], made["parameters"]) == ("lbd-demo", "actions/summarize", {"paths": paths})
-    assert d.meta["derived_from"]["files"] == ["curve.lbd", "curve.lbd"]
-    assert d.meta["derived_from"]["paths"] == paths
-    assert d.meta["derived_from"]["ids"][0] == lbd.info(paths[0]).id
+    note = d.meta["derived_from"]             # the one layout of every file LBD writes for a plugin
+    assert (note["layout"], note["plugin"], note["contribution"]) == (1, "lbd-demo", "actions/summarize")
+    assert note["parameters"] == "{}"          # the files LBD filled in are its sources, by name only
+    assert note["files"] == ["curve.lbd", "curve.lbd"] and "paths" not in note
+    assert note["ids"] == [lbd.info(p).id for p in paths]
+    assert note["errors"] == {"place": "place_error"} and "seed" not in note
     # never over another file: the second summary has a name of its own; the data files unchanged
     r = call(client, "actions", "summarize", {"paths": paths})
     assert r.json()["result"]["saved"] == [str(data_dir / "Demo summary (2).lbd")]

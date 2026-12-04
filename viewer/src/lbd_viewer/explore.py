@@ -1351,14 +1351,38 @@ class ExploreSession:
         return len(self.data.axes[series].data) if series else 1
 
     def _apply_complex(self, ops: List[Dict[str, Any]]) -> None:
-        """Delay, rotation, auto-rotate: the plot prepared again from the corrected complex values
-        (only when they changed); then the other operations start from it."""
-        cx = [op for op in ops if op["op"] in ("delay", "rotation", "auto_rotate") and op["on"]]
+        """Delay, rotation, auto-rotate, and a plugin's operations on the complex values (plan 30e):
+        the plot prepared again from the corrected complex values (only when they changed); then
+        the other operations start from it. A plugin's step that fails stops the complex ones there
+        (its row says why, as `operations.run` says for the rows below it)."""
+        is_plugin = ops_mod.plot_ops.is_complex_plugin_step
+        cx = [op for op in ops if (op["op"] in ("delay", "rotation", "auto_rotate") or is_plugin(op)) and op["on"]]
         key = json.dumps(cx)
         if key == self.complex_key:
             return
+        data = self.data
+        if any(is_plugin(op) for op in cx):
+            from .plugin_explore import step_key
+
+            outcomes: Dict[str, Optional[Exception]] = {}
+            runner, batch = self._plugin_steps(), []
+            for op in cx:
+                if not is_plugin(op):
+                    batch.append(op)
+                    continue
+                data, batch = ops_mod.complex_data(data, self.spec, batch), []
+                try:
+                    data = runner.apply_complex(data, self.spec, op)
+                    outcomes[step_key(op)] = None
+                except ops_mod.plot_ops.StepSkipped as e:
+                    outcomes[step_key(op)] = e
+                except ops_mod.OpError as e:            # its row says why; the complex ones after it aren't applied
+                    outcomes[step_key(op)] = e
+                    break
+            self.complex_outcomes = outcomes
+            cx = batch
         self.complex_key = key
-        self.complex_data = ops_mod.complex_data(self.data, self.spec, cx)
+        self.complex_data = ops_mod.complex_data(data, self.spec, cx)
         if self.complex_data is self.data:
             self.base_model = self.raw_model
             return
@@ -1447,7 +1471,8 @@ class ExploreSession:
 
         def on_call(call: Optional[int]) -> None:
             self.plugin_call = call
-        return StepRunner(lambda: getter() if getter is not None else None, str(self.path), on_call)
+        return StepRunner(lambda: getter() if getter is not None else None, str(self.path), on_call,
+                          getattr(self, "complex_outcomes", None))
 
     def chosen_traces(self) -> Optional[set]:
         """The traces chosen in the panel (its `select`), or None for all."""

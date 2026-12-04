@@ -467,11 +467,16 @@ def _checked_param(p: Param, v: Any, where: str) -> Any:
 # A plugin's operation is a step of its own shape, named "<plugin id>:<name>" (LBD's own names have
 # no ":"), with the plugin and its version recorded and its parameters kept apart from the step's
 # own words: {"op": "lbd-demo:offset", "plugin": "lbd-demo", "version": "0.1.0", "on": true,
-# "along": "x", "params": {...}}. Its parameters are the plugin's (JSON Schema in its manifest):
+# "along": "x", "params": {...}}, and, for an operation that makes random numbers (`random = true`
+# in its manifest), the "seed" they are made with (so the same numbers come back). A plugin's
+# operation on the complex values as stored (`input = "complex"`) says so with "input": "complex":
+# like LBD's own complex operations it comes first, and is applied before the grid is made (by
+# whoever runs it), so `run` only hands it to `plugin` for its outcome. Its parameters are the plugin's (JSON Schema in its manifest):
 # checked where it is run, never here. `run` hands such a step to whoever can run it (`plugin`);
 # where nobody can (a figure drawn without the plugin), the step is said and skipped.
 
-PLUGIN_STEP_KEYS = ("op", "plugin", "version", "on", "along", "params")
+PLUGIN_STEP_KEYS = ("op", "plugin", "version", "on", "along", "params", "seed", "input")
+SEED_MAX = 2 ** 53                   # a seed is a whole number below this (exact as a JSON number everywhere)
 
 
 def is_plugin_step(step: Any) -> bool:
@@ -499,8 +504,24 @@ def check_plugin_step(step: Dict[str, Any], where: str) -> Dict[str, Any]:
     params = step.get("params", {})
     if not isinstance(params, dict):
         raise BadOps(f"{where}: params are {{name: value}}")
-    return {"op": step["op"], "plugin": plugin, "version": version, "on": step.get("on", True) is not False,
-            "along": along, "params": dict(params)}
+    out = {"op": step["op"], "plugin": plugin, "version": version, "on": step.get("on", True) is not False,
+           "along": along, "params": dict(params)}
+    if "seed" in step:
+        seed = step["seed"]
+        if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEED_MAX:
+            raise BadOps(f"{where}: a seed is a whole number from 0 to {SEED_MAX - 1}, not {seed!r}")
+        out["seed"] = seed
+    if "input" in step:
+        if step["input"] not in ("shown", "complex"):
+            raise BadOps(f"{where}: input is \"shown\" or \"complex\", not {step['input']!r}")
+        if step["input"] == "complex":
+            out["input"] = "complex"
+    return out
+
+
+def is_complex_plugin_step(step: Any) -> bool:
+    """Whether `step` is a plugin's operation on the complex values as stored."""
+    return is_plugin_step(step) and step.get("input") == "complex"
 
 
 def check(ops: Any, plugins: bool = False) -> List[Dict[str, Any]]:
@@ -517,8 +538,14 @@ def check(ops: Any, plugins: bool = False) -> List[Dict[str, Any]]:
         if is_plugin_step(step):
             if not plugins:
                 raise BadOps(f"operation {i + 1} ({step['op']}) is a plugin's; it isn't run here")
-            out.append(check_plugin_step(step, f"operation {i + 1} ({step['op']})"))
-            seen_real = True
+            clean = check_plugin_step(step, f"operation {i + 1} ({step['op']})")
+            if clean.get("input") == "complex":
+                if seen_real:
+                    raise BadOps(f"operation {i + 1} ({step['op']}) works on the complex values: it must come before "
+                                 "the operations on the values as shown")
+            else:
+                seen_real = True
+            out.append(clean)
             continue
         op = OPERATIONS.get(step.get("op")) if isinstance(step, dict) and isinstance(step.get("op"), str) else None
         if op is None:
@@ -566,7 +593,9 @@ def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False,
     """Apply the operations that are on, in order. One that can't apply stops the chain there:
     its row says why, the rows after it say they weren't applied, and the result is the grid
     before it (never a silent half-result). A plugin's step is run by `plugin(grid, step)` (an
-    OpError stops the chain as above; StepSkipped says why at its row and the chain goes on)."""
+    OpError stops the chain as above; StepSkipped says why at its row and the chain goes on); for a
+    step on the complex values, applied before the grid was made, `plugin` returns None when it
+    was applied (or raises as above, for its row)."""
     notes: List[Optional[str]] = [None] * len(ops)
     applied = 0
     for i, step in enumerate(ops):
@@ -574,12 +603,14 @@ def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False,
             notes[i] = "off"
             continue
         if is_plugin_step(step):
-            if iq_done:
+            if iq_done and not is_complex_plugin_step(step):
                 notes[i] = "not applied: the I/Q histogram is the last operation"
                 continue
             try:
-                g = plugin(g, step)
-                applied += 1
+                out = plugin(g, step)
+                if out is not None:                  # (None: on the complex values, applied before the grid)
+                    g = out
+                    applied += 1
             except StepSkipped as e:
                 notes[i] = str(e)
             except OpError as e:

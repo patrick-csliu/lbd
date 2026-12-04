@@ -56,8 +56,8 @@ results = [
   form the panel shows in `grid.form`; `accepts` lists the forms it works on (empty: all), and
   **Run** on another form says which to choose. With the default `input = "shown"`, it gets the
   numbers as shown.
-- `along = ["traces"]`: it works across the traces (LBD turns the grid); its curves and marks are
-  then not drawn on the plot, whose horizontal axis is another.
+- `along = ["traces"]`: it works across the traces (LBD turns the grid: `grid.x` is the traces'
+  coordinate, and a row is one point of the horizontal axis).
 
 ## The function
 
@@ -99,11 +99,21 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
 
 ## What LBD does with it
 
+- **Where its curves and marks are drawn** (dashed, in the trace's colour; **Hide on plot** takes
+  them away):
+
+| Plot | Along x | Across the traces |
+|---|---|---|
+| curves | each row's curves and marks over its trace | not drawn (their x is the traces' axis): the card says so |
+| map | each row's marks at its row (a ridge of points), its curves in the cut above the map through cursor 1's row | each row's marks up its column, its curves in the cut beside the map through cursor 1's column |
+
 - Each call has 30 seconds (`seconds` in the manifest, at most 300). The card shows the rows done of
   all, with **Stop**: no new row starts, the call running is stopped, and the rows done stay.
 - What a call returns is checked: an `Analysis`; only declared numbers, each once; units as
   declared; curves and marks within their limits. Anything else makes that row's error, said as the
   plugin's problem with **Show in Output** for its call. A process that crashes ends the run.
+- With `random = true`, a run has one seed for all its rows, shown beside its progress and saved
+  by **Save as .lbd** ([the seed](seed.md)).
 - The panel remembers the analysis last run, with its plugin, version and form (never in the file).
   If its plugin is off or not installed, the card says so instead of running it.
 - **Save as .lbd** writes a new file next to the data (`<file> – <title>.lbd`, or where the Save
@@ -111,15 +121,11 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
   each result as a value along the traces (NaN where a row failed) with its error as a value of its
   own, the first curve of each row when they share their `x` (`curve` over `curve_x`), the source's
   id as `parent_id` and its metadata as `meta.source_meta`. `meta.derived_from` says where it came
-  from:
-
-| Key | Holds |
-|---|---|
-| `layout` | `1`: this layout |
-| `file`, `id` | the source file's name and id |
-| `made`, `lbd` | when (UTC), and which LBD Viewer saved it |
-| `steps` | JSON text: the value and its form shown, the panel's operations that are on (a plugin's with its plugin and version), its equations, then the analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `points` and `failed` per row, `stopped`) |
-| `errors` | each result's name → the name of the value holding its error |
+  from, in the layout of every file LBD writes for a plugin ([Where a file came from](../derived-from.md)):
+  the plugin, `contribution` `analyses/<name>`, the parameters, the source in `files` and `ids`,
+  `errors` (each result's name → the name of the value holding its error), and `steps`: what made
+  the numbers analysed (the value and its form shown, the panel's operations that are on, a
+  plugin's with its plugin and version, its equations), then the analysis.
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").

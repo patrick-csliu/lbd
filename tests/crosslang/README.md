@@ -87,7 +87,7 @@ peak fit on two traces, the second failed. Every **check** reads it.
 | values `centre(power)`, `width(power)` | float64, Hz: `[5e9, NaN]` and `[2e8, NaN]` (the second row failed) |
 | values `centre_error(power)`, `width_error(power)` | float64, Hz: `[1e8, NaN]` and `[2e6, NaN]` |
 | value `curve(power, curve_x)` | float64 `[[0.5, 5, 0.5], [NaN, NaN, NaN]]` |
-| meta `derived_from` | `layout` 1, `file` `sweep.lbd`, `id` the source's id, `made` a UTC time (`…T…Z`), `lbd` starting `LBD Viewer `, `errors` `{centre: centre_error, width: width_error}`, `steps` the JSON text of 3 steps: the value shown (`{"value": "S21", "form": null}`), the plugin operation (`op` `lbd-demo:add_offset`, `params.offset` 2) and the analysis (`analysis` `lbd-demo:peak_fit`, `version` `0.1.0`, one entry in `failed`, `stopped` false) |
+| meta `derived_from` | (the one layout of every file LBD writes for a plugin, `lbd.plugins.derived`) `layout` 1, `plugin` `lbd-demo`, `plugin_version` `0.1.0`, `contribution` `analyses/peak_fit`, `parameters` the JSON text of `{"background": "constant"}`, `files` `["sweep.lbd"]`, `ids` `[the source's id]`, `made` a UTC time (`…T…Z`), `lbd` starting `python lbd `, `seed` 2^53 − 1 = 9007199254740991 (an integer, exact), `errors` `{centre: centre_error, width: width_error}`, `steps` the JSON text of 3 steps: the value shown (`{"value": "S21", "form": null}`), the plugin operation (`op` `lbd-demo:add_offset`, `params.offset` 2) and the analysis (`analysis` `lbd-demo:peak_fit`, `version` `0.1.0`, one entry in `failed`, `stopped` false, `seed` as above) |
 | meta `source_meta` | `{sample: "chip – é"}` (the source file's metadata) |
 
 ## Converted file definition (plan 30e)
@@ -109,7 +109,7 @@ does: the plugin hands a dataset, LBD writes `converted/converted.lbd`. Every **
 | title, created | `Demo table`; `2026-01-02T03:04:05+00:00` |
 | axis `time` | float64 `[0, 1, 2]`, unit `s`, label `Time` |
 | value `signal(time)` | float64 `[1.5, 2.5, 4]`, unit `V`, label `Signal` |
-| metadata | `rows = 3` (an integer); the group `converted_from`: `file = "converted.demo.txt"`, `size = 69` (bytes), `sha256` (64 hexadecimal digits), `modified` (a time), `converter = "lbd-demo:demo_table"`, `converter_version = "0.1.0"`, `parameters = "{}"`, `converted` (a time), `lbd` (starts with `python lbd`) |
+| metadata | `rows = 3` (an integer); the group `derived_from` (the same layout as the derived result's): `layout = 1`, `plugin = "lbd-demo"`, `plugin_version = "0.1.0"`, `contribution = "converters/demo_table"`, `parameters = "{}"`, and one entry per source in lists: `files = ["converted.demo.txt"]`, `ids = [""]`, `size = [69]` (bytes), `sha256` (64 hexadecimal digits), `modified` (a time); `made` (a time), `lbd` (starts with `python lbd`) |
 | ids | an `id`, no `parent_id` |
 
 ## Live fixture definition (written with the Writer; 0-based indices)

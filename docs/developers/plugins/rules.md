@@ -20,11 +20,10 @@ Never in the viewer's server, and never in LBD's own drawing and preview workers
   at once, and so does a change of its files (it is turned off; see the
   [overview](index.md)).
 - **a drawing process** for a figure whose saved view uses a plugin's drawing parts (plot types,
-  drawing additions, axis formats, plot options). *Not in this version yet:* the viewer doesn't
-  draw plugins' parts so far; this is how it will. It will load exactly the plugins the view
-  names. A figure is one matplotlib drawing, so these plugins will meet in one process: their
-  drawing parts are functions with a fixed signature, never free code. Previews never load a
-  plugin: such a file is previewed without its saved view.
+  drawing additions, axis formats, plot options). It loads exactly the plugins the view names. A
+  figure is one matplotlib drawing, so these plugins meet in one process: their drawing parts are
+  functions with a fixed signature, never free code. Previews never load a plugin: such a file is
+  previewed without its saved view.
 
 LBD and the plugin's process exchange only JSON values and arrays (numpy), never Python objects
 or code: a call goes in, its progress, log lines and warnings come out while it runs, then its

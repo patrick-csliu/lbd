@@ -113,12 +113,23 @@ function stepTitle(o: Op, k: OperationInfo | undefined): string {
 /** A new step of operation `k`: its default way and parameters. */
 function newStep(k: OperationInfo): Op {
   if (k.plugin) {
-    // a plugin's: recorded with its plugin and version; its parameters start empty (their defaults)
-    return { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, along: k.along.includes("x") ? "x" : "traces" };
+    // a plugin's: recorded with its plugin and version; its parameters start empty (their defaults);
+    // one with random numbers gets its seed now, kept with the step so the same numbers come back
+    const step: Op = k.input === "complex"
+      ? { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, input: "complex" }
+      : { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, along: k.along.includes("x") ? "x" : "traces" };
+    if (k.random) step.seed = newSeed();
+    return step;
   }
   const step: Op = { op: k.name, ...Object.fromEntries(k.params.map((p) => [p.name, p.default])) };
   if (k.group !== "complex") step.along = k.along.includes("x") ? "x" : "traces";
   return step;
+}
+
+/** A seed for a plugin's random numbers: a whole number below 2^53 (exact as a JSON number). */
+export function newSeed(): number {
+  const [hi, lo] = crypto.getRandomValues(new Uint32Array(2));
+  return (hi % 2 ** 21) * 2 ** 32 + lo;
 }
 
 /** A parameter's range (for the number boxes), from the list. */
@@ -154,7 +165,8 @@ export function notApplied(ops: { on?: boolean }[] | undefined, opsOn: boolean |
 export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, onChange, onOn, complexValues, calculate, equations, onEquations, noEquations }: Props) {
   const { list, error } = useOperations();
   const byOp = new Map((list ?? []).map((k) => [k.name, k]));
-  const isComplex = (o: Op) => byOp.get(o.op)?.group === "complex";
+  // (a plugin's step on the complex values says so itself: it stays in its place when its plugin is off)
+  const isComplex = (o: Op) => byOp.get(o.op)?.group === "complex" || o.input === "complex";
   const COMPLEX = (list ?? []).filter((k) => k.group === "complex");
   const KINDS = (list ?? []).filter((k) => k.group !== "complex");
   // the operations this plot type offers (operations.OFFERED on the server, 16.50); until the
@@ -178,11 +190,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
   const add = (e: MouseEvent) => {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const firstReal = ops.findIndex((o) => !isComplex(o));
-    const complexOffered = COMPLEX.filter((c) => offered.has(c.name));
+    // LBD's complex operations, then the plugins' on the plot types they are offered on
+    const complexOffered = [
+      ...COMPLEX.filter((c) => !c.plugin && offered.has(c.name)),
+      ...(info?.none_here ? [] : COMPLEX.filter((c) => c.plugin && c.kinds.includes(kind))),
+    ];
     const complexItems: MenuEntry[] = complexValues && complexOffered.length
       ? [
           ...complexOffered.map((c) => ({
-            label: c.title,
+            label: c.plugin ? `${c.title} (${c.plugin.name})` : c.title,
             disabled: c.name === "iq_histogram" && ops.some((o) => o.op === "iq_histogram"),
             onClick: () => {
               // on the complex values: after the complex ones, before the others
@@ -222,17 +238,21 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
       {list && <ol className="op-list">
         {ops.map((o, i) => {
           if (isComplex(o)) {
-            const c = byOp.get(o.op)!;
+            const c = byOp.get(o.op);
+            const title = stepTitle(o, c);
             const [iqMin, iqMax] = range(c, "bins", 2, 2000);
             const note = info?.notes[i] ?? null;
-            const bad = on && note !== null && note !== "off";
+            const skipped = !!o.plugin && (info?.plugin_skipped ?? []).includes(i);  // its plugin off or missing
+            const bad = on && note !== null && note !== "off" && !skipped;
+            const failed = info?.plugin_failures?.[String(i)];
             const lastComplex = i + 1 >= ops.length || !isComplex(ops[i + 1]);
             return (
-              <li key={i} className={"complex" + (bad ? " bad" : o.on === false || !on ? " off" : "")}>
+              <li key={i} className={"complex" + (bad ? " bad" : o.on === false || !on || skipped ? " off" : "")}>
                 <div className="op-row">
-                  <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${c.title} on`} />
-                  <span className="op-name" title={c.tip}>
-                    {c.title}
+                  <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${title} on`} />
+                  <span className="op-name" title={c?.tip}>
+                    {title}
+                    {c?.plugin && <span className="muted small"> ({c.plugin.name})</span>}
                   </span>
                   <span className="spacer" />
                   <button className="link" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
@@ -241,8 +261,16 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   <button className="link" disabled={lastComplex} onClick={() => move(i, 1)} aria-label="Move down">
                     ▼
                   </button>
-                  <RemoveButton what={c.title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                  <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
                 </div>
+                {c?.plugin && c.parameters && Object.keys(c.parameters).length > 0 && (
+                  <SchemaForm
+                    schema={{ type: "object", properties: c.parameters } as SchemaNode}
+                    value={(o.params ?? {}) as JsonObject}
+                    onChange={(v) => set(i, { params: v })}
+                    label={title}
+                  />
+                )}
                 <div className="op-settings">
                   {o.op === "delay" && (
                     <>
@@ -279,9 +307,19 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                     </label>
                   )}
                   <span className="muted small">on the complex values</span>
+                  {o.seed !== undefined && (
+                    <span className="muted small" title="Its random numbers are made from this seed, so the same ones come back">
+                      seed {o.seed}
+                    </span>
+                  )}
                 </div>
                 {calcNote?.i === i && <div className="field-error">{calcNote.text}</div>}
-                {bad && <div className="field-error">{note}</div>}
+                {bad && (
+                  <div className="field-error">
+                    {note} {failed && <ShowInOutput error={{ plugin: { id: failed.plugin, call: failed.call } }} />}
+                  </div>
+                )}
+                {skipped && on && o.on !== false && <div className="muted small" role="note">{note}</div>}
               </li>
             );
           }
@@ -328,6 +366,11 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   </select>
                 ) : (
                   <span className="muted small">{alongText(o.along ?? k?.along[0] ?? "x")}</span>
+                )}
+                {o.seed !== undefined && (
+                  <span className="muted small" title="Its random numbers are made from this seed, so the same ones come back">
+                    seed {o.seed}
+                  </span>
                 )}
                 {o.op === "smooth" && (
                   <select aria-label="Smooth: method" value={o.method ?? "mean"} onChange={(e) => {

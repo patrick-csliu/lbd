@@ -2,23 +2,34 @@
 form and an analysis of complex values. Each gives results a test can know exactly.
 
 - `add_offset` (Processing → + Add operation): every value plus `offset`;
+- `turn` (Processing → + Add operation, on the complex values as stored): every complex number
+  times i (a quarter turn), before the complex form makes numbers of them;
 - `magnitude_squared` (Complex values list): |z|²;
 - `mean_point` (Processing → Analysis, on complex values as stored): the mean of the trace's
   complex numbers, as its real and imaginary parts, and a flat complex curve at that mean.
 - `slow_count` (Processing → Analysis): one row per trace after a short wait, to see the progress
   and Stop on a large map.
+- `column_max` (Processing → Analysis, on maps, across the traces): per column of the map, where
+  along the traces its largest value is (a mark there), and half the column as a curve;
+- `noisy_mean` (Processing → Analysis, `random = true`): the trace's mean plus one number from
+  `ctx.rng`, so the same seed gives the same result.
 """
 
 import time
 
 import numpy as np
 
-from lbd.plugins import Analysis, Curve, Grid, Number
+from lbd.plugins import Analysis, Curve, Grid, Mark, Number
 
 
 def add_offset(grid: Grid, *, offset: float = 1.0) -> Grid:
     """Each value plus `offset` (the same unit)."""
     return grid.with_values(grid.a + offset, label=f"{grid.value.label} + offset")
+
+
+def turn(grid: Grid) -> Grid:
+    """Each complex number times i (`input = "complex"`: it gets them as stored, and returns them changed)."""
+    return grid.with_values(grid.a * 1j)
 
 
 def magnitude_squared(z: np.ndarray, *, axis: int = 0) -> np.ndarray:
@@ -33,6 +44,20 @@ def mean_point(grid: Grid) -> Analysis:
     return Analysis(numbers=[Number("re", m.real, unit=grid.value.unit), Number("im", m.imag, unit=grid.value.unit)],
                     curves=[Curve(grid.x, np.full(grid.x.shape, m), label="mean")],
                     notes=[f"shown as {grid.form}"])
+
+
+def column_max(grid: Grid) -> Analysis:
+    """Where along the traces a column's largest value is (`along = ["traces"]`: LBD turns the map,
+    so `grid.x` is the traces' coordinate), a mark there, and half the column as a curve."""
+    at = float(grid.x[int(np.nanargmax(grid.a[0]))])
+    return Analysis(numbers=[Number("at", at, unit=grid.xq.unit)], marks=[Mark(x=at, label="largest")],
+                    curves=[Curve(grid.x, grid.a[0] / 2, label="half")])
+
+
+def noisy_mean(grid: Grid, *, ctx=None) -> Analysis:
+    """The trace's mean plus a standard normal number from `ctx.rng` (its seed recorded by LBD)."""
+    return Analysis(numbers=[Number("mean", float(np.nanmean(grid.a[0])) + float(ctx.rng.standard_normal()),
+                                    unit=grid.value.unit)])
 
 
 def slow_count(grid: Grid, *, wait: float = 0.01) -> Analysis:
