@@ -41,6 +41,7 @@ import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+LOCAL_NAMES = ("localhost", "127.0.0.1", "::1", "0.0.0.0")   # looked up without the internet
 SMALL = 1 << 20                  # arrays up to 1 MB go through the pipe; bigger ones by shared memory
 PARENT_CHECK = 2.0               # seconds between the worker's checks that the viewer still runs
 
@@ -322,24 +323,47 @@ WHAT_TO_DO = ("For the plugin's author: write scratch files in ctx.temp_dir (or 
               "results to LBD, which saves them once the user confirms.")
 
 
+def _program_name(executable: Any, args: Any) -> str:
+    """The name of the program `subprocess.Popen` starts (its audit event's executable and args:
+    a list, or on Windows a command line)."""
+    first: Any = executable
+    if not first:
+        if isinstance(args, (list, tuple)):
+            first = args[0] if args else ""
+        else:
+            text = os.fsdecode(args) if isinstance(args, (str, bytes)) else str(args)
+            text = text.strip()
+            first = text[1:].split('"', 1)[0] if text.startswith('"') else text.split(" ", 1)[0]
+    try:
+        return os.path.basename(os.fsdecode(first)) or str(first)
+    except TypeError:
+        return str(first)
+
+
 class Watch:
     """What the plugin's process may not change, and what it does about it.
 
     `folders`: the data folders (nothing in them is written, deleted, renamed, moved, linked or
     cut short); `writable`: the plugin's own folders (its cache, a call's temporary folder), free
     even inside a data folder; `network`: whether the plugin declared internet use.
-    `on_refused(path, how, message)` and `on_network(address)` tell LBD (the worker sends a
-    warning and a log line). Paths are compared as written and as they really are (`_forms`)."""
+    `on_refused(path, how, message)` and `on_network(what)` tell LBD (the worker sends a
+    warning and a log line); `what`: "connected to <host:port>", "sent data to <host:port>" (UDP's
+    sendto, sendmsg), "looked up the address of <name>" (DNS). `on_program(name)`: a program the
+    plugin started (an Info line: what it does is beyond LBD's watch, as native libraries are).
+    Paths are compared as written and as they really are (`_forms`)."""
 
     def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
                  on_refused: Optional[Callable[[str, str, str], None]] = None,
-                 on_network: Optional[Callable[[str], None]] = None):
+                 on_network: Optional[Callable[[str], None]] = None,
+                 on_program: Optional[Callable[[str], None]] = None):
         self.name = name
         self.set_folders(list(folders), list(writable))
         self.network = network
         self.on_refused = on_refused
         self.on_network = on_network
         self.networked: set = set()          # addresses already said (once each per call)
+        self.on_program = on_program
+        self.programs: set = set()           # programs it started, said once each per call
 
     def set_folders(self, folders: List[str], writable: List[str]) -> None:
         self.folders = [f for folder in folders for f in _forms(folder)]
@@ -437,14 +461,29 @@ class Watch:
             self._check(args[0], event, "times")
         elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
             self._check(args[1], "shutil.copy (CopyFile2)", "write")
-        elif event == "socket.connect" and not self.network:
+        elif event in ("socket.connect", "socket.sendto", "socket.sendmsg") and not self.network:
             address = args[1]
             if isinstance(address, tuple) and len(address) >= 2:      # internet addresses only (not a local pipe)
-                said = f"{address[0]}:{address[1]}"
-                if said not in self.networked:
-                    self.networked.add(said)
-                    if self.on_network is not None:
-                        self.on_network(said)
+                verb = "connected to" if event == "socket.connect" else "sent data to"
+                self._said(f"{verb} {address[0]}:{address[1]}")
+        elif event == "socket.getaddrinfo" and not self.network:     # a name looked up (DNS can carry data too)
+            host = args[0]
+            if isinstance(host, bytes):
+                host = host.decode("ascii", "replace")
+            if isinstance(host, str) and host and host.lower() not in LOCAL_NAMES:
+                self._said(f"looked up the address of {host}")
+        elif event == "subprocess.Popen" and self.on_program is not None:   # logged only: what LBD can't watch
+            program = _program_name(args[0], args[1])
+            if program not in self.programs:
+                self.programs.add(program)
+                self.on_program(program)
+
+    def _said(self, what: str) -> None:
+        """Undeclared internet use, said once per call (`on_network`: a Warning in the plugin's log)."""
+        if what not in self.networked:
+            self.networked.add(what)
+            if self.on_network is not None:
+                self.on_network(what)
 
     def wrap_h5py(self) -> None:
         """h5py refuses to write protected files: `h5py.File` with a mode that writes (a, w, w-,
@@ -858,6 +897,7 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     worker.cancelled.clear()
     worker.warned = []
     worker.watch.networked = set()
+    worker.watch.programs = set()
     free(worker.kept)                                    # the last result's memory: copied long ago
     cache = p.get("cache_dir")
     folders = p.get("folders") or []
@@ -982,9 +1022,12 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
 
     # the file watcher, before any of the plugin's code is imported
     worker.watch = Watch(worker.name, network=bool(setup.get("network")), on_refused=worker.refused,
-                         on_network=lambda address: worker.log(
-                             "Warning", f"{worker.name} connected to {address} without declaring internet use "
-                                        f"(the manifest's [declares] network)"))
+                         on_network=lambda what: worker.log(
+                             "Warning", f"{worker.name} {what} without declaring internet use "
+                                        f"(the manifest's [declares] network)"),
+                         on_program=lambda program: worker.log(
+                             "Info", f"{worker.name} started the program {program} (LBD doesn't watch what other "
+                                     f"programs do)"))
     worker.watch.install()
     _no_python_processes(worker)
     if setup.get("path_entry"):
