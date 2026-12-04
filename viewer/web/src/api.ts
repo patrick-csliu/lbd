@@ -1773,7 +1773,7 @@ export class ApiError extends Error {
   cause?: Cause;
   /** a plugin's failure (plan 30c): the plugin and its call, for Show in Output; how it failed,
    *  the crash question asked, every plugin involved (PluginFailureAnswer) */
-  plugin?: { id: string; call: number | null; version?: string; failure?: PluginFailureKind; question?: number; plugins?: string[] };
+  plugin?: { id: string; call: number | null; version?: string; failure?: PluginFailureKind; question?: number; plugins?: string[]; left?: string };
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -1839,6 +1839,7 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
         if (typeof j.failure === "string") plugin.failure = j.failure as PluginFailureKind;
         if (typeof j.question === "number") plugin.question = j.question;
         if (Array.isArray(j.plugins)) plugin.plugins = j.plugins.filter((p: unknown): p is string => typeof p === "string");
+        if (typeof j.left === "string") plugin.left = j.left; // an export's temporary file left behind (plan 30e)
       }
     } catch {
       /* not JSON */

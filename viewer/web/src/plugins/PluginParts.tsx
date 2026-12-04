@@ -429,6 +429,7 @@ export async function exportWith(toast: Toast, plugin: Plugin, part: ExporterPar
   } catch (e) {
     if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: exporting as ${part.title} was stopped; nothing was saved.`);
     else toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
+    if (e instanceof ApiError && e.plugin?.left) toast(cut(`${plugin.name}'s export: ${e.plugin.left}`, MESSAGE_MAX), "warning");
     return null;
   }
 }

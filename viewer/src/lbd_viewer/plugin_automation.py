@@ -17,7 +17,15 @@ The rules, as the user decided them (2026-12-03):
   writing any `.lbd` file, plugin_worker.py); what it makes is handed to LBD (`ctx.save_summary`)
   and written by LBD as a new file into the output folder chosen when it was turned on, never over
   another file. The output folder can't be the watched folder or inside it (its new files would be
-  acted on again).
+  acted on again), nor any other automation's watched folder (or inside it), and a watched folder
+  can't hold another automation's output: two automations would feed each other without end
+  (review 30e #6). A `.lbd` file an automation made (its `/meta/derived_from`) is never acted on.
+  The files it is given (and the watched folder) are read-only for the call, whatever they are
+  (plugin_worker.py's file watcher, review #7); results or metadata changes it hands back are
+  refused with a warning (review #8).
+- **Inside your folders**: both folders are checked as every path the page gives (`allowed`: the
+  server's check_allowed) when it is turned on; rules read back from settings.json are checked
+  again before each use (a rule that no longer fits is skipped, said in its `last`).
 
 One thread looks at the folders every POLL seconds and runs the calls one after another (a plugin
 is one process; a second file waits for the first). A call that fails shows as a failed job with
@@ -68,8 +76,9 @@ class Automations:
     `jobs`: the one list of jobs. `poll`: seconds between looks (tests: `look()` by hand)."""
 
     def __init__(self, config: Config, plugins: Any, jobs: Any, poll: Optional[float] = POLL,
-                 clock: Callable[[], float] = time.monotonic):
+                 clock: Callable[[], float] = time.monotonic, allowed: Optional[Callable[[str], Path]] = None):
         self.config, self.plugins, self.jobs, self.poll, self.clock = config, plugins, jobs, poll, clock
+        self.allowed = allowed               # the server's check_allowed: inside your folders (review #21)
         self._lock = threading.RLock()
         self._known: Dict[Key, Dict[str, Tuple[int, int]]] = {}     # the files seen (name → size, time)
         self._waiting: Dict[Key, Dict[str, Tuple[int, int]]] = {}   # new files not yet stable
@@ -103,6 +112,8 @@ class Automations:
         except KeyError:
             raise AutomationRefused(f"{found.name} has no automation named {name!r}") from None
         watched, out = Path(folder).expanduser(), Path(output).expanduser()
+        if self.allowed is not None:
+            watched, out = self.allowed(str(watched)), self.allowed(str(out))
         if not watched.is_dir():
             raise AutomationRefused(f"the folder {folder} doesn't exist (or isn't reachable); choose another")
         if not out.is_dir():
@@ -111,6 +122,10 @@ class Automations:
         if is_inside(str(out), str(watched)):
             raise AutomationRefused(f"the output folder {out} is the watched folder or inside it: its new files would "
                                     f"be acted on again. Choose an output folder outside {watched}.")
+        new = {"plugin": found.id, "name": name, "folder": str(watched)}
+        feeds = self._feeding(str(watched), str(out), [r for r in self.rules() if _key(r) != _key(new)])
+        if feeds:
+            raise AutomationRefused(feeds)
         key = file_parameter(contribution)
         checked = self.plugins.parameters(found, contribution, {**(parameters or {}), key: str(watched)})
         checked.pop(key, None)
@@ -122,6 +137,37 @@ class Automations:
             self._remember(rule)
         self.start()
         return rule
+
+    @staticmethod
+    def _feeding(watched: str, out: str, others: List[Dict[str, Any]]) -> Optional[str]:
+        """Why an automation watching `watched` with results into `out` would feed one of `others`
+        (or be fed by it): each one's new files a new file for the other, without end. None if not."""
+        for r in others:
+            r_watched, r_out = str(r.get("folder", "")), str(r.get("output", ""))
+            if is_inside(out, r_watched) or is_inside(r_watched, out):
+                return (f"the output folder {out} is (or holds, or is inside) the folder another automation watches "
+                        f"({r_watched}): each one's new files would start the other without end. Choose another "
+                        f"output folder.")
+            if is_inside(r_out, watched) or is_inside(watched, r_out):
+                return (f"the folder {watched} is (or holds, or is inside) another automation's output folder "
+                        f"({r_out}): each one's new files would start the other without end. Choose another folder "
+                        f"to watch.")
+        return None
+
+    def _rule_problem(self, rule: Dict[str, Any]) -> Optional[str]:
+        """Why a rule read back from settings.json can't be used now (its folders outside your
+        folders, its output inside its watched folder, or feeding another rule), or None."""
+        watched, out = str(rule.get("folder", "")), str(rule.get("output", ""))
+        if self.allowed is not None:
+            try:
+                self.allowed(watched)
+                self.allowed(out)
+            except Exception as e:                   # noqa: BLE001 - the server's refusal (403), in its words
+                return f"its folders aren't inside your folders any more ({getattr(e, 'detail', e)}); turn it off"
+        if is_inside(out, watched):
+            return "its output folder is the watched folder or inside it; turn it off and on again with another"
+        feeds = self._feeding(watched, out, [r for r in self.rules() if _key(r) != _key(rule)])
+        return f"{feeds} Turn one of them off." if feeds else None
 
     def turn_off(self, plugin_id: str, name: str, folder: str) -> None:
         """Turn the automation off for the folder (a file being acted on now is finished)."""
@@ -149,7 +195,8 @@ class Automations:
             return None                              # unreachable now: looked at again later
         for e in entries:
             lower = e.name.lower()
-            if e.name.startswith(".") or scan.is_writing(e.name) or not any(lower.endswith(s) for s in suffixes):
+            if e.name.startswith(".") or scan.is_writing(e.name) or not any(lower.endswith(s) for s in suffixes) \
+                    or ".tmp-" in lower:             # LBD's temporary files (a conversion's, a summary's): review #22
                 continue
             try:
                 if e.is_file():
@@ -214,15 +261,32 @@ class Automations:
     def _act(self, rule: Dict[str, Any], path: str) -> None:
         k = _key(rule)
         try:
-            found = self.plugins.get_on(rule["plugin"])
-            contribution = found.manifest.contribution("automations", rule["name"])
-            args = {**rule["parameters"], file_parameter(contribution): path}
-            plugin_jobs.call(self.plugins, self.jobs, rule["plugin"], "automations", rule["name"], args,
-                             after=0.0, files=[path], title=f"{contribution.title}: {Path(path).name}",
-                             summary_folder=Path(rule["output"]), where=path)
-            ended = {"file": path, "state": "done", "text": ""}
+            problem = self._rule_problem(rule)
+            made_by = _made_by_automation(path)
+            if problem is not None:
+                ended = {"file": path, "state": "skipped", "text": f"not acted on: {problem}"}
+            elif made_by is not None:                # automations never feed each other (review #6)
+                ended = {"file": path, "state": "skipped", "text": f"not acted on: it was made by an automation "
+                                                                   f"({made_by})"}
+            else:
+                found = self.plugins.get_on(rule["plugin"])
+                contribution = found.manifest.contribution("automations", rule["name"])
+                args = {**rule["parameters"], file_parameter(contribution): path}
+                result = plugin_jobs.call(self.plugins, self.jobs, rule["plugin"], "automations", rule["name"], args,
+                                          after=0.0, files=[path], title=f"{contribution.title}: {Path(path).name}",
+                                          summary_folder=Path(rule["output"]), where=path,
+                                          protect=[rule["folder"]])
+                warned = list(getattr(result, "warnings", None) or [])
+                ended = {"file": path, "state": "done", "text": "with warnings: " + "; ".join(warned) if warned else ""}
         except Exception as e:                       # noqa: BLE001 - said in its job and the plugin's log; the next file goes on
             ended = {"file": path, "state": "failed", "text": str(e)}
+        if ended["state"] == "skipped":              # said in the plugin's log too
+            try:
+                found = self.plugins.get(rule["plugin"])
+                self.plugins.logs.lbd_line(found.id, found.version, None, "Warning",
+                                           f"{Path(path).name} in {rule['folder']}: {ended['text']}")
+            except Exception:                        # noqa: BLE001 - its card says it (`last`)
+                pass
         with self._lock:
             if k in self._known:
                 self.last[k] = ended
@@ -258,6 +322,18 @@ class Automations:
             t.join(timeout=5)
         self._thread = None
 
+
+
+def _made_by_automation(path: str) -> Optional[str]:
+    """The automation that made an `.lbd` file (`/meta/derived_from`: "<plugin> automations/<name>"),
+    or None (another file, no note, a note of something else)."""
+    if not path.lower().endswith(".lbd"):
+        return None
+    from lbd.plugins import derived
+
+    note = derived.note_of(Path(path)) or {}
+    contribution = str(note.get("contribution", ""))
+    return f"{note.get('plugin', '?')} {contribution}" if contribution.startswith("automations/") else None
 
 
 __all__ = ["Automations", "AutomationRefused", "POLL"]

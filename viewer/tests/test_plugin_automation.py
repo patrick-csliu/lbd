@@ -156,6 +156,8 @@ def test_over_http(cfg, data_dir, tmp_path):
         watched, out = tmp_path / "w", tmp_path / "o"
         watched.mkdir()
         out.mkdir()
+        for folder in (watched, out):        # both inside your folders (review 30e #21)
+            client.post("/api/roots", json={"path": str(folder)}).raise_for_status()
         body = {"plugin": "lbd-demo", "name": "note_new_file", "folder": str(watched)}
         assert client.get("/api/plugin-automations").json() == {"automations": []}
         r = client.post("/api/plugin-automations/on", json=body)

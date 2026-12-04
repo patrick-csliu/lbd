@@ -18,13 +18,19 @@ export function PluginAutomations({ plugin }: { plugin: Plugin }) {
   const toast = useToast();
   const { revision } = usePlugins();
   const [on, setOn] = useState<PluginAutomation[] | null>(null);
+  // the list couldn't be read: said on the card, and Turn on stays off (an automation may be on)
+  const [problem, setProblem] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    api
-      .pluginAutomations()
-      .then((r) => live && setOn(r.automations))
-      .catch(() => live && setOn([]));
+    api.pluginAutomations().then(
+      (r) => {
+        if (!live) return;
+        setOn(r.automations);
+        setProblem(null);
+      },
+      (e: unknown) => live && setProblem(failed(e)),
+    );
     return () => {
       live = false;
     };
@@ -60,6 +66,11 @@ export function PluginAutomations({ plugin }: { plugin: Plugin }) {
         Off until you turn it on for a folder. Then each new file there is acted on once (never one being measured); the file is only read, and
         what it makes is saved as new files in the folder you choose for its results.
       </p>
+      {problem && (
+        <p className="small plugin-automation-failed" role="alert">
+          Couldn't read the automations: {problem}. LBD reads them again when the plugins change; reopen Settings to try now.
+        </p>
+      )}
       {plugin.parts.automations.map((part) => {
         const mine = (on ?? []).filter((a) => a.plugin === plugin.id && a.name === part.name);
         return (

@@ -200,7 +200,8 @@ class AppState:
         """The plugins' background automation (plugin_automation.py, plan 30e): made with the
         plugins' list; it looks at folders only while one is turned on."""
         if self._automations is None:
-            self._automations = plugin_automation.Automations(self.config, self.plugins, self.jobs)
+            self._automations = plugin_automation.Automations(self.config, self.plugins, self.jobs,
+                                                                allowed=self.check_allowed)
             self._automations.start()
         return self._automations
 
@@ -1751,6 +1752,8 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Call one of the plugin's contributions with its parameters, in the plugin's own
         process: {"result": {value, warnings, call_id, seconds, plugin, version}}. `call`: a
         number from /api/plugins/call-id, to Stop the call while it runs."""
+        # only the kinds a page calls, on files in your folders (review 30e #4, #5)
+        plugin_jobs.check_page_call(state.plugins.get_on(plugin_id), body.kind, body.name, body.args, state.check_allowed)
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
         result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
         # plan 30e, 3e: the files LBD wrote for it (a summary), a seed (kept before a value is replaced below)
@@ -2303,7 +2306,8 @@ def create_app(state: AppState) -> FastAPI:
         # stopped, or busy (not now: try again): 409 with cause your action, not logged as a failure
         stopped = isinstance(exc, (plugin_host.PluginStopped, plugin_host.PluginBusy))
         level = None if stopped else ("Warning" if exc.kind == "error" else "Error")
-        return _answer(request, exc, 409 if stopped else 400, {"detail": str(exc), **exc.page()}, level=level)
+        left = {"left": exc.left} if getattr(exc, "left", None) else {}     # an export's temporary file (30e #13)
+        return _answer(request, exc, 409 if stopped else 400, {"detail": str(exc), **exc.page(), **left}, level=level)
 
     @app.post("/api/plugins/{plugin_id}/crash")
     def plugin_crash_answer(plugin_id: str, body: Dict[str, Any]):
@@ -3640,7 +3644,10 @@ def create_app(state: AppState) -> FastAPI:
             return {"path": None, "warnings": warns}
         target = Path(chosen)
         if not target.suffix:  # macOS's dialog doesn't add the extension itself
-            target = target.with_name(f"{target.name}.{fmt}")
+            asked, target = target.name, target.with_name(f"{target.name}.{fmt}")
+            if os.path.lexists(target):   # the dialog asked about `asked`, not about this file (review 30e #11)
+                raise HTTPException(409, f"{target.name} already exists, and the Save dialog asked only about {asked}; "
+                                         f"choose the name with its ending ({target.name}) to replace it. Nothing was saved.")
         suffix = target.suffix.lower().lstrip(".")
         if {"jpeg": "jpg", "tif": "tiff"}.get(suffix, suffix) != fmt:
             raise HTTPException(400, f"{target.name}: this is a {fmt.upper()} figure, so the name must end in .{fmt}; nothing was saved")
@@ -3705,10 +3712,16 @@ def create_app(state: AppState) -> FastAPI:
         try:
             result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, "exporters", c.name, body.parameters,
                                       call_id=body.call, files=[], title=f"Export as {c.title}: {target.name}",
-                                      given=given, writable=[str(temp)], where=str(p))
+                                      given=given, writable=[str(temp)], where=str(p),
+                                      protect=[str(p)] if c.takes == "file" else [])
             plugin_outputs.finish_export(temp, target, f"{found.name} {found.version} ({c.title})")
-        finally:
-            plugin_outputs.drop_temp(temp)
+        except Exception as e:                           # a temporary file left behind is said with the failure
+            left = plugin_outputs.drop_temp(temp)
+            if left is not None:
+                e.left = left                            # type: ignore[attr-defined]  (the answer's `left`)
+                if not isinstance(e, plugin_host.PluginFailure):
+                    e.args = (f"{str(e).rstrip('.')}. Also, {left}",)
+            raise
         return {"path": str(target), "warnings": notes + list(result.warnings),
                 "result": jsonable({**plugin_state.result_json(result), **result.extras()})}
 

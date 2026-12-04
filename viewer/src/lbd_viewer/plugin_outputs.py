@@ -17,8 +17,10 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
+import stat
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -27,12 +29,20 @@ import lbd.io
 from . import scan
 
 TEMP_SUFFIX = ".part"
+DROP_WAIT = 8.0          # seconds a left temporary file is tried again (a stopped process ends 5 s after Stop)
 
 
 class OutputRefused(ValueError):
     """A plugin's output LBD won't write: a name that isn't the format's, a data file to replace."""
 
     cause = lbd.io.YOUR_ACTION
+
+
+class SummaryRefused(OutputRefused):
+    """A summary a plugin asked for that LBD won't write (a name with a folder, rows it can't read,
+    a file it wasn't given): the plugin's mistake, said with its name."""
+
+    cause = lbd.io.A_PLUGIN
 
 
 class ExportFailed(ValueError):
@@ -51,7 +61,10 @@ def check_target(chosen: str, suffix: str, sources: List[Path]) -> Path:
     target = Path(chosen).expanduser()
     if not target.name.lower().endswith(suffix.lower()):
         if not target.suffix:
-            target = target.with_name(target.name + suffix)
+            asked, target = target.name, target.with_name(target.name + suffix)
+            if os.path.lexists(target):          # the dialog asked about `asked`, never about this file (review #11)
+                raise OutputRefused(f"{target.name} already exists, and the Save dialog asked only about {asked}; "
+                                    f"choose the name with its ending ({target.name}) to replace it. Nothing was saved.")
         else:
             raise OutputRefused(f"{target.name}: this format's files end in {suffix}; choose a name ending in "
                                 f"{suffix}. Nothing was saved.")
@@ -76,27 +89,51 @@ def temp_for(target: Path) -> Path:
 
 def finish_export(temp: Path, target: Path, who: str) -> Path:
     """The plugin's file renamed to the target (replacing the file there, which the Save dialog
-    asked about). `who`: the plugin and its exporter, for the message when it wrote nothing."""
-    if not temp.is_file():
-        raise ExportFailed(f"{who} ended without writing its file (it should write the path it is given as "
+    asked about). `who`: the plugin and its exporter, for the message when it wrote nothing. Only
+    a plain file the plugin wrote is taken: never a link (to a measurement file, say) or a second
+    name of another file (review #12)."""
+    try:
+        st = os.lstat(temp)
+    except FileNotFoundError:
+        st = None
+    if st is None or not stat.S_ISREG(st.st_mode):
+        what = "without writing its file" if st is None else "with a link or a folder in place of its file"
+        raise ExportFailed(f"{who} ended {what} (it should write a plain file at the path it is given as "
                            f"`target`). It is a problem in the plugin; nothing was saved.")
+    if st.st_nlink != 1:
+        raise ExportFailed(f"{who} gave its file a second name (a hard link), so it may be another file; it is a "
+                           f"problem in the plugin, and nothing was saved.")
     from lbd import _durable
 
     _durable.replace(temp, target)
     return target
 
 
-def drop_temp(temp: Path) -> None:
-    """The temporary file of an export that failed or was stopped: removed (nothing left behind)."""
+def drop_temp(temp: Path, wait: float = DROP_WAIT) -> Optional[str]:
+    """The temporary file of an export that failed or was stopped: removed (nothing left behind).
+    A stopped plugin's process may still hold it for a few seconds (it is ended 5 s after Stop):
+    tried again meanwhile, as files.py does (review #13). A folder the plugin made there goes
+    too, without following links. Returns None, or the words for the page when it is left."""
+    from . import files
+
+    def remove() -> None:
+        st = os.lstat(temp)
+        if stat.S_ISDIR(st.st_mode):
+            shutil.rmtree(temp)
+        else:
+            os.unlink(temp)                  # a link: only the link
+
     try:
-        temp.unlink()
+        files._while_in_use(remove, wait)
     except FileNotFoundError:
-        pass
-    except OSError as e:                     # said in LBD's log: a file is left beside the target
+        return None
+    except OSError as e:                     # said in LBD's log, and to the page: a file is left beside the target
         from . import log
 
-        log.write("Warning", f"the temporary file {temp} of a plugin's export couldn't be removed ({e}); "
-                             f"delete it yourself", cause=lbd.io.THE_COMPUTER)
+        text = f"its temporary file {temp} couldn't be removed ({e.strerror or e}); delete it yourself."
+        log.write("Warning", f"a plugin's export: {text}", cause=lbd.io.THE_COMPUTER)
+        return text
+    return None
 
 
 def table_for_plugin(t: Any) -> Dict[str, Any]:
@@ -137,16 +174,6 @@ def derived_note(found: Any, contribution: str, parameters: Dict[str, Any], file
                         parameters=parameters, sources=[derived.lbd_source(Path(f)) for f in files], seed=seed)
 
 
-def unique_path(folder: Path, name: str, suffix: str = ".lbd") -> Path:
-    """`folder/<name><suffix>`, or `<name> (2)<suffix>`, … : never an existing file."""
-    path = folder / f"{name}{suffix}"
-    n = 2
-    while os.path.lexists(path):
-        path = folder / f"{name} ({n}){suffix}"
-        n += 1
-    return path
-
-
 def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parameters: Dict[str, Any],
                   given: List[str], folder: Optional[Path] = None, seed: Optional[int] = None) -> Path:
     """Write a plugin's summary (`ctx.save_summary`: {"name", "rows"}) as a new `.lbd` file: an
@@ -157,16 +184,16 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
     those); `folder`: where it goes (default: the first row's file's folder). Never over another
     file. Raises OutputRefused saying what is wrong (nothing is written then)."""
     import lbd
+    from lbd.plugins import converting
 
-    rows = summary["rows"]
-    name = str(summary["name"])
     who = f"{found.name} {found.version}"
+    name, rows = check_summary(summary, who)
     known = {os.path.normcase(os.path.abspath(g)): g for g in given}
     files = []
     for i, row in enumerate(rows):
         f = known.get(os.path.normcase(os.path.abspath(row["file"])))
         if f is None:
-            raise OutputRefused(f"{who} asked for a summary naming {Path(row['file']).name} (row {i + 1}), a file it "
+            raise SummaryRefused(f"{who} asked for a summary naming {Path(row['file']).name} (row {i + 1}), a file it "
                                 f"wasn't given; its summary {name!r} wasn't written. It is a problem in the plugin.")
         files.append(f)
     out_folder = Path(folder) if folder is not None else Path(files[0]).parent
@@ -191,8 +218,12 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
                 v, err, unit = v.value, v.error, v.unit or unit
             elif isinstance(v, (tuple, list)):
                 v, err = v
-            values.append(np.nan if v is None else float(v))
-            errors.append(np.nan if err is None else float(err))
+            try:
+                values.append(np.nan if v is None else float(v))
+                errors.append(np.nan if err is None else float(err))
+            except (TypeError, ValueError):
+                raise SummaryRefused(f"{who} asked for a summary {name!r} whose {key!r} isn't a number ({v!r}); it "
+                                    f"wasn't written. It is a problem in the plugin.") from None
         d.add_value(key, np.asarray(values), axes="file", unit=unit)
         if not np.all(np.isnan(errors)):
             d.add_value(f"{key}_error", np.asarray(errors), axes="file", unit=unit, label=f"{key} error")
@@ -203,6 +234,41 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
     d.meta = {"derived_from": note}
     if not out_folder.is_dir():
         raise OutputRefused(f"the folder {out_folder} for {who}'s summary {name!r} doesn't exist; nothing was written")
-    path = unique_path(out_folder, name)
-    d.save(path)
-    return path
+    # written under a temporary name (the Library and automations leave it alone), then given its
+    # name without replacing a file, even one made meanwhile (review #15): `<name> (2).lbd` …
+    if (out_folder / f"{name}.lbd").parent != out_folder:      # the name was checked: a last guard (review #3)
+        raise SummaryRefused(f"{who}'s summary {name!r} would leave its folder; nothing was written")
+    tmp = converting._temporary(out_folder, name)
+    try:
+        d.save(tmp)
+        return converting.place(tmp, out_folder, name)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
+_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+
+
+def check_summary(summary: Any, who: str) -> Tuple[str, List[Dict[str, Any]]]:
+    """A summary as the plugin's process sent it, checked again here (its own check,
+    `Context.save_summary`, runs in the plugin's process, so a plugin can go around it: review
+    30e #3): the name a plain file name, without a folder, a drive, `..`, characters Windows
+    refuses or one of its reserved names; the rows as `lbd.plugins.api._summary_rows` wants
+    them. Returns (name, rows); raises OutputRefused saying it is a problem in the plugin."""
+    from lbd.plugins.api import _summary_rows
+
+    if not isinstance(summary, dict):
+        raise SummaryRefused(f"{who} sent a summary LBD can't read; nothing was written. It is a problem in the plugin.")
+    name = summary.get("name")
+    plain = isinstance(name, str) and name.strip() == name and name not in ("", ".", "..") \
+        and not name.endswith(".") and not any(c in name for c in '\\/:*?"<>|') \
+        and not any(ord(c) < 32 for c in name) and name.split(".")[0].lower() not in _RESERVED and len(name) <= 150
+    if not plain:
+        raise SummaryRefused(f"{who} asked for a summary named {name!r}, which isn't a plain file name (no folder, drive "
+                            f"or '..'); nothing was written. It is a problem in the plugin.")
+    try:
+        rows = _summary_rows(summary.get("rows"))
+    except ValueError as e:
+        raise SummaryRefused(f"{who}'s summary {name!r} wasn't written: {e}. It is a problem in the plugin.") from None
+    return name, rows

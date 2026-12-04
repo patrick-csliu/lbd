@@ -867,7 +867,9 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         os.makedirs(cache, exist_ok=True)
     temp = tempfile.mkdtemp(prefix=f"call{p['call']}-", dir=_temp_root(worker, cache))
     given = [str(w) for w in p.get("writable") or []]     # what LBD lets this call write (an exporter's file)
-    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []) + given)
+    # what this call may only read, as data (the files it is given, an automation's watched folder)
+    protect = [str(x) for x in p.get("protect") or []]
+    worker.watch.set_folders(folders + protect, [temp] + ([cache] if cache else []) + given)
     try:
         try:
             function = _function(worker, p["function"])
