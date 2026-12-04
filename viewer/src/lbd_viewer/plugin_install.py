@@ -431,7 +431,9 @@ def _find_links(folders: Sequence[Path]) -> List[str]:
 
 
 class UvFailed(Exception):
-    """`uv` refused or failed: its own words."""
+    """`uv` refused or failed: its own words (always turned into a PluginRefused with LBD's)."""
+
+    cause = lbd.io.A_PLUGIN
 
 
 # ---- a plugin's packages
