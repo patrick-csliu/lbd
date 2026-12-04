@@ -66,6 +66,37 @@ types is read from the registry when used, so a type registered later is listed,
    [Plot settings](../styles/plot-settings.md) and in the docstring of `lbd.plot.plot` (the API
    reference is generated from it).
 
+## Places a figure can grow by
+Besides plot types, four registries hold entries a figure's view can name, with LBD's own entries
+(or none). An entry registered later is listed by `GET /api/places`, drawn by the Figure page and
+`lbd.plot.plot`, and saved in the view like LBD's own. A view that names an entry nothing
+registers is drawn without it, with a note (`RenderWarning`).
+
+| Place | Registry | In the view | LBD's own |
+|---|---|---|---|
+| value forms (the Complex values list) | `lbd.plot.value_forms.register(ValueForm(...))` | `complex` | the nine modes |
+| drawing additions | `lbd.plot.additions.register(Addition(...))` | `drawings`: `[{"type", "options"}]` | none |
+| axis formats (the axis settings' **Labels**) | `lbd.plot.ticks.register_format(AxisFormat(...))` | `lbd.<type>.axis_formats` | `number` |
+| plot options declared by others | `lbd.plot.kinds.register_option(PlotOption(...))` | `lbd.<type>.plugins.<owner>` | none |
+
+A drawing addition or plot option checks its own options (`check`, raising `ValueError` with
+words for the user) and draws with a fixed signature: `draw(fig, ax, model, d, spec, style,
+options)`. They are drawn in LBD's order (`build_figure`): plot options right after the type
+draws, axis formats after the unit prefix, drawing additions after `lines`. A calculation on what
+is shown gets the stored numbers and the view's `complex`, and `value_forms.apply` gives the same
+numbers the plot shows.
+
+```python
+import numpy as np
+import lbd.plot as lp
+from lbd.plot import value_forms
+
+value_forms.register(value_forms.ValueForm(
+    "example_squared", "Magnitude squared", lambda z, axis: np.abs(z) ** 2, lambda text: f"|{text}|²"))
+assert "example_squared" in lp.COMPLEX_MODES
+value_forms.FORMS.pop("example_squared")
+```
+
 ## Change the file format
 1. Update [the format specification](../format.md) (`spec/LBD-v1.md`) first.
    - Additive changes (new optional attributes or groups) bump the minor version. Old
