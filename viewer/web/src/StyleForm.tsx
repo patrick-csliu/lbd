@@ -14,6 +14,8 @@
 // built-in, preset or the style saved in the file, the file's own changes) and edits only the top
 // layer, `changes`. An empty field takes the layers below; its value shows as a grey placeholder.
 // A stored value a field can't show stays as it is, shown as "set in JSON: <value>" (rule 3).
+// LBD's own choices and fixed scales are drawn with SchemaForm's fields (SchemaForm.tsx), as is any
+// form made from a JSON Schema; the inputs (numbers, texts) are SchemaForm's too.
 
 import { useId, useMemo, useState } from "react";
 
@@ -23,13 +25,16 @@ import type { SchemaNode } from "./jsonTools";
 import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd, targetOf, targetsOf } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { docsUrl } from "./help";
+import { ChoiceLists, NumberInput, SchemaControl, SchemaGroup as Group, SourceChip, TextInput } from "./SchemaForm";
+import { deref, fieldOf, primitive, shownValue } from "./schemaFields.ts";
 import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
-import type { Json, JsonObject, Layer, Source } from "./styleLayers";
-import { Icon } from "./icons";
+import type { Json, JsonObject, Layer } from "./styleLayers";
 import { RemoveButton } from "./ui/buttons";
 import { FilterBox } from "./ui/FilterBox";
-import { FoldMark } from "./ui/Fold";
 import { GrowingText } from "./ui/GrowingText";
+
+// The inputs and the source chip moved to SchemaForm.tsx (plan 30 step 0c); still found here.
+export { NumberInput, numberProblem, PairInput, rangeText, SourceChip, TextInput } from "./SchemaForm";
 
 /** Lists the form offers (from the server: /api/editor/words). */
 export interface StyleLists {
@@ -65,23 +70,6 @@ type Item =
   | { kind: "group"; key: string; path: string[]; title: string; description: string; children: Item[] }
   | { kind: "leaf"; key: string; path: string[]; title: string; description: string; node: SchemaNode }
   | { kind: "quantities"; key: string; path: string[]; title: string; description: string; node: SchemaNode };
-
-function deref(node: SchemaNode | undefined, defs: Record<string, SchemaNode>): SchemaNode {
-  if (!node) return {};
-  if (node.$ref) return { ...defs[node.$ref.split("/").pop()!], description: node.description ?? defs[node.$ref.split("/").pop()!]?.description };
-  const ref = node.anyOf?.find((x) => x.$ref)?.$ref;
-  if (ref) return { ...defs[ref.split("/").pop()!], description: node.description };
-  return node;
-}
-
-/** The non-null part of a nullable node, and whether null (automatic) is allowed. */
-function primitive(node: SchemaNode): { base: SchemaNode; nullable: boolean } {
-  if (node.anyOf) {
-    const base = node.anyOf.find((x) => x.type !== "null") ?? {};
-    return { base: { ...base, description: node.description, title: node.title }, nullable: node.anyOf.some((x) => x.type === "null") };
-  }
-  return { base: node, nullable: false };
-}
 
 function itemsOf(node: SchemaNode, defs: Record<string, SchemaNode>, path: string[]): Item[] {
   const out: Item[] = [];
@@ -212,7 +200,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
           <ItemView key={it.key} item={it} ctx={ctx} depth={0} open={searching} />
         ))}
       </div>
-      <StyleFormLists lists={lists} />
+      <ChoiceLists lists={lists} />
     </div>
   );
 }
@@ -244,23 +232,6 @@ function callShown(c: CallEntry, query: string, onlyChanged: boolean, layers: La
   return matches(query, ["kwargs", c.call], words) || args.some((a) => matches(query, ["kwargs", c.call, a], a)) || c.arguments.some((a) => matches(query, [a], a));
 }
 
-/** A group of the form: rendered only while open (a few hundred settings stay cheap); `forceOpen`
- * while searching. `sampleKey` tells the Styles page which sample figure shows the group. */
-function Group({ title, sampleKey, depth, defaultOpen = false, forceOpen = false, badge = 0, help, children }: { title: string; sampleKey: string; depth: number; defaultOpen?: boolean; forceOpen?: boolean; badge?: number; help?: string; children: () => React.ReactNode }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const shown = open || forceOpen;
-  return (
-    <details className={`style-group depth-${depth}`} data-group={sampleKey} data-title={title} open={shown} onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary title={help}>
-        <FoldMark open={shown} />
-        {title}
-        {badge > 0 && <span className="badge accent">{badge} changed</span>}
-      </summary>
-      <div className="style-group-body">{shown && children()}</div>
-    </details>
-  );
-}
-
 function ItemView({ item, ctx, depth, open }: { item: Item; ctx: Ctx; depth: number; open: boolean }) {
   if (item.kind === "group") {
     const n = countSet(getAt(ctx.changes, item.path));
@@ -276,26 +247,6 @@ function ItemView({ item, ctx, depth, open }: { item: Item; ctx: Ctx; depth: num
       {() => <QuantitiesField item={item} ctx={ctx} />}
     </Group>
   );
-}
-
-/** "built-in: 120" — a value below the changes, for placeholders and the first option. */
-function shownValue(v: Json | undefined): string {
-  if (v === undefined) return "";
-  if (v === null) return "automatic";
-  if (typeof v === "boolean") return v ? "yes" : "no";
-  if (typeof v === "object") return JSON.stringify(v);
-  return String(v);
-}
-
-export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" | "inherited" | "inheritedFrom">; onReset: () => void; label: string }) {
-  if (src.from === "changed") {
-    return (
-      <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "matplotlib"}: ${shownValue(src.inherited)})`} onClick={onReset}>
-        {label} <Icon name="reset" />
-      </button>
-    );
-  }
-  return <span className="src-chip">{src.from || "matplotlib"}</span>;
 }
 
 // ---- the common settings, in LBD's words ------------------------------------------------------
@@ -464,155 +415,6 @@ export function TargetLine({ paths, short }: { paths: string[][]; short?: string
         </span>
       ))}
     </small>
-  );
-}
-
-// ---- inputs (shared with the Figure page, lane D) ------------------------------------------------
-
-/** A text typed freely as a draft and applied when you leave the field or press Enter; empty takes
- * the value below (undefined); Esc puts the value back. `problem`: why the text can't be applied
- * (the field is marked, says why, and nothing is sent). */
-export function TextInput({ title, value, placeholder, onChange, id, list, problem }: { title: string; value: string; placeholder: string; onChange: (v: string | undefined) => void; id?: string; list?: string; problem?: (t: string) => string | null }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const why = draft !== null && draft.trim() !== "" && problem ? problem(draft) : null;
-  const commit = () => {
-    if (draft === null || why) return;
-    setDraft(null);
-    const next = draft.trim() === "" ? undefined : draft.trim();
-    if (next !== (value === "" ? undefined : value)) onChange(next);
-  };
-  return (
-    <input
-      id={id}
-      aria-label={id ? undefined : title}
-      list={list}
-      className={why ? "bad" : undefined}
-      aria-invalid={why ? true : undefined}
-      title={why ?? undefined}
-      value={draft ?? value}
-      placeholder={placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        else if (e.key === "Escape" && draft !== null) {
-          e.stopPropagation();
-          setDraft(null);
-        }
-      }}
-    />
-  );
-}
-
-/** A style number (plan 21.5k): typed freely as a draft and applied when you leave the field or
- * press Enter (one step to undo; the arrow keys of a number field apply at once), and only when it
- * is a number in the setting's range: otherwise the field is marked, says the range, and nothing
- * is sent. Empty takes the value below; Esc puts the value back. Used by the style form and the
- * Style section's common settings. */
-export function NumberInput({ title, node, value, placeholder, onChange, auto, id, spin }: { title: string; node: SchemaNode | undefined; value: number | undefined; placeholder: string; onChange: (v: Json | undefined) => void; auto?: boolean; id?: string; spin?: boolean }) {
-  const [draft, setDraft] = useState<string | null>(null);
-  const shownText = draft ?? (value === undefined ? "" : String(value));
-  const problem = draft !== null && draft.trim() !== "" ? numberProblem(node, draft) : null;
-  const commit = () => {
-    if (draft === null || problem) return;              // nothing typed, or kept and marked
-    setDraft(null);
-    const next = draft.trim() === "" ? undefined : Number(draft);
-    if (next !== value) onChange(next);
-  };
-  return (
-    <input
-      id={id}
-      aria-label={id ? undefined : title}
-      type={spin ? "number" : "text"}
-      inputMode="decimal"
-      className={problem ? "bad" : undefined}
-      aria-invalid={problem ? true : undefined}
-      title={problem ?? (rangeText(node) || undefined)}
-      value={shownText}
-      placeholder={auto ? "automatic" : placeholder}
-      onChange={(e) => setDraft(e.target.value)}
-      onBlur={commit}
-      onKeyDown={(e) => {
-        if (e.key === "Enter") commit();
-        else if (e.key === "Escape" && draft !== null) {
-          e.stopPropagation();                            // only the field, not the window around it
-          setDraft(null);
-        }
-      }}
-      onKeyUp={(e) => spin && (e.key === "ArrowUp" || e.key === "ArrowDown") && commit()}
-    />
-  );
-}
-
-/** The range a number setting allows, from its schema node ("From 50 to 2400"), or "". */
-export function rangeText(node: SchemaNode | undefined): string {
-  if (!node) return "";
-  const lo = (node.minimum ?? node.exclusiveMinimum) as number | undefined;
-  const hi = (node.maximum ?? node.exclusiveMaximum) as number | undefined;
-  if (lo === undefined && hi === undefined) return "";
-  const from = lo === undefined ? "" : `${node.exclusiveMinimum !== undefined ? "above" : "from"} ${lo}`;
-  const to = hi === undefined ? "" : `${node.exclusiveMaximum !== undefined ? "below" : "to"} ${hi}`;
-  const text = [from, to].filter(Boolean).join(" ");
-  return text.charAt(0).toUpperCase() + text.slice(1);
-}
-
-/** Why the text typed can't be this setting's number (not a number, or outside its range), or null. */
-export function numberProblem(node: SchemaNode | undefined, text: string): string | null {
-  const t = text.trim();
-  const n = Number(t);
-  if (t === "" || !Number.isFinite(n)) return "Not a number";
-  if (!node) return null;
-  if (node.type === "integer" && !Number.isInteger(n)) return "A whole number";
-  const outside =
-    (typeof node.minimum === "number" && n < node.minimum) ||
-    (typeof node.exclusiveMinimum === "number" && n <= node.exclusiveMinimum) ||
-    (typeof node.maximum === "number" && n > node.maximum) ||
-    (typeof node.exclusiveMaximum === "number" && n >= node.exclusiveMaximum);
-  return outside ? `Outside the range: ${rangeText(node).toLowerCase()}` : null;
-}
-
-/** A fixed number of numbers (a position: across, up): applied when you leave the fields or press
- * Enter, once every one is a number in its range; all empty takes the value below. */
-export function PairInput({ title, names, items, value, placeholders, onChange }: { title: string; names: string[]; items: SchemaNode[]; value: number[] | undefined; placeholders: string[]; onChange: (v: Json | undefined) => void }) {
-  const [draft, setDraft] = useState<string[] | null>(null);
-  const texts = draft ?? names.map((_, i) => (value && value[i] !== undefined ? String(value[i]) : ""));
-  const problems = texts.map((t, i) => (t.trim() === "" ? null : numberProblem(items[i], t)));
-  const empty = texts.every((t) => t.trim() === "");
-  const missing = !empty && texts.some((t) => t.trim() === "");
-  const commit = () => {
-    if (draft === null) return;
-    if (empty) {
-      setDraft(null);
-      onChange(undefined);
-    } else if (!missing && problems.every((p) => p === null)) {
-      setDraft(null);
-      onChange(texts.map(Number));
-    }                                                  // otherwise: kept, marked, nothing sent
-  };
-  return (
-    <span className="style-pair" onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && commit()}>
-      {names.map((name, i) => {
-        const why = problems[i] ?? (missing && texts[i].trim() === "" ? `Give ${names.join(" and ")}, or leave all empty` : null);
-        return (
-          <label key={name} className="style-pair-item">
-            {name}
-            <input
-              aria-label={`${title} ${name}`}
-              type="number"
-              step={0.01}
-              inputMode="decimal"
-              className={draft !== null && why ? "bad" : undefined}
-              title={draft !== null && why ? why : rangeText(items[i])}
-              value={texts[i]}
-              placeholder={placeholders[i]}
-              onChange={(e) => setDraft(texts.map((t, j) => (j === i ? e.target.value : t)))}
-              onKeyDown={(e) => e.key === "Enter" && commit()}
-              onKeyUp={(e) => (e.key === "ArrowUp" || e.key === "ArrowDown") && commit()}   // a nudge applies at once
-            />
-          </label>
-        );
-      })}
-    </span>
   );
 }
 
@@ -854,77 +656,19 @@ function DescriptionField({ help, ctx }: { help: string; ctx: Ctx }) {
 
 function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: Ctx }) {
   const src = sourceOf(ctx.layers, ctx.changes, item.path);
-  const { base, nullable } = primitive(item.node);
   const mine = getAt(ctx.changes, item.path);
   const set = (v: Json | undefined) => ctx.set(item.path, v);
-  const below = `${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)}`;
-  const kind = String(base["x-choices"] ?? "");
-  let control: React.ReactNode;
-  if (base.type === "boolean") {
-    control = (
-      <select aria-label={item.title} value={mine === undefined ? "" : String(mine)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value === "true")}>
-        <option value="">{`(${below})`}</option>
-        <option value="true">yes</option>
-        <option value="false">no</option>
-      </select>
-    );
-  } else if (base.enum) {
-    control = (
-      <select aria-label={item.title} value={mine === undefined ? "" : mine === null ? "__auto" : String(mine)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value === "__auto" ? null : e.target.value)}>
-        <option value="">{`(${below})`}</option>
-        {nullable && <option value="__auto">automatic</option>}
-        {(base.enum as unknown[]).map((o) => (
-          <option key={String(o)} value={String(o)}>
-            {String(o)}
-          </option>
-        ))}
-      </select>
-    );
-  } else if (base.type === "number" || base.type === "integer") {
-    control = <NumberInput title={item.title} node={base} value={mine === null ? undefined : (mine as number | undefined)} placeholder={shownValue(src.inherited)} onChange={set} auto={mine === null} />;
-  } else {
-    const list = kind === "cmap" ? ctx.lists?.cmaps : undefined;
-    const id = list ? `style-form-${kind}` : undefined;
-    control = (
-      <input aria-label={item.title} list={id} value={mine === undefined || mine === null ? "" : String(mine)} placeholder={mine === null ? "automatic" : shownValue(src.inherited)} onChange={(e) => set(e.target.value === "" ? undefined : e.target.value)} />
-    );
-  }
   return (
     <div className={`style-field${src.from === "changed" ? " is-changed" : ""}`}>
       <span className="style-field-name" title={item.description}>
         {item.title}
       </span>
       <span className="style-field-control">
-        {control}
-        {nullable && base.type !== "boolean" && !base.enum && (
-          <label className="check auto" title="Automatic: LBD chooses">
-            <input type="checkbox" checked={src.value === null} onChange={(e) => set(e.target.checked ? null : undefined)} />
-            auto
-          </label>
-        )}
+        <SchemaControl field={fieldOf(item.node, ctx.defs)} defs={ctx.defs} label={item.title} value={mine} below={`${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)}`} placeholder={shownValue(src.inherited)} effective={src.value} onChange={set} lists={ctx.lists} />
       </span>
       <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />
       {item.description && <small className="muted style-field-help">{item.description}</small>}
     </div>
-  );
-}
-
-/** The colour map, marker and font size lists the text fields offer (`list=`), once per form. */
-export function StyleFormLists({ lists }: { lists: { cmaps: string[]; markers: string[] } | null }) {
-  if (!lists) return null;
-  return (
-    <>
-      <datalist id="style-form-cmap">
-        {lists.cmaps.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-      <datalist id="style-form-marker">
-        {lists.markers.map((c) => (
-          <option key={c} value={c} />
-        ))}
-      </datalist>
-    </>
   );
 }
 
@@ -994,30 +738,12 @@ function QuantitiesField({ item, ctx }: { item: Extract<Item, { kind: "quantitie
                           ))}
                         </select>
                       );
-                    } else if (base.enum) {
-                      control = (
-                        <select aria-label={label} value={v === undefined ? "" : String(v)} onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}>
-                          <option value="">{`(${shownValue(under) || String(base.default ?? "")})`}</option>
-                          {(base.enum as unknown[]).map((o) => (
-                            <option key={String(o)} value={String(o)}>
-                              {String(o)}
-                            </option>
-                          ))}
-                        </select>
-                      );
-                    } else if (base.type === "number" || base.type === "integer") {
-                      // the number typed is the number kept: 2.5 and -0.5 key by key (F-702)
-                      control = <NumberInput title={label} node={base} value={typeof v === "number" ? v : undefined} placeholder={auto} onChange={(x) => setCell(name, k, x)} />;
                     } else {
-                      control = (
-                        <input
-                          aria-label={label}
-                          list={base["x-choices"] === "cmap" ? "style-form-cmap" : undefined}
-                          value={v === undefined || v === null ? "" : String(v)}
-                          placeholder={auto}
-                          onChange={(e) => setCell(name, k, e.target.value === "" ? undefined : e.target.value)}
-                        />
-                      );
+                      // as in the rest of the form, but never "automatic" here: an empty field is
+                      // the layer below's value, or automatic
+                      const field = { ...fieldOf(n, ctx.defs), nullable: false };
+                      const shown = field.kind === "number" ? (typeof v === "number" ? v : undefined) : v === null ? undefined : v;
+                      control = <SchemaControl field={field} defs={ctx.defs} label={label} value={shown} below={shownValue(under) || String(base.default ?? "")} placeholder={auto} onChange={(x) => setCell(name, k, x)} lists={ctx.lists} />;
                     }
                     return (
                       <div key={k} className={`quantity-field q-${k}`}>
