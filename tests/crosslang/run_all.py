@@ -109,7 +109,8 @@ def old_form_files(langs, root: Path) -> bool:
 
 PLOT_KEEP = {   # a saved view as a newer LBD (zzz) or a program (plan 29 item 7: title, y_label,
     # annotations at the top, not in axes and calls) could write it (plan 20.17, 20a §11.2)
-    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "zzz": {"a": [1], "b": None},
+    "spec": {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "operations": [{"op": "subtract_mean", "along": "x"}],
+             "zzz": {"a": [1], "b": None},
              "title": "T", "y_label": "Y", "annotations": [{"method": "axvline", "args": [1]}]},
     "style": {"lbd_style": 4, "quantities": {"S21.db": {"vmin": -20}},
               "rcparams": {"font.size": 9, "xtick.major.pad": 2}},

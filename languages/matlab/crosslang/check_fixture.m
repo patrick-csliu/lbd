@@ -88,7 +88,7 @@ if folder == "plotkeep"
     lastwarn('', '');
     lbd.load(p);
     [msg, id] = lastwarn;
-    words = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' " + ...
+    words = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations' (did you mean 'operations'?), 'title' " + ...
         "(did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the " + ...
         "file but not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer " + ...
         "LBD wrote them, update LBD.";
@@ -353,6 +353,9 @@ if folder == "plotolder"                         % an older LBD's view and style
 end
 % the writer's view and style, with their versions (spec 1.5)
 expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
+ops = d.Plot.operations;
+if iscell(ops), ops = ops{1}; end
+expect(isscalar(ops) && string(ops.op) == "subtract_mean" && string(ops.along) == "x", "plot operations");
 expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
 end
 

@@ -664,7 +664,9 @@ def test_a_typed_unknown_setting_is_still_an_error(tmp_path):
 
 # The user's case (plan 29 item 7): a script set the title, the y label and lines at the top of
 # the view; in view 2 they are axes.title, axes.ylabel and calls.
-USERS_CASE = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)"
+# 'annotations' is close to 'operations' (a view's name since plan 30, 0b2: ratio 0.67)
+USERS_CASE = ("'annotations' (did you mean 'operations'?), 'title' (did you mean 'axes.title'?), "
+              "'y_label' (did you mean 'axes.ylabel'?)")
 
 
 def test_a_view_set_with_unknown_names_is_refused_with_did_you_mean():
@@ -687,7 +689,8 @@ def test_did_you_mean_close_names_only():
     assert hint("colour") == "color"
     assert hint("xlim") == "axes.xlim"                       # the axes before right_axes
     assert hint("clim") == "mappable.clim"
-    assert hint("annotations") is None
+    assert hint("annotations") == "operations"               # close by the rule (0.67), since plan 30's key
+    assert hint("drawing") is None
     assert hint("legend") is None
     assert hint("q" * 300) is None                           # a long name: no hint, no error
 

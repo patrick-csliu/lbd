@@ -342,7 +342,7 @@ end
 function t = usersCase()
 % The user's case (plan 29 item 7): the title, the y label and lines set at the top of the view;
 % in view 2 they are axes.title, axes.ylabel and calls. The same words as Python's.
-t = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)";
+t = "'annotations' (did you mean 'operations'?), 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)";
 end
 
 function testViewWithUnknownNamesRefused(tc)
@@ -400,7 +400,7 @@ function testViewNameHints(tc)
 names = ["x_label" "xlim" "clim" "annotations" "legend" string(repmat('q', 1, 300))];
 d = makeSweep();
 expected = ["'x_label' (did you mean 'axes.xlabel'?)", "'xlim' (did you mean 'axes.xlim'?)", ...
-    "'clim' (did you mean 'mappable.clim'?)", "'annotations'", "'legend'", "'" + names(6) + "'"];
+    "'clim' (did you mean 'mappable.clim'?)", "'annotations' (did you mean 'operations'?)", "'legend'", "'" + names(6) + "'"];
 for k = 1:numel(names)
     try
         d.Plot = "{""" + names(k) + """: 1}";

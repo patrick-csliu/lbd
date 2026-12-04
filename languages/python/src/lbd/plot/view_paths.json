@@ -28,7 +28,8 @@
     "mappable.clim",
     "kwargs",
     "lines",
-    "calls"
+    "calls",
+    "operations"
   ],
   "one_complex_mode": [
     "axes.ylim",

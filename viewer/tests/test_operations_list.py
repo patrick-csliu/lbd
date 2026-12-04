@@ -93,3 +93,28 @@ def test_registering_is_checked(monkeypatch):
         plot_ops.register(plot_ops.Operation("none", "None", "", None, ("x",)))
     with pytest.raises(ValueError, match="has type 'text'"):
         plot_ops.register(plot_ops.Operation("t", "T", "", plot_ops.smooth, ("x",), params=(plot_ops.Param("s", "text", ""),)))
+
+
+def test_a_figure_draws_the_operations_a_plugin_put_in_its_view(client, data_dir):
+    """Plan 30 (0b2): the Figure page draws a view's `operations` with lbd.plot, as lp.plot does;
+    LBD's own pages never put any there."""
+    import numpy as np
+
+    import lbd
+    import lbd.plot as lp
+
+    d = lbd.Dataset(title="sweep")
+    d.add_axis("power", np.array([-30.0, -20.0]), unit="dBm")
+    d.add_axis("t", np.arange(20.0), unit="s", label="Time")
+    d.add_value("v", 10 * np.arange(2.0)[:, None] + np.arange(20.0)[None, :], axes=["power", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "power", "operations": [{"op": "subtract_mean"}]}
+    path = d.save(data_dir / "ops_view.lbd")
+    r = client.post("/api/render", json={"path": str(path), "spec": {}})
+    assert r.status_code == 200, r.text
+    answer = r.json()
+    assert answer["spec"]["operations"] == [{"op": "subtract_mean", "along": "x", "on": True}]
+    assert not answer["warnings"]
+    fig = lp.plot(path)
+    label = fig.axes[0].get_ylabel()
+    assert label.startswith("v − mean") and f"<!-- {label} -->" in answer["svg"]     # the same label drawn
+    assert [ln.get_ydata() for ln in fig.axes[0].get_lines()][1] == pytest.approx(np.arange(20.0) - 9.5)
