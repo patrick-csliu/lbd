@@ -192,6 +192,16 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **Updating files to a style preset** (Styles → **Files using it…**, and the bar after **Save**)
+  compares each file's saved style with this computer's preset, not only its name: the files are
+  grouped into *the same settings as this preset* and *other settings* (a same-named preset of
+  another computer, or this one before it changed), with the settings that change (e.g.
+  `rcparams.font.size 9 → 11`). Files with other settings are unticked at first, with a warning
+  saying so. **Update** runs as a job in the status bar's **Jobs** (progress, **Stop**: files done
+  before Stop stay updated, the rest as they were); a file being measured, or changed since the
+  list was shown, is left as it is, with why.
+- The Figure page's window for a file whose preset differs from the one of that name here links
+  to **Files using it…** on the Styles page, to check every file saved with that preset.
 
 ## 3.1.1 (2026-12-03)
 

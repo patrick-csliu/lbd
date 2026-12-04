@@ -20,7 +20,8 @@ import { StyleForm, TargetLine } from "./StyleForm";
 import { PREVIEW_PARTS, withParts } from "./previewParts";
 import { FoldMark } from "./ui/Fold";
 import { newPresetNameProblem } from "./styleNames";
-import { StyleUsersWindow } from "./StyleUsers";
+import { askedStyleFiles, clearAskedStyleFiles, StyleUsersWindow } from "./StyleUsers";
+import { useJobs } from "./JobsButton";
 import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
 import { Note, Problem, Warning } from "./ui/messages";
@@ -122,7 +123,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // the list as last read, for `load` (an older preset is not read: it is shown as older)
   const listRef = useRef<StyleListEntry[]>([]);
   listRef.current = list;
-  const [selected, setSelected] = useState<string | null>(null);
+  // the Figure page's link to Files using it… (plan 30 §3c item 5) opens the page on that preset
+  const [selected, setSelected] = useState<string | null>(() => askedStyleFiles());
   const [defaults, setDefaults] = useState<JsonObject | null>(null);
   // the preset as stored (only what differs from the built-in values) and as being edited
   const [saved, setSaved] = useState<JsonObject | null>(null);
@@ -148,7 +150,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const formRef = useRef<HTMLDivElement>(null);
   // after a save: the Library's files saved with this preset, offered an update (20a §11.11)
   const [users, setUsers] = useState<{ name: string; count: number } | null>(null);
-  const [usersOpen, setUsersOpen] = useState<string | null>(null);
+  const [usersOpen, setUsersOpen] = useState<string | null>(() => askedStyleFiles());
+  // the update to a preset running in Jobs (plan 30 §3c): said here when it ends
+  const [updating, setUpdating] = useState<{ job: string; name: string } | null>(null);
+  const jobsNow = useJobs();
   const [previewError, setPreviewError] = useState<string | null>(null);
   // "Show every part" (plan 32 item 5): the parts drawn in the preview even where the style turns
   // them off; all off whenever the page opens (not remembered), so the preview starts as the style draws
@@ -201,6 +206,24 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       .then((d) => setDefaults(d.defaults))
       .catch((e) => toast(`Can't load the style settings: ${(e as Error).message}`, "error"));
   }, [reloadList, toast]);
+  // the preset asked for by the Figure page's link is shown once (it opened the page with it)
+  useEffect(() => clearAskedStyleFiles(), []);
+
+  // the update to a preset (a job in Jobs, plan 30 §3c): how it ended, said once
+  useEffect(() => {
+    const job = updating && jobsNow.find((j) => j.id === updating.job);
+    if (!updating || !job || job.state === "running") return;
+    setUpdating(null);
+    const done = job.items.filter((i) => i.state === "done").length;
+    const failed = job.items.filter((i) => i.state === "failed").length;
+    const left = job.items.length - done;
+    const text =
+      job.state === "failed"
+        ? `Updating files to '${updating.name}' failed: ${job.error ?? "see Jobs"}`
+        : `${job.state === "stopped" ? "Stopped: updated" : "Updated"} ${done} file${done === 1 ? "" : "s"} to '${updating.name}'` +
+          (left ? `; ${left} left as ${left === 1 ? "it was" : "they were"}${failed ? " (why: see Jobs)" : ""}` : "");
+    toast(text, job.state === "failed" || failed ? "warning" : "info");
+  }, [jobsNow, updating, toast]);
 
   // the style whose settings the form holds (load), so a second load of it keeps unsaved changes
   const shownRef = useRef<string | null>(null);
@@ -922,9 +945,10 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         <StyleUsersWindow
           name={usersOpen}
           onClose={() => setUsersOpen(null)}
-          onDone={(n) => {
+          onStarted={(job, n) => {
             setUsers(null);
-            if (n) toast(`Updated ${n} file${n === 1 ? "" : "s"} to '${usersOpen}'`);
+            setUpdating({ job, name: usersOpen });
+            toast(`Updating ${n} file${n === 1 ? "" : "s"} to '${usersOpen}': see Jobs in the status bar`);
           }}
         />
       )}
