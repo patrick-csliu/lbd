@@ -195,3 +195,13 @@ file_kinds = ["lbd", "image", ".demo"]
 name = "sunset"
 title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
+
+# --- lane p30-3b ---
+# ---- a reader: a demo text table opened read-only in Explore, not converted ----
+[[contributions.readers]]
+name = "demo_table"
+title = "Demo text table"
+suffixes = [".demo.txt", ".demo"]
+signature = { starts_with = "# demo-table 1" }
+function = "lbd_demo.reader:read"
+# --- end p30-3b ---
