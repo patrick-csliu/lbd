@@ -235,41 +235,30 @@ nav:
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md
           - Where a file came from: developers/plugins/derived-from.md
-          # --- lane p30-3a: kinds of contributions ---
-          - "Kinds: operations": developers/plugins/kinds/operations.md
-          - "Kinds: value forms": developers/plugins/kinds/value-forms.md
-          - "Kinds: analyses": developers/plugins/kinds/analyses.md
-          # --- end p30-3a ---
-          # --- lane p30-3e: kinds pages ---
-          - "Kinds: jobs": developers/plugins/kinds/jobs.md
-          - "Kinds: exporters": developers/plugins/kinds/exporters.md
-          - "Kinds: commands": developers/plugins/kinds/commands.md
-          - "Kinds: file actions and actions on several files": developers/plugins/kinds/file-and-batch-actions.md
-          - "Kinds: background automation": developers/plugins/kinds/automation.md
-          - "Kinds: internet": developers/plugins/kinds/internet.md
-          - "Kinds: a plugin's own screen": developers/plugins/kinds/own-screen.md
-          - "Kinds: random numbers, the seed": developers/plugins/kinds/seed.md
-          # --- end p30-3e ---
-          # --- lane p30-3d ---
-          - Library columns: developers/plugins/kinds/library-columns.md
-          - Results in the file: developers/plugins/kinds/results-in-the-file.md
-          - Metadata proposals: developers/plugins/kinds/metadata-proposals.md
-          # --- end p30-3d ---
-          # --- lane p30-3c ---
-          - Plot types: developers/plugins/kinds/plot-types.md
-          - Drawing additions: developers/plugins/kinds/drawing-additions.md
-          - Axis formats: developers/plugins/kinds/axis-formats.md
-          - Plot options: developers/plugins/kinds/plot-options.md
-          - Themes: developers/plugins/kinds/themes.md
-          - Style presets: developers/plugins/kinds/style-presets.md
-          # --- end p30-3c ---
-          # --- lane p30-4 ---
           - Packaging and packages: developers/plugins/packaging.md
-          # --- end p30-4 ---
-          # --- lane p30-3b ---
-          - Converters: developers/plugins/kinds/converters.md
-          - Readers: developers/plugins/kinds/readers.md
-          # --- end p30-3b ---
+          - Kinds:
+              - "Analyses": developers/plugins/kinds/analyses.md
+              - "Axis formats": developers/plugins/kinds/axis-formats.md
+              - "Background automation": developers/plugins/kinds/automation.md
+              - "Commands": developers/plugins/kinds/commands.md
+              - "Converters": developers/plugins/kinds/converters.md
+              - "Drawing additions": developers/plugins/kinds/drawing-additions.md
+              - "Exporters": developers/plugins/kinds/exporters.md
+              - "File actions and actions on several files": developers/plugins/kinds/file-and-batch-actions.md
+              - "Internet": developers/plugins/kinds/internet.md
+              - "Jobs": developers/plugins/kinds/jobs.md
+              - "Library columns": developers/plugins/kinds/library-columns.md
+              - "Metadata proposals": developers/plugins/kinds/metadata-proposals.md
+              - "Operations": developers/plugins/kinds/operations.md
+              - "Own screen": developers/plugins/kinds/own-screen.md
+              - "Plot options": developers/plugins/kinds/plot-options.md
+              - "Plot types": developers/plugins/kinds/plot-types.md
+              - "Random numbers: the seed": developers/plugins/kinds/seed.md
+              - "Readers": developers/plugins/kinds/readers.md
+              - "Results in the file": developers/plugins/kinds/results-in-the-file.md
+              - "Style presets": developers/plugins/kinds/style-presets.md
+              - "Themes": developers/plugins/kinds/themes.md
+              - "Value forms": developers/plugins/kinds/value-forms.md
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md

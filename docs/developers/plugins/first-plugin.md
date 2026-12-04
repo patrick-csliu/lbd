@@ -13,10 +13,10 @@ file shown here is taken from there. What a plugin is and what it may do: the
 one **setting**, `name`. Each call writes a line into the **plugin's log**. And it **declares**
 internet use, to show how a declaration looks (it opens no connection).
 
-!!! note "Being built"
-    The viewer finds, lists, turns on and calls plugins (this page). Their places in the window
-    (☰ → Tools, Settings → Plugins) come with a later part of plan 30; until then a plugin is
-    tried through the viewer's HTTP API, as below.
+!!! note "In the window, and from a script"
+    In the viewer, the command is in ☰ → **Tools**, and the plugin with its setting in
+    **Settings** → **Plugins**. This page tries each step through the viewer's HTTP API, so every
+    step can be checked from a script.
 
 ## 1. The folder
 

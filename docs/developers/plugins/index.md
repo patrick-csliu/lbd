@@ -10,14 +10,14 @@ is, how LBD finds it and what it may do. [Your first plugin](first-plugin.md) bu
 step; the keys of its manifest are in the [manifest reference](manifest.md); its versions in
 [Versions](versioning.md).
 
-!!! note "Being built"
-    Plugin support is being built (plan 30). The package `lbd.plugins` exists: manifests,
-    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. LBD Viewer runs a
-    plugin's calls in its own process, with the rules of [How they run](rules.md), keeps which
-    plugins are on, their settings and logs, and answers [the plugin routes of its HTTP
-    API](../http-api-plugins.md); each plugin's log is in the Output panel. It draws the plugins'
-    places from their manifests; more places, running analyses, exporters and converters from the
-    window, and drawing with a plugin's parts come next.
+!!! note "What this LBD has"
+    Every kind of contribution is built, each with a page of its own under Kinds in this section:
+    what it is for, its manifest part, its function, what LBD does with it and its time limit. LBD Viewer
+    runs a plugin's calls in its own process, with the rules of [How they run](rules.md), keeps
+    which plugins are on, their settings and logs (each in the Output panel), draws each part in
+    its place, and answers [the plugin routes of its HTTP API](../http-api-plugins.md). Scripts use
+    `lbd.plugins` and `lbd.plugins.use`. Sharing a plugin as a file (a wheel or a bundle):
+    [Packaging](packaging.md).
 
 ## What a plugin is
 
@@ -45,7 +45,7 @@ lbd-demo = "lbd_demo:lbd-plugin.toml"     # the plugin's id = its package : its 
 ```
 
 The version, description, author and licence come from `pyproject.toml`; the manifest never
-repeats them. LBD's test plugin `tests/plugins/lbd-demo` has one item of each kind built so far.
+repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind.
 
 ## Declare first, run later
 
