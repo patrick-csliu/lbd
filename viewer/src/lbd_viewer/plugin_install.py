@@ -34,8 +34,9 @@ as an unpacked bundle; its wheels are copied, the folder stays as it is.
 LBD Viewer depends on, or `uv` on the PATH. With a Python program (`pip install lbd-viewer`) it uses
 LBD's own Python; the installed app has none, so `uv` uses a Python of the app's version it keeps in
 `<local data>/plugin-tools/python` (downloaded once, the first time a plugin needs a package that
-isn't in its file). `uv`'s own settings in the environment (`UV_INDEX_URL`, `UV_OFFLINE`,
-`UV_FIND_LINKS`, …) apply; its settings files don't (`--no-config`).
+isn't in its file); what `uv` downloads is kept in `<local data>/plugin-tools/uv-cache`. `uv`'s
+own settings in the environment (`UV_INDEX_URL`, `UV_OFFLINE`, `UV_FIND_LINKS`, …) apply; its
+settings files don't (`--no-config`).
 """
 
 from __future__ import annotations
@@ -188,6 +189,11 @@ def read_wheel(path: Path) -> Wheel:
     return wheel
 
 
+def _b64(digest: bytes) -> str:
+    """A checksum as a wheel's RECORD writes it: URL-safe base64 without padding."""
+    return base64.urlsafe_b64encode(digest).rstrip(b"=").decode()
+
+
 def _record_hashes(zf: zipfile.ZipFile, dist_info: str) -> Dict[str, Tuple[str, str]]:
     """{file: (algorithm, urlsafe base64 digest)} from the wheel's RECORD."""
     import csv
@@ -242,7 +248,7 @@ def install_wheel(path: Path, target: Path) -> None:
                 except ValueError:
                     raise _refused(f"{path.name}: {name} has a checksum of an unknown kind ({algo})",
                                    cause=lbd.io.YOUR_FILE) from None
-                if base64.urlsafe_b64encode(h).rstrip(b"=").decode() != digest:
+                if _b64(h) != digest:
                     raise _refused(f"{path.name}: {name} doesn't match its checksum in the wheel's RECORD (the file "
                                    "was changed or damaged). Nothing was added.", cause=lbd.io.YOUR_FILE)
             elif not name.startswith(f"{dist_info}/RECORD"):
@@ -384,6 +390,7 @@ class Uv:
 
     def env(self) -> Dict[str, str]:
         env = dict(os.environ)
+        env.setdefault("UV_CACHE_DIR", str(self.tools / "uv-cache"))     # LBD's own, beside its plugins
         if getattr(sys, "frozen", False):
             env.setdefault("UV_PYTHON_INSTALL_DIR", str(self.tools / "python"))
         env.pop("VIRTUAL_ENV", None)                  # never the environment a terminal had active
@@ -412,6 +419,15 @@ class Uv:
             said = "\n".join(line for line in (done.stderr or "").strip().splitlines() if line.strip())[-2000:]
             raise UvFailed(said or f"uv ended with code {done.returncode}")
         return done.stdout
+
+
+def _find_links(folders: Sequence[Path]) -> List[str]:
+    """`--find-links` for each folder, and for those of `UV_FIND_LINKS` (given on the command
+    line, uv would use only these)."""
+    out = []
+    for f in [str(f) for f in folders] + [f for f in os.environ.get("UV_FIND_LINKS", "").split(",") if f.strip()]:
+        out += ["--find-links", f.strip()]
+    return out
 
 
 class UvFailed(Exception):
@@ -503,6 +519,38 @@ def _version(text: str):
         return Version("0")
 
 
+def _local_size(wheel: Dict[str, Any]) -> Optional[int]:
+    """The size of a wheel `uv` found in a folder (`UV_FIND_LINKS`): its lock names it by path."""
+    where = wheel.get("path") or wheel.get("url") or ""
+    if where.startswith("file:"):
+        from urllib.parse import urlparse
+        from urllib.request import url2pathname
+
+        where = url2pathname(urlparse(where).path)
+    try:
+        return Path(where).stat().st_size if where else None
+    except OSError:
+        return None
+
+
+def _stand_ins(pins: Dict[str, str], folder: Path) -> None:
+    """A wheel for each of LBD's own packages that holds only its name and version, so that `uv`
+    knows them without asking an index (offline, and for LBD's own development versions, which no
+    index has). Held at LBD's versions by the constraints and left out of the answer, they are
+    never installed; they list no packages, since everything they need is LBD's already."""
+    folder.mkdir(parents=True, exist_ok=True)
+    for name, version in pins.items():
+        dist = name.replace("-", "_")
+        info = f"{dist}-{version}.dist-info"
+        files = {f"{info}/METADATA": f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n".encode(),
+                 f"{info}/WHEEL": b"Wheel-Version: 1.0\nGenerator: lbd\nRoot-Is-Purelib: true\nTag: py3-none-any\n"}
+        record = "".join(f"{p},sha256={_b64(hashlib.sha256(d).digest())},{len(d)}\n" for p, d in files.items())
+        files[f"{info}/RECORD"] = (record + f"{info}/RECORD,,\n").encode()
+        with zipfile.ZipFile(folder / f"{dist}-{version}-py3-none-any.whl", "w") as zf:
+            for p, d in files.items():
+                zf.writestr(p, d)
+
+
 def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, str], uv: Uv,
                      find_links: Sequence[Path]) -> Dict[str, Package]:
     """What `uv` resolves for the plugin's requirements, LBD's packages and the included wheels
@@ -520,10 +568,11 @@ def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, st
         constraints = Path(tmp) / "constraints.txt"
         constraints.write_text("".join(f"{n}=={v}\n" for n, v in sorted({**pins, **{n: w.version for n, w in chosen.items()}}.items())),
                                encoding="utf-8")
+        own = Path(tmp) / "lbd-own"
+        _stand_ins(pins, own)
         args = ["pip", "compile", str(req), "--constraint", str(constraints), "--format", "pylock.toml",
-                "--no-header", "--only-binary", ":all:", "--quiet"]
-        for folder in find_links:
-            args += ["--find-links", str(folder)]
+                "--no-header", "--only-binary", ":all:", "--quiet", "--find-links", str(own)]
+        args += _find_links(find_links)
         try:
             text = uv.run(args, f"work out the packages {plugin.name} needs")
         except UvFailed as e:
@@ -548,7 +597,7 @@ def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, st
                            f"({sys.version.split()[0]} on {_platform_words()}); LBD installs only wheels",
                            status=409, cause=lbd.io.A_PLUGIN)
         w = wheels[0]
-        out[name] = Package(name, str(p.get("version", "")), "download", w.get("size"),
+        out[name] = Package(name, str(p.get("version", "")), "download", w.get("size") or _local_size(w),
                             sha256=(w.get("hashes") or {}).get("sha256"))
     return out
 
@@ -574,8 +623,7 @@ def install_packages(packages: Sequence[Package], target: Path, uv: Uv, find_lin
                 "--quiet"]
         if hashed:
             args.append("--require-hashes")
-        for folder in find_links:
-            args += ["--find-links", str(folder)]
+        args += _find_links(find_links)
         try:
             uv.run(args, f"install the packages {plugin} needs")
         except UvFailed as e:

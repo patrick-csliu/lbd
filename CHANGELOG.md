@@ -197,6 +197,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it is off until you turn it on. A file with a name that would land outside its folder, or a file
   that doesn't match its wheel's checksums, is refused whole; a wheel made for another Python or
   system, or the same or an older version of a plugin already added, is refused with the reason.
+- **The packages a plugin needs** (those it lists, as any Python package does) that LBD doesn't
+  have are shown, with their sizes, before anything is added, then installed into that plugin's
+  own folder only. LBD's own packages are never installed again nor replaced: a plugin that needs
+  another version of one is refused with the names and the versions.
 
 ## 3.1.1 (2026-12-03)
 
