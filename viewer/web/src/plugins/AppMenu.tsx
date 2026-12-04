@@ -1,14 +1,14 @@
-// ☰ The app menu (plan 30, layout experiment): global things that aren't daily work, in groups,
-// and one submenu per plugin under Tools, so a plugin's rarely used commands need no buttons on the
-// pages. Entries that aren't built yet say so.
+// ☰ The app menu (plan 30): global things that aren't daily work, in groups, and one submenu per
+// plugin under Tools (from its manifest, plugins.ts), so a plugin's rarely used commands need no
+// buttons on the pages. Entries that aren't built yet say so.
 
 import { useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 
 import { useOutsideClose } from "../menu";
 import { useToast } from "../toast";
-import { DEMO, demoSays, setDemoOn, useDemoPlugin } from "./demoPlugin";
 import { setOutputOpen } from "../OutputPanel";
+import { runAndSay, setPluginOn, usePlugins } from "./plugins";
 
 interface Item {
   label: string;
@@ -17,7 +17,6 @@ interface Item {
   /** a submenu, opened beside this entry */
   items?: Item[];
   check?: boolean;
-  plugin?: string;
 }
 type Entry = Item | "-";
 
@@ -30,7 +29,7 @@ export function AppMenu(props: {
   const [sub, setSub] = useState<string | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const toast = useToast();
-  const demo = useDemoPlugin();
+  const plugins = usePlugins();
 
   const later = (what: string) => () => toast(`${what}: not built yet (layout experiment).`);
   const close = (f?: () => void) => () => {
@@ -38,6 +37,20 @@ export function AppMenu(props: {
     setSub(null);
     f?.();
   };
+
+  const turn = (id: string, name: string, on: boolean) =>
+    void setPluginOn(id, on).catch((e: unknown) => toast(`${name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error"));
+  // ☰ → Tools: one submenu per plugin that is on: its commands, its actions on selected files
+  const tools: Entry[] = plugins.on
+    .filter((p) => p.parts.commands.length + p.parts.actions.length > 0)
+    .map((p) => ({
+      label: p.name,
+      items: [
+        ...p.parts.commands.map((c) => ({ label: c.title, onClick: () => void runAndSay(toast, p, "commands", c) })),
+        ...p.parts.actions.map((a) => ({ label: a.title, onClick: () => void runAndSay(toast, p, "actions", a) })),
+        ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings("plugins") }] : []),
+      ],
+    }));
 
   const groups: [string, Entry[]][] = [
     [
@@ -63,25 +76,16 @@ export function AppMenu(props: {
         { label: "Manage plugins…", onClick: () => props.onSettings("plugins") },
         { label: "Add a plugin…", onClick: later("Add a plugin from a file or folder") },
         { label: "Start without plugins", hint: "--no-plugins", onClick: later("Restart without plugins") },
-        "-",
-        { label: DEMO.name, check: demo, hint: demo ? "on" : "off", onClick: () => setDemoOn(!demo) },
+        ...(plugins.all.length ? ["-" as const] : []),
+        ...plugins.all.map((p) => ({
+          label: p.name,
+          check: p.info.on,
+          hint: p.info.on ? "on" : "off",
+          onClick: p.info.usable ? () => turn(p.id, p.name, !p.info.on) : undefined,
+        })),
       ],
     ],
-    [
-      "Tools",
-      demo
-        ? [
-            {
-              label: DEMO.name,
-              plugin: DEMO.id,
-              items: [
-                ...DEMO.menuCommands.map((c) => ({ label: c.title, onClick: () => toast(demoSays(c)) })),
-                { label: `${DEMO.name} settings…`, onClick: () => props.onSettings("plugins") },
-              ],
-            },
-          ]
-        : [{ label: "No plugin adds tools", onClick: undefined }],
-    ],
+    ["Tools", tools.length ? tools : [{ label: "No plugin adds tools", onClick: undefined }]],
     [
       "Help",
       [
@@ -102,8 +106,7 @@ export function AppMenu(props: {
     if (e.items) {
       return (
         <div key={key} className="app-menu-sub" >
-          <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === key} onClick={() => setSub(sub === key ? null : key)} title={e.plugin ? `Added by the plugin ${e.plugin}` : undefined}>
-            {e.plugin && <span className="plugin-mark" aria-hidden>⧉</span>}
+          <button role="menuitem" aria-haspopup="menu" aria-expanded={sub === key} onClick={() => setSub(sub === key ? null : key)}>
             <span className="app-menu-label">{e.label}</span>
             <span className="app-menu-hint">{sub === key ? "▾" : "▸"}</span>
           </button>

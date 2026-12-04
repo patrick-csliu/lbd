@@ -153,6 +153,9 @@ process, not in the viewer; the plugin's log has `said hello to world` and `said
 A setting that doesn't fit is refused: `{"values": {"name": ""}}` answers 400 with
 `name should have at least 1 characters`.
 
+In the viewer's window the same command is **☰ → Tools → Hello → Say hello**: its answer shows as
+a message named by the plugin, and Settings → Plugins has its card with its setting.
+
 ## 7. Added, not developed
 
 A plugin you don't work on is added once and stays: from a folder with `POST /api/plugins/add`

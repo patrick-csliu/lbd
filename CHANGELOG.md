@@ -77,15 +77,24 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (for writing a plugin; give it again for more folders). Both start a separate viewer.
 - LBD Viewer keeps which plugins are on (every plugin is off until turned on; a plugin whose files
   changed since is turned off, with the list of changed files) and each plugin's settings, and
-  answers the plugin routes of the HTTP API (`/api/plugins`). The page shows none of it yet.
+  answers the plugin routes of the HTTP API (`/api/plugins`).
+- **A plugin's parts in the window come from its manifest**, drawn by LBD in LBD's own look and
+  only while the plugin is on: turning a plugin on or off (or saving its settings) shows in every
+  open browser tab at once, without reloading. ☰ → Plugins turns each plugin on or off; ☰ → Tools
+  has one submenu per plugin with its commands, each answering with a message named by the plugin;
+  Settings → Plugins has a card per plugin (on or off, what it adds and declares, its settings).
+  Its views in the side bars, its Library section, its actions on a file, its tab in Explore's file
+  panel and its status bar item show what its functions return; a failure there names the plugin,
+  with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
+  plugin on, every page looks as before.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
   it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
   Output panel has a view per plugin (a click on a line's call shows only that call's lines), and
   *All* mixes them with LBD's log. **Write Debug** (Levels ▾ on a plugin's view) writes its Debug
-  and Trace lines too; `lbd-view --plugin-dev` writes them for every plugin and also prints the
-  plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
+  and Trace lines too; `lbd-view --plugin-dev` writes them for the plugins given there (not for
+  others of the same viewer) and also prints those plugins' lines to the terminal. LBD's own log says when a plugin is added, turned on or off,
   removed or can't be used.
 
 ## 3.1.1 (2026-12-03)

@@ -33,7 +33,7 @@ def test_the_test_plugins_found_as_development_folders():
     demo = found[1]
     assert demo.usable and demo.found_by == "pyproject.toml"
     assert demo.path_entry == DEMO / "src" and demo.where == DEMO / "src" / "lbd_demo" / "lbd-plugin.toml"
-    assert demo.name == "LBD Demo (every place)"
+    assert demo.name == "LBD Demo"
 
 
 def test_found_by_entry_point_through_record(site):

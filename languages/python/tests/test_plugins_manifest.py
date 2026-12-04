@@ -32,8 +32,11 @@ def test_the_demo_manifest_reads():
     assert m.id == "lbd-demo" and m.lbd_plugin_api == mf.PLUGIN_API
     kinds = {kind for kind, _ in m.contributions.items()}
     # one item in every place the demo covers so far
-    assert {"commands", "file_actions", "views", "library_sections", "converters", "analyses",
-            "inspector_tabs", "exporters", "status_items", "themes"} <= kinds
+    assert {"commands", "file_actions", "actions", "views", "library_sections", "converters", "analyses",
+            "inspector_tabs", "exporters", "status_items", "pages", "themes"} <= kinds
+    assert {(v.side, tuple(v.pages), v.prefers) for v in m.contributions.views} == {
+        ("left", ("explore", "library"), "push"), ("right", ("figure",), "float")}
+    assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo"]
     assert m.default_settings() == {"decimals": 4, "start_from": "cursors", "notify": True}
     assert m.contribution("analyses", "peak_fit").parameters["fit_range"]["x-lbd-default"] == "view"
     with pytest.raises(KeyError):

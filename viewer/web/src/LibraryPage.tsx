@@ -1,4 +1,4 @@
-import { LibraryPluginSection, SelectedFilePluginBox } from "./plugins/PluginParts";
+import { LibraryPluginSections, SelectedFilePluginBox } from "./plugins/PluginParts";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
 import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -972,7 +972,7 @@ export default function LibraryPage(props: Props) {
           manage={manage}
           filtered={!!q}
         />
-        <LibraryPluginSection />
+        <LibraryPluginSections />
       </aside>
 
       <section className="library-middle" aria-label="Files">
@@ -1347,7 +1347,7 @@ export default function LibraryPage(props: Props) {
               selectedRow && !selectedRow.error ? (
                 <>
                   <LabelsEditor compact rows={[selectedRow]} facets={facets} login={state.login} onChange={(c) => label([selectedRow.path], c)} />
-                  <SelectedFilePluginBox />
+                  <SelectedFilePluginBox path={selectedRow.path} />
                 </>
               ) : undefined
             }

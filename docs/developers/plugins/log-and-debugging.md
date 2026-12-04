@@ -81,7 +81,8 @@ LBD writes a plugin's lines from Info up. Debug and Trace lines are written too:
 
 - with **Write Debug** for that plugin: in the Output panel, on the plugin's view, **Levels** ▾ →
   **Write Debug** (kept in LBD's settings, `settings.json`'s `plugins` group, from then on);
-- for every plugin, in a viewer started with `--plugin-dev`.
+- for the plugins given with `--plugin-dev` (only those: another plugin of the same viewer logs
+  as usual).
 
 The panel's **Levels** ▾ then chooses which of the written lines show.
 
@@ -93,8 +94,8 @@ LBD_CONFIG_DIR=scratch/config LBD_RUNTIME_DIR=scratch/run \
 ```
 
 A viewer started with `--plugin-dev` (see [Your first plugin](first-plugin.md#6-load-it-into-a-viewer))
-also prints every plugin's line to the terminal it was started from, Debug and Trace included,
-in the log's format. A change to the plugin's code is used when its process starts again: turn
+also prints the lines of the plugins given there to the terminal it was started from, Debug and
+Trace included, in the log's format (the lines of other plugins stay in their logs). A change to the plugin's code is used when its process starts again: turn
 the plugin off and on (or wait for its process to end after 10 minutes without calls).
 
 ## In the Output panel
@@ -105,8 +106,8 @@ by time. On a plugin's view:
 
 - each line shows the plugin and its version, `[plugin]` or `[LBD]`, and `[call N]`: a click on the
   call shows only that call's lines (**Show every call** shows all again);
-- after a plugin's failure, **Show in Output** opens the plugin's view on that call (the link
-  comes with the plugin's places in the window, a later part of plan 30);
+- after a plugin's failure, **Show in Output** opens the plugin's view on that call (the link is
+  in the message about the failure, where the plugin's part is);
 - the folder button opens the plugin's log folder, and **Report** writes the plugin's version into
   the text for its author.
 

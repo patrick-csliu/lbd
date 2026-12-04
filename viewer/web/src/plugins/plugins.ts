@@ -1,0 +1,248 @@
+// The page's plugin store (plan 30d, 2a): the plugins the server found (GET /api/plugins), with
+// their manifests. Every part a plugin adds is drawn by LBD from these manifests (PluginParts.tsx,
+// AppMenu.tsx); nothing of a plugin is written in the page.
+//
+// The list is read when a part first asks for it, and again when the server says it changed: the
+// long poll's "plugins_changed" event carries the list's revision (App.tsx → pluginsChanged), sent
+// after a plugin is turned on or off, added, removed, its settings saved, or turned off because
+// its files changed. So turning a plugin on in one browser tab shows its parts in every tab.
+// **Off means gone**: only plugins that are on (and usable) give parts.
+
+import { useSyncExternalStore } from "react";
+
+import { api, ApiError } from "../api";
+import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList } from "../api";
+import { showInOutput } from "../OutputPanel";
+
+// ---- what the page reads of a manifest (lbd/plugins/manifest.py; only the places 30d draws) ----
+
+/** Every contribution has these (manifest.py `Contribution`). */
+export interface Contribution {
+  name: string;
+  title: string;
+  help?: string | null;
+  function?: string | null;
+}
+
+export interface CommandPart extends Contribution {
+  on: "nothing" | "folder" | "selected_files";
+}
+export interface FileActionPart extends Contribution {
+  converter?: string | null;
+  /** only on files with these endings (empty: .lbd files) */
+  suffixes: string[];
+}
+export interface ViewPart extends Contribution {
+  side: "left" | "right";
+  pages: ("library" | "explore" | "figure")[];
+  prefers: "float" | "push";
+  icon?: string | null;
+}
+export interface InspectorTabPart extends Contribution {
+  pages: ("explore" | "figure")[];
+}
+export interface StatusItemPart {
+  name: string;
+  title?: string | null;
+  function: string;
+}
+export interface ExporterPart extends Contribution {
+  suffix: string;
+}
+export interface AnalysisPart extends Contribution {
+  offered_on: string[];
+  parameters: Record<string, JsonObject>;
+}
+export interface PagePart extends Contribution {
+  kind: "work" | "settings";
+  files: boolean;
+  file_kinds: string[];
+}
+
+/** The kinds of contribution the page draws, by the manifest's names. */
+export interface Parts {
+  commands: CommandPart[];
+  file_actions: FileActionPart[];
+  actions: Contribution[];
+  views: ViewPart[];
+  library_sections: Contribution[];
+  inspector_tabs: InspectorTabPart[];
+  status_items: StatusItemPart[];
+  exporters: ExporterPart[];
+  analyses: AnalysisPart[];
+  pages: PagePart[];
+  themes: Contribution[];
+  converters: Contribution[];
+}
+export type PartKind = keyof Parts;
+
+/** A plugin as the page uses it: its listing and its manifest's contributions. */
+export interface Plugin {
+  id: string;
+  name: string;
+  version: string;
+  info: PluginInfo;
+  parts: Parts;
+  /** its settings (JSON Schema per setting), as the manifest declares them */
+  settings: Record<string, JsonObject>;
+}
+
+const KINDS: PartKind[] = [
+  "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
+  "status_items", "exporters", "analyses", "pages", "themes", "converters",
+];
+
+function partsOf(manifest: JsonObject | null): Parts {
+  const c = (manifest?.contributions ?? {}) as Record<string, unknown>;
+  const parts = {} as Record<PartKind, unknown[]>;
+  for (const k of KINDS) parts[k] = Array.isArray(c[k]) ? (c[k] as unknown[]) : [];
+  return parts as unknown as Parts;
+}
+
+function pluginOf(info: PluginInfo): Plugin {
+  return {
+    id: info.id,
+    name: info.name,
+    version: info.version,
+    info,
+    parts: partsOf(info.manifest),
+    settings: ((info.manifest?.settings ?? {}) as Record<string, JsonObject>),
+  };
+}
+
+// ---- the store ----------------------------------------------------------------------------------
+
+export interface PluginStore {
+  /** false: the viewer was started with --no-plugins */
+  enabled: boolean;
+  revision: number;
+  /** every plugin found (on or off) */
+  all: Plugin[];
+  /** the plugins that are on: the ones whose parts are drawn */
+  on: Plugin[];
+  /** why the list couldn't be read (it is read again at the next change) */
+  problem: string | null;
+}
+
+let store: PluginStore = { enabled: true, revision: -1, all: [], on: [], problem: null };
+const listeners = new Set<() => void>();
+let reading = false;
+let again = false;
+let started = false;
+
+function take(list: PluginList) {
+  const all = list.plugins.map(pluginOf);
+  store = {
+    enabled: list.enabled,
+    revision: list.revision,
+    all,
+    on: all.filter((p) => p.info.on && p.info.usable && p.info.manifest !== null),
+    problem: null,
+  };
+}
+
+async function read() {
+  if (reading) {
+    again = true;
+    return;
+  }
+  reading = true;
+  try {
+    take(await api.plugins());
+  } catch (e) {
+    store = { ...store, problem: `The plugins can't be read now (${e instanceof Error ? e.message : String(e)}); they are read again at the next change.` };
+  } finally {
+    reading = false;
+  }
+  listeners.forEach((f) => f());
+  if (again) {
+    again = false;
+    void read();
+  }
+}
+
+/** The server said the list changed (the long poll's "plugins_changed"; `revision` its number),
+ *  or the page came back after a sleep (no revision): read it again unless this one is known. */
+export function pluginsChanged(revision?: number) {
+  if (revision !== undefined && revision === store.revision && store.problem === null) return;
+  if (!started) return; // nothing drawn from it yet: read when first asked
+  void read();
+}
+
+function subscribe(f: () => void) {
+  if (!started) {
+    started = true;
+    void read();
+  }
+  listeners.add(f);
+  return () => {
+    listeners.delete(f);
+  };
+}
+const snapshot = () => store;
+
+/** The plugins, kept current; a part redraws when they change. */
+export function usePlugins(): PluginStore {
+  return useSyncExternalStore(subscribe, snapshot, snapshot);
+}
+
+/** The store as it is now, for code that isn't a component (a right-click menu being built). */
+export function pluginsNow(): PluginStore {
+  if (!started) subscribe(() => undefined);
+  return store;
+}
+
+/** Every contribution of `kind` of the given plugins, each with its plugin: in the plugins' order
+ *  (by id), each plugin's in its manifest's order. */
+export function contributions<K extends PartKind>(plugins: Plugin[], kind: K): { plugin: Plugin; part: Parts[K][number] }[] {
+  return plugins.flatMap((plugin) => (plugin.parts[kind] as Parts[K][number][]).map((part) => ({ plugin, part })));
+}
+
+// ---- turning on and off, calling ------------------------------------------------------------------
+
+/** Turn a plugin on or off; every page's parts follow (the server's "plugins_changed"). */
+export async function setPluginOn(id: string, on: boolean): Promise<void> {
+  await api.pluginOn(id, on);
+  await read();
+}
+
+/** Call one of a plugin's contributions in the plugin's own process; its value. */
+export async function callPlugin(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}): Promise<PluginCallResult> {
+  return (await api.pluginCall(plugin.id, kind, name, args)).result;
+}
+
+/** A value a plugin returned, as one line of text (a text as it is; anything else as JSON). */
+export function valueText(value: Json): string {
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
+
+/** Run a contribution chosen by the user (a command, a file action) and say what it answered,
+ *  named by the plugin; a failure says what happened, with **Show in Output** for its log. */
+export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, part: Contribution, args: JsonObject = {}): Promise<void> {
+  if (!part.function) {
+    toast(`${plugin.name}: “${part.title}” can't be run from here yet: this version of LBD doesn't run converters from a menu. Convert the file from a script with lbd.plugins.`, "warning");
+    return;
+  }
+  try {
+    const r = await callPlugin(plugin, kind, part.name, args);
+    const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
+    toast(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`);
+    for (const w of r.warnings) toast(w, "warning");
+  } catch (e) {
+    toast(failureText(plugin, part, e), "error", failureAction(e));
+  }
+}
+
+/** What a plugin's failed call says (the server's words name the plugin and what to do). */
+export function failureText(plugin: Plugin, part: { title?: string | null; name: string }, e: unknown): string {
+  const text = e instanceof Error ? e.message : String(e);
+  return text.includes(plugin.name) ? text : `${plugin.name}: “${part.title ?? part.name}” failed: ${text}`;
+}
+
+/** Show in Output, for a failure that is a plugin's (its log, only that call). */
+export function failureAction(e: unknown): { label: string; onClick: () => void } | undefined {
+  const p = e instanceof ApiError ? e.plugin : undefined;
+  return p ? { label: "Show in Output", onClick: () => showInOutput(p.id, p.call) } : undefined;
+}

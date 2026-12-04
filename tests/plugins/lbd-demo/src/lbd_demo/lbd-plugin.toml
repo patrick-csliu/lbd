@@ -5,7 +5,7 @@
 
 lbd_plugin_api = 1
 id = "lbd-demo"
-name = "LBD Demo (every place)"
+name = "LBD Demo"
 requires_lbd = ">=3.1"
 
 [declares]
@@ -62,19 +62,26 @@ name = "fit_file"
 title = "Fit this file"
 function = "lbd_demo.commands:fit_file"
 
-# ---- side bar views (left: Explore/Figure; right: floating) ----
+# ---- several selected files (the Library's selection; ☰ → Tools) ----
+[[contributions.actions]]
+name = "count_files"
+title = "Count the selected files"
+function = "lbd_demo.commands:count_files"
+
+# ---- side bar views (left: beside the page, on Explore and the Library; right: floating, on Figure) ----
 [[contributions.views]]
 name = "runs"
 title = "Demo runs"
 side = "left"
-icon = "icons/runs.svg"
+pages = ["explore", "library"]
+prefers = "push"
 function = "lbd_demo.views:runs"
 
 [[contributions.views]]
 name = "results"
 title = "Demo results"
 side = "right"
-icon = "icons/results.svg"
+pages = ["figure"]
 function = "lbd_demo.views:results"
 
 # ---- Library: a section in the left column ----
@@ -117,10 +124,11 @@ results = [
   oneOf = [{ const = "constant", title = "Constant" }, { const = "linear", title = "Linear" }, { const = "none", title = "None" }]
   default = "constant"
 
-# ---- Explore: an inspector tab ----
+# ---- the file panel: a tab on Explore and on Figure ----
 [[contributions.inspector_tabs]]
 name = "demo"
 title = "Demo"
+pages = ["explore", "figure"]
 function = "lbd_demo.views:inspector"
 
 # ---- Figure: an exporter ----
@@ -135,6 +143,15 @@ function = "lbd_demo.exporter:export"
 [[contributions.status_items]]
 name = "status"
 function = "lbd_demo.views:status"
+
+# ---- a page of its own: a work page with the Files view and file tabs ----
+[[contributions.pages]]
+name = "demo_page"
+title = "Demo page"
+ui = "ui/index.html"
+kind = "work"
+files = true
+file_kinds = ["lbd", "image", ".demo"]
 
 # ---- a colour theme (colours only) ----
 [[contributions.themes]]

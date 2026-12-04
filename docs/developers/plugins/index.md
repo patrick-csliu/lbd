@@ -12,8 +12,9 @@ step; the keys of its manifest are in the [manifest reference](manifest.md); its
 
 !!! note "Being built"
     Plugin support is being built (plan 30). The package `lbd.plugins` exists: manifests,
-    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. The viewer's part
-    (running plugins, their places in the window) comes next.
+    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. The viewer runs
+    plugins in their own processes and draws their places from their manifests; more places, and
+    running analyses, exporters and converters from the window, come next.
 
 ## What a plugin is
 
@@ -88,6 +89,22 @@ rules](rules.md).
 
 A plugin is **off until you turn it on**, and a data file can name a plugin but never bring or turn
 one on.
+
+## What LBD draws from a plugin
+
+A plugin never draws in LBD's window: it declares its parts in its manifest and LBD draws each one
+in LBD's own look, after LBD's own items, only while the plugin is on (turned off, all its parts
+go at once, in every browser tab). Where a part shows something of the plugin's, LBD calls its
+function when the part is shown, and again when the plugins change, and draws what it returns:
+
+| Place (manifest kind) | The function returns | LBD shows |
+|---|---|---|
+| a side bar's view (`views`), a Library section (`library_sections`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label) | one row per item |
+| a tab of the file panel (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
+| the status bar (`status_items`) | a short text | the text, with the item's `title` as its tip |
+| ☰ → Tools (`commands`, `actions`), a file's actions (`file_actions`) | a text (or nothing) | a message named by the plugin |
+
+A failure is said where the part is, naming the plugin, with **Show in Output** for its log.
 
 ## What a plugin may do
 
