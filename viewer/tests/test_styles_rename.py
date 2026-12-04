@@ -3,7 +3,7 @@ the preset remembers its old names, and Files using it… lists the files saved 
 
 import lbd
 
-from test_style_users import saved_with, wait_listed
+from test_style_users import saved_with, update, wait_listed
 
 
 def test_renaming_the_default_keeps_it_the_default(client):
@@ -49,7 +49,7 @@ def test_files_saved_with_an_old_name_are_listed_and_updated_to_the_new(client, 
     client.post("/api/styles/talk/rename", json={"name": "slides"}).raise_for_status()
     files = client.get("/api/styles/slides/files").json()["files"]
     assert [f["name"] for f in files] == ["curve.lbd"] and files[0]["style_name"] == "talk"
-    r = client.post("/api/styles/slides/files", json={"paths": [str(a)]}).json()
+    r = update(client, "slides", [a])
     assert len(r["updated"]) == 1, r
     assert lbd.load(a).style_name == "slides"
 
@@ -87,6 +87,6 @@ def test_a_file_saved_with_another_preset_since_is_not_updated(client, data_dir)
     client.put("/api/styles/other", json={"preset": {}}).raise_for_status()
     a = data_dir / "curve.lbd"
     saved_with(client, a, "other")
-    r = client.post("/api/styles/talk/files", json={"paths": [str(a)]}).json()
+    r = update(client, "talk", [a])
     assert r["updated"] == [] and "saved with 'other'" in r["skipped"][0]["reason"]
     assert lbd.load(a).style_name == "other"
