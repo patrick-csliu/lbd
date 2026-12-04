@@ -26,7 +26,7 @@ DEMO = TEST_PLUGINS / "lbd-demo"
 ROGUE = """
     from pathlib import Path
 
-    from lbd.plugins import FileResults
+    from lbd.plugins import FileResults, MetaProposal
 
 
     def named(paths, name, ctx=None):
@@ -67,6 +67,14 @@ ROGUE = """
 
     def hands_back(path, ctx=None):
         return FileResults(file=path, results={"n": 1}, text="a result")
+
+
+    def shows_and_proposes(path, ctx=None):
+        return ["shown", MetaProposal(file=path, changes={"sample": "B"}, why="a display part")]
+
+
+    def status_proposes(ctx=None):
+        return FileResults(file="anything.lbd", results={"n": 1}, text="from the status bar")
 """
 
 ROGUE_PARTS = """
@@ -130,6 +138,18 @@ ROGUE_PARTS = """
       [contributions.automations.parameters.path]
       x-lbd-kind = "file"
       title = "File"
+
+    [[contributions.inspector_tabs]]
+    name = "proposes"
+    title = "Proposing tab"
+    function = "PACKAGE.calls:shows_and_proposes"
+      [contributions.inspector_tabs.parameters.path]
+      x-lbd-kind = "file"
+      title = "File"
+
+    [[contributions.status_items]]
+    name = "proposes"
+    function = "PACKAGE.calls:status_proposes"
 
     [[contributions.automations]]
     name = "hands_back"
@@ -500,3 +520,20 @@ def test_a_temp_held_for_a_moment_is_removed_and_one_left_is_said(tmp_path, monk
     held["n"] = 10 ** 6
     left = plugin_outputs.drop_temp(temp, wait=0.3)
     assert left is not None and str(temp) in left and "delete it yourself" in left
+
+
+# ---- display parts (main session's note): only commands, file actions and actions can propose -------
+
+@pytest.mark.parametrize("kind, name, args", [("inspector_tabs", "proposes", True), ("status_items", "proposes", False)])
+def test_a_display_part_that_proposes_is_refused_naming_the_plugin(viewer, data_dir, kind, name, args):
+    client, state = viewer
+    path = data_dir / "curve.lbd"
+    before = digest(path)
+    r = call(client, kind, name, {"path": str(path)} if args else {})
+    assert r.status_code == 400, r.text
+    detail = r.json()["detail"]
+    assert detail.startswith("Rogue 0.1.0") and "only commands, file actions and actions can propose" in detail
+    assert r.json()["cause"] == "a plugin" and "proposals" not in r.json()
+    assert digest(path) == before
+    log = (state.plugins.folder / "lbd-rogue" / "plugin.log").read_text(encoding="utf-8")
+    assert "only commands, file actions and actions can propose" in log

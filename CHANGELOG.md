@@ -548,6 +548,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (the dialog asked only about the name typed); a temporary file that couldn't be removed is said.
   A plugin's batch summaries are each written without replacing a file made meanwhile; when one
   fails, the message names those written.
+- A plugin's display part (a side bar view, status item, panel tab, analysis) that hands back results
+  to keep or metadata changes is refused, naming the plugin and its version: only commands, file
+  actions and actions can propose.
 
 **Measured data is protected** (plan 31)
 

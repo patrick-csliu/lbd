@@ -1760,6 +1760,7 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         extras = result.extras() if hasattr(result, "extras") else {}
         # results to keep in a file and metadata changes are asked first (plan 30e, 3d: proposals)
         proposals: List[Dict[str, Any]] = []
+        plugin_results.Proposals.refuse_from_display(state, result, plugin_id, body.kind, body.name)  # only those kinds ask
         if isinstance(result, plugin_host.Result) and body.kind in plugin_results.ASKING_KINDS:
             value, proposals = plugin_results.for_state(state).collect(state, result, plugin_id, body.kind, body.name,
                                                                       body.args)

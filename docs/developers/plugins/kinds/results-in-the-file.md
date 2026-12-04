@@ -10,6 +10,10 @@ never writes the file: it returns `lbd.plugins.FileResults`, LBD shows what will
 only after the user confirms does LBD write it. Everything else in the file (its data, metadata,
 labels and saved views) stays as it is.
 
+Only what the user starts can propose: a command, a file action or an action. A display part (a
+side bar view, a status item, a panel tab, an analysis, …) that hands one back fails, with the
+plugin's name and version, and nothing is proposed or written.
+
 ## The manifest part
 
 The plugin declares that it asks for this, and offers a file action as usual:

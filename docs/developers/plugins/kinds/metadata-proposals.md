@@ -8,6 +8,10 @@ A file action (or an action on selected files) may propose changes to a file's *
 (`/meta`). The plugin returns `lbd.plugins.MetaProposal`; LBD shows each key with its value now
 and the proposed one, each with a tick box, and writes only the keys the user ticks.
 
+Only what the user starts can propose: a command, a file action or an action. A display part (a
+side bar view, a status item, a panel tab, an analysis, …) that hands one back fails, with the
+plugin's name and version, and nothing is proposed or written.
+
 ## The manifest part
 
 An ordinary file action; nothing else is declared:
