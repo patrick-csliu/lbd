@@ -562,7 +562,8 @@ class Pages:
 
     def broadcast(self, event: str, **data: Any) -> None:
         """Tell every live page about a change: renamed(old, new), trashed(path), roots_changed,
-        styles_changed. A rename also moves the file's ownership to the new name."""
+        styles_changed, jobs_changed(revision). A rename also moves the file's ownership to the new
+        name. Of jobs_changed only the newest matters: it replaces an older one still queued."""
         with self._changed:
             self.expire()
             if event == "renamed":
@@ -579,6 +580,8 @@ class Pages:
                     self.pages[owner].files.discard(data["path"])
                 self._rewrite_pending(lambda path: None if path == data["path"] else path)
             for page in self.pages.values():
+                if event == "jobs_changed":          # the queue doesn't grow while jobs run
+                    page.queue = [c for c in page.queue if not (c.kind == "event" and c.data["event"] == event)]
                 self._send(page, "event", {"event": event, **data})
             self._pages_changed()
 

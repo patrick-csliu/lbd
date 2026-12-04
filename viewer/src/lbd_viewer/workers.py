@@ -17,9 +17,17 @@ a small pool of long-lived worker processes instead of the server process:
 - A worker that stops by itself (out of memory, a crash in a library) is replaced too:
   `WorkerCrashed`, with its exit code.
 - While every worker is busy, a task waits for one, at most `limit` seconds: `PoolBusy`.
+- A task may report how far it is: it calls `progress(fraction, text)` (in the worker), and the
+  viewer gets each report through `run(…, on_progress=…)` while the task runs (plan 30, 0d2).
+- A task may be stopped: `run(…, stop=…)` asks `stop()` a few times a second; once it says so (or
+  `on_progress` raises, as a stopped job's `step` does), the worker is asked to stop: the task's
+  next `progress` call raises there, and a task that doesn't call it within `END_WAIT` seconds has
+  its process ended and replaced. `run` then raises `TaskStopped` (or what `on_progress` raised).
 
 Each worker ends itself when the viewer is gone (killed or crashed), so it never stays behind
-holding memory or keeping files open. `shared()` is the viewer's one pool.
+holding memory or keeping files open. `shared()` is the viewer's pool for drawing; long work (a
+plugin's batch, updating many files) runs in a lane of its own, `shared("long")`, so it never
+waits behind drawing and drawing never waits behind it.
 """
 
 from __future__ import annotations
@@ -37,6 +45,9 @@ from typing import Any, Callable, List, NamedTuple, Optional, Tuple
 import lbd.io
 
 SIZE = 2                 # worker processes of the viewer's pool (decision 7)
+LANES = {"draw": SIZE, "long": 1}   # the shared pools: drawing, and long work (plan 30, 0d2)
+POLL_STEP = 0.2          # seconds between the checks of `stop` while a task runs
+STOP = "stop"            # the message asking a worker's task to stop
 PARENT_CHECK = 2.0       # seconds between a worker's checks that the viewer still runs
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
 
@@ -77,12 +88,38 @@ class PoolBusy(WorkerError):
         self.what, self.limit = what, limit
 
 
+class TaskStopped(WorkerError):
+    """The task was stopped (Stop) before it finished."""
+
+    def __init__(self, what: str):
+        super().__init__(f"{what} was stopped")
+        self.what = what
+
+
 class Result(NamedTuple):
     value: Any
     warnings: List[Tuple[type, str]]       # (category, message) of each warning the task raised
 
 
 # ---- inside a worker -----------------------------------------------------------------------
+
+_conn: Any = None        # in a worker: the pipe to the viewer
+
+
+class _StopAsked(Exception):
+    """Raised in the worker by `progress` once the viewer asked the task to stop."""
+
+
+def progress(fraction: Optional[float] = None, text: Optional[str] = None) -> None:
+    """For a task running in a worker: tell the viewer how far it is (0 … 1; None: not known) and
+    what it does now. Raises if the viewer asked the task to stop (let it pass: the task ends).
+    Outside a worker (a task called directly) it does nothing."""
+    if _conn is None:
+        return
+    _conn.send(("progress", fraction, text))
+    if _conn.poll() and _conn.recv() == STOP:
+        raise _StopAsked("stopped")
+
 
 def _warm() -> None:
     """What every task needs, loaded once when the worker starts: matplotlib (no windows) and
@@ -138,7 +175,10 @@ def _sendable(exc: BaseException) -> BaseException:
 
 def _serve(conn: Any, parent_pid: int, warm: bool) -> None:
     """A worker's life: get a task, run it, send back ("ok", value, warnings) or ("error",
-    exception, warnings), until the pipe closes."""
+    exception, warnings), until the pipe closes. While it runs, the task may send ("progress",
+    fraction, text) (`progress`)."""
+    global _conn
+    _conn = conn
     signal.signal(signal.SIGINT, signal.SIG_IGN)       # Ctrl+C in a console is the viewer's to answer
     if hasattr(signal, "SIGBREAK"):
         signal.signal(signal.SIGBREAK, signal.SIG_IGN)
@@ -153,9 +193,12 @@ def _serve(conn: Any, parent_pid: int, warm: bool) -> None:
             pass
     while True:
         try:
-            task, args, kwargs = conn.recv()
+            message = conn.recv()
         except (EOFError, OSError):
             return                                    # the pool closed this worker
+        if message == STOP:                           # asked after the task had ended: nothing to stop
+            continue
+        task, args, kwargs = message
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             try:
@@ -210,8 +253,8 @@ class Pool:
                 self._count += 1
             self._cond.notify_all()
 
-    def _take(self, what: str, limit: float) -> _Worker:
-        deadline = time.monotonic() + limit
+    def _take(self, what: str, limit: Optional[float], stop: Optional[Callable[[], bool]] = None) -> _Worker:
+        deadline = None if limit is None else time.monotonic() + limit
         with self._cond:
             while True:
                 if self._closed:
@@ -221,10 +264,12 @@ class Pool:
                 if self._count < self.size:
                     self._count += 1
                     break
-                left = deadline - time.monotonic()
-                if left <= 0:
-                    raise PoolBusy(what, limit)
-                self._cond.wait(left)
+                if stop is not None and stop():
+                    raise TaskStopped(what)
+                left = None if deadline is None else deadline - time.monotonic()
+                if left is not None and left <= 0:
+                    raise PoolBusy(what, limit or 0.0)
+                self._cond.wait(POLL_STEP if stop is not None and (left is None or left > POLL_STEP) else left)
         try:
             return _Worker(self._ctx, self.warm)
         except BaseException:
@@ -250,37 +295,75 @@ class Pool:
         if not self._closed:
             self.start()
 
-    def run(self, task: Callable[..., Any], *args: Any, limit: float, what: str = "the task",
-            **kwargs: Any) -> Result:
+    def run(self, task: Callable[..., Any], *args: Any, limit: Optional[float], what: str = "the task",
+            on_progress: Optional[Callable[[Optional[float], Optional[str]], None]] = None,
+            stop: Optional[Callable[[], bool]] = None, **kwargs: Any) -> Result:
         """Run `task(*args, **kwargs)` in a worker: its value and warnings, or its exception
-        raised here. `what` names the work in messages ("drawing the figure of a.lbd")."""
-        w = self._take(what, limit)
+        raised here. `what` names the work in messages ("drawing the figure of a.lbd").
+        `limit`: seconds it may wait for a worker and then run (None: no limit, for long work that
+        can be stopped). `on_progress(fraction, text)`: each report of the task's `progress`.
+        `stop()`: True once the task is to stop (TaskStopped)."""
+        w = self._take(what, limit, stop)
         try:
             w.conn.send((task, args, kwargs))
         except BaseException:                         # nothing was sent (pickled first): the worker is fine
             self._give_back(w)
             raise
-        try:
-            done = w.conn.poll(limit)
-        except (EOFError, OSError):
-            done = True                               # gone: recv says so below
-        if not done:
-            self._replace(w)
-            raise TaskTimeout(what, limit)
-        try:
-            status, payload, said = w.conn.recv()
-        except (EOFError, OSError):
-            w.process.join(END_WAIT)
-            code = w.process.exitcode
-            self._replace(w)
-            raise WorkerCrashed(what, code) from None
-        except Exception as e:                        # an answer that can't be unpickled here
-            self._give_back(w)
-            raise WorkerError(f"the answer of {what} couldn't be read: {type(e).__name__}: {e}") from None
+        deadline = None if limit is None else time.monotonic() + limit
+        while True:
+            left = None if deadline is None else deadline - time.monotonic()
+            if left is not None and left <= 0:
+                self._replace(w)
+                raise TaskTimeout(what, limit or 0.0)
+            wait = left if stop is None else (POLL_STEP if left is None else min(left, POLL_STEP))
+            try:
+                ready = w.conn.poll(wait)
+            except (EOFError, OSError):
+                ready = True                          # gone: recv says so below
+            if stop is not None and stop():
+                self._stop(w)
+                raise TaskStopped(what)
+            if not ready:
+                continue
+            try:
+                status, payload, said = w.conn.recv()
+            except (EOFError, OSError):
+                w.process.join(END_WAIT)
+                code = w.process.exitcode
+                self._replace(w)
+                raise WorkerCrashed(what, code) from None
+            except Exception as e:                    # an answer that can't be unpickled here
+                self._give_back(w)
+                raise WorkerError(f"the answer of {what} couldn't be read: {type(e).__name__}: {e}") from None
+            if status != "progress":
+                break
+            if on_progress is not None:
+                try:
+                    on_progress(payload, said)
+                except BaseException:                 # a stopped job's step: the task stops too
+                    self._stop(w)
+                    raise
         self._give_back(w)
         if status == "error":
             raise payload
         return Result(payload, said)
+
+    def _stop(self, w: _Worker) -> None:
+        """Ask the task in `w` to stop; once it has ended the worker is free again. A task that
+        doesn't end within END_WAIT seconds has its process ended and replaced."""
+        try:
+            w.conn.send(STOP)
+            end = time.monotonic() + END_WAIT
+            while True:
+                left = end - time.monotonic()
+                if left <= 0 or not w.conn.poll(left):
+                    break
+                if w.conn.recv()[0] != "progress":    # the task's answer: it has ended
+                    self._give_back(w)
+                    return
+        except Exception:                             # gone, or an answer that can't be read
+            pass
+        self._replace(w)
 
     def close(self) -> None:
         """End every worker (the viewer is stopping); a task running now ends with WorkerCrashed."""
@@ -351,16 +434,22 @@ _shared: dict = {}
 _shared_lock = threading.Lock()
 
 
-def shared() -> Pool:
-    """The viewer's pool of workers (figures, exports, search patterns)."""
+def shared(lane: str = "draw") -> Pool:
+    """The viewer's pool of workers for `lane`: "draw" (figures and their exports) or "long"
+    (long work, which never waits behind drawing nor drawing behind it)."""
+    if lane not in LANES:
+        raise ValueError(f"no worker lane '{lane}': choose one of {', '.join(LANES)}")
+    key = "pool" if lane == "draw" else lane
     with _shared_lock:
-        if "pool" not in _shared:
-            _shared["pool"] = Pool()
-        return _shared["pool"]
+        if key not in _shared:
+            _shared[key] = Pool(LANES[lane])
+        return _shared[key]
 
 
 def close_shared() -> None:
+    """End every shared pool's workers (the viewer is stopping)."""
     with _shared_lock:
-        pool = _shared.pop("pool", None)
-    if pool is not None:
+        pools = list(_shared.values())
+        _shared.clear()
+    for pool in pools:
         pool.close()

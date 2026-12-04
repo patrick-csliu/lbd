@@ -59,7 +59,7 @@ from . import search as search_syntax  # noqa: E402  (the Library's search text;
 from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
-from . import live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from .explore import FIRST_VIEW_KEYS, KINDS as EXPLORE_KINDS, AskFirst, ExploreClosed, explore_style, ExploreError, ExploreSession, Sessions, older_view, within_axes  # noqa: E402
@@ -147,7 +147,9 @@ class AppState:
         self.opened: Set[str] = set()
         self.chosen: Set[str] = set()     # files the user chose in the system's Save dialog: may be written
         self.explore = Sessions()           # the Explore views' sessions (explore.py)
-        self.exports = csv_export.Exports()  # CSV files being written (export.py)
+        # the one list of jobs (jobs.py, plan 30 0d); a change reaches every page by the long poll
+        self.jobs = jobs.Jobs(on_change=lambda revision: self.pages.broadcast("jobs_changed", revision=revision))
+        self.exports = csv_export.Exports(self.jobs)  # CSV files being written (export.py): jobs
         self.live = live.shared()           # files being measured: state and progress (live.py)
         self._catalog: Optional[Catalog] = None
         self._library: Optional[LibraryIndex] = None
@@ -2785,6 +2787,22 @@ def create_app(state: AppState) -> FastAPI:
     def exports_cancel(body: JobBody):
         if not state.exports.cancel(body.job):
             raise HTTPException(404, "this file isn't being written any more")
+        return {"ok": True}
+
+    # -- the one list of jobs (jobs.py, plan 30 step 0d): Save as CSV, later plugins' long work
+
+    @app.get("/api/jobs")
+    def jobs_now():
+        """Every job running and those ended in the last minutes: title, owner, state, fraction,
+        what it does now, each item's state; `revision` grows with every change the pages show
+        (the long poll's event "jobs_changed" carries it)."""
+        return {"revision": state.jobs.revision, "jobs": state.jobs.list()}
+
+    @app.post("/api/jobs/stop")
+    def jobs_stop(body: JobBody):
+        """Stop a job at its next step; what it finished stays."""
+        if not state.jobs.stop(body.job):
+            raise HTTPException(404, "this job isn't running any more")
         return {"ok": True}
 
     @app.delete("/api/explore/{session_id}")
