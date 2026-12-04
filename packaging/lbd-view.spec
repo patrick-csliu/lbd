@@ -20,9 +20,10 @@ if not (STATIC / "index.html").is_file():
 # ---- plugins (plan 30f): what the installed app needs to add and run them
 
 def lbd_packages():
-    """{package: version} of everything LBD Viewer needs here (its requirements, followed down):
-    the packages the app holds. A plugin never replaces one (plugin_install.lbd_pins reads this
-    list as `_pins.txt`, since the app's own package metadata isn't all collected)."""
+    """{package: version} of everything LBD Viewer needs here (its requirements, followed down).
+    With the packages of every module PyInstaller collected (app_holds.py), these are the app's
+    own: a plugin never replaces one (plugin_install.lbd_pins reads them as `_pins.txt`, since
+    the app's own package metadata isn't all collected)."""
     import importlib.metadata as md
     from packaging.requirements import Requirement
     from packaging.utils import canonicalize_name
@@ -45,9 +46,6 @@ def lbd_packages():
     return out
 
 
-PINS = Path(workpath) / "_pins.txt"
-PINS.parent.mkdir(parents=True, exist_ok=True)
-PINS.write_text("".join(f"{n}=={v}\n" for n, v in sorted(lbd_packages().items())), encoding="utf-8")
 
 # uv installs the packages a plugin needs into the plugin's folder (plugin_install.find_uv: _internal/uv/)
 from uv import find_uv_bin  # noqa: E402
@@ -90,7 +88,7 @@ a = Analysis(
     # lbd.plot.view_paths.json: the leave-out rule of a saved view; rcparams_help.json: LBD's help
     # words for the rcParams matplotlib has none for (the Styles form). Both read at run time.
     datas=[(str(STATIC), "lbd_viewer/static"), (str(LBD_SRC / "lbd" / "plot" / "view_paths.json"), "lbd/plot"),
-           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot"), (str(PINS), "lbd_viewer")],
+           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot")],
     binaries=[(UV, "uv")],
     # matplotlib picks its output backends by name at savefig() time, so list them explicitly.
     # watchdog picks its observer per system (Windows, macOS FSEvents, Linux inotify) at import time.
@@ -102,6 +100,13 @@ a = Analysis(
     excludes=["IPython", "pytest", "PyQt5", "PyQt6", "PySide2", "PySide6", "notebook", "jupyter_client"],
     noarchive=False,
 )
+# what the app holds, from what was collected (not from requirements): _pins.txt, _modules.txt and
+# _extras.json beside plugin_install.py (plan 30f; review 30e-install #3)
+sys.path.insert(0, str(ROOT / "packaging"))
+import app_holds  # noqa: E402
+
+a.datas += app_holds.write(Path(workpath) / "plugin-lists", a.pure, a.binaries, lbd_packages())
+
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,

@@ -153,8 +153,10 @@ The scripts run the same steps:
 4. make the icons;
 5. run PyInstaller (`packaging/lbd-view.spec`, entry `packaging/entry.py`). For plugins the app
    also holds `uv` (`_internal/uv/`, which installs the packages a plugin needs into the plugin's
-   folder), the list of LBD's own packages and versions (`lbd_viewer/_pins.txt`: a plugin never
-   replaces one), Python's whole standard library and all of numpy (a plugin's process is this
+   folder), lists made from what PyInstaller collected (`packaging/app_holds.py`): the app's
+   packages and versions (`lbd_viewer/_pins.txt`: a plugin never replaces one), its top-level
+   modules (`_modules.txt`: a plugin's packages may not bring one) and its packages' extras
+   (`_extras.json`), Python's whole standard library and all of numpy (a plugin's process is this
    program started again, so it can import only what the app holds);
 6. stage the SDK (`packaging/stage_sdk.py`);
 7. build the documentation (`mkdocs build --strict`) into `<app>/docs`, the viewer's Help;

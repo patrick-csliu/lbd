@@ -648,7 +648,7 @@ def test_the_app_holds_uv_and_the_list_of_lbds_own_packages(tmp_path, monkeypatc
 
     spec = (Path(__file__).resolve().parents[2] / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
     assert 'binaries=[(UV, "uv")]' in spec
-    assert f'PINS = Path(workpath) / "{plugin_install.PINS_FILE}"' in spec and '(str(PINS), "lbd_viewer")' in spec
+    assert "a.datas += app_holds.write(" in spec and spec.index("a.datas += app_holds") < spec.index("pyz = PYZ(")
     exe = tmp_path / "uv" / ("uv.exe" if sys.platform == "win32" else "uv")
     exe.parent.mkdir()
     exe.write_bytes(b"")
@@ -689,3 +689,56 @@ def test_a_built_app_adds_a_plugin_from_a_bundle_and_runs_it():
     done = subprocess.run([sys.executable, str(script), "--exe", os.environ["LBD_BUILT_APP"]], capture_output=True,
                           text=True, timeout=600)
     assert done.returncode == 0 and "ok    plugin" in done.stdout, done.stdout + done.stderr
+
+
+def test_the_apps_lists_come_from_what_was_collected(load_module, tmp_path):
+    """Review 30e-install #3: the pins are the packages of the modules PyInstaller collected (jinja2,
+    yaml, … though LBD doesn't require them), and LBD's requirements; the app's top-level modules
+    and its packages' extras are listed too, under the names plugin_install reads."""
+    import importlib.metadata as md
+    import json
+
+    from lbd_viewer import plugin_install
+
+    holds = load_module("packaging/app_holds.py")
+    assert (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE) == \
+        (plugin_install.PINS_FILE, plugin_install.MODULES_FILE, plugin_install.EXTRAS_FILE)
+    pure = [("yaml", "x", "PYMODULE"), ("yaml.cyaml", "x", "PYMODULE"), ("jinja2.utils", "x", "PYMODULE"),
+            ("json.decoder", "x", "PYMODULE"), ("__future__", "x", "PYMODULE")]
+    binaries = [("numpy\\_core\\_multiarray_umath.cp312-win_amd64.pyd", "x", "EXTENSION"),
+                ("markupsafe/_speedups.cpython-312-x86_64-linux-gnu.so", "x", "EXTENSION"),
+                ("numpy.libs\\libscipy_openblas.dll", "x", "BINARY")]
+    assert holds.top_level(pure, binaries) == {"yaml", "jinja2", "json", "numpy", "markupsafe"}
+    datas = holds.write(tmp_path, pure, binaries, {"lbd_viewer": "9.9"})
+    assert [d[0] for d in datas] == [f"lbd_viewer/{n}" for n in (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE)]
+    pins = dict(line.split("==") for line in (tmp_path / holds.PINS_FILE).read_text(encoding="utf-8").splitlines())
+    assert pins["pyyaml"] == md.version("pyyaml") and pins["jinja2"] == md.version("jinja2")
+    assert pins["numpy"] == md.version("numpy") and pins["lbd-viewer"] == "9.9"
+    assert (tmp_path / holds.MODULES_FILE).read_text(encoding="utf-8").split() == sorted(holds.top_level(pure, binaries))
+    extras = json.loads((tmp_path / holds.EXTRAS_FILE).read_text(encoding="utf-8"))
+    assert all("extra" in line for lines in extras.values() for line in lines)
+
+
+@pytest.mark.skipif(not os.environ.get("LBD_BUILT_APP"), reason="set LBD_BUILT_APP=<app>/lbd-view[.exe] to check a built app")
+def test_a_built_apps_pins_hold_every_package_it_collected():
+    """Review 30e-install #3, against a built app (LBD_BUILT_APP): every top-level module in the app's
+    archive is in `_modules.txt`, and the package of each (as this Python knows it) is pinned."""
+    import importlib.metadata as md
+    import re
+    from pathlib import Path
+
+    from PyInstaller.archive.readers import CArchiveReader
+
+    exe = Path(os.environ["LBD_BUILT_APP"])
+    internal = exe.parent / "_internal" / "lbd_viewer"
+    modules = set((internal / "_modules.txt").read_text(encoding="utf-8").split())
+    pins = {re.sub(r"[-_.]+", "-", line.split("==")[0]).lower()
+            for line in (internal / "_pins.txt").read_text(encoding="utf-8").splitlines()}
+    archive = CArchiveReader(str(exe))
+    name = next(n for n in archive.toc if n.startswith("PYZ") and n.endswith(".pyz"))
+    collected = {m.split(".")[0] for m in archive.open_embedded_archive(name).toc}
+    assert {m for m in collected if not m.startswith("__")} <= modules
+    owners = md.packages_distributions()
+    missing = sorted({d for m in modules for d in owners.get(m, []) if re.sub(r"[-_.]+", "-", d).lower() not in pins})
+    assert missing == [], missing
+    assert {"numpy", "matplotlib", "yaml", "jinja2"} <= modules
