@@ -28,8 +28,10 @@ you trust. Writing one: [Plugins for developers](../developers/plugins/index.md)
 - **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
   version, your system and the last lines of its log. Nothing is sent: copy it into your report.
 - **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
-  plugin folder is deleted from it. Its settings are kept. A plugin given with `--plugin-dev` or
-  installed in LBD's Python is removed where it came from instead.
+  plugin folder is deleted from it, with the packages it installed there and its log. **Its
+  settings**: *Keep them* (adding the plugin again brings them back) or *Remove them too*. A
+  plugin given with `--plugin-dev` or installed in LBD's Python is removed where it came from
+  instead.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
   the files; turn it on again to use it as it is now.
 
@@ -38,13 +40,39 @@ plugin that is on, with its commands.
 
 ## Adding a plugin
 
-**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) asks for the plugin's project folder, the
-folder with its `pyproject.toml`: **Browse…**, or paste its path and **Read it**. Before anything
-is added, the dialog lists what each plugin in the folder adds and declares, read from its
-manifest; nothing of it runs. **Add** adds it, off. Turn it on in its card when you are ready.
+**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) adds a plugin from what its author gives
+you:
 
-A folder inside one of your data folders is never added: data can't bring code with it. A plugin
-packed as a single file can't be added by this version yet.
+- a plugin file: a `.whl` file (a Python wheel), or a `.lbdplugin` file (a plugin bundle,
+  which can also hold the packages the plugin needs, and even several plugins);
+- a folder: a plugin's project folder (the folder with its `pyproject.toml`, for a plugin
+  you are writing), or a folder holding a plugin's `.whl` files.
+
+**Choose file…** or **Choose folder…**, or paste its path and **Read it**. Before anything is
+added, the dialog lists for each plugin what it adds, what it declares and the packages it
+installs: each with its version and size, and whether it comes in the plugin's file or is
+downloaded when you add it. Nothing of the plugin runs. **Add** adds it; **Cancel** adds and
+installs nothing.
+
+- A plugin is off until you turn it on in its card.
+- Its packages go into its own folder only, in LBD's plugin folder. LBD's own packages are
+  never replaced: a plugin that needs another version of one (for example another numpy) isn't
+  added, and the dialog says which package and which versions. A plugin made for another Python
+  or system is refused with the reason too.
+- A file holding several plugins (a pack) adds each of them on its own: each has its own card
+  and is turned on on its own. One that can't be added says why; the others are added.
+- Updates come only from you: LBD never updates a plugin by itself. Adding a newer version of
+  a plugin replaces the older one (the dialog says *Updates … to …*): its settings are kept, and
+  it is off until you turn it on again. The older version stays until the newer one is in place,
+  so a newer version that can't be used leaves the older one working. The same or an older
+  version is refused; to go back to an older one, remove the plugin first.
+- A project folder inside one of your data folders is never added: data can't bring code with
+  it. A plugin file can be added from anywhere: it is copied into LBD's plugin folder.
+
+A plugin is a program: it runs with your rights on this computer, and LBD can't fence it
+in. What LBD does: a plugin stays off until you turn it on, runs in its own process, is turned
+off when its files change, and shows what it declares before you add it. Add a plugin only if
+you trust where it comes from.
 
 ## When a plugin stops working
 
