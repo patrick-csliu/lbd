@@ -173,6 +173,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Library section, panel tab or status item larger than 256 KB is refused as the plugin's failure.
   A plugin's icon is served as a picture only (never run as a page) and its size is checked before
   it is read.
+- A plugin's parts ask it only while they are on screen (an Explore or Figure tab that isn't shown
+  asks nothing), parts asking the same share one call, and a plugin busy with another call is asked
+  once more a second later before its part says so. What they show is bounded: a list or a panel
+  tab's facts show the first 200 rows and how many more there are; a status item at most 80
+  characters, a message at most 300 (the whole text in the tooltip).
+- A plugin page's file tabs are Figure's own (one shared tab row and tab menu): titles as Figure
+  shows them, Ctrl/⌘+click and Shift+click to select several, Move to a page that was closed shown
+  as closed. Figure's tabs are unchanged.
+- The Files sidebar's **Recent** offers **Open in Figure** for every kind of file Figure shows
+  (data, style files, images) and **Open in Explore** for data files, as before plugins, also in a
+  plugin page's own Recent.
+- When the plugins can't be read (the viewer was busy or restarting), the page tries again after 2
+  s, then less often, and ☰ → Plugins offers **Read the plugins again**; turning a plugin on or off
+  shows its parts as soon as the answer comes. A plugin's view over the page keeps the keyboard's
+  Tab inside it, as the Files drawer does.
+- A plugin's setting or parameter written as `oneOf` of `const` values is a choice list showing each
+  value's `title`.
+- The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
+  LBD's log or a ⚠ in the Output panel.
 
 ## 3.1.1 (2026-12-03)
 
