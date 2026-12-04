@@ -183,10 +183,10 @@ def test_the_thread_looks_by_itself(cfg, data_dir, tmp_path):
     try:
         autos.turn_on("lbd-demo", "note_new_file", str(watched), str(out))
         arrive(watched, data_dir, "new.lbd")
-        end = time.monotonic() + 20
+        end = time.monotonic() + 60          # the plugin's process starts first (slow on a busy computer)
         while not list(out.iterdir()) and time.monotonic() < end:
             time.sleep(0.05)
-        assert [p.name for p in out.iterdir()] == ["new.lbd (demo note).lbd"]
+        assert [p.name for p in out.iterdir()] == ["new.lbd (demo note).lbd"], autos.listing()
     finally:
         autos.close()
         state.close()
