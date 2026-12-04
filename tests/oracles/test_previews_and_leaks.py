@@ -124,6 +124,8 @@ def test_explore_takes_the_first_view_only(viewer, files, scratch, fid):
         # The notes may differ: those about the file itself (a newer LBD's settings, its preset's
         # name) are said of it and not of its twin. They never change what is drawn.
         notes = mine["open"].pop("warnings"), theirs["open"].pop("warnings")
+        for answer in (mine, theirs):          # each note's cause (plan 30 §3d), keyed by the note
+            answer["open"].pop("causes", None)
         names = (files[fid].stem, twin.stem, files[fid].name, twin.name)
         assert without_names(mine, *names) == without_names(theirs, *names)
         assert not programmer_text(notes[0])
