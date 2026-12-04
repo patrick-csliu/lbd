@@ -42,6 +42,31 @@ def test_the_screen_calls_its_plugin_and_shows_the_answer(demo_viewer, new_page)
     expect(frame.locator("body")).to_have_attribute("data-scheme", "dark")
 
 
+def test_a_proposal_from_the_screen_is_asked_in_lbds_dialog(demo_viewer, new_page):
+    """The screen calls a contribution that proposes metadata: LBD asks in its own dialog, as from
+    a menu, and writes only what is ticked; nothing is written before."""
+    import h5py
+    from pageui import toast
+    from test_library_e2e import every_file, lib_row, shows
+
+    page = new_page("Library")
+    shows(page, every_file(demo_viewer))
+    path = next(demo_viewer.data.rglob("c.lbd"))
+    lib_row(page, "c.lbd").click()                                    # the Library's selection
+    frame = open_screen(page)
+    before = path.read_bytes()
+    frame.get_by_role("button", name="Propose metadata").click()
+    dialog = page.get_by_role("dialog", name="LBD Demo: change the metadata of c.lbd?")
+    expect(dialog).to_contain_text("the number of values, counted by LBD Demo", timeout=40_000)
+    expect(frame.locator("#answer")).to_have_text("LBD asks before writing")
+    assert path.read_bytes() == before                                # nothing written before the answer
+    dialog.get_by_role("checkbox", name="Write demo/checked").uncheck()
+    dialog.get_by_role("button", name="Write ticked").click()
+    expect(toast(page, "LBD Demo: 1 metadata change written into c.lbd.")).to_be_visible()
+    with h5py.File(path, "r") as f:
+        assert "value_count" in f["meta"].attrs and "demo" not in f["meta"]
+
+
 def test_the_screen_can_t_reach_the_token_storage_cookies_or_lbd_s_page(demo_viewer, new_page):
     page = new_page("Library")
     open_screen(page)

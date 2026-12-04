@@ -220,6 +220,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A plugin's analysis on a map** draws each row's curves in the cut through cursor 1 (its marks
   stay on the map), and one run across the traces draws its marks up their columns and its curves in
   the cut beside the map; on a curve plot, the card says why such a run isn't drawn.
+- **A plugin's own screen** that calls a part proposing metadata or results to keep in a file: LBD
+  asks in its own dialog, as from a menu, and writes only what you confirm (before, such a call's
+  proposal was never asked).
 - **A plugin's long work in Jobs, file by file** (lane 3e): work on files lists one item per
   file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
   says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin

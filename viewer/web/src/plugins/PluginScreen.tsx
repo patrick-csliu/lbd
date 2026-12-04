@@ -5,7 +5,9 @@
 // postMessage, through LBD's lbd-screen.js, with four requests answered here:
 //
 // - `lbd.call(contribution, args)`: one of the same plugin's contributions ("kind/name"), as the
-//   page calls it (a failure is also said with Show in Output);
+//   page calls it (a failure is also said with Show in Output). What it hands back to write into a
+//   file (results, proposed metadata) is asked in LBD's own dialog, as from a menu (proposals.ts),
+//   never in the screen: the screen's answer is the call's, before anything is written;
 // - `lbd.selection()`: {files: the Library's selected files, file: the file open on its page};
 // - `lbd.toast(text)`: a message in LBD's toasts, with the plugin's name;
 // - `lbd.theme()`: {scheme: "light" | "dark", colors}; `lbd.on("theme", f)` hears a change.
@@ -15,11 +17,12 @@
 
 import { useEffect, useRef, useState } from "react";
 
-import { ApiError } from "../api";
+import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
 import { useToast } from "../toast";
 import { CloseButton } from "../ui/buttons";
-import { callPlugin, cut, failureAction, failureText, librarySelection, MESSAGE_MAX } from "./plugins";
+import { cut, failureAction, failureText, librarySelection, MESSAGE_MAX } from "./plugins";
+import { askProposals } from "./proposals";
 import type { PagePart, PartKind, Plugin } from "./plugins";
 
 const COLORS = ["bg", "panel", "text", "muted", "border", "accent", "accent-text", "danger", "warn"];
@@ -54,9 +57,10 @@ export function PluginScreen({ plugin, part, file = null }: { plugin: Plugin; pa
         if (!kind || !name || !c) throw new Error(`${plugin.name} has no contribution ${String(params.contribution)}`);
         const args = params.args && typeof params.args === "object" && !Array.isArray(params.args) ? (params.args as JsonObject) : {};
         try {
-          const r = await callPlugin(plugin, kind as PartKind, name, args);
+          const { result: r, proposals } = await api.pluginCall(plugin.id, kind as PartKind, name, args);
           for (const path of r.saved ?? []) toast(`Saved ${path} (${plugin.name})`);
           for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
+          askProposals(toast, proposals); // the user confirms in LBD's dialog, as from a menu
           return { value: r.value, warnings: r.warnings, ...(r.saved ? { saved: r.saved } : {}), ...(r.seed !== undefined ? { seed: r.seed } : {}) };
         } catch (e) {
           if (!(e instanceof ApiError && e.plugin?.failure === "stopped")) toast(cut(failureText(plugin, c, e), MESSAGE_MAX), "error", failureAction(e));

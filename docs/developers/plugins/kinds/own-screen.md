@@ -33,7 +33,7 @@ LBD's script gives the screen `lbd`; each request answers with a Promise:
 
 | Request | Answer |
 |---|---|
-| `lbd.call("kind/name", args)` | One of the same plugin's contributions, as the page calls it: `{value, warnings}` (and `saved`, `seed` when there are). A failure rejects, and LBD says it with **Show in Output**. |
+| `lbd.call("kind/name", args)` | One of the same plugin's contributions, as the page calls it: `{value, warnings}` (and `saved`, `seed` when there are). A failure rejects, and LBD says it with **Show in Output**. Results to keep in a file and proposed metadata are asked in LBD's own dialog, as from a menu (never in the screen); the answer comes before anything is written. |
 | `lbd.selection()` | `{files, file}`: the Library's selected files, and the file open on the page (or null). |
 | `lbd.toast(text)` | A message in LBD's messages, with the plugin's name. |
 | `lbd.theme()` | `{scheme, colors}`: `"light"` or `"dark"`, and LBD's colours (`bg`, `panel`, `text`, `muted`, `border`, `accent`, `accent-text`, `danger`, `warn`) as CSS values. |

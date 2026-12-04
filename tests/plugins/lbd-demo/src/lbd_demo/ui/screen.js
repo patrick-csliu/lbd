@@ -25,5 +25,18 @@ document.getElementById("selection").addEventListener("click", async () => {
   show(`file: ${s.file ?? "none"}; selected: ${s.files.length}`);
 });
 document.getElementById("toast").addEventListener("click", () => lbd.toast("hello from the demo page"));
+// a contribution that proposes metadata: LBD asks the user in its own dialog (never this screen),
+// and writes only what they tick
+document.getElementById("propose").addEventListener("click", async () => {
+  const s = await lbd.selection();
+  const file = s.file ?? s.files[0];
+  if (!file) return show("select a file first");
+  try {
+    const r = await lbd.call("file_actions/propose_meta", { path: file });
+    show(r.value === null ? "LBD asks before writing" : String(r.value));
+  } catch (e) {
+    show(`failed: ${e.message}`);
+  }
+});
 lbd.on("theme", paint);
 paint();
