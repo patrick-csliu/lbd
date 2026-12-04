@@ -243,6 +243,8 @@ The inspector shows the file's contents in tabs, the same panel as Explore's (wi
   folded); folding one keeps it folded for every file, here and in Explore.
 - **Metadata:** a tree (large arrays summarized), with a box to find in it.
 - **Labels:** as in the [Library](labels.md).
+- A plugin that is on may add a tab after these, here, in Explore or both: what the plugin says
+  about the open file. Turning the plugin off removes the tab.
 
 ![The inspector beside the figure](img/file-contents.png)
 

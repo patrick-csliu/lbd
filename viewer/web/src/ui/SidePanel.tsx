@@ -5,9 +5,12 @@
 // edge (drag; double-click: the default size; the arrow keys). Closed, it is a slim bar along its
 // edge with the same button and its tabs, so a tab opens it on that tab. Each page remembers its
 // own state in this browser: open or closed, the tab shown, the width (right) and height (bottom).
+// Plugins add tabs after the page's own (plan 30d, A14): a page names itself (`plugins`), and each
+// plugin that is on and declares a tab for that page gets one, about the open file.
 
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, ReactNode } from "react";
+import { usePanelTabs } from "../plugins/PluginParts";
 import { useResizable } from "../resizable";
 import "./ui.css";
 
@@ -53,18 +56,34 @@ function write(key: string, value: string) {
   }
 }
 
+/** The page a panel is on, and its open file: the plugins' tabs for that page are about it. */
+export interface PanelPlugins {
+  page: "explore" | "figure";
+  path: string;
+}
+
+/** The id of a plugin's tab (`plugin:<plugin id>/<tab name>`): remembered as the page's own are. */
+const isPluginTab = (t: string) => t.startsWith("plugin:");
+
 /**
  * One page's panel state, remembered in this browser under `key` (`<key>-open`, `<key>-tab`):
- * open or closed at first as `openFirst` says, on `firstTab` the very first time.
+ * open or closed at first as `openFirst` says, on `firstTab` the very first time. With `page`,
+ * the plugins' tabs for that page count as its tabs (a plugin's tab shown last time is shown
+ * again once its plugin is read; a plugin turned off: `firstTab`).
  */
-export function useSidePanel(key: string, { openFirst, firstTab, tabs }: { openFirst: boolean; firstTab: string; tabs: string[] }): SidePanelState {
+export function useSidePanel(
+  key: string,
+  { openFirst, firstTab, tabs: own, page }: { openFirst: boolean; firstTab: string; tabs: string[]; page?: PanelPlugins["page"] },
+): SidePanelState {
+  const plugin = usePanelTabs(page ?? "explore", "").map((t) => t.id);
+  const tabs = page ? [...own, ...plugin] : own;
   const [open, setOpenState] = useState(() => {
     const o = read(`${key}-open`);
     return o === null ? openFirst : o === "yes";
   });
   const [tab, setTabState] = useState(() => {
     const t = read(`${key}-tab`);
-    return t && tabs.includes(t) ? t : firstTab;
+    return t && (tabs.includes(t) || (page && isPluginTab(t))) ? t : firstTab;
   });
   const [asked, setAsked] = useState(0);
   const setOpen = (o: boolean) => {
@@ -102,7 +121,8 @@ export function SidePanel({
   state,
   place,
   short,
-  tabs,
+  tabs: own,
+  plugins,
   area,
   width = 320,
   height = 240,
@@ -116,6 +136,8 @@ export function SidePanel({
   place: PanelPlace;
   short: boolean;
   tabs: PanelTab[];
+  /** the page and its open file: the plugins' tabs for the page come after `tabs` (plan 30d) */
+  plugins?: PanelPlugins;
   /** the page area it is in: its size bounds the panel's */
   area: HTMLElement | null;
   /** the default width (right) and height (bottom) */
@@ -123,6 +145,8 @@ export function SidePanel({
   height?: number;
   className?: string;
 }) {
+  const pluginTabs = usePanelTabs(plugins?.page ?? "explore", plugins?.path ?? "");
+  const tabs = plugins ? [...own, ...pluginTabs] : own;
   const side = place === "side";
   const areaRef = useRef(area);
   areaRef.current = area;

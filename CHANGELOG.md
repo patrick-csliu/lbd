@@ -100,6 +100,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   panel and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
   plugin on, every page looks as before.
+- **A plugin's tab in the file panel** of Explore, Figure or both (as its manifest says), after
+  LBD's tabs: what the plugin says about the open file (it gets the file's path through the
+  parameter it declares). The tab shown last is shown again; turning the plugin off takes the tab
+  away and the panel goes back to its first tab.
+- **A plugin's sections in the Library**, after Needs attention and drawn like it: each starts
+  folded, and whether it is open is remembered in the browser. Its rows come from the plugin when
+  it is unfolded; a row that names a part of the Library's search filters the list as Needs
+  attention's rows do (a click adds it, ✓ while it is in the search; a second click takes it out).
+- **A plugin's actions on files.** Its file actions are at the end of a file's right-click menu (the
+  Library, the Files view) and in the selected file's box in the Library; its actions on several
+  files are in the Library's box for the selected files, at the end of their right-click menu and in
+  ☰ → Tools (on the files selected in the Library). The plugin gets exactly the files it was chosen
+  on, through the parameter its manifest declares for them (`x-lbd-kind = "file"` or `"files"`,
+  checked by `lbd.plugins`); any other parameter is asked in a form before it runs (**Run** /
+  **Cancel**).
+- The developer docs' Plugins part has a new page, **Places in the window**: the Library section,
+  file actions, actions on several files and the file panel's tab, each with its manifest part and
+  function from LBD's test plugin. The user docs say what a plugin may add to the Library, the
+  Files sidebar's right-click menu and the file panel.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when

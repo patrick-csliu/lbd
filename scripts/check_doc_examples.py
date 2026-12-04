@@ -9,6 +9,8 @@ defines the sample data the examples use (`f`, `p`, `s21`, `d`, `sweep.lbd`, pre
 
 A block that only includes a file (`--8<-- "examples/julia/save_and_read.jl:2:20"`, as the
 Examples pages do) runs that file's lines, in an empty folder of its own (as a user would run it).
+A named section (`--8<-- "path/commands.py:fit_file"`) runs the lines between the file's
+`--8<-- [start:fit_file]` and `--8<-- [end:fit_file]` markers.
 
 Blocks that are signatures rather than runnable code (`def f(x) -> T`, `name(args) -> T`) are
 skipped automatically. To skip any other block, put `<!-- no-check -->` on the line before its
@@ -62,14 +64,20 @@ def extract(lang: str):
     return blocks
 
 
-_SNIPPET = re.compile(r'--8<-- "(?P<path>[^":]+)(?::(?P<start>\d+):(?P<end>\d+))?"')
+_SNIPPET = re.compile(r'--8<-- "(?P<path>[^":]+)(?::(?P<start>\d+):(?P<end>\d+)|:(?P<section>\w+))?"')
 
 
 def include(m: "re.Match[str]") -> str:
-    """The lines a `--8<-- "path:start:end"` line includes (the whole file without a range)."""
+    """The lines a `--8<-- "path:start:end"` or `--8<-- "path:section"` line includes (the whole
+    file without either; a section's marker lines left out, as the docs build does)."""
     lines = (REPO / m.group("path")).read_text(encoding="utf-8").splitlines()
     if m.group("start"):
         lines = lines[int(m.group("start")) - 1: int(m.group("end"))]
+    elif m.group("section"):
+        name = m.group("section")
+        start = next(i for i, line in enumerate(lines) if f"--8<-- [start:{name}]" in line)
+        end = next(i for i, line in enumerate(lines) if f"--8<-- [end:{name}]" in line)
+        lines = lines[start + 1:end]
     return "\n".join(lines) + "\n"
 
 

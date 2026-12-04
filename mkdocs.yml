@@ -229,6 +229,7 @@ nav:
           - developers/plugins/index.md
           - Your first plugin: developers/plugins/first-plugin.md
           - The manifest: developers/plugins/manifest.md
+          - Places in the window: developers/plugins/places.md
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md

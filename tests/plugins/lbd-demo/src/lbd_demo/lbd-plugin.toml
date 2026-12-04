@@ -62,16 +62,34 @@ name = "convert"
 title = "Convert to .lbd…"
 converter = "demo_table"
 
+# --8<-- [start:file_action]
 [[contributions.file_actions]]
 name = "fit_file"
-title = "Fit this file"
+title = "Fit this file…"
 function = "lbd_demo.commands:fit_file"
 
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the right-clicked or selected file
+  title = "The file"
+
+  [contributions.file_actions.parameters.model]
+  type = "string"                      # any other parameter: set in a form before the call
+  title = "Model"
+  enum = ["peak", "line"]
+  default = "peak"
+# --8<-- [end:file_action]
+
 # ---- several selected files (the Library's selection; ☰ → Tools) ----
+# --8<-- [start:action]
 [[contributions.actions]]
 name = "count_files"
 title = "Count the selected files"
 function = "lbd_demo.commands:count_files"
+
+  [contributions.actions.parameters.paths]
+  x-lbd-kind = "files"                 # LBD fills it: the selected files
+  title = "The selected files"
+# --8<-- [end:action]
 
 # ---- side bar views (left: beside the page, on Explore and the Library; right: floating, on Figure) ----
 [[contributions.views]]
@@ -90,10 +108,12 @@ pages = ["figure"]
 function = "lbd_demo.views:results"
 
 # ---- Library: a section in the left column ----
+# --8<-- [start:library_section]
 [[contributions.library_sections]]
 name = "groups"
 title = "Demo groups"
 function = "lbd_demo.views:groups"
+# --8<-- [end:library_section]
 
 # ---- a converter: a demo text table -> a new .lbd file ----
 [[contributions.converters]]
@@ -130,11 +150,17 @@ results = [
   default = "constant"
 
 # ---- the file panel: a tab on Explore and on Figure ----
+# --8<-- [start:inspector_tab]
 [[contributions.inspector_tabs]]
 name = "demo"
 title = "Demo"
 pages = ["explore", "figure"]
 function = "lbd_demo.views:inspector"
+
+  [contributions.inspector_tabs.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the file open on the page
+  title = "The open file"
+# --8<-- [end:inspector_tab]
 
 # ---- Figure: an exporter ----
 [[contributions.exporters]]

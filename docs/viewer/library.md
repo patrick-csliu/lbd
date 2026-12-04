@@ -119,6 +119,13 @@ files being measured follow the measurement: one that finishes leaves **Stopped 
 finishing** by itself. ★ Starred only stays a switch, and **Missing files** stays a link (those
 files aren't in the list).
 
+### A plugin's sections
+
+A [plugin](../developers/plugins/index.md) that is on may add sections after Needs attention, each
+folded until you open it (open or folded is remembered in this browser). Its rows come from the
+plugin; a row that filters the list adds its part to the search when clicked (✓ while it is in
+the search), and takes it out at a second click. Turning the plugin off removes its sections.
+
 ## Find a file by its id
 
 Every `.lbd` file has an id, and a CSV saved from it names that id in its comments
@@ -150,6 +157,12 @@ The right side shows as much as it can without scrolling, laid out for its own w
 A search that leaves the selected file out of the list keeps it selected, and says so; a label
 changed there still reaches every selected file. A selected file renamed or moved outside LBD is
 followed by its id: *Renamed outside LBD: it was …, now …*.
+
+A plugin that is on may add a box under the file's labels with its actions on that file (also at
+the end of the file's right-click menu); with several files selected, its actions on all of them
+(also at the end of their right-click menu, and in ☰ → **Tools** → the plugin). The plugin gets
+only those files. If an action has settings, they are asked first: *Run* or **Cancel**. What it
+answers is said in a message that names the plugin.
 
 ## Rename or delete a file
 

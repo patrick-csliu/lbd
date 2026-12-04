@@ -134,6 +134,39 @@ def test_names_are_unique_per_kind_and_references_exist():
     assert any("[[contributions.file_actions]] 1: converter 'nothing' isn't one of this plugin's converters" in p for p in found)
 
 
+def test_files_reach_a_plugin_through_one_declared_parameter():
+    """Plan 30d: x-lbd-kind "file" (a file action, a panel tab) and "files" (an action on several
+    files, a command on the selected files) are the only way files reach a plugin; LBD fills one."""
+    m = mf.read(DEMO_MANIFEST)
+    assert m.contribution("actions", "count_files").parameters["paths"]["x-lbd-kind"] == "files"
+    assert m.contribution("file_actions", "fit_file").parameters["path"]["x-lbd-kind"] == "file"
+    assert m.contribution("inspector_tabs", "demo").parameters["path"]["x-lbd-kind"] == "file"
+    files = {"x-lbd-kind": "files", "title": "F"}
+    cases = [
+        (("contributions", "actions", 0, "parameters"), {},
+         "[[contributions.actions]] 1: an action on several files needs a parameter with x-lbd-kind = \"files\""),
+        (("contributions", "actions", 0, "parameters", "more"), files,
+         "[[contributions.actions]] 1: 2 parameters with x-lbd-kind = \"files\" (paths, more); LBD fills only one"),
+        (("contributions", "file_actions", 1, "parameters", "other"), {"x-lbd-kind": "file", "title": "F"},
+         "[[contributions.file_actions]] 2: 2 parameters with x-lbd-kind = \"file\""),
+        (("contributions", "file_actions", 1, "parameters", "many"), files,
+         "[[contributions.file_actions]] 2, parameters.many: x-lbd-kind = \"files\" (the selected files) is only for"),
+        (("contributions", "commands", 0, "parameters"), {"many": files},
+         "[[contributions.commands]] 1, parameters.many: x-lbd-kind = \"files\" needs on = \"selected_files\""),
+        (("contributions", "inspector_tabs", 0, "parameters", "digits"), {"type": "integer", "title": "D", "default": 2},
+         "[[contributions.inspector_tabs]] 1, parameters.digits: a panel tab has no form"),
+        (("contributions", "actions", 0, "parameters", "paths", "type"), "string",
+         "[[contributions.actions]] 1, parameters.paths: x-lbd-kind = \"files\" is a list of texts"),
+    ]
+    for path, value, expected in cases:
+        found = problems(edit(path, value))
+        assert any(p.startswith(expected) for p in found), (expected, found)
+    # a command on the selected files may take them
+    mf.parse(edit(("contributions", "commands", 1, "parameters"), {"paths": files}))
+    assert full_schema(files)["items"] == {"type": "string"}
+    assert validate(["a.lbd", "b.lbd"], files) == [] and validate("a.lbd", files) != []
+
+
 def test_a_plugin_adds_something_and_names_its_api():
     data = demo_data()
     data["contributions"] = {}
