@@ -188,14 +188,24 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
       text:
         (info.source === "development"
           ? "LBD forgets its project folder; the folder itself stays as it is. "
-          : `Its folder in LBD's plugin folder is deleted (${info.where}). `) +
-        "Its parts leave every page and its log is removed. Its settings are kept, so adding it again brings them back.",
+          : `Its folder in LBD's plugin folder is deleted (${info.where}), with the packages it installed there. `) +
+        "Its parts leave every page and its log is removed. Kept settings come back when you add it again.",
       action: "Remove",
       danger: true,
-      onConfirm: async () => {
-        await api.removePlugin(plugin.id);
+      choices: [
+        {
+          label: "Its settings",
+          value: "keep",
+          options: [
+            { value: "keep", label: "Keep them" },
+            { value: "remove", label: "Remove them too" },
+          ],
+        },
+      ],
+      onConfirm: async (_value, [settings]) => {
+        await api.removePlugin(plugin.id, settings === "remove");
         await readPlugins();
-        toast(`${plugin.name} was removed.`);
+        toast(settings === "remove" ? `${plugin.name} and its settings were removed.` : `${plugin.name} was removed; its settings are kept.`);
       },
     });
   // Report: a text for the plugin's author, shown before it is copied (nothing is sent)
