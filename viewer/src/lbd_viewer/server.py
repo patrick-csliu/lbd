@@ -1790,7 +1790,7 @@ def create_app(state: AppState) -> FastAPI:
             if log.written() != start:
                 start = log.written()
                 lines = await run_in_threadpool(log.read, path, after, view)
-        return {"views": [{"id": v["id"], "name": v["name"]} for v in log.VIEWS], "lines": lines[-5000:],
+        return {"views": list(log.VIEWS), "lines": lines[-5000:],
                 "version": VERSION_SHOWN, "file": str(path)}
 
     @app.post("/api/output")

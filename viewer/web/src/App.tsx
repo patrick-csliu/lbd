@@ -36,7 +36,8 @@ import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
 import { DEMO, useDemoPlugin } from "./plugins/demoPlugin";
-import { ActivityBar, DetailsView, PluginSideView, StatusBar } from "./plugins/PluginParts";
+import { ActivityBar, DetailsView, PluginSideView } from "./plugins/PluginParts";
+import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
 // The three workspaces (find files, explore data, make figures), and two pages of settings.

@@ -25,6 +25,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   settings are in that box too, not a red message at the bottom.
 - **Think the file is fine? Report it** after a message about your file: a text for a bug report
   with the message, the file's structure (never its data) and LBD's version, shown before copying.
+- **The status bar and the Output panel.** A status bar at the bottom of every page has **≣ Output**,
+  counting the warnings and errors that are new since you last looked (red for a new error). It
+  opens the Output panel (also ☰ → Help → **Output**): LBD's log, by view (*Your files and actions*,
+  *LBD*, *All*), level, cause and text (`!text` leaves out), with Clear and **Show them again**,
+  following new lines, copy, the log's folder and **Report**. It lies over the page's lower part
+  and is closed with its **×**; its height is dragged and remembered.
 
 ## 3.1.1 (2026-12-03)
 

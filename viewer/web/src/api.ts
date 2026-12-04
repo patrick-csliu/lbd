@@ -1327,7 +1327,8 @@ export interface LogLine {
 
 /** /api/output: a view's lines and the views to choose from (the server's list: plugins add theirs). */
 export interface OutputAnswer {
-  views: { id: string; name: string }[];
+  /** each view's causes (null: every line) */
+  views: { id: string; name: string; causes: (Cause | "LBD")[] | null }[];
   lines: LogLine[];
   version: string;
   file: string;

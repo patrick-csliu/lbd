@@ -7,7 +7,7 @@ import { useRef, useState } from "react";
 import { useOutsideClose } from "../menu";
 import { useToast } from "../toast";
 import { DEMO, demoSays, setDemoOn, useDemoPlugin } from "./demoPlugin";
-import { setOutputOpen } from "./OutputPanel";
+import { setOutputOpen } from "../OutputPanel";
 
 interface Item {
   label: string;
