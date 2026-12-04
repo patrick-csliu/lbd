@@ -151,3 +151,25 @@ def test_explore_opens_a_file_whose_saved_view_is_a_plugins_plot_type(viewer, po
     assert r.status_code == 200, r.text
     assert r.json()["spec"]["kind"] in ("curve", "heatmap")
     assert "lbd_demo.drawing" not in sys.modules
+
+
+def test_the_styles_page_lists_the_demos_preset_and_previews_its_drawing(viewer):
+    """The demo's preset is listed with the plugin's name where "built-in" shows; Show every part
+    draws a sample with the demo's drawing addition and plot options, in its drawing worker."""
+    client, _ = viewer
+    listed = {s["name"]: s for s in client.get("/api/styles").json()}
+    assert listed["lbd-demo.print"]["builtin"] and listed["lbd-demo.print"]["plugin"] == "LBD Demo"
+    assert "plugin" not in listed["default"]
+    detail = client.get("/api/styles/lbd-demo.print").json()
+    assert detail["plugin"] == "LBD Demo" and detail["preset"]["rcparams"]["font.size"] == 7
+    view = {"drawings": [{"type": "lbd-demo:mean_line", "options": {}}],
+            "lbd": {"curve": {"plugins": {"lbd-demo:baseline": {}}}}}
+    r = client.post("/api/style-preview", json={"sample": "curves", "style": {}, "view": view})
+    assert r.status_code == 200, r.text
+    svg = r.json()["svg"]
+    assert drawn(svg, "lbd-demo-mean") == 1 and drawn(svg, "lbd-demo-baseline") == 1
+    assert [p[0] for p in plugin_draw.shared().processes()] == ["lbd-demo"]
+    plain = client.post("/api/style-preview", json={"sample": "curves", "style": {}}).json()["svg"]
+    assert drawn(plain, "lbd-demo-mean") == 0
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    assert "lbd-demo.print" not in {s["name"] for s in client.get("/api/styles").json()}

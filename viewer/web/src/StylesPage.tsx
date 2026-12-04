@@ -12,12 +12,14 @@
 import { ChangeEvent, CSSProperties, MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { api, ApiError, baseName, JsonObject, StyleEntry, StyleSample } from "./api";
-import type { OlderStyle } from "./api";
+import type { OlderStyle, Places, PlotSpec } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { StyleForm, TargetLine } from "./StyleForm";
-import { PREVIEW_PARTS, withParts } from "./previewParts";
+import { PREVIEW_PARTS, viewParts, viewWithParts, withParts } from "./previewParts";
+import type { ViewPart } from "./previewParts";
+import { usePlugins } from "./plugins/plugins";
 import { FoldMark } from "./ui/Fold";
 import { newPresetNameProblem } from "./styleNames";
 import { StyleUsersWindow } from "./StyleUsers";
@@ -44,6 +46,12 @@ interface Props {
  * holds (GET /api/older-styles, a list of its own, so the preset pickers never offer them);
  * `older`: the words the server gives for it (an older file of a built-in name included). */
 type StyleListEntry = StyleEntry & { older?: string };
+
+/** Who gives a preset that is there without a file of yours: "built-in" (LBD), or the plugin's name
+ * (a plugin's preset, plan 30). */
+function givenBy(entry: StyleEntry): string {
+  return entry.plugin ?? "built-in";
+}
 
 function isOlderOnly(entry: StyleListEntry | undefined): boolean {
   return !!entry?.older && !entry.builtin;
@@ -153,6 +161,24 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // "Show every part" (plan 32 item 5): the parts drawn in the preview even where the style turns
   // them off; all off whenever the page opens (not remembered), so the preview starts as the style draws
   const [parts, setParts] = useState<ReadonlySet<string>>(new Set());
+  // plugins' drawing additions and plot options among them (plan 30, 3c), drawn where the preview's
+  // plot type offers them; none without plugins
+  const pluginRevision = usePlugins().revision;
+  const [places, setPlaces] = useState<Places | null>(null);
+  useEffect(() => {
+    let gone = false;
+    api.places().then(
+      (p) => !gone && setPlaces(p),
+      () => !gone && setPlaces(null),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [pluginRevision]);
+  const moreParts = useMemo(() => viewParts(places), [places]);
+  const [previewKind, setPreviewKind] = useState<string | null>(null);
+  const previewView = useMemo(() => viewWithParts(moreParts, parts, previewKind), [moreParts, parts, previewKind]);
+  const previewViewKey = previewView ? JSON.stringify(previewView) : "";
   // the height of the preview's head and picks: the picture may take the rest of the column's
   // room but never what is under it (plan 33 item 1)
   // (a callback ref: the preview column comes and goes with the page's loading)
@@ -339,14 +365,15 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     const id = window.setTimeout(async () => {
       try {
         const complete = deepMerge(defaults, working);
-        let r: { svg: string; size_mm: [number, number] };
+        let r: { svg: string; size_mm: [number, number]; spec?: PlotSpec };
         if (shown === FILE_PICK && previewPath) {
           const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
-          r = await api.render(previewPath, null, null, withParts(style, parts), null, false, true);
+          r = await api.render(previewPath, previewView as PlotSpec | null, null, withParts(style, parts), null, false, true);
         } else {
-          r = await api.stylePreview(shown, withParts(complete, parts));
+          r = await api.stylePreview(shown, withParts(complete, parts), previewView);
         }
         if (!cancelled) {
+          setPreviewKind(typeof r.spec?.kind === "string" ? r.spec.kind : null);
           setPreview({ url: URL.createObjectURL(new Blob([r.svg], { type: "image/svg+xml" })), sizeMm: r.size_mm });
           setPreviewError(null);
         }
@@ -358,7 +385,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       cancelled = true;
       window.clearTimeout(id);
     };
-  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected, parts]);
+  }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected, parts, previewViewKey]);
   useEffect(() => () => {
     if (preview) URL.revokeObjectURL(preview.url);
   }, [preview]);
@@ -559,7 +586,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     setConfirm({
       title: entry?.builtin ? `Reset "${selected}"` : `Delete "${selected}"`,
       text: entry?.builtin
-        ? `Back to the built-in settings of "${selected}"?${entry.older ? " This deletes the older LBD's file of it too." : ""}`
+        ? `Back to the ${entry.plugin ? `${entry.plugin} plugin's` : "built-in"} settings of "${selected}"?${entry.older ? " This deletes the older LBD's file of it too." : ""}`
         : olderSelected
           ? `Delete the style "${selected}"? An older LBD made it; this LBD doesn't use it (files made since carry their own style).`
           : `Delete the style "${selected}"? Files saved with it keep their look (they carry the style). Files from older versions that only name it use the default style instead.`,
@@ -661,7 +688,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                 {s.name === selected && dirty ? " •" : ""}
               </span>
               {s.default && <span className="badge accent">default</span>}
-              {s.builtin && <span className="badge">{s.customized ? "built-in, changed" : "built-in"}</span>}
+              {s.builtin && <span className="badge">{s.customized ? `${givenBy(s)}, changed` : givenBy(s)}</span>}
               {isOlderOnly(s) && (
                 <span className="badge warning" title="Made by an older LBD: not read, not used. Delete it or make it again.">
                   older LBD, not used
@@ -690,7 +717,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           <option key={s.name} value={s.name}>
             {s.name}
             {s.default ? " (default)" : ""}
-            {s.builtin ? (s.customized ? " · built-in, changed" : " · built-in") : ""}
+            {s.builtin ? (s.customized ? ` · ${givenBy(s)}, changed` : ` · ${givenBy(s)}`) : ""}
             {isOlderOnly(s) ? " · older LBD, not used" : ""}
             {s.name === selected && dirty ? " •" : ""}
           </option>
@@ -913,7 +940,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               )}
               {/* under the picture, so a value the preview can't draw doesn't move it (plan 32 item 6) */}
               {previewError && <Problem>{previewError}</Problem>}
-              {!olderSelected && <ShowEveryPart parts={parts} onChange={setParts} />}
+              {!olderSelected && <ShowEveryPart parts={parts} more={moreParts} onChange={setParts} />}
             </div>
           </div>
         </div>
@@ -955,12 +982,14 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
 /** Under the preview: draw parts the style turns off, to see and set how they look (plan 32
  * item 5). Preview only: the boxes change the style the page sends for the picture, never the
  * style itself; see previewParts.ts. */
-function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChange: (p: ReadonlySet<string>) => void }) {
+function ShowEveryPart({ parts, more, onChange }: { parts: ReadonlySet<string>; more: ViewPart[]; onChange: (p: ReadonlySet<string>) => void }) {
+  // LBD's parts, then each plugin's drawing addition and plot options (plan 30, 3c)
+  const listed = [...PREVIEW_PARTS, ...more];
   // a narrow page has the preview on top, sticky: there the section starts folded to one line, so
   // the picture keeps its room (open it with a click); wider, it starts open
   const narrow = useMedia(NARROW_MEDIA);
   const [open, setOpen] = useState(!narrow);
-  const all = parts.size === PREVIEW_PARTS.length;
+  const all = listed.every((p) => parts.has(p.id));
   const some = parts.size > 0 && !all;
   const flip = (id: string) => {
     const next = new Set(parts);
@@ -974,7 +1003,7 @@ function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChan
         <summary>
           <FoldMark open={open} />
           <strong>Show every part</strong>
-          <span className="muted small">{parts.size > 0 ? `${parts.size} of ${PREVIEW_PARTS.length}` : "none"}</span>
+          <span className="muted small">{parts.size > 0 ? `${parts.size} of ${listed.length}` : "none"}</span>
           {/* in the heading, beside the count; its click ticks the box only, never folds the section */}
           <label className="check show-all small" onClick={(e) => e.stopPropagation()}>
             <input
@@ -983,20 +1012,20 @@ function ShowEveryPart({ parts, onChange }: { parts: ReadonlySet<string>; onChan
               ref={(el) => {
                 if (el) el.indeterminate = some;
               }}
-              onChange={() => onChange(all ? new Set() : new Set(PREVIEW_PARTS.map((p) => p.id)))}
+              onChange={() => onChange(all ? new Set() : new Set(listed.map((p) => p.id)))}
             />
             all
           </label>
         </summary>
         {/* as many columns as the width takes, every cell one height (plan 33 item 1c) */}
         <ul>
-          {PREVIEW_PARTS.map((p) => (
+          {listed.map((p) => (
             <li key={p.id}>
               <label className="check">
                 <input type="checkbox" checked={parts.has(p.id)} onChange={() => flip(p.id)} />
                 {p.label}
               </label>
-              <TargetLine paths={p.paths} short={p.short} />
+              <TargetLine paths={p.paths} short={"short" in p ? p.short : undefined} />
             </li>
           ))}
         </ul>

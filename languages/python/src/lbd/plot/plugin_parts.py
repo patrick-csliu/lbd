@@ -15,6 +15,9 @@ the view still uses, with the versions they are drawn with here. A plugin that i
 are kept in the view, said once and not drawn (a plot type: the figure is drawn without the saved
 view). Another version of it here: drawn with it, said once.
 
+A plugin's style presets (`"<plugin id>.<name>"`, from `.lbd.json` files in its package) are put
+beside LBD's built-in ones (`presets.PLUGIN_PRESETS`) by the same `add`, given the manifest's folder.
+
 `import lbd.plot` imports none of this module's plugin side: `lbd.plugins` is imported only when a
 plugin's part is checked or drawn.
 """
@@ -28,7 +31,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
 
-from . import additions, kinds, ticks
+from . import additions, kinds, presets, ticks
 
 # id -> (name shown, version) of each plugin whose parts are registered in this process
 PLUGINS: Dict[str, Tuple[str, str]] = {}
@@ -251,13 +254,22 @@ def _plot_type(pid: str, plugin_name: str, c: Any) -> kinds.Kind:
 # ---- registering a plugin's parts -----------------------------------------------------------------
 
 
-def add(plugin_id: str, name: str, version: str, contributions: Any) -> List[str]:
+def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any = None) -> List[str]:
     """Register the drawing parts the manifest `contributions` declares for plugin `plugin_id`
-    (replacing what was registered for it before). Returns notes about parts that can't be offered
-    here (plot options for a plot type this LBD doesn't have)."""
+    (replacing what was registered for it before), and its style presets (read from `folder`, the
+    manifest's folder; none without it). Returns notes about parts that can't be offered here (plot
+    options for a plot type this LBD doesn't have, a preset file that can't be used)."""
     remove(plugin_id)
     done: List[Tuple[str, Any]] = []
     notes: List[str] = []
+    for c in (contributions.style_presets if folder is not None else ()):
+        preset, why = _preset(plugin_id, folder, c)
+        if preset is None:
+            notes.append(f"{name} {version}: its style preset {c.title!r} isn't offered: {why}")
+            continue
+        presets.PLUGIN_PRESETS[preset[0]] = preset[1]
+        presets.PLUGIN_PRESET_OF[preset[0]] = name
+        done.append(("presets", preset[0]))
     for c in contributions.plot_types:
         kinds.register(_plot_type(plugin_id, name, c))
         done.append(("kinds", f"{plugin_id}:{c.name}"))
@@ -304,10 +316,43 @@ def add(plugin_id: str, name: str, version: str, contributions: Any) -> List[str
 def remove(plugin_id: str) -> None:
     """Take out every part registered for `plugin_id` (turned off, removed, another version)."""
     registries = {"kinds": kinds.KINDS, "additions": additions.ADDITIONS, "formats": ticks.AXIS_FORMATS,
-                  "options": kinds.PLOT_OPTIONS}
+                  "options": kinds.PLOT_OPTIONS, "presets": presets.PLUGIN_PRESETS}
     for registry, key in _PARTS.pop(plugin_id, []):
         registries[registry].pop(key, None)
+        if registry == "presets":
+            presets.PLUGIN_PRESET_OF.pop(key, None)
     PLUGINS.pop(plugin_id, None)
+
+
+def _preset(plugin_id: str, folder: Any, c: Any) -> Tuple[Optional[Tuple[str, Dict[str, Any]]], Optional[str]]:
+    """A plugin's style preset: ("<plugin id>.<name>", its settings), or (None, why it can't be
+    offered). The file is data (a `.lbd.json` style in the plugin's package): no code of it runs."""
+    import json
+    import warnings
+    from pathlib import Path
+
+    from .style import STYLE_SUFFIX, StyleError, from_dict, is_older
+
+    base = Path(folder).resolve()
+    path = (base / c.file).resolve()
+    if base not in path.parents or not path.name.endswith(STYLE_SUFFIX):
+        return None, f"its file must be a {STYLE_SUFFIX} file in the plugin's package, not {c.file!r}"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        return None, f"can't read {path}: {e}"
+    if not isinstance(data, dict):
+        return None, f"{path} must hold a JSON object"
+    if is_older(data):
+        return None, f"{path} is a style of an older LBD (it needs \"lbd_style\": {presets.STYLE_VERSION})"
+    data.pop("name", None)
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")             # a setting this LBD can't use: not offered
+            from_dict(data, unknown="warn", where=path.name)
+        return (presets.check_name(f"{plugin_id}.{c.name}"), data), None
+    except (StyleError, Warning) as e:
+        return None, f"{path.name}: {e}"
 
 
 # ---- the view's record of its plugins -------------------------------------------------------------

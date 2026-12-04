@@ -1347,6 +1347,8 @@ export interface StyleEntry {
   default: boolean;
   /** The names this preset had before (Rename), oldest first. */
   renamed_from: string[];
+  /** A plugin's preset (plan 30): the plugin's name, shown where "built-in" shows. */
+  plugin?: string;
 }
 
 export interface StyleDetail {
@@ -1365,6 +1367,8 @@ export interface StyleDetail {
   builtin: boolean;
   customized: boolean;
   warnings: string[];
+  /** A plugin's preset (plan 30): the plugin's name. */
+  plugin?: string;
 }
 
 export interface SdkCommand {
@@ -2120,8 +2124,9 @@ export const api = {
   /** The built-in sample figures of the Styles page's preview (lbd.plot.samples). */
   styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
   /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
-  stylePreview: (sample: string, style: JsonObject) =>
-    call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
+  /** `view`: parts of a view drawn too (a plugin's drawing in Show every part, plan 30); left out without. */
+  stylePreview: (sample: string, style: JsonObject, view: JsonObject | null = null) =>
+    call<{ svg: string; spec: PlotSpec; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style, ...(view ? { view } : {}) }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
   styleFiles: (name: string) =>
     call<{ files: { path: string; folder: string; name: string; mtime: number; writing: string | null; style_name: string }[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),

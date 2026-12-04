@@ -205,6 +205,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   **Colours**, over **Theme** (its light colours in Light, its dark ones in Dark; System picks).
   With its plugin turned off or removed, LBD's own colours are used with a note; settings.json is
   never refused for it. Figures keep their own colours.
+- **Plugin style presets and drawing on the Styles page** (plan 30, 3c). A plugin's presets are
+  listed with the plugin's name where LBD's say **built-in** (`<plugin id>.<name>`; changed: saved
+  as yours, **Reset** goes back); `lp.plot(style=...)` uses them after `lbd.plugins.use`. **Show
+  every part** lists a plugin's drawing additions and plot options, each with what it is and a link
+  to Help, drawn in the preview where its plot type offers them.
 
 ## 3.1.1 (2026-12-03)
 

@@ -560,6 +560,7 @@ class RenderBody(_Body):
 class StylePreviewBody(_Body):
     sample: str                              # a built-in sample figure (lbd.plot.samples)
     style: Optional[Dict[str, Any]] = None   # the style as edited, complete or partial (over the built-in)
+    view: Optional[Dict[str, Any]] = None    # parts of a view drawn too: plugins' drawing (Show every part, plan 30)
 
 
 class PresetBody(_Body):
@@ -2119,6 +2120,7 @@ def create_app(state: AppState) -> FastAPI:
     def get_state():
         with collect_warnings() as warns:
             s = cfg.settings()
+            plugin_draw.declare()                # the plugins' presets among the styles (plan 30, 3c)
             names = cfg.style_names()
             problems = cfg.problems()
             if state.catalog.problem:                       # told once
@@ -3208,8 +3210,10 @@ def create_app(state: AppState) -> FastAPI:
     def list_styles():
         # `renamed_from`: a page showing an old name finds the preset's new one (F-1702)
         default = cfg.settings()["default_style"]
+        plugin_draw.declare()                # the presets of the plugins that are on (plan 30, 3c)
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
-                 "default": n == default, "renamed_from": cfg.store.renamed_from(n)} for n in cfg.style_names()]
+                 "default": n == default, "renamed_from": cfg.store.renamed_from(n),
+                 **({"plugin": p} if (p := cfg.store.plugin_of(n)) else {})} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():
@@ -3390,12 +3394,21 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         with collect_warnings() as warns:
             style = style_from_dict(body.style or {})
-            svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
+            # a plugin's drawing parts (plan 30, 3c): drawn in its drawing worker, never here
+            drawing = plugin_draw.for_figure(body.view) if body.view else []
+            if drawing:
+                r = plugin_draw.shared().run(drawing, plugin_draw.draw_sample, body.sample, body.view, style, CREATOR,
+                                             limit=RENDER_LIMIT, what=f"the sample {body.sample}")
+                (svg, spec), said = r.value, [t for c, t in r.warnings if issubclass(c, lbd.LBDWarning)]
+            else:
+                svg, spec = rnd.render_dataset(d, body.view, style, fmt="svg", display=True, creator=CREATOR)
+                said = []
         return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": list(style.size_mm),
-                "warnings": warns}
+                "warnings": _merged(warns, said)}
 
     @app.get("/api/styles/{name}")
     def get_style(name: str):
+        plugin_draw.declare()                # a plugin's preset (plan 30, 3c)
         with collect_warnings() as warns:
             try:
                 preset = cfg.preset(name)
@@ -3409,7 +3422,8 @@ def create_app(state: AppState) -> FastAPI:
         return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
                 "renamed_from": cfg.store.renamed_from(name),
                 "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
-                "customized": cfg.is_customized(name), "warnings": warns}
+                "customized": cfg.is_customized(name), "warnings": warns,
+                **({"plugin": p} if (p := cfg.store.plugin_of(name)) else {})}
 
     def _without(data: Dict[str, Any], part: Dict[str, Any]) -> Dict[str, Any]:
         """`data` without the settings in `part` (and the sections that leaves empty)."""

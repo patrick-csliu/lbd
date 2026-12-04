@@ -244,4 +244,12 @@ kinds = ["curve"]
   title = "Level"
   default = 0.0
 # --8<-- [end:plot_options]
+
+# ---- a style preset: a .lbd.json style file in the package, listed as "lbd-demo.print" ----
+# --8<-- [start:style_presets]
+[[contributions.style_presets]]
+name = "print"
+title = "Demo print"
+file = "styles/print.lbd.json"
+# --8<-- [end:style_presets]
 # --- end p30-3c ---

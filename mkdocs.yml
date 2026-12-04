@@ -240,6 +240,7 @@ nav:
           - Axis formats: developers/plugins/kinds/axis-formats.md
           - Plot options: developers/plugins/kinds/plot-options.md
           - Themes: developers/plugins/kinds/themes.md
+          - Style presets: developers/plugins/kinds/style-presets.md
           # --- end p30-3c ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md

@@ -215,3 +215,42 @@ def test_a_part_whose_code_isnt_loaded_says_so():
             lp.plot(sweep(), "lbd-demo:polar", "z")
     finally:
         plugin_parts.remove("lbd-demo")
+
+
+def test_a_plugins_style_preset_after_use(demo, tmp_path):
+    """The demo's preset is "lbd-demo.print", beside LBD's built-in ones (changed, it is a file here;
+    deleting the file goes back to the plugin's), until the plugin's parts are taken out."""
+    from lbd.plot.presets import PLUGIN_PRESETS
+
+    store = lp.PresetStore(tmp_path / "styles")
+    assert "lbd-demo.print" not in store.names() and PLUGIN_PRESETS == {}
+    lbd.plugins.use("lbd-demo")
+    assert store.names()[0] == "default" and "lbd-demo.print" in store.names()
+    assert store.is_builtin("lbd-demo.print") and store.plugin_of("lbd-demo.print") == "LBD Demo"
+    assert store.plugin_of("default") is None
+    s = store.style("lbd-demo.print")
+    assert s.rc("font.size") == 7 and s.description.startswith("The demo's preset")
+    store.save("lbd-demo.print", {"rcparams": {"font.size": 9}})
+    assert store.style("lbd-demo.print").rc("font.size") == 9 and store.is_customized("lbd-demo.print")
+    store.delete("lbd-demo.print")                                   # back to the plugin's
+    assert store.style("lbd-demo.print").rc("font.size") == 7
+    with pytest.raises(lp.StyleError, match="built in and unchanged"):
+        store.delete("lbd-demo.print")
+    plugin_parts.remove("lbd-demo")
+    assert "lbd-demo.print" not in store.names()
+
+
+def test_a_preset_file_that_cant_be_used_is_a_note(tmp_path):
+    from types import SimpleNamespace as NS
+
+    (tmp_path / "bad.lbd.json").write_text('{"lbd_style": 4, "rcparams": {"font.size": "big"}}', encoding="utf-8")
+    (tmp_path / "old.lbd.json").write_text('{"font_size": 9}', encoding="utf-8")
+    c = NS(plot_types=[], drawing_additions=[], axis_formats=[], plot_options=[],
+           style_presets=[NS(name="bad", title="Bad", file="bad.lbd.json"), NS(name="old", title="Old", file="old.lbd.json"),
+                          NS(name="out", title="Out", file="../out.lbd.json")])
+    try:
+        notes = plugin_parts.add("lbd-x", "X", "1.0", c, tmp_path)
+    finally:
+        plugin_parts.remove("lbd-x")
+    assert len(notes) == 3 and all(n.startswith("X 1.0: its style preset") for n in notes)
+    assert "older LBD" in notes[1] and "in the plugin's package" in notes[2]

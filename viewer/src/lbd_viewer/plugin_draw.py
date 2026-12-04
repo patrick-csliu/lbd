@@ -280,7 +280,16 @@ def end(plugin_id: str) -> None:
 def _drawing(found: Any) -> bool:
     from lbd.plugins.manifest import DRAWING_KINDS
 
-    return found.usable and any(getattr(found.manifest.contributions, k) for k in DRAWING_KINDS)
+    return found.usable and any(getattr(found.manifest.contributions, k) for k in (*DRAWING_KINDS, "style_presets"))
+
+
+def draw_sample(sample: str, view: Dict[str, Any], style: Any, creator: str) -> Any:
+    """In the drawing worker: a built-in sample figure with a view's parts (the Styles page's Show
+    every part, plan 30 3c); answered as `render_dataset` answers (svg, resolved view)."""
+    from lbd.plot import plugin_parts, render as rnd, samples
+
+    plugin_parts.in_viewer()
+    return rnd.render_dataset(samples.sample(sample), view, style, fmt="svg", display=True, creator=creator)
 
 
 def declare() -> Dict[str, Any]:
@@ -312,7 +321,7 @@ def declare() -> Dict[str, Any]:
                 end(pid)
         for pid, f in on.items():
             if pid not in declared:
-                for note in plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions):
+                for note in plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent):
                     import lbd
 
                     from . import log

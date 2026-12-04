@@ -34,4 +34,6 @@ def draw(ax, data, **options) -> None: ...
 - A plugin that isn't here: the entry is kept in the view (it comes back with the plugin), said
   once, and not drawn. Its code runs only where the figure is drawn (the plugin drawing worker, or
   a script after `lbd.plugins.use`).
+- The Styles page's **Show every part** lists it (with its options' defaults), so a style's look
+  can be seen with it; drawn in the preview only, never in the style.
 - Time limit: within the figure's 60 s.

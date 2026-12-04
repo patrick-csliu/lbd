@@ -92,7 +92,9 @@ has settings for: **Grid**, **Minor ticks**, **Ticks top and right**, **Every fr
 overrides (a family by one name, `axes.spines.*`; every name in its tooltip). **all**, beside the
 title, ticks them all. A ticked part is drawn in the preview even where the style turns it off, so you can see
 and set how it looks (its colour, width, size … come from the style). The boxes change the preview
-only, never the style, and are all off whenever the page opens.
+only, never the style, and are all off whenever the page opens. A plugin's drawing additions and
+options on LBD's plot types are listed there too, each naming what it is (`plugin:
+lbd-demo:mean_line`), and drawn where the sample's plot type offers them.
 
 **Fit** scales the figure to the space; **Real size** shows it at the style's width and height in
 mm. The line under it says **100% (print size)** on a calibrated screen, or **100% (approximate)**

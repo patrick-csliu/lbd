@@ -83,6 +83,10 @@ A plugin can also bring colours for LBD's pages: choose them in Settings → Gen
 its dark ones in Dark, and System picks as your system does; figures keep their own colours. With
 the plugin turned off or removed, LBD's own colours come back with a note, and the plugin's come
 back when it is on again.
+
+A plugin's style presets are listed on the Styles page with the plugin's name where LBD's own say
+**built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
+changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed.
 <!-- end p30-3c -->
 
 ## Start without plugins
