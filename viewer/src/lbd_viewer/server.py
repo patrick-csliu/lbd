@@ -60,7 +60,9 @@ from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
+from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from .updates import CheckError, Updates  # noqa: E402
@@ -558,6 +560,7 @@ class RenderBody(_Body):
 class StylePreviewBody(_Body):
     sample: str                              # a built-in sample figure (lbd.plot.samples)
     style: Optional[Dict[str, Any]] = None   # the style as edited, complete or partial (over the built-in)
+    view: Optional[Dict[str, Any]] = None    # parts of a view drawn too: plugins' drawing (Show every part, plan 30)
 
 
 class PresetBody(_Body):
@@ -590,6 +593,7 @@ class SettingsBody(_Body):
     first_start_done: Optional[bool] = None   # the first start's questions answered (18.8)
     check_updates: Optional[bool] = None      # ask GitHub for a newer version at a real start (18.8)
     display: Optional[Dict[str, Any]] = None  # {screens?: {key: physical px per mm, or null}, tab_names?} (config.DISPLAY_DEFAULTS)
+    plugin_theme: Optional[str] = None        # a plugin's colours, "<plugin id>/<theme name>"; "" for LBD's own (plan 30)
 
 
 class SectionBody(_Body):
@@ -1242,18 +1246,26 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
       dropped first (F-213).
     The worker's warnings are returned (the third item), not given to the request's
     collect_warnings: the caller merges them with its own."""
+    plugin_draw.declare()                              # the parts of the plugins that are on (plan 30, 3c)
     with collect_warnings() as early:                  # the header's notes (said again by the worker)
         names = _figure_values(p, spec, style, saved)
-        nbytes = memory.values_bytes(lbd.info(p), names)
+        header = lbd.info(p)
+        nbytes = memory.values_bytes(header, names)
     m = memory.shared().memory
     whole = m.fits(nbytes)
     if not whole and m.cache is not None:
         m.cache.make_room(nbytes)
     budget = {"maximum": m.under_maximum(), "free": m.free(), "always_whole": m.always_whole,
               "permitted": memory.is_permitted()}
+    # a view with parts of plugins that are on: drawn by their drawing worker (plan 30, 3c)
+    drawing = plugin_draw.for_figure(spec, header.plot if saved else None)
     try:
-        r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
-                                 budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        if drawing:
+            r = plugin_draw.shared().run(drawing, workers.draw_figure, str(p), spec, style, fmt, display, CREATOR,
+                                         saved, whole, budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+        else:
+            r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
+                                     budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
     except workers.MemoryRefused as e:
         if e.ask:
             raise AskFirst(str(e), e.need, e.free) from None
@@ -1965,6 +1977,7 @@ def create_app(state: AppState) -> FastAPI:
             return host
 
         state.plugins.host_factory = _told_host
+    plugin_draw.attach(getattr(state, "plugins", None))     # plugins' drawing parts (plan 30, 3c)
 
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
@@ -2107,11 +2120,16 @@ def create_app(state: AppState) -> FastAPI:
     def get_state():
         with collect_warnings() as warns:
             s = cfg.settings()
+            plugin_draw.declare()                # the plugins' presets among the styles (plan 30, 3c)
             names = cfg.style_names()
             problems = cfg.problems()
             if state.catalog.problem:                       # told once
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
+            # a plugin's colour theme (plan 30, 3c): its own setting; one not used is a note, never a refusal
+            colours = plugin_theme.answer(cfg, getattr(state, "plugins", None), s["theme"])
+            if colours["note"]:
+                problems.append(colours["note"])
         return {
             "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "default_style": s["default_style"], "styles": names,
@@ -2123,6 +2141,7 @@ def create_app(state: AppState) -> FastAPI:
             "auto_units": sorted(AUTO_UNITS),
             # what Explore takes from a file's saved figure view, the first time only (20.2)
             "explore_first_view": list(FIRST_VIEW_KEYS),
+            "plugin_theme": colours,
         }
 
     @app.post("/api/open")
@@ -2781,6 +2800,7 @@ def create_app(state: AppState) -> FastAPI:
         p = state.check_allowed(body.path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {body.path}")
+        plugin_draw.declare()                           # the plot types of plugins that are on (plan 30, 3c)
         with collect_warnings() as warns:               # the header's notes, as /api/file says them
             d = rnd.flat(lbd.info(p))
         names = list(d.values)
@@ -2803,6 +2823,7 @@ def create_app(state: AppState) -> FastAPI:
         """The entries of the places a figure's look can grow by (plan 30, 0f), LBD's own and any
         registered later: the value forms (the Complex values list), the drawing additions, the axis
         formats (the axis settings' Labels) and the plot options declared by others."""
+        plugin_draw.declare()                           # those of the plugins that are on (plan 30, 3c)
         return {"value_forms": rnd.value_forms.listed(), "additions": rnd.additions.listed(),
                 "axis_formats": rnd.ticks.listed_formats(), "plot_options": rnd.kinds.listed_options()}
 
@@ -3189,8 +3210,10 @@ def create_app(state: AppState) -> FastAPI:
     def list_styles():
         # `renamed_from`: a page showing an old name finds the preset's new one (F-1702)
         default = cfg.settings()["default_style"]
+        plugin_draw.declare()                # the presets of the plugins that are on (plan 30, 3c)
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
-                 "default": n == default, "renamed_from": cfg.store.renamed_from(n)} for n in cfg.style_names()]
+                 "default": n == default, "renamed_from": cfg.store.renamed_from(n),
+                 **({"plugin": p} if (p := cfg.store.plugin_of(n)) else {})} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():
@@ -3431,12 +3454,21 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, str(e))
         with collect_warnings() as warns:
             style = style_from_dict(body.style or {})
-            svg, spec = rnd.render_dataset(d, None, style, fmt="svg", display=True, creator=CREATOR)
+            # a plugin's drawing parts (plan 30, 3c): drawn in its drawing worker, never here
+            drawing = plugin_draw.for_figure(body.view) if body.view else []
+            if drawing:
+                r = plugin_draw.shared().run(drawing, plugin_draw.draw_sample, body.sample, body.view, style, CREATOR,
+                                             limit=RENDER_LIMIT, what=f"the sample {body.sample}")
+                (svg, spec), said = r.value, [t for c, t in r.warnings if issubclass(c, lbd.LBDWarning)]
+            else:
+                svg, spec = rnd.render_dataset(d, body.view, style, fmt="svg", display=True, creator=CREATOR)
+                said = []
         return {"svg": svg.decode("utf-8"), "spec": spec, "size_mm": list(style.size_mm),
-                "warnings": warns}
+                "warnings": _merged(warns, said)}
 
     @app.get("/api/styles/{name}")
     def get_style(name: str):
+        plugin_draw.declare()                # a plugin's preset (plan 30, 3c)
         with collect_warnings() as warns:
             try:
                 preset = cfg.preset(name)
@@ -3450,7 +3482,8 @@ def create_app(state: AppState) -> FastAPI:
         return {"name": name, "preset": preset, "known": known, "kept": kept, "resolved": resolved,
                 "renamed_from": cfg.store.renamed_from(name),
                 "version": cfg.store.version(name), "builtin": cfg.is_builtin(name),
-                "customized": cfg.is_customized(name), "warnings": warns}
+                "customized": cfg.is_customized(name), "warnings": warns,
+                **({"plugin": p} if (p := cfg.store.plugin_of(name)) else {})}
 
     def _without(data: Dict[str, Any], part: Dict[str, Any]) -> Dict[str, Any]:
         """`data` without the settings in `part` (and the sections that leaves empty)."""
@@ -3652,7 +3685,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.default_style is None and body.open_files_in is None and body.open_data_in is None
                 and body.theme is None and body.library is None and body.memory is None
                 and body.measurements is None and body.explore is None and body.first_start_done is None
-                and body.check_updates is None and body.display is None):
+                and body.check_updates is None and body.display is None and body.plugin_theme is None):
             raise HTTPException(400, "nothing to change: send default_style, open_files_in, open_data_in, theme, "
                                      "library, memory, measurements, explore, display, first_start_done and/or check_updates")
         if body.display is not None:
@@ -3676,6 +3709,8 @@ def create_app(state: AppState) -> FastAPI:
             cfg.set_open_data_in(body.open_data_in)
         if body.theme is not None:
             cfg.set_theme(body.theme)
+        if body.plugin_theme is not None:
+            cfg.set_plugin_theme(body.plugin_theme or None)
         if body.library is not None:
             before = cfg.settings()["library"]["read_headers"]
             if cfg.set_library(body.library)["read_headers"] != before:
@@ -3683,7 +3718,7 @@ def create_app(state: AppState) -> FastAPI:
         if (body.open_files_in is not None or body.open_data_in is not None or body.theme is not None
                 or body.library is not None or body.memory is not None or body.measurements is not None
                 or body.explore is not None or body.first_start_done is not None or body.check_updates is not None
-                or body.display is not None):
+                or body.display is not None or body.plugin_theme is not None):
             state.pages.broadcast("settings_changed")      # every page shows the new setting
         return get_state()
 

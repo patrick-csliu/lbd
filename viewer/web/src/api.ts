@@ -3,6 +3,24 @@
 import type { View, ViewSettings } from "./ExploreView";
 import type { TabNames } from "./fileName";
 
+/** A plugin's colour theme: LBD's colour names (styles.css variables without `--`) to colours. */
+export interface PluginTheme {
+  id: string; // "<plugin id>/<theme name>"
+  title: string;
+  plugin: string; // the plugin's name
+  colors: Record<string, string>;
+  dark_colors: Record<string, string>;
+}
+
+/** `display.plugin_theme`: the one chosen, the one used (null: LBD's own colours), those to choose
+ *  from (the plugins that are on), and why the chosen one isn't used. */
+export interface PluginThemeState {
+  chosen: string | null;
+  theme: PluginTheme | null;
+  themes: { id: string; title: string; plugin: string }[];
+  note: string | null;
+}
+
 export interface AppState {
   version: string;
   version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
@@ -22,6 +40,8 @@ export interface AppState {
   open_data_in: OpenDataIn;
   /** the viewer's colours: "system" follows the operating system */
   theme: Theme;
+  /** a plugin's colours over the theme (plan 30, 3c); absent from an older viewer */
+  plugin_theme?: PluginThemeState;
   /** the Library's settings (config.LIBRARY_DEFAULTS) */
   library: LibrarySettings;
   /** memory for data (config.MEMORY_DEFAULTS, server memory_now) */
@@ -1351,6 +1371,8 @@ export interface StyleEntry {
   default: boolean;
   /** The names this preset had before (Rename), oldest first. */
   renamed_from: string[];
+  /** A plugin's preset (plan 30): the plugin's name, shown where "built-in" shows. */
+  plugin?: string;
 }
 
 export interface StyleDetail {
@@ -1369,6 +1391,8 @@ export interface StyleDetail {
   builtin: boolean;
   customized: boolean;
   warnings: string[];
+  /** A plugin's preset (plan 30): the plugin's name. */
+  plugin?: string;
 }
 
 export interface SdkCommand {
@@ -2124,8 +2148,9 @@ export const api = {
   /** The built-in sample figures of the Styles page's preview (lbd.plot.samples). */
   styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
   /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
-  stylePreview: (sample: string, style: JsonObject) =>
-    call<{ svg: string; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style }),
+  /** `view`: parts of a view drawn too (a plugin's drawing in Show every part, plan 30); left out without. */
+  stylePreview: (sample: string, style: JsonObject, view: JsonObject | null = null) =>
+    call<{ svg: string; spec: PlotSpec; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style, ...(view ? { view } : {}) }),
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
   styleFiles: (name: string) => call<{ files: StyleUser[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
   /** The same files grouped by what updating them to the preset changes (plan 30 §3c). */
@@ -2160,6 +2185,8 @@ export const api = {
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),
   setTheme: (theme: Theme) => call<AppState>("PUT", "/api/settings", { theme }),
+  /** a plugin's colours ("<plugin id>/<theme name>"), or "" for LBD's own (plan 30, 3c) */
+  setPluginTheme: (id: string) => call<AppState>("PUT", "/api/settings", { plugin_theme: id }),
   setFirstStart: (changes: { first_start_done?: boolean; check_updates?: boolean }) => call<AppState>("PUT", "/api/settings", changes),
   resetSettings: (section: string) => call<AppState>("POST", "/api/settings/reset", { section }),
   /** What is known about a new version; claim: this page shows the reminder if it is due (once per start). */

@@ -1,0 +1,256 @@
+"""Plugins' drawing parts in lp.plot (plan 30, 3c): the demo's plot type, drawing addition, axis
+format and plot options. `import lbd.plot` loads no plugin: a view that uses a plugin's part is drawn
+without it and says so once, until the script asks for the plugin (`lbd.plugins.use`); then it is
+drawn with it. The view records the plugins its parts come from, with their versions."""
+
+import sys
+import warnings
+
+import numpy as np
+import pytest
+
+from plugins_helpers import DEMO, install_copy
+
+import lbd
+import lbd.plot as lp
+import lbd.plugins
+from lbd.plot import additions, kinds, plugin_parts, render, ticks
+from lbd.plugins import using
+
+
+@pytest.fixture
+def clean(monkeypatch):
+    """No plugin used before; what a test loads and registers is taken out after it."""
+    monkeypatch.setattr(using, "_USED", {})
+    monkeypatch.setattr(using, "_HOOKS", {})
+    monkeypatch.delenv("LBD_NO_PLUGINS", raising=False)
+    before = set(sys.modules)
+    yield
+    for pid in list(plugin_parts.PLUGINS):
+        plugin_parts.remove(pid)
+    for name in set(sys.modules) - before:
+        if name.startswith("lbd_demo"):
+            del sys.modules[name]
+
+
+@pytest.fixture
+def demo(tmp_path, monkeypatch, clean):
+    """The demo installed (a copy) in a scratch folder this Python finds; not yet used."""
+    monkeypatch.syspath_prepend(str(install_copy(DEMO, tmp_path / "site")))
+
+
+def sweep():
+    d = lbd.Dataset(title="sweep")
+    d.add_axis("f", np.linspace(1.0, 2.0, 5), unit="Hz", label="Frequency")
+    d.add_axis("p", [0.0, 1.0, 2.0], unit="dBm", label="Power")
+    z = (np.arange(15.0) + 1j * np.arange(15.0)[::-1]).reshape(5, 3)
+    d.add_value("z", z, axes=["f", "p"], unit="V")
+    d.add_value("v", np.arange(15.0).reshape(5, 3), axes=["f", "p"], unit="V")
+    return d
+
+
+def said(record, text=""):
+    return [str(w.message) for w in record if issubclass(w.category, render.RenderWarning) and text in str(w.message)]
+
+
+def gids(fig, gid):
+    return [line for line in fig.axes[0].lines if line.get_gid() == gid]
+
+
+POLAR_VIEW = {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "lbd": {"lbd-demo:polar": {"unit_circle": True}},
+              "plugins": {"lbd-demo": "0.1.0"}}
+
+
+def test_without_use_a_plugin_plot_type_is_said_once_and_the_figure_drawn_without_the_saved_view(demo, tmp_path):
+    d = sweep()
+    d.plot = POLAR_VIEW
+    path = d.save(tmp_path / "s.lbd")
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        fig = lp.plot(lbd.load(path))
+    words = said(record, "lbd-demo:polar")
+    assert len(set(words)) == 1
+    assert ("the plot type 'lbd-demo:polar' comes from lbd-demo 0.1.0, which isn't loaded here; the figure is drawn "
+            "without the saved view (in a script, run lbd.plugins.use('lbd-demo') before lp.plot to draw it)") in words[0]
+    assert fig.axes[0].name != "polar" and "lbd_demo.drawing" not in sys.modules
+    assert lbd.load(path).plot == {**POLAR_VIEW, "lbd_view": 2}            # the file is not changed
+    with pytest.raises(render.RenderError, match="comes from lbd-demo, which isn't loaded here; choose another plot type"):
+        lp.plot(sweep(), "lbd-demo:polar")                                  # asked for: refused
+
+
+def test_after_use_the_plugin_plot_type_draws_and_is_recorded(demo, tmp_path):
+    lbd.plugins.use("lbd-demo")
+    d = sweep()
+    d.plot = POLAR_VIEW
+    again = lbd.load(d.save(tmp_path / "s.lbd"))
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        fig = lp.plot(again)
+    assert not said(record)
+    ax = fig.axes[0]
+    assert ax.name == "polar"
+    drawn = gids(fig, "lbd-demo-polar")
+    assert len(drawn) == 3 and len(gids(fig, "lbd-demo-unit-circle")) == 1          # one per trace (Power)
+    z = d.values["z"].data
+    assert np.allclose(drawn[0].get_ydata(), np.abs(z[:, 0])) and np.allclose(drawn[0].get_xdata(), np.angle(z[:, 0]))
+    assert [t.get_text() for t in ax.get_legend().get_texts()] == ["Power = 0 dBm", "Power = 1 dBm", "Power = 2 dBm"]
+    resolved = render.resolve_spec(again, None)
+    assert resolved["kind"] == "lbd-demo:polar" and resolved["plugins"] == {"lbd-demo": "0.1.0"}
+    assert resolved["lbd"]["lbd-demo:polar"] == {"unit_circle": True}
+    assert render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"]})["lbd"]["lbd-demo:polar"] == \
+        {"unit_circle": False}                                              # its default, written out
+
+
+def test_a_plugin_plot_types_rules_and_options_are_checked(demo):
+    lbd.plugins.use("lbd-demo")
+    assert kinds.KINDS["lbd-demo:polar"].title == "Polar (demo)"
+    with pytest.raises(render.RenderError, match=r"lbd.lbd-demo:polar \(Polar \(demo\)\): unit_circle should be boolean"):
+        render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "lbd": {"lbd-demo:polar": {"unit_circle": "yes"}}})
+    with pytest.raises(render.RenderError, match=r"unknown option\(s\) \['colour'\]"):
+        render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "lbd": {"lbd-demo:polar": {"colour": "red"}}})
+    d = sweep()
+    d.add_value("w", np.ones((5, 3)), axes=["f", "p"])
+    with pytest.raises(render.RenderError, match="draws at least 1 and at most 2 values, not 3"):
+        render.resolve_spec(d, {"kind": "lbd-demo:polar", "values": ["z", "v", "w"]})
+    d.plot = {"kind": "lbd-demo:polar", "values": ["z"], "lbd": {"lbd-demo:polar": {"unit_circle": 3}}}
+    with pytest.warns(render.RenderWarning, match="saved view: lbd.lbd-demo:polar .*; its defaults are used"):
+        assert render.resolve_spec(d, None)["lbd"]["lbd-demo:polar"] == {"unit_circle": False}
+    with pytest.raises(render.RenderError, match="is a single number"):
+        d.add_value("one", 3.0)
+        render.resolve_spec(d, {"kind": "lbd-demo:polar", "values": ["one"]})
+
+
+DECORATED = {"kind": "curve", "values": ["v"], "x": "f", "series": "p",
+             "drawings": [{"type": "lbd-demo:mean_line", "options": {"label": "average"}}],
+             "lbd": {"curve": {"axis_formats": {"x": "lbd-demo:degrees"},
+                               "plugins": {"lbd-demo:baseline": {"level": 2.5}}}}}
+
+
+def test_drawing_additions_axis_formats_and_plot_options_after_use(demo, tmp_path):
+    lbd.plugins.use("lbd-demo")
+    d = sweep()
+    d.plot = DECORATED
+    again = lbd.load(d.save(tmp_path / "s.lbd"))
+    fig = lp.plot(again)
+    fig.canvas.draw()
+    ax = fig.axes[0]
+    (mean,) = gids(fig, "lbd-demo-mean")
+    assert mean.get_ydata()[0] == pytest.approx(np.mean(d.values["v"].data[:, 0]))
+    assert "average" in [t.get_text() for t in ax.get_legend().get_texts()]
+    (base,) = gids(fig, "lbd-demo-baseline")
+    assert base.get_ydata()[0] == 2.5
+    labels = [t.get_text() for t in ax.get_xticklabels() if t.get_text()]
+    assert labels and all(t.endswith("°") for t in labels)
+    resolved = render.resolve_spec(again, None)
+    assert resolved["plugins"] == {"lbd-demo": "0.1.0"}                     # recorded: the parts' plugin
+    assert resolved["drawings"] == [{"type": "lbd-demo:mean_line", "options": {"label": "average"}}]
+    assert {"name": "lbd-demo:mean_line", "title": "Mean line (demo)", "kinds": ["curve"]} in additions.listed()
+    assert {"name": "lbd-demo:degrees", "title": "Degrees (demo)", "kinds": None} in ticks.listed_formats()
+    assert {"name": "lbd-demo:baseline", "title": "Baseline (demo)", "kinds": ["curve"]} in kinds.listed_options()
+
+
+def test_without_use_the_parts_are_kept_said_and_not_drawn(demo, tmp_path):
+    d = sweep()
+    d.plot = DECORATED
+    path = d.save(tmp_path / "s.lbd")
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        again = lbd.load(path)
+        resolved = render.resolve_spec(again, None)
+        fig = lp.plot(again)
+    for name in ("lbd-demo:mean_line", "lbd-demo:degrees", "lbd-demo:baseline"):
+        words = set(said(record, name))
+        assert len(words) == 1 and "lbd.plugins.use('lbd-demo')" in words.pop(), name
+    assert not gids(fig, "lbd-demo-mean") and not gids(fig, "lbd-demo-baseline")
+    assert resolved["drawings"] == DECORATED["drawings"]                    # kept: they come back with the plugin
+    assert resolved["lbd"]["curve"] == DECORATED["lbd"]["curve"]
+    assert "plugins" not in resolved                                       # no version known: none recorded
+
+
+def test_the_record_is_made_again_from_the_parts_used(demo):
+    lbd.plugins.use("lbd-demo")
+    d = sweep()
+    d.plot = {**DECORATED, "plugins": {"lbd-demo": "0.1.0", "lbd-other": "2.0"}}
+    resolved = render.resolve_spec(d, None)
+    assert resolved["plugins"] == {"lbd-demo": "0.1.0"}                    # lbd-other: no part of it is used
+    with pytest.raises(render.RenderError, match="plugins must be an object"):
+        render.resolve_spec(sweep(), {"plugins": ["lbd-demo"]})
+    d.plot = {"kind": "curve", "values": ["v"], "plugins": {"not an id": "1"}}
+    with pytest.warns(render.RenderWarning, match=r"saved view: plugins: .not an id. isn.t a plugin id .*; left out"):
+        render.resolve_spec(d, None)
+
+
+def test_another_version_of_the_plugin_draws_with_a_note(demo):
+    lbd.plugins.use("lbd-demo")
+    d = sweep()
+    d.plot = {**POLAR_VIEW, "plugins": {"lbd-demo": "0.0.7"}}
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        fig = lp.plot(d)
+        resolved = render.resolve_spec(d, None)
+    words = set(said(record, "0.0.7"))
+    assert words == {"this view's plot type 'lbd-demo:polar' is drawn with LBD Demo 0.1.0 (lbd-demo); the view was "
+                     "saved with 0.0.7, which may have drawn it differently"}
+    assert fig.axes[0].name == "polar" and resolved["plugins"] == {"lbd-demo": "0.1.0"}
+
+
+def test_registered_parts_are_taken_out_with_their_plugin(demo):
+    lbd.plugins.use("lbd-demo")
+    assert "lbd-demo:polar" in lp.KINDS and "lbd-demo:polar" in render.KINDS
+    plugin_parts.remove("lbd-demo")
+    assert "lbd-demo:polar" not in kinds.KINDS and "lbd-demo:mean_line" not in additions.ADDITIONS
+    assert "lbd-demo:degrees" not in ticks.AXIS_FORMATS and ("curve", "lbd-demo:baseline") not in kinds.PLOT_OPTIONS
+    assert plugin_parts.PLUGINS == {}
+
+
+def test_a_part_whose_code_isnt_loaded_says_so():
+    """Registered from the manifest only (as the viewer's server does), never drawn there."""
+    from lbd.plugins import read_manifest
+
+    manifest = read_manifest(DEMO / "src" / "lbd_demo" / "lbd-plugin.toml")
+    plugin_parts.add("lbd-demo", "LBD Demo", "0.1.0", manifest.contributions)
+    try:
+        assert render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"]})["plugins"] == {"lbd-demo": "0.1.0"}
+        with pytest.raises(render.RenderError, match="is known here, but its code isn't loaded in this process"):
+            lp.plot(sweep(), "lbd-demo:polar", "z")
+    finally:
+        plugin_parts.remove("lbd-demo")
+
+
+def test_a_plugins_style_preset_after_use(demo, tmp_path):
+    """The demo's preset is "lbd-demo.print", beside LBD's built-in ones (changed, it is a file here;
+    deleting the file goes back to the plugin's), until the plugin's parts are taken out."""
+    from lbd.plot.presets import PLUGIN_PRESETS
+
+    store = lp.PresetStore(tmp_path / "styles")
+    assert "lbd-demo.print" not in store.names() and PLUGIN_PRESETS == {}
+    lbd.plugins.use("lbd-demo")
+    assert store.names()[0] == "default" and "lbd-demo.print" in store.names()
+    assert store.is_builtin("lbd-demo.print") and store.plugin_of("lbd-demo.print") == "LBD Demo"
+    assert store.plugin_of("default") is None
+    s = store.style("lbd-demo.print")
+    assert s.rc("font.size") == 7 and s.description.startswith("The demo's preset")
+    store.save("lbd-demo.print", {"rcparams": {"font.size": 9}})
+    assert store.style("lbd-demo.print").rc("font.size") == 9 and store.is_customized("lbd-demo.print")
+    store.delete("lbd-demo.print")                                   # back to the plugin's
+    assert store.style("lbd-demo.print").rc("font.size") == 7
+    with pytest.raises(lp.StyleError, match="built in and unchanged"):
+        store.delete("lbd-demo.print")
+    plugin_parts.remove("lbd-demo")
+    assert "lbd-demo.print" not in store.names()
+
+
+def test_a_preset_file_that_cant_be_used_is_a_note(tmp_path):
+    from types import SimpleNamespace as NS
+
+    (tmp_path / "bad.lbd.json").write_text('{"lbd_style": 4, "rcparams": {"font.size": "big"}}', encoding="utf-8")
+    (tmp_path / "old.lbd.json").write_text('{"font_size": 9}', encoding="utf-8")
+    c = NS(plot_types=[], drawing_additions=[], axis_formats=[], plot_options=[],
+           style_presets=[NS(name="bad", title="Bad", file="bad.lbd.json"), NS(name="old", title="Old", file="old.lbd.json"),
+                          NS(name="out", title="Out", file="../out.lbd.json")])
+    try:
+        notes = plugin_parts.add("lbd-x", "X", "1.0", c, tmp_path)
+    finally:
+        plugin_parts.remove("lbd-x")
+    assert len(notes) == 3 and all(n.startswith("X 1.0: its style preset") for n in notes)
+    assert "older LBD" in notes[1] and "in the plugin's package" in notes[2]

@@ -571,6 +571,8 @@ class Plugins:
         self._log_lock = threading.RLock()
         self._debug: Optional[set] = None   # plugins whose Write Debug is on (settings group `plugins`)
         self._said: set = set()             # (id, version, what) already written this run (refused, development)
+        self.on_end: List[Callable[[str], None]] = []   # also told when a plugin's processes end (its drawing workers)
+        self.on_close: List[Callable[[], None]] = []    # also told when the viewer stops
 
     def use_options(self, *, no_plugins: bool = False, dev_folders: Sequence[Path] = ()) -> None:
         """`lbd-view --no-plugins` and `--plugin-dev <folder>` (cli.py), before the first request."""
@@ -1122,6 +1124,8 @@ class Plugins:
             host = self._host
         if host is not None:
             host.end(plugin_id)
+        for end in list(self.on_end):
+            end(plugin_id)
 
     def close(self) -> None:
         """The viewer stops: every plugin's process ends."""
@@ -1130,6 +1134,9 @@ class Plugins:
         if host is not None:
             with contextlib.suppress(Exception):
                 host.close()
+        for close in list(self.on_close):
+            with contextlib.suppress(Exception):
+                close()
         if self._logs is not None:
             self._logs.close()
 

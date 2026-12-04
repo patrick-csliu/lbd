@@ -58,6 +58,38 @@ browser tab, the question leaves the others. **Show in Output** opens the plugin
 Any failure of a plugin is said as the plugin's, with its name, never as a bug in LBD, and has
 **Show in Output** for that call's lines.
 
+## Plot types and drawing from plugins
+
+<!-- lane p30-3c -->
+A plugin can add a **plot type** (in the Figure page's **Plot type** menu, after LBD's own), and
+parts a figure draws besides its data: **drawing additions** (marks, bands, notes), **axis
+formats** (another way to write an axis's tick numbers, in the axis settings' **Labels**) and
+options on LBD's own plot types.
+
+- A figure that uses them is drawn by a process of its own that loads only the plugins that figure
+  uses; the picture, the export and a Python script give the same figure.
+- **Save view** records which plugins the view uses, with their versions. Opened where a plugin
+  isn't on (not added, turned off, or another computer), the figure says so once and is drawn
+  without that part (without a plugin's plot type: without the saved view). The file is not
+  changed: with the plugin on again, the figure is drawn whole. With another version of the plugin,
+  the figure is drawn with it and says so once.
+- Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
+  saved view uses a plugin's drawing is previewed without it.
+- In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
+  installed in that Python); without it, `lp.plot` says what is missing.
+
+A plugin can also bring colours for LBD's pages: choose them in Settings → General → **Colours**
+(shown when a plugin that is on has some). They go on top of **Theme**: its light colours in Light,
+its dark ones in Dark, and System picks as your system does; figures keep their own colours. With
+the plugin turned off or removed, LBD's own colours come back with a note, and the plugin's come
+back when it is on again.
+
+A plugin's style presets are listed on the Styles page with the plugin's name where LBD's own say
+**built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
+changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed
+(one you changed stays, as a preset of yours).
+<!-- end p30-3c -->
+
 ## Start without plugins
 
 **Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is

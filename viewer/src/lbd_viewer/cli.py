@@ -28,7 +28,7 @@ import platformdirs
 import lbd
 
 from . import VERSION, VERSION_SHOWN
-from . import library, plugin_state, scan, updates, workers
+from . import library, plugin_draw, plugin_state, scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -335,6 +335,7 @@ class Running:
                 except Exception as e:           # noqa: BLE001 - stopping anyway; said in the log
                     print(f"lbd-view: while stopping: {e}", file=sys.stderr)
                 workers.close_shared()           # the drawing processes (they only read files)
+                plugin_draw.close_shared()       # and those drawing with plugins (plan 30, 3c)
                 library.close_pattern_pool()     # the search's pattern processes (23, F-502)
             if self.lock:
                 try:

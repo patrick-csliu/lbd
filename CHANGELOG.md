@@ -202,6 +202,24 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   list was shown, is left as it is, with why.
 - The Figure page's window for a file whose preset differs from the one of that name here links
   to **Files using it…** on the Styles page, to check every file saved with that preset.
+- **Plot types and drawing from plugins** (plan 30, 3c). A plugin's plot type is in the Figure
+  page's **Plot type** menu; its drawing additions, axis formats and options on LBD's plot types
+  are drawn in pictures, exports and by `lp.plot` after `lbd.plugins.use`, the same figure each
+  time. Such a figure is drawn by a process that loads only the plugins it uses. A saved view
+  records the plugins and versions it uses (`plugins`); where a plugin isn't on, the figure says
+  so once and is drawn without that part (without its plot type: without the saved view), and the
+  file is not changed; another version of the plugin draws it and says so. Library previews never
+  run a plugin: a file whose saved view uses one is previewed without its saved view. Python:
+  `lbd.plugins.PlotData` is what a drawing part gets.
+- **Plugin colours** (plan 30, 3c). A plugin's colour theme is chosen in Settings → General →
+  **Colours**, over **Theme** (its light colours in Light, its dark ones in Dark; System picks).
+  With its plugin turned off or removed, LBD's own colours are used with a note; settings.json is
+  never refused for it. Figures keep their own colours.
+- **Plugin style presets and drawing on the Styles page** (plan 30, 3c). A plugin's presets are
+  listed with the plugin's name where LBD's say **built-in** (`<plugin id>.<name>`; changed: saved
+  as yours, **Reset** goes back); `lp.plot(style=...)` uses them after `lbd.plugins.use`. **Show
+  every part** lists a plugin's drawing additions and plot options, each with what it is and a link
+  to Help, drawn in the preview where its plot type offers them.
 
 ## 3.1.1 (2026-12-03)
 

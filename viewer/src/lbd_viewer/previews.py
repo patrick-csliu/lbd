@@ -108,8 +108,12 @@ def automatic_panels(header: "lbd.Dataset") -> Tuple[List[Panel], Tuple[int, int
 
 
 def uses_saved_view(header: "lbd.Dataset") -> bool:
-    """Whether a file's automatic preview is its saved figure view (/plot: Save view, lbd.set_plot)."""
-    return isinstance(header.plot, dict) and bool(header.plot)
+    """Whether a file's automatic preview is its saved figure view (/plot: Save view, lbd.set_plot).
+    Not when the view uses a plugin's drawing part: previews never load plugins (plan 30, 3c), so
+    such a file previews without its saved view."""
+    from lbd.plot.plugin_parts import parts_of
+
+    return isinstance(header.plot, dict) and bool(header.plot) and not parts_of(header.plot)
 
 
 def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Style,

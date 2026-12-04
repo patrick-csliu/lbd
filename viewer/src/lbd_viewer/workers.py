@@ -400,10 +400,11 @@ def draw_figure(path: str, spec: Any, style: Any, fmt: str, display: bool, creat
     loaded whole; else they are read by part, and each part read asks the memory rule first
     with the viewer's `budget` ({"maximum": bytes unused under the maximum set or None, "free":
     bytes free, "always_whole", "permitted": the user chose Try anyway}) (F-212)."""
-    from lbd.plot import render as rnd
+    from lbd.plot import plugin_parts, render as rnd
 
     from . import memory
 
+    plugin_parts.in_viewer()                 # a plugin's part not here: said in the viewer's words (plan 30)
     load = None
     if not whole:
         free = int(budget["free"])
