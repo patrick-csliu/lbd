@@ -230,14 +230,15 @@ LAYOUT = """() => {
                                             (900, ["bottom", "controls at the left"]), (899, ["bottom", "controls not a column"])])
 def test_both_pages_change_at_the_same_widths_of_their_area(viewer, new_page, width, expected):
     """Plan 32 item 1: one rule by one measure on both pages: the panel at the right from 1100 px of
-    the page's area (the Files sidebar hidden, the area is the window), and the panel full width at
-    the bottom exactly where the controls stop being a column at the left (Explore: a drawer;
-    Figure: under the figure), below 900 px of the area."""
+    the page's area (the Files sidebar hidden, the area is the window less the left bar, plan 30
+    §3b 3a), and the panel full width at the bottom exactly where the controls stop being a column
+    at the left (Explore: a drawer; Figure: under the figure), below 900 px of the area."""
     page, _ = explore(viewer, new_page, 1920, 800)
     page.get_by_role("tab", name="Figure", exact=True).click()
     rendered(page, lambda: row(page, "ramp.lbd").dblclick())
     page.locator(".sidebar").get_by_role("button", name="Hide the sidebar").click()
-    page.set_viewport_size({"width": width, "height": 800})
+    bar = page.locator(".activity-bar.left").bounding_box()["width"]
+    page.set_viewport_size({"width": width + bar, "height": 800})
     for name in ("Explore", "Figure"):
         page.get_by_role("tab", name=name, exact=True).click()
         page.wait_for_timeout(400)
