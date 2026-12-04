@@ -246,3 +246,26 @@ export function failureAction(e: unknown): { label: string; onClick: () => void 
   const p = e instanceof ApiError ? e.plugin : undefined;
   return p ? { label: "Show in Output", onClick: () => showInOutput(p.id, p.call) } : undefined;
 }
+
+// ---- Settings → Plugins (plan 30d, 2b) --------------------------------------------------------------
+
+/** Read the list again now (Settings → Plugins opened: crash counts change without a revision). */
+export async function readPlugins(): Promise<void> {
+  if (!started) subscribe(() => undefined);
+  else await read();
+}
+
+/** A plugin of a project folder not added yet (its manifest read by the server, nothing run), in
+ *  the page's shape, so the Add dialog lists what it adds as a card does. */
+export function previewPlugin(p: { id: string; name: string; version: string; usable: boolean; error: string | null; metadata: Record<string, string>; manifest: JsonObject | null }, folder: string): Plugin {
+  return pluginOf({
+    ...p, source: "development", plugin_dev: false, where: folder, found_by: "", on: false, changed: null,
+    crashes: 0, muted: false, others: [],
+  });
+}
+
+/** Start without plugins: every plugin off until the viewer is started again (as --no-plugins). */
+export async function startWithoutPlugins(): Promise<void> {
+  await api.pluginsStartWithout();
+  await read();
+}

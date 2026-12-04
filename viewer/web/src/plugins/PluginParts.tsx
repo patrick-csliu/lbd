@@ -7,8 +7,7 @@
 import { useEffect, useState } from "react";
 import type { CSSProperties, ReactNode, RefObject } from "react";
 
-import { api } from "../api";
-import type { Json, JsonObject, PluginSettings as PluginSettingValues } from "../api";
+import type { Json, JsonObject } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import type { MenuEntry } from "../menu";
 import { ShowInOutput } from "../OutputPanel";
@@ -18,7 +17,7 @@ import { useToast } from "../toast";
 import { CloseButton } from "../ui/buttons";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
-import { callPlugin, contributions, failureText, pluginsNow, runAndSay, setPluginOn, usePlugins, valueText } from "./plugins";
+import { callPlugin, contributions, failureText, pluginsNow, runAndSay, usePlugins, valueText } from "./plugins";
 import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
@@ -402,168 +401,3 @@ function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; ti
   );
 }
 
-// ---- Settings → Plugins ---------------------------------------------------------------------------------
-
-/** What a plugin adds, in words, for its card (from its manifest). */
-export function addsOf(plugin: Plugin): string[] {
-  const p = plugin.parts;
-  const titles = (xs: Contribution[]) => xs.map((x) => `“${x.title}”`).join(", ");
-  const out: string[] = [];
-  if (p.commands.length || p.actions.length) out.push(`☰ menu → Tools → ${plugin.name}: ${titles([...p.commands, ...p.actions])}`);
-  const left = p.views.filter((v) => v.side === "left");
-  const right = p.views.filter((v) => v.side === "right");
-  if (left.length) out.push(`Left side bar: ${titles(left)}`);
-  if (right.length) out.push(`Right side bar: ${titles(right)}`);
-  if (p.library_sections.length) out.push(`Library: ${titles(p.library_sections)}`);
-  if (p.file_actions.length) out.push(`A file's right-click menu and actions: ${titles(p.file_actions)}`);
-  if (p.actions.length) out.push(`Several selected files: ${titles(p.actions)}`);
-  if (p.inspector_tabs.length) out.push(`The file panel: ${titles(p.inspector_tabs)}`);
-  if (p.analyses.length) out.push(`Explore → Analysis: ${titles(p.analyses)}`);
-  if (p.exporters.length) out.push(`Figure → Export: ${titles(p.exporters)}`);
-  if (p.converters.length) out.push(`Converts: ${titles(p.converters)}`);
-  if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
-  if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
-  if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
-  return out;
-}
-
-/** What a plugin declares about itself, in words (the manifest's `[declares]`). */
-function declaresOf(plugin: Plugin): string[] {
-  const d = (plugin.info.manifest?.declares ?? {}) as Record<string, Record<string, Json> | undefined>;
-  const net = d.network;
-  const files = d.files;
-  const extra = d.extra;
-  return [
-    `Internet: ${net?.uses ? `uses it${net.why ? ` (${valueText(net.why)})` : ""}` : "doesn't use it"}`,
-    `Files: ${files?.reads === "more" ? `reads other files too${files.why ? ` (${valueText(files.why)})` : ""}` : "reads only the files LBD gives it"}`,
-    `Data files: ${extra?.writes ? "asks LBD to save its results into them" : "writes nothing into them"}`,
-  ];
-}
-
-/** Settings → Plugins: one card per plugin found: on or off, what it adds and declares, its settings. */
-export function PluginSettings() {
-  const store = usePlugins();
-  const toast = useToast();
-  const later = (what: string) => () => toast(`${what} isn't built yet in this version of LBD.`, "warning");
-  return (
-    <div className="plugin-settings">
-      <div className="plugin-settings-top">
-        <button onClick={later("Adding a plugin from a file")}>Add from file…</button>
-        <button onClick={later("Adding a plugin from a folder")}>Add from folder…</button>
-        <span className="spacer" />
-        <button className="link small" onClick={later("Starting without plugins")}>Start without plugins</button>
-      </div>
-      <p className="muted small">
-        A plugin is a program: it runs with your rights on this computer. Add plugins only from people you trust. Plugins are off until you turn them on.
-      </p>
-      {store.problem && <Problem>{store.problem}</Problem>}
-      {!store.enabled && <p className="small">The viewer was started without plugins (--no-plugins): none is loaded.</p>}
-      {store.enabled && store.revision >= 0 && store.all.length === 0 && <p className="muted small">No plugin is added.</p>}
-      {store.all.map((p) => (
-        <PluginCard key={p.id} plugin={p} />
-      ))}
-    </div>
-  );
-}
-
-function PluginCard({ plugin }: { plugin: Plugin }) {
-  const toast = useToast();
-  const info = plugin.info;
-  // while it is being turned on or off: the switch shows the state asked for
-  const [asked, setAsked] = useState<boolean | null>(null);
-  const turn = async (on: boolean) => {
-    setAsked(on);
-    try {
-      await setPluginOn(plugin.id, on);
-    } catch (e) {
-      toast(`${plugin.name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error");
-    } finally {
-      setAsked(null);
-    }
-  };
-  const adds = addsOf(plugin);
-  return (
-    <div className="plugin-card" role="group" aria-label={plugin.name}>
-      <div className="plugin-card-head">
-        <div>
-          <strong>{plugin.name}</strong>{" "}
-          <span className="muted small">
-            {plugin.id} {plugin.version}
-            {info.plugin_dev ? " (development)" : ""}
-          </span>
-          {info.metadata.summary && <div className="muted small">{info.metadata.summary}</div>}
-        </div>
-        <span className="spacer" />
-        <label className="check" title={info.usable ? undefined : (info.error ?? undefined)}>
-          <input type="checkbox" checked={asked ?? info.on} disabled={asked !== null || !info.usable} onChange={(e) => void turn(e.target.checked)} /> On
-        </label>
-      </div>
-      {info.error && <Problem>{info.error}</Problem>}
-      {adds.length > 0 && (
-        <details open>
-          <summary>What it adds</summary>
-          <ul className="small">
-            {adds.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {info.manifest && (
-        <details>
-          <summary>What it declares</summary>
-          <ul className="small">
-            {declaresOf(plugin).map((d) => (
-              <li key={d}>{d}</li>
-            ))}
-          </ul>
-          <p className="muted small">Declarations are the author's statements; LBD checks some of them, not all.</p>
-        </details>
-      )}
-      {Object.keys(plugin.settings).length > 0 && info.usable && (
-        <details>
-          <summary>Its settings</summary>
-          <PluginSettingsForm plugin={plugin} />
-        </details>
-      )}
-      <div className="muted small">
-        From {info.source === "development" ? "a development folder" : info.source === "folder" ? "LBD's plugin folder" : "LBD's Python"}: {info.where}
-      </div>
-    </div>
-  );
-}
-
-/** A plugin's settings form (SchemaForm from its manifest's settings); each change is saved. */
-function PluginSettingsForm({ plugin }: { plugin: Plugin }) {
-  const { revision } = usePlugins();
-  const [got, setGot] = useState<PluginSettingValues | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.pluginSettings(plugin.id).then(
-      (s) => live && setGot(s),
-      (e: unknown) => live && setProblem(`${plugin.name}'s settings can't be read: ${e instanceof Error ? e.message : String(e)}`),
-    );
-    return () => {
-      live = false;
-    };
-  }, [plugin.id, plugin.name, revision]);
-  if (!got) return problem ? <Problem>{problem}</Problem> : <p className="muted small">Reading its settings…</p>;
-  const save = async (values: JsonObject) => {
-    try {
-      setGot(await api.setPluginSettings(plugin.id, values));
-      setProblem(null);
-    } catch (e) {
-      setProblem(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  };
-  return (
-    <>
-      {problem && <Problem>{problem}</Problem>}
-      {got.notes.map((n) => (
-        <Problem key={n}>{n}</Problem>
-      ))}
-      <SchemaForm schema={{ type: "object", properties: got.schema } as SchemaNode} value={got.values} onChange={(v) => void save(v)} label={`${plugin.name} settings`} />
-    </>
-  );
-}

@@ -107,3 +107,13 @@
 .plugin-card details summary { cursor: pointer; font-weight: 600; font-size: 13px; }
 .plugin-card ul { margin: 4px 0 4px 18px; padding: 0; }
 
+
+/* ---- Settings → Plugins: the card's buttons, the Add dialog, the crash question (plan 30d, 2b) ---- */
+.plugin-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-card .msg { margin: 0; }
+.add-plugin-dialog { width: min(560px, calc(100vw - 32px)); }
+.add-plugin-folder { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.confirm-dialog .add-plugin-folder input { flex: 1; min-width: 0; width: auto; }
+.add-plugin-list { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
+.add-plugin-list ul, .crash-question ul { margin: 4px 0 4px 18px; padding: 0; }
+.crash-question .crash-what { max-height: 8em; overflow: auto; white-space: pre-wrap; font-size: 12px; }
