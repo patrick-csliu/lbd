@@ -50,3 +50,13 @@ name = "net"
 title = "Use the internet without declaring it"
 help = "Opens a local socket; the manifest declares no network use."
 function = "lbd_crash.calls:net"
+
+[[contributions.commands]]
+name = "change_data"
+title = "Delete, move or cut short a data file"
+help = "Tries to delete, rename, move or truncate a measurement file and its folder, which a plugin may not."
+function = "lbd_crash.calls:change_data"
+
+  [contributions.commands.parameters.path]
+  x-lbd-kind = "file"
+  title = "The .lbd file"

@@ -53,6 +53,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   or turn it off, with **Don't ask again for this plugin**. A plugin can't open a measurement file
   or anything in your data folders for writing (it is told so, and nothing is written), and
   internet use it didn't declare is written in its log.
+- A plugin can't delete, rename, move or cut short a measurement file (`.lbd`, `.lbd.writing`) or
+  anything in your data folders, nor delete a data folder: it is told so, and nothing changes. Its
+  own cache and temporary folders stay free.
 - `lbd-view --no-plugins` starts a viewer with plugins turned off (none is looked for, listed or
   run); `lbd-view --plugin-dev <folder>` loads a plugin project from its source, on for that run
   (for writing a plugin; give it again for more folders). Both start a separate viewer.

@@ -17,10 +17,12 @@ numpy arrays (anywhere in lists and dicts) and the data types of `lbd.plugins` (
 `Quantity`, `Number`, `Curve`, `Mark`).
 
 Before the plugin's code is imported the worker installs **the file watcher** (`Watch`): an audit
-hook that refuses opening a measurement file (`.lbd`) or anything in a data folder for writing,
-and `h5py.File` wrapped the same way (HDF5 opens files in C, which the audit hook doesn't see). The
-plugin gets a PermissionError; LBD shows "<plugin> tried to write into <file> …" and the plugin's
-log gets the details. The same hook notes internet use a plugin didn't declare (a Warning in its
+hook that refuses changing a measurement file (`.lbd`, `.lbd.writing`) or anything in a data
+folder: opening it for writing, deleting, renaming or moving it, cutting it short (truncate), and
+deleting a folder that is or holds one; and `h5py.File` wrapped the same way (HDF5 opens files in
+C, which the audit hook doesn't see). The plugin gets a PermissionError; LBD shows "<plugin> tried
+to write into <file> …" (or delete, rename or move, cut short) and the plugin's log gets the
+details. The same hook notes internet use a plugin didn't declare (a Warning in its
 log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
 
 This module imports nothing at the top beyond Python's own small modules (a test checks it): a
@@ -227,13 +229,21 @@ def _inside(p: str, folders: List[str]) -> bool:
     return any(p == f or p.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
 
 
-class Watch:
-    """What the plugin's process may not write, and what it does about it.
+# What a refused change says: "<plugin> tried to <verb> <file>. Plugins may not change measurement
+# files; nothing was <done>." (the rule of plan 30: measured data is never changed by a plugin)
+ACTIONS = {"write": ("write into", "written"), "delete": ("delete", "deleted"),
+           "move": ("rename or move", "moved"), "truncate": ("cut short", "changed"),
+           "delete folder": ("delete the folder", "deleted")}
 
-    `folders`: the data folders (nothing in them is opened for writing); `writable`: the
-    plugin's own folders (its cache, a call's temporary folder), allowed even inside a data folder;
-    `network`: whether the plugin declared internet use. `on_refused(path, how)` and
-    `on_network(address)` tell LBD (the worker sends a warning and a log line)."""
+
+class Watch:
+    """What the plugin's process may not change, and what it does about it.
+
+    `folders`: the data folders (nothing in them is written, deleted, renamed, moved or cut
+    short); `writable`: the plugin's own folders (its cache, a call's temporary folder), free
+    even inside a data folder; `network`: whether the plugin declared internet use.
+    `on_refused(path, how, message)` and `on_network(address)` tell LBD (the worker sends a
+    warning and a log line)."""
 
     def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
                  on_refused: Optional[Callable[[str, str], None]] = None,
@@ -266,11 +276,30 @@ class Watch:
             return text
         return None
 
-    def refuse(self, path: str, how: str) -> PermissionError:
+    def holds_protected(self, path: Any) -> Optional[str]:
+        """`protected(path)`, or the folder as said to the user when a data folder is inside it
+        (deleting or moving it would take the data along)."""
+        shown = self.protected(path)
+        if shown is not None or isinstance(path, int):
+            return shown
+        try:
+            text = os.fsdecode(os.fspath(path))
+        except TypeError:
+            return None
+        p = _norm(text)
+        if _inside(p, self.writable):
+            return None
+        return text if any(_inside(f, [p]) for f in self.folders) else None
+
+    def message(self, path: str, action: str = "write") -> str:
+        verb, done = ACTIONS[action]
+        return f"{self.name} tried to {verb} {path}. Plugins may not change measurement files; nothing was {done}."
+
+    def refuse(self, path: str, how: str, action: str = "write") -> PermissionError:
+        message = self.message(path, action)
         if self.on_refused is not None:
-            self.on_refused(path, how)
-        return PermissionError(f"{self.name} tried to write into {path}. Plugins may not change "
-                               f"measurement files; nothing was written.")
+            self.on_refused(path, how, message)
+        return PermissionError(message)
 
     # the audit hook (sys.addaudithook): called for every audited event of this process
     def audit(self, event: str, args: tuple) -> None:
@@ -280,6 +309,26 @@ class Watch:
                 shown = self.protected(path)
                 if shown is not None:
                     raise self.refuse(shown, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})")
+        elif event == "os.remove":                       # os.remove, os.unlink, Path.unlink
+            shown = self.protected(args[0])
+            if shown is not None:
+                raise self.refuse(shown, "os.remove", "delete")
+        elif event == "os.rename":                       # os.rename, os.replace, Path.rename, shutil.move
+            src, dst = args[0], args[1]
+            shown = self.holds_protected(src)
+            if shown is not None:
+                raise self.refuse(shown, "os.rename", "move")
+            shown = self.protected(dst)                  # moved over a measurement file, or into a data folder
+            if shown is not None:
+                raise self.refuse(shown, "os.rename", "write")
+        elif event == "os.truncate":                     # os.truncate (a path; an open file number was opened before)
+            shown = self.protected(args[0])
+            if shown is not None:
+                raise self.refuse(shown, "os.truncate", "truncate")
+        elif event in ("os.rmdir", "shutil.rmtree"):     # os.rmdir, os.removedirs, shutil.rmtree
+            shown = self.holds_protected(args[0])
+            if shown is not None:
+                raise self.refuse(shown, event, "delete folder")
         elif event == "socket.connect" and not self.network:
             address = args[1]
             if isinstance(address, tuple) and len(address) >= 2:      # internet addresses only (not a local pipe)
@@ -590,9 +639,8 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
 
     # the file watcher, before any of the plugin's code is imported
     worker.watch = Watch(worker.name, network=bool(setup.get("network")),
-                         on_refused=lambda path, how: (
-                             worker.warn(f"{worker.name} tried to write into {path}. Plugins may not change "
-                                         f"measurement files; nothing was written."),
+                         on_refused=lambda path, how, message: (
+                             worker.warn(message),
                              worker.log("Warning", f"the file watcher refused {how} on {path}")),
                          on_network=lambda address: worker.log(
                              "Warning", f"{worker.name} connected to {address} without declaring internet use "

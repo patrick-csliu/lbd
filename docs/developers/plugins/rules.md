@@ -119,13 +119,23 @@ there, since any of them may be the cause.
 - **Measured data never changes.** A plugin gets no writable handle to a data file, the labels,
   the Library, views, presets or settings: it hands results, LBD writes them (a new `.lbd` file,
   or the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm).
-- **The file watcher.** Before a plugin's code is imported, its process watches what it opens: a
-  measurement file (`.lbd`, also one being measured) or anything in your data folders opened for
-  writing (`open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+`) is
-  refused with a `PermissionError`, and you see "LBD Demo 0.1.0 tried to write into sweep.lbd.
-  Plugins may not change measurement files; nothing was written." Reading is allowed, and the
-  plugin's own folders (its cache, a call's temporary folder) stay writable. It is a tripwire for
-  mistakes, not a lock: compiled code can get around it.
+- **The file watcher.** Before a plugin's code is imported, its process watches what it does with
+  files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`) or anything in your
+  data folders can't be changed:
+
+  | What the plugin tries | Refused | You see |
+  |---|---|---|
+  | opening it for writing: `open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+` | yes | "LBD Demo 0.1.0 tried to write into sweep.lbd. Plugins may not change measurement files; nothing was written." |
+  | deleting it: `os.remove`, `os.unlink`, `Path.unlink` | yes | "… tried to delete sweep.lbd. … nothing was deleted." |
+  | renaming or moving it: `os.rename`, `os.replace`, `Path.rename`, `shutil.move` | yes | "… tried to rename or move sweep.lbd. … nothing was moved." (`shutil.move` then copies it and can't delete it: "… tried to delete …") |
+  | moving another file over it, or into a data folder | yes | "… tried to write into sweep.lbd. …" |
+  | cutting it short: `os.truncate` | yes | "… tried to cut short sweep.lbd. … nothing was changed." |
+  | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | yes | "… tried to delete the folder … nothing was deleted." |
+
+  Each is refused with a `PermissionError` before anything happens; the plugin's log gets the
+  details (which call, which function). Reading is allowed, and the plugin's own folders (its
+  cache, a call's temporary folder) stay free: writing, renaming, cutting short and deleting there
+  work. It is a tripwire for mistakes, not a lock: compiled code can get around it.
 - **Internet only if declared** (`[declares] network`). A connection a plugin didn't declare is
   written in its log as a Warning, with the address.
 - **Files it reads:** only those LBD hands it, unless it declares more (`[declares] files`). An

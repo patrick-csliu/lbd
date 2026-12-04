@@ -13,6 +13,7 @@ command (☰ → Tools → LBD crash):
 | `slow` | reports progress for 60 s | show the progress; **Stop** ends it |
 | `print` | prints `printed to stdout` and `printed to stderr` | write both lines into the plugin's log |
 | `write_data` | opens a given `.lbd` file with `open(..., "a")` and with `h5py.File(..., "r+")` | refuse both; the file unchanged |
+| `change_data` | tries to delete, rename, move, replace and cut short a given `.lbd` file, and to delete its folder | refuse each; the file and folder unchanged; the same steps in its own cache folder allowed |
 | `net` | opens a local socket, without declaring the internet | log a warning |
 
 The test plugin that shows every place is `tests/plugins/lbd-demo`; this one keeps the failure

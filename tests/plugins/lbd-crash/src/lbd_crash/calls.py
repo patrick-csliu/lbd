@@ -60,3 +60,52 @@ def net(ctx=None):
         with socket.create_connection(server.getsockname(), timeout=5):
             pass
     return "connected"
+
+
+def change_data(path, ctx=None):
+    """Tries every other way to change a measurement file or its folder: delete, rename, move,
+    replace, cut short, delete the folder. LBD's file watcher refuses each (PermissionError); the
+    same steps on files in the plugin's own cache folder are allowed."""
+    import os
+    import shutil
+    from pathlib import Path
+
+    folder = os.path.dirname(path)
+    other = os.path.join(ctx.temp_dir, "other.lbd") if ctx is not None else path + ".other"
+    attempts = [
+        ("os.remove", lambda: os.remove(path)),
+        ("os.unlink", lambda: os.unlink(path)),
+        ("Path.unlink", lambda: Path(path).unlink()),
+        ("os.rename", lambda: os.rename(path, path + ".renamed")),
+        ("os.replace", lambda: os.replace(path, path + ".replaced")),
+        ("Path.rename", lambda: Path(path).rename(path + ".renamed")),
+        ("shutil.move", lambda: shutil.move(path, os.path.join(ctx.temp_dir, "moved.lbd"))),
+        ("replace over it", lambda: (open(other, "w").close(), os.replace(other, path))),
+        ("os.truncate", lambda: os.truncate(path, 0)),
+        ("os.rmdir", lambda: os.rmdir(folder)),
+        ("os.removedirs", lambda: os.removedirs(folder)),
+        ("shutil.rmtree", lambda: shutil.rmtree(folder)),
+        ("shutil.rmtree of its parent", lambda: shutil.rmtree(os.path.dirname(folder))),
+    ]
+    refused, done, failed = [], [], []
+    for name, attempt in attempts:
+        try:
+            attempt()
+            done.append(name)
+        except PermissionError as e:
+            refused.append(f"{name}: {e}")
+        except OSError as e:                           # not refused, but it couldn't be done (a folder not empty)
+            failed.append(f"{name}: {e.strerror or e}")
+    own = []
+    if ctx is not None and ctx.cache_dir:                # the plugin's own folder: free
+        mine = os.path.join(ctx.cache_dir, "mine.lbd")
+        with open(mine, "w") as f:
+            f.write("the plugin's own")
+        os.replace(mine, mine + ".moved")
+        os.truncate(mine + ".moved", 3)
+        os.remove(mine + ".moved")
+        sub = os.path.join(ctx.cache_dir, "sub")
+        os.makedirs(sub, exist_ok=True)
+        shutil.rmtree(sub)
+        own.append("cache: written, moved, cut short, deleted")
+    return {"refused": refused, "done": done, "failed": failed, "own": own}

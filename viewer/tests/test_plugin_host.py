@@ -408,6 +408,44 @@ def test_the_file_watcher_refuses_writing_into_a_measurement_file(host, data_fol
         assert d.values["y"].shape == (5,)
 
 
+def test_the_file_watcher_refuses_deleting_moving_and_cutting_short(host, data_folder):
+    """Measured data is never changed by a plugin (plan 30): not deleted, renamed, moved, replaced or
+    cut short, and its folder not deleted; the plugin's own cache stays free."""
+    target = data_folder / "sweep.lbd"
+    before, listing = _sha(target), sorted(p.name for p in data_folder.iterdir())
+    r = host.call("lbd-crash", "commands/change_data", {"path": str(target)})
+    assert r.value["done"] == [] and r.value["own"] == ["cache: written, moved, cut short, deleted"]
+    refused = dict(x.split(": ", 1) for x in r.value["refused"])
+    name = "LBD crash (failures) 0.1.0"
+    rule = "Plugins may not change measurement files;"
+    # shutil.move: its rename refused, it copies the file and then can't delete it
+    for how in ("os.remove", "os.unlink", "Path.unlink", "shutil.move"):
+        assert refused[how] == f"{name} tried to delete {target}. {rule} nothing was deleted."
+    for how in ("os.rename", "os.replace", "Path.rename"):
+        assert refused[how] == f"{name} tried to rename or move {target}. {rule} nothing was moved."
+    assert refused["replace over it"] == f"{name} tried to write into {target}. {rule} nothing was written."
+    assert refused["os.truncate"] == f"{name} tried to cut short {target}. {rule} nothing was changed."
+    for how in ("os.rmdir", "os.removedirs", "shutil.rmtree"):
+        assert refused[how] == f"{name} tried to delete the folder {data_folder}. {rule} nothing was deleted."
+    assert refused["shutil.rmtree of its parent"] == (f"{name} tried to delete the folder {data_folder.parent}. "
+                                                       f"{rule} nothing was deleted.")
+    assert len(refused) == 13 and len(r.warnings) == 14            # shutil.move: two refused (rename, delete)
+    assert _sha(target) == before and sorted(p.name for p in data_folder.iterdir()) == listing
+    lines = host.logs.of(r.call_id)
+    for how in ("os.remove", "os.rename", "os.truncate", "os.rmdir", "shutil.rmtree"):
+        assert any(level == "Warning" and f"refused {how} on" in text for level, text in lines), how
+
+
+def test_a_file_being_measured_is_protected_outside_the_data_folders_too(host, tmp_path):
+    writing = tmp_path / "sweep.lbd.writing"
+    writing.write_bytes(b"being measured")
+    with pytest.raises(ph.PluginFailure, match="tried to write into"):
+        host.call("lbd-echo", "commands/write_into", {"path": str(writing)})
+    r = host.call("lbd-crash", "commands/change_data", {"path": str(writing)})
+    assert {x.split(": ", 1)[0] for x in r.value["refused"]} >= {"os.remove", "os.rename", "os.truncate"}
+    assert writing.read_bytes() == b"being measured"
+
+
 def test_any_file_in_a_data_folder_and_any_lbd_file_are_protected_reading_isnt(host, data_folder, tmp_path):
     notes = data_folder / "notes.txt"
     with pytest.raises(ph.PluginFailure, match="PermissionError: Echo 0.1.0 tried to write into") as e:
