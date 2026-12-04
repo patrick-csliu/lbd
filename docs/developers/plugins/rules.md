@@ -17,17 +17,30 @@ Never in the viewer's server, and never in LBD's own drawing and preview workers
   work (calls without a time limit: converters, exporters, commands, actions) runs in a second
   process of the same plugin, so a conversion never blocks Explore. Two plugins never share a
   process. A process without calls for 10 minutes ends; turning the plugin off ends its processes
-  at once.
+  at once, and so does a change of its files (it is turned off; see the
+  [overview](index.md)).
 - **a drawing process** for a figure whose saved view uses a plugin's drawing parts (plot types,
-  drawing additions, axis formats, plot options). It loads exactly the plugins the view names. A
-  figure is one matplotlib drawing, so these plugins meet in one process: their drawing parts are
-  functions with a fixed signature, never free code. Previews never load a plugin: such a file is
-  previewed without its saved view.
+  drawing additions, axis formats, plot options). *Not in this version yet:* the viewer doesn't
+  draw plugins' parts so far; this is how it will. It will load exactly the plugins the view
+  names. A figure is one matplotlib drawing, so these plugins will meet in one process: their
+  drawing parts are functions with a fixed signature, never free code. Previews never load a
+  plugin: such a file is previewed without its saved view.
 
 LBD and the plugin's process exchange only JSON values and arrays (numpy), never Python objects
 or code: a call goes in, its progress, log lines and warnings come out while it runs, then its
 answer. Arrays up to 1 MB go through the pipe between the processes; bigger ones through shared
-memory, which both processes read, so a large grid isn't copied through the pipe.
+memory, which both processes read, so a large grid isn't copied through the pipe. A masked array
+is refused (its mask would be lost): fill it (`a.filled(np.nan)`) or pass the mask as an array of
+its own.
+
+**No Python worker processes, for now.** A plugin's process ends with LBD and takes everything it
+started along, so Python doesn't let it start Python worker processes of its own:
+`multiprocessing` (`Process`, `Pool`) and `concurrent.futures.ProcessPoolExecutor` are refused
+with "LBD Demo 0.1.0 tried to start a Python worker process (multiprocessing,
+ProcessPoolExecutor). Plugins can't start Python worker processes for now; nothing was started.
+For the plugin's author: use threads (threading, concurrent.futures.ThreadPoolExecutor), or do the
+work in one call." Threads work (numpy and most compiled libraries let other threads run while
+they compute), and so do other programs (`subprocess`).
 
 ## A call and its context
 
@@ -83,7 +96,10 @@ line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
 
 A call over its limit has its process ended: Python can't stop a function in the middle, and
 ending the process always works. Ending a plugin's process (a time limit, **Stop**, turned off,
-the viewer stops) also ends the programs it started (`subprocess`), and theirs.
+the viewer stops) also ends the programs it started (`subprocess`), and theirs. On Windows that
+includes a program started by a launcher that ended at once (the plugin's process is in a job
+object, whose processes all end with it). On macOS and Linux a program that leaves its parent
+this way (a launcher that ends at once, a program that makes itself a daemon) may go on running.
 
 ## Stop
 
@@ -110,6 +126,10 @@ plugin*, never *a bug in LBD*:
 | A time limit | as in [Time limits](#time-limits), and the question below |
 | Its code can't be imported | "LBD Demo 0.1.0 failed to load: importing … failed: …" |
 
+One failure is not the plugin's: when LBD can't start the plugin's process at all (it ends, or
+takes longer than 60 s, before any of the plugin's code ran), you see "LBD couldn't start a
+process for LBD Demo 0.1.0 …", with the cause *the computer*, and no crash question.
+
 Warnings during a call (`ctx.warn`, `warnings.warn(..., PluginWarning)`, a library's warnings)
 are kept with that call and shown with the plugin's name where its result is shown.
 
@@ -135,10 +155,13 @@ there, since any of them may be the cause.
   | What the plugin tries | You see |
   |---|---|
   | opening it for writing: `open` with `w`, `a`, `x` or `+`; `h5py.File` with `a`, `w`, `w-`, `x` or `r+`; below it `h5py.h5f.open` for writing and `h5py.h5f.create`; `lbd.open(path, "r+")` | "LBD Demo 0.1.0 tried to write into sweep.lbd. Plugins may not change measurement files; nothing was written. For the plugin's author: write scratch files in ctx.temp_dir (or ctx.cache_dir), and return results to LBD, which saves them once the user confirms." |
-  | putting another file in its place: `shutil.copy`, `copy2`, `copyfile`; `os.replace` or `os.rename` over it; LBD's own `Dataset.save(path, overwrite=True)` (it writes a temporary file, then replaces); a hard or symbolic link with its name | "… tried to write into sweep.lbd. …" |
-  | deleting it: `os.remove`, `os.unlink`, `Path.unlink` | "… tried to delete sweep.lbd. … nothing was deleted. …" |
+  | putting another file in its place: `shutil.copy`, `copy2`, `copyfile`; `os.replace` or `os.rename` over it; LBD's own `Dataset.save(path, overwrite=True)` (it writes a temporary file, then replaces); a new link (hard or symbolic) made with its name | "… tried to write into sweep.lbd. …" |
+  | a hard link to it, anywhere (`os.link`; writing the link would change the file) | "… tried to make a hard link to sweep.lbd. … nothing was linked. …" |
+  | deleting it: `os.remove`, `os.unlink`, `Path.unlink`; on Windows opening it to be deleted when closed (`os.O_TEMPORARY`) | "… tried to delete sweep.lbd. … nothing was deleted. …" |
   | renaming or moving it: `os.rename`, `os.replace`, `Path.rename`, `shutil.move` | "… tried to rename or move sweep.lbd. … nothing was moved. …" (`shutil.move` then copies it and can't delete it: "… tried to delete …") |
   | cutting it short: `os.truncate` | "… tried to cut short sweep.lbd. … nothing was changed. …" |
+  | changing its permissions or times: `os.chmod` (a read-only file would keep LBD from writing its labels into it), `os.utime` | "… tried to change the permissions of sweep.lbd. …", "… tried to change the times of sweep.lbd. …" |
+  | making a folder in a data folder: `os.mkdir`, `os.makedirs`, `Path.mkdir` (one that is there already is no change) | "… tried to make the folder …. Plugins may not change your data folders; nothing was made. …" |
   | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | "… tried to delete the folder …. Plugins may not change your data folders; nothing was deleted. …" |
 
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
@@ -147,16 +170,25 @@ there, since any of them may be the cause.
   unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). A call that lets it pass
   ends with that sentence and "Its call (…) ended there". The plugin's log gets the details
   (which call, which function). A path is compared as written and as it really is on the
-  disk, so a junction, a link or another spelling of a data folder is the same folder. Reading is
-  allowed, and the plugin's own folders (its cache, a call's temporary folder) stay free: writing,
-  renaming, cutting short and deleting there work.
+  disk, so a junction, a link or another spelling of a data folder is the same folder; deleting,
+  renaming or moving a link or a junction itself changes only the link, so that is judged by
+  where the link is. Reading is allowed, and the plugin's own folders (its cache, a call's
+  temporary folder) stay free: writing, renaming, cutting short and deleting there work.
 
   It is a tripwire for mistakes, not a lock. What it doesn't see:
 
   - code that writes files from C or another compiled language without Python's own functions:
-    other libraries that open HDF5 files in C (PyTables, netCDF4), `ctypes` calls, a compiled
-    extension of the plugin;
-  - other programs the plugin starts (`subprocess`): they run without the watcher;
+    other libraries that open HDF5 files in C (PyTables, netCDF4), `sqlite3` (making or changing
+    a database file in a data folder), `ctypes` calls, a compiled extension of the plugin;
+  - Windows' own calls through `_winapi`: `CreateFile` (opening for writing, or to be deleted when
+    closed) and `CreateJunction` (a junction made inside a data folder; writing through it is
+    refused);
+  - on macOS and Linux, a path given relative to an open folder (`dir_fd=`, e.g.
+    `os.mkdir(name, dir_fd=fd)`);
+  - a hard link to a measurement file made before the plugin ran: writing it is writing that file,
+    but under another name the watcher can't know;
+  - other programs the plugin starts (`subprocess`, `os.system`): they run without the watcher
+    (Python worker processes can't be started at all, see [Where the code runs](#where-the-code-runs));
   - changes through a file opened earlier for reading only (there are none in Python's own
     functions, but compiled code can make them).
 - **Internet only if declared** (`[declares] network`). A connection a plugin didn't declare is

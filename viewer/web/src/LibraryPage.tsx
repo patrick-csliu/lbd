@@ -1,4 +1,6 @@
-import { LibraryPluginSections, SelectedFilePluginBox } from "./plugins/PluginParts";
+import { LibraryPluginSections, PluginActionsBox } from "./plugins/PluginParts";
+import type { SectionSearch } from "./plugins/PluginParts";
+import { setLibrarySelection } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
 import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -36,7 +38,7 @@ import { SearchBox, SearchChips, TypedFilters } from "./SearchBox";
 import { docsUrl } from "./help";
 import { FileDetails, FileFacts } from "./FileView";
 import { SortButtons } from "./SortButtons";
-import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, WatchingNote } from "./LibraryCheck";
+import { AwayNotice, LeftBehindNote, REMOVE_ROOT_EVENT, useFolderCheck, useLibraryAsk, WatchingNote } from "./LibraryCheck";
 import { needsRepair, RepairButton } from "./repair";
 import { LabelsEditor } from "./LabelsEditor";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry } from "./menu";
@@ -301,6 +303,14 @@ export default function LibraryPage(props: Props) {
   // ---- the index: changes (generation), progress
   const { status, generation, refresh } = useLibraryStatus(true);
   const folderCheck = useFolderCheck(refresh);
+  // ☰ → File → Check folders now, Add a folder… (plan 30d, 2b): the Library's own tools
+  useLibraryAsk("check", folderCheck.check);
+  const [addAsked, setAddAsked] = useState(0);
+  useLibraryAsk("add-folder", () => {
+    if (drawerMode) setFiltersOpen(true);
+    else if (!filtersDocked) toggleFilters();
+    setAddAsked((n) => n + 1);
+  });
 
   // ---- facets: folders with counts, the date tree. The last answer is kept for this browser tab
   // (libraryPlace.ts): coming back shows it at once, and asks again only if the index changed.
@@ -362,6 +372,16 @@ export default function LibraryPage(props: Props) {
       if (on) return own ? text : withPart(text, `is:${word}`);
       return own ? withoutPart(text, own) : text;
     });
+  };
+  /** A plugin's Library section (plan 30d): a row's part of the search, chosen while the search has
+   *  it; a click adds it or takes it out. */
+  const pluginSearch: SectionSearch = {
+    has: (part) => (shownParse?.parts ?? []).some((p) => p.text === part),
+    toggle: (part) =>
+      editSearch((text, parts) => {
+        const same = parts.parts.find((p) => p.text === part);
+        return same ? withoutPart(text, same) : withPart(text, part);
+      }),
   };
   /** A chip's ×: its part out of the search (the box that showed it unticks). */
   const removePart = (part: SearchPart) =>
@@ -474,6 +494,8 @@ export default function LibraryPage(props: Props) {
   /** How many of the selected files the search leaves out of the list (they stay selected). */
   const leftOut = chosen.length > 1 ? chosen.filter((p) => outside.leftOut.has(p)).length : selected && outside.leftOut.has(selected) ? 1 : 0;
   const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
+  // the selected files, for a plugin's action on them started from ☰ → Tools (plan 30d)
+  useEffect(() => setLibrarySelection(chosen.length > 1 ? chosen : selected ? [selected] : []), [chosen, selected]);
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
     setShowMissing(false); // a file clicked is shown, as always, even over the missing files (plan 28, item 4)
     if (e.ctrlKey || e.metaKey) {
@@ -935,6 +957,7 @@ export default function LibraryPage(props: Props) {
       )}
       <aside className="library-left" ref={filtersPane} aria-label="Filters: folders, dates and labels" hidden={!filtersShown}>
         <LibraryFolders
+          addAsked={addAsked}
           hideButton={<SidebarToggle open onToggle={toggleFilters} what="folders, dates, labels" />}
           roots={state.roots}
           facets={facets}
@@ -971,8 +994,8 @@ export default function LibraryPage(props: Props) {
           onMissing={() => setShowMissing(true)}
           manage={manage}
           filtered={!!q}
+          after={<LibraryPluginSections search={pluginSearch} />}
         />
-        <LibraryPluginSections />
       </aside>
 
       <section className="library-middle" aria-label="Files">
@@ -1329,6 +1352,7 @@ export default function LibraryPage(props: Props) {
               </p>
             )}
             <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
+            <PluginActionsBox paths={chosen} />
           </div>
         ) : selected ? (
           <SelectedFile
@@ -1347,7 +1371,7 @@ export default function LibraryPage(props: Props) {
               selectedRow && !selectedRow.error ? (
                 <>
                   <LabelsEditor compact rows={[selectedRow]} facets={facets} login={state.login} onChange={(c) => label([selectedRow.path], c)} />
-                  <SelectedFilePluginBox path={selectedRow.path} />
+                  <PluginActionsBox paths={[selectedRow.path]} />
                 </>
               ) : undefined
             }
@@ -1451,6 +1475,7 @@ function useListClick(chosen: string[], onChoose: (chosen: string[], keys: Choic
 }
 
 function LibraryFolders({
+  addAsked,
   hideButton,
   roots,
   facets,
@@ -1462,6 +1487,8 @@ function LibraryFolders({
   onMenu,
   onConfirm,
 }: {
+  /** grows when ☰ → File → Add a folder… asks: the Add folder form opens */
+  addAsked: number;
   /** the button that hides the sidebar (in its first heading) */
   hideButton: ReactNode;
   roots: string[];
@@ -1480,6 +1507,12 @@ function LibraryFolders({
   const toast = useToast();
   const [adding, setAdding] = useState(roots.length === 0);
   const [typedPath, setTypedPath] = useState("");
+  const pathInput = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!addAsked) return;
+    setAdding(true);
+    window.setTimeout(() => pathInput.current?.focus(), 0);
+  }, [addAsked]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const trees = facets?.folders ?? roots.map((r) => ({ path: r, name: baseName(r), count: 0, children: [] }));
   const total = facets?.total ?? 0;
@@ -1632,7 +1665,7 @@ function LibraryFolders({
           </button>
           <span className="muted">or paste a path</span>
           <div className="row">
-            <input value={typedPath} onChange={(e) => setTypedPath(e.target.value)} placeholder="C:\Data\measurements  or  /home/me/data" aria-label="Folder path" />
+            <input ref={pathInput} value={typedPath} onChange={(e) => setTypedPath(e.target.value)} placeholder="C:\Data\measurements  or  /home/me/data" aria-label="Folder path" />
             <button type="submit" className="primary" disabled={!typedPath.trim()}>
               Add
             </button>
@@ -2542,6 +2575,8 @@ function LabelFilters(props: {
   manage: LabelManagement;
   /** a search is on: an empty box says "None in these results", not "No tags yet" */
   filtered: boolean;
+  /** after Needs attention: the plugins' sections (plan 30d) */
+  after?: ReactNode;
 }) {
   const { facets, boxes, manage, filtered } = props;
   const { starred } = props;
@@ -2593,6 +2628,7 @@ function LabelFilters(props: {
       <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
       <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
       <NeedsAttention counts={facets?.attention ?? null} box={boxes.attention} onChoose={props.onAttention} onUncross={props.onUncrossAttention} folded={folded.includes("attention")} onFold={() => fold("attention")} />
+      {props.after}
     </div>
   );
 }

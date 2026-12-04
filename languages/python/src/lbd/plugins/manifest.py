@@ -275,7 +275,7 @@ class FileAction(Contribution):
     """An entry at the end of a file's right-click menu and in the selected file's actions box."""
     function: Optional[Function] = Field(None, description="What LBD calls (or `converter`).")
     converter: Optional[Name] = Field(None, description="One of the plugin's converters to run instead of a function.")
-    parameters: Schemas = Field(default_factory=dict, description="What the user sets.")
+    parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"file\"` gets the file's path (filled by LBD); the others are set in a form.")
     suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files).")
 
     @model_validator(mode="after")
@@ -285,8 +285,9 @@ class FileAction(Contribution):
         return self
 
 
-class Action(WithParameters):
+class Action(Called):
     """Work on several selected files (Library selection; ☰ → Tools)."""
+    parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"files\"` gets the selected files' paths (filled by LBD); the others are set in a form.")
 
 
 class View(Called):
@@ -304,6 +305,7 @@ class LibrarySection(Called):
 class InspectorTab(Called):
     """A tab in Explore's or Figure's file panel."""
     pages: List[Literal["explore", "figure"]] = Field(default_factory=lambda: ["explore", "figure"], description="The pages it is on.")
+    parameters: Schemas = Field(default_factory=dict, description="At most one, with `x-lbd-kind = \"file\"`: the open file's path (filled by LBD; a tab has no form).")
 
 
 class StatusItem(_Model):
@@ -512,6 +514,43 @@ def _schema_places(m: Manifest):
                     yield f"[[contributions.{kind}]] {i + 1}, {field}.{key}", key, s
 
 
+def _kind_of(schema: Any) -> Any:
+    return schema.get("x-lbd-kind") if isinstance(schema, dict) else None
+
+
+def _file_parameter_problems(m: Manifest) -> List[str]:
+    """Files reach a plugin only through a declared parameter LBD fills: `x-lbd-kind = "file"` in
+    a file action (the file) or a panel tab (the open file), `"files"` in an action on several
+    files or a command on the selected files (their paths). Each such place has at most one, and
+    an action on several files needs its `"files"` (without it, it couldn't get them)."""
+    problems: List[str] = []
+    fills = {"file_actions": "file", "inspector_tabs": "file", "actions": "files", "commands": "files"}
+    for kind in type(m.contributions).model_fields:
+        for i, c in enumerate(getattr(m.contributions, kind)):
+            where = f"[[contributions.{kind}]] {i + 1}"
+            params = getattr(c, "parameters", None) or {}
+            files = [k for k, s in params.items() if _kind_of(s) == "files"]
+            if files and fills.get(kind) != "files":
+                problems.append(f"{where}, parameters.{files[0]}: x-lbd-kind = \"files\" (the selected files) is only for "
+                                "[[contributions.actions]] and commands with on = \"selected_files\"")
+            elif files and kind == "commands" and c.on != "selected_files":
+                problems.append(f"{where}, parameters.{files[0]}: x-lbd-kind = \"files\" needs on = \"selected_files\" "
+                                "(the files are the selected ones)")
+            filled = files if fills.get(kind) == "files" else                 [k for k, s in params.items() if _kind_of(s) == "file"] if fills.get(kind) == "file" else []
+            if len(filled) > 1:
+                problems.append(f"{where}: {len(filled)} parameters with x-lbd-kind = \"{fills[kind]}\" "
+                                f"({', '.join(filled)}); LBD fills only one")
+            if kind == "actions" and not files:
+                problems.append(f"{where}: an action on several files needs a parameter with x-lbd-kind = \"files\": "
+                                "the selected files' paths reach it there")
+            if kind == "inspector_tabs":
+                for k, s in params.items():
+                    if _kind_of(s) != "file":
+                        problems.append(f"{where}, parameters.{k}: a panel tab has no form; its only parameter is the "
+                                        "open file (x-lbd-kind = \"file\")")
+    return problems
+
+
 def check(m: Manifest) -> List[str]:
     """What the models can't check alone: every parameter and setting a valid schema, names
     unique per kind, references between contributions, at least one contribution."""
@@ -534,6 +573,7 @@ def check(m: Manifest) -> List[str]:
         if a.converter is not None and a.converter not in converters:
             problems.append(f"[[contributions.file_actions]] {i + 1}: converter {a.converter!r} isn't one of "
                             f"this plugin's converters ({', '.join(sorted(converters)) or 'it has none'})")
+    problems += _file_parameter_problems(m)
     if not m.contributions.items():
         problems.append("[contributions]: the plugin adds nothing; add at least one [[contributions.<kind>]]")
     if m.lbd_plugin_api != PLUGIN_API:

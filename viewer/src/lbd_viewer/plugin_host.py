@@ -19,13 +19,16 @@ Plugin code never runs in the viewer's server and never in LBD's own drawing and
 - A worker idle for `IDLE_AFTER` s (10 min) ends (`end_idle`, run every `REAP_EVERY` s); `end(id)`
   ends a plugin's workers at once (turned off, removed). A worker that crashed is replaced by a
   new one on the next call. Ending a worker also ends the programs it started (psutil, theirs
-  too). A call whose worker LBD ended for its own reasons (a newer copy of the plugin, idle)
-  raises PluginStopped ("LBD ended its process"), never a crash with its question.
+  too; on Windows a job object (`_Job`) also ends those a launcher started and left). A call
+  whose worker LBD ended for its own reasons (a newer copy of the plugin, idle) raises
+  PluginStopped ("LBD ended its process"), never a crash with its question. A worker that
+  couldn't start (before any plugin code ran) raises PluginStartFailed, cause *the computer*.
 - **Busy:** one call at a time per worker. A call with a limit waits for the one before (at most
   its limit); long work never waits: `PluginBusy` at once (a page's call waiting would hold one of
   the server's threads), cause *your action*.
 - **On only:** made with the viewer's plugins, the host finds a plugin through `get_on` (refused
-  when off) and checks its files before starting its process (`check_before_start`); a call whose
+  when off) and checks its files before starting its process (`check_before_start`), and before
+  a call at most every `RECHECK_EVERY` s (a file changed while its process runs); a call whose
   plugin was turned off between that check and its start doesn't run.
 - **Failures are the plugin's** (`PluginFailure`, cause *a plugin*): its own message
   (`PluginError`), a fault (any other exception, with its traceback), a crash (the process ended),
@@ -76,6 +79,7 @@ IDLE_AFTER = 600.0       # a worker without calls for 10 min ends
 REAP_EVERY = 30.0        # seconds between the checks for idle workers
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
 POLL = 0.1               # seconds between the checks of Stop while a call runs
+RECHECK_EVERY = 2.0      # seconds: a plugin's files are checked again before a call at most this often
 
 # The time limit of a call by its contribution's kind (seconds; None: no limit, but progress at
 # least every QUIET s). Operations and analyses may declare their own (`seconds`, at most 60 / 300).
@@ -98,7 +102,8 @@ _log = logging.getLogger("lbd_viewer.plugins")
 @dataclass
 class Result:
     """A call's answer: its value, the warnings it raised (each with the plugin's name), its id
-    and how long it took (seconds)."""
+    and how long it took (seconds: from handing it to the plugin's process to its answer, the
+    import of the plugin's module included; starting that process is not)."""
     value: Any
     warnings: List[str]
     call_id: int
@@ -157,6 +162,13 @@ def _rebuild(cls: type, text: str, fields: Dict[str, Any]) -> PluginFailure:
 
 class PluginCrashed(PluginFailure):
     """The plugin's process ended while it ran the call (a crash in a library, out of memory)."""
+
+
+class PluginStartFailed(PluginFailure):
+    """LBD couldn't start the plugin's process: it ended, or took too long, before any of the
+    plugin's code ran (the plugin is imported on its first call). Not the plugin's fault."""
+
+    cause = lbd.io.THE_COMPUTER
 
 
 class PluginTimeout(PluginFailure):
@@ -330,6 +342,64 @@ class _Ended(Exception):
     cause = lbd.io.A_PLUGIN
 
 
+class _Job:
+    """Windows: a job object holding a plugin's process, made to end every process in it when it
+    is closed (JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE). The programs the plugin starts are in it too,
+    and theirs, also those a launcher started and left (psutil no longer sees them as the
+    plugin's); and when the viewer ends in any way, Windows closes the job and ends them all."""
+
+    KILL_ON_JOB_CLOSE = 0x2000
+    EXTENDED_LIMIT_INFORMATION = 9          # JobObjectExtendedLimitInformation
+
+    def __init__(self, process_handle: int):
+        import ctypes
+        from ctypes import wintypes
+
+        class Basic(ctypes.Structure):
+            _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
+                        ("LimitFlags", wintypes.DWORD), ("MinimumWorkingSetSize", ctypes.c_size_t),
+                        ("MaximumWorkingSetSize", ctypes.c_size_t), ("ActiveProcessLimit", wintypes.DWORD),
+                        ("Affinity", ctypes.c_size_t), ("PriorityClass", wintypes.DWORD),
+                        ("SchedulingClass", wintypes.DWORD)]
+
+        class Counters(ctypes.Structure):
+            _fields_ = [(n, ctypes.c_uint64) for n in ("ReadOperationCount", "WriteOperationCount", "OtherOperationCount",
+                                                       "ReadTransferCount", "WriteTransferCount", "OtherTransferCount")]
+
+        class Extended(ctypes.Structure):
+            _fields_ = [("BasicLimitInformation", Basic), ("IoInfo", Counters),
+                        ("ProcessMemoryLimit", ctypes.c_size_t), ("JobMemoryLimit", ctypes.c_size_t),
+                        ("PeakProcessMemoryUsed", ctypes.c_size_t), ("PeakJobMemoryUsed", ctypes.c_size_t)]
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.CreateJobObjectW.restype = wintypes.HANDLE
+        k.CreateJobObjectW.argtypes = (ctypes.c_void_p, wintypes.LPCWSTR)
+        k.SetInformationJobObject.argtypes = (wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD)
+        k.AssignProcessToJobObject.argtypes = (wintypes.HANDLE, wintypes.HANDLE)
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        self._close = k.CloseHandle
+        self.handle = k.CreateJobObjectW(None, None)
+        if not self.handle:
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            info = Extended()
+            info.BasicLimitInformation.LimitFlags = self.KILL_ON_JOB_CLOSE
+            if not k.SetInformationJobObject(self.handle, self.EXTENDED_LIMIT_INFORMATION, ctypes.byref(info),
+                                             ctypes.sizeof(info)):
+                raise ctypes.WinError(ctypes.get_last_error())
+            if not k.AssignProcessToJobObject(self.handle, process_handle):
+                raise ctypes.WinError(ctypes.get_last_error())
+        except BaseException:
+            self.close()
+            raise
+
+    def close(self) -> None:
+        """End every process still in the job (the plugin's and all it started)."""
+        handle, self.handle = self.handle, None
+        if handle:
+            self._close(handle)
+
+
 class _Worker:
     """One plugin process, seen from the viewer."""
 
@@ -344,6 +414,14 @@ class _Worker:
                                    name=f"lbd-plugin-{found.id}", daemon=True)
         self.process.start()
         child.close()
+        self.job: Optional[_Job] = None
+        if os.name == "nt":                         # before any of the plugin's code runs (on its first call)
+            try:
+                self.job = _Job(self.process.sentinel)
+            except Exception as e:                  # noqa: BLE001 - psutil still ends what it started (end_children)
+                _said_elsewhere(f"LBD couldn't put {found.name} {found.version}'s process in a job object ({e}); "
+                                f"a program it starts through a launcher may go on running after the plugin "
+                                f"ends")
         self.ready = False
         self.ended_why = ""                         # why LBD ended it (said to a call it was running)
         self.busy = threading.Lock()                # one call at a time
@@ -394,6 +472,8 @@ class _Worker:
             else:
                 self.process.join(END_WAIT)
         finally:
+            if self.job is not None:
+                self.job.close()                    # what is left of it: a launcher's programs too
             try:
                 self.conn.close()
             except OSError:
@@ -438,7 +518,7 @@ class PluginHost:
                  idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
                  import_limit: float = IMPORT_LIMIT, start_limit: float = START_LIMIT,
                  stop_wait: float = STOP_WAIT, quiet: float = QUIET,
-                 before_start: Optional[Callable[[Any], None]] = None):
+                 before_start: Optional[Callable[[Any], None]] = None, recheck_every: float = RECHECK_EVERY):
         plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
         if plugins is not None:
             find = getattr(plugins, "get_on", plugins.get)          # only a plugin that is on
@@ -449,6 +529,8 @@ class PluginHost:
             if cache_root is None and getattr(plugins, "folder", None) is not None:
                 cache_root = Path(plugins.folder).parent / "plugin-cache"     # beside its plugin folder
         self.before_start = before_start                   # checks a plugin before its process starts
+        self.recheck_every = recheck_every                 # ... and before a call, at most this often
+        self._checked: Dict[str, float] = {}               # per plugin: when its files were checked last
         self.find, self.data_folders, self.settings_of = find, data_folders or (lambda: []), settings_of
         self.plugin_log = plugin_log                       # plugin_log.PluginLogs, or None
         self.on_log = on_log if on_log is not None else (plugin_log.plugin_line if plugin_log is not None else _log_line)
@@ -647,18 +729,25 @@ class PluginHost:
             raise UnknownContribution(f"{found} has no contribution {contribution!r} "
                                       f"(give \"<kind>/<name>\", e.g. \"commands/hello\")") from None
 
-    def _worker(self, found: Any, lane: str) -> _Worker:
-        """The plugin's worker of `lane`, started if needed (a newer version replaces an older one)."""
+    def _worker(self, found: Any, lane: str, may_start: bool = True) -> Optional[_Worker]:
+        """The plugin's worker of `lane`, started if needed (a newer version replaces an older one).
+        None when a new one is needed and `may_start` is False (its files weren't checked for this
+        call: the worker it checked for was ended meanwhile, e.g. idle)."""
         key = (found.id, lane)
+        old = dead = None
         with self._lock:
             w = self._workers.get(key)
-            if w is not None and (w.found.version != found.version or w.found.path_entry != found.path_entry
-                                  or not w.process.is_alive()):
-                self._workers.pop(key)
+            replaced = w is not None and (w.found.version != found.version or w.found.path_entry != found.path_entry)
+            crashed = w is not None and not replaced and not w.process.is_alive()
+            if (w is None or replaced or crashed) and not may_start:
+                return None                               # nothing changed: the caller checks the files first
+            if replaced:
+                self._workers.pop(key)                    # a call running in it is stopped by LBD
                 old, w = w, None
                 old.ended_why = old.ended_why or f"{found.name} {found.version} from {found.path_entry or found.where} replaced it"
-            else:
-                old = None
+            elif crashed:
+                self._workers.pop(key)                    # a call running in it hears the crash
+                dead, w = w, None
             if w is None:
                 w = _Worker(self._ctx, found, lane, self.warm)
                 self._workers[key] = w
@@ -667,6 +756,11 @@ class PluginHost:
                 self._reaper.start()
         if old is not None:
             old.end()
+        if dead is not None and dead.busy.acquire(blocking=False):     # no call in it: tidied up here
+            try:
+                dead.end()
+            finally:
+                dead.busy.release()
         return w
 
     def _reap(self) -> None:
@@ -676,6 +770,20 @@ class PluginHost:
                 self.end_idle()
             except Exception:                             # noqa: BLE001 - the next round tries again
                 _log.exception("ending idle plugin workers")
+
+    def _check_due(self, plugin_id: str) -> bool:
+        """The plugin's files weren't checked for `recheck_every` s (a file changed while its
+        process runs is found at its next call after that)."""
+        with self._lock:
+            last = self._checked.get(plugin_id)
+        return last is None or time.monotonic() - last >= self.recheck_every
+
+    def _check(self, found: Any) -> None:
+        """`before_start(found)`: raises when the plugin may not run (its files changed: turned off,
+        its processes ended)."""
+        self.before_start(found)
+        with self._lock:
+            self._checked[found.id] = time.monotonic()
 
     def _needs_start(self, found: Any, lane: str) -> bool:
         """The next call of `found` in `lane` starts a new process."""
@@ -698,11 +806,17 @@ class PluginHost:
         # ended meanwhile (the call before crashed or ran over its limit) is replaced by a new one
         # long work (no limit) never waits: the plugin's long process busy answers at once (a page
         # call waiting would hold one of the server's threads for as long as the other call runs)
-        if self.before_start is not None and self._needs_start(found, lane):
-            self.before_start(found)                     # e.g. its files changed since it was turned on
+        checked = self.before_start is None
+        if not checked and (self._needs_start(found, lane) or self._check_due(found.id)):
+            self._check(found)                           # e.g. its files changed since it was turned on
+            checked = True
         waited = time.monotonic() + (limit or 0.0)
         while True:
-            w = self._worker(found, lane)
+            w = self._worker(found, lane, may_start=checked)
+            if w is None:                                # its process ended since: checked before a new one
+                self._check(found)
+                checked = True
+                continue
             got = w.busy.acquire(blocking=False)
             while not got:
                 if call.stop.is_set():
@@ -722,9 +836,9 @@ class PluginHost:
                 raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
         kept: List[Any] = []
 
-        started = time.monotonic()
         try:
             self._wait_ready(w, call, what, named)
+            started = time.monotonic()                   # the call's own time: its process's start left out
             if kind in NO_SETTINGS:
                 settings = {}
             elif settings is None:
@@ -770,9 +884,10 @@ class PluginHost:
                     raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named) from None
                 if by_lbd:
                     raise self._ended_by_lbd(w, what, named, "before it started") from None
-                raise PluginCrashed(f"{named['name']} {named['version']} couldn't start its process "
-                                    f"(exit code {code}); try again, or turn the plugin off in Settings → Plugins",
-                                    kind="crash", **named) from None
+                raise PluginStartFailed(f"LBD couldn't start a process for {named['name']} {named['version']}: it "
+                                        f"ended at once (exit code {code}), before any of the plugin's code ran. "
+                                        f"Try again; if it keeps failing, the computer may be short of memory, or "
+                                        f"a security program may block Python.", kind="crash", **named) from None
             if got is None:
                 continue
             message = got[0]
@@ -782,8 +897,10 @@ class PluginHost:
             if message.get("method") == "log":
                 self._logged(w.found, message["params"])
         self._forget(w)
-        raise PluginFailure(f"{named['name']} {named['version']} couldn't start its process within "
-                            f"{self.start_limit:g} s; try again", kind="load", **named)
+        raise PluginStartFailed(f"LBD couldn't start a process for {named['name']} {named['version']} within "
+                                f"{self.start_limit:g} s (Python, numpy and matplotlib load there before any of the "
+                                f"plugin's code runs). The computer may be busy: try again in a moment.",
+                                kind="load", **named)
 
     def _logged(self, found: Any, p: Dict[str, Any]) -> None:
         try:
@@ -850,8 +967,8 @@ class PluginHost:
                 if method == "log":                       # with its own call: a late line of a stopped call
                     self._logged(found, p)                # stays that call's, a line between calls has none
                     continue
-                if p.get("call") not in (None, call.id):
-                    continue                              # a late report of an earlier, stopped call
+                if p.get("call") != call.id:
+                    continue                              # a late report of an earlier call, or of none
                 if method == "started":
                     deadline = time.monotonic() + (limit or 0.0)
                     heard = time.monotonic()
@@ -900,8 +1017,9 @@ class PluginHost:
         if code == pw.BAD_RESULT:
             return PluginFailure(f"{what} gave an answer LBD can't take: {text}. It is a problem in the plugin.",
                                  kind="result", **named)
-        if (error.get("data") or {}).get("type") == "WriteRefused":   # the file watcher's own words
-            refused = text.split(": ", 1)[1] if text.startswith("WriteRefused: ") else text
+        refusal = (error.get("data") or {}).get("type")
+        if refusal in ("WriteRefused", "ProcessRefused"):     # the file watcher's (or worker's) own words
+            refused = text.split(": ", 1)[1] if text.startswith(f"{refusal}: ") else text
             return PluginFailure(f"{refused} Its call ({named['title']}) ended there; the details are in its log.",
                                  kind="fault", traceback=trace, **named)
         return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "

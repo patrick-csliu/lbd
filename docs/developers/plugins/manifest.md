@@ -46,7 +46,7 @@ LBD's own keywords:
 
 | Keyword | Values | Means |
 |---|---|---|
-| `x-lbd-kind` | `"range"`, `"point"`, `"file"` | a range of the data (two numbers, low and high, or nothing for all of it), a point (one number, from a cursor or typed), a file chosen in a picker. The JSON type follows from it and may be left out |
+| `x-lbd-kind` | `"range"`, `"point"`, `"file"`, `"files"` | a range of the data (two numbers, low and high, or nothing for all of it), a point (one number, from a cursor or typed), a file's path, a list of paths. In a file action and a panel tab, `"file"` is the file it is for; in an action on several files (or a command with `on = "selected_files"`), `"files"` is the selected files: LBD fills them, and they are the only way files reach a plugin (one such parameter per contribution). Elsewhere a `"file"` is typed in the form. The JSON type follows from it and may be left out |
 | `x-lbd-unit-from` | `"x"`, `"value"`, `"t"` | the number has the unit of the data's x axis, its value or its traces' coordinate, and is shown with that unit's prefix |
 | `x-lbd-unit` | a unit | a fixed unit (stored units: `"Hz"`, not `"GHz"`) |
 | `x-lbd-default` | a range: `"all"`, `"view"`, `"cursors"`; a point: `"cursor1"` | where the field starts when the form opens |

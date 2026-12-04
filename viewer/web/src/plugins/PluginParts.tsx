@@ -7,8 +7,8 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 
-import { api, ApiError } from "../api";
-import type { Json, JsonObject, PluginSettings as PluginSettingValues } from "../api";
+import { ApiError } from "../api";
+import type { Json, JsonObject } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import type { MenuEntry } from "../menu";
 import { useJobs } from "../JobsButton";
@@ -17,30 +17,33 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
-import { callPlugin, contributions, failureText, pluginsNow, runAndSay, setPluginOn, usePlugins, valueText } from "./plugins";
+import { callPlugin, contributions, failureText, filesArgs, pluginsNow, runAndSay, usePlugins, valueText } from "./plugins";
 import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
 
 type Answer = { value: Json; error: null } | { value: null; error: unknown } | null;
 
-/** Call the plugin's contribution while the part is shown; again when the plugins change, and
- * when `again` does (a status item: when the plugin's jobs start or end). */
-function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, again = ""): Answer {
+/** Call the plugin's contribution while the part is shown; again when the plugins change, the
+ *  arguments LBD fills (a panel tab's file), or `again` (a status item: when the plugin's jobs
+ *  start or end). */
+function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}, again = ""): Answer {
   const { revision } = usePlugins();
-  const [answer, setAnswer] = useState<Answer>(null);
+  // the answer with the arguments it was for: an answer about another file is never shown
+  const [answer, setAnswer] = useState<{ key: string; answer: Answer }>({ key: "", answer: null });
+  const argsKey = JSON.stringify(args);
   useEffect(() => {
     let live = true;
-    callPlugin(plugin, kind, name).then(
-      (r) => live && setAnswer({ value: r.value, error: null }),
-      (e: unknown) => live && setAnswer({ value: null, error: e }),
+    callPlugin(plugin, kind, name, JSON.parse(argsKey) as JsonObject).then(
+      (r) => live && setAnswer({ key: argsKey, answer: { value: r.value, error: null } }),
+      (e: unknown) => live && setAnswer({ key: argsKey, answer: { value: null, error: e } }),
     );
     return () => {
       live = false;
     };
     // the plugin object is new at each read of the list; its id and the list's revision say when to ask again
-  }, [plugin.id, kind, name, revision, again]);
-  return answer;
+  }, [plugin.id, kind, name, revision, argsKey, again]);
+  return answer.key === argsKey ? answer.answer : null;
 }
 
 /** A plugin's failure where its part is: what happened, and Show in Output. */
@@ -124,9 +127,18 @@ export function PluginViewBody({ plugin, view }: { plugin: Plugin; view: ViewPar
 
 const LIBRARY_FOLDS = "lbd-library-plugin-folds";
 
-/** The plugins' sections in the Library's left column, folded like its lists; each starts folded
- * (out of the way), open or folded remembered in this browser. */
-export function LibraryPluginSections() {
+/** How a Library section's rows reach the Library's search: a row with `search` (one part of LBD's
+ *  search, e.g. `tag:fitted`) is chosen while the search has that part; a click adds it or takes
+ *  it out, as the rows of Needs attention do. */
+export interface SectionSearch {
+  has: (part: string) => boolean;
+  toggle: (part: string) => void;
+}
+
+/** The plugins' sections in the Library's left column, after Needs attention and drawn like it;
+ * each starts folded (out of the way), open or folded remembered in this browser. A section's rows
+ * are asked of its plugin when it is unfolded. */
+export function LibraryPluginSections({ search }: { search: SectionSearch }) {
   const { on } = usePlugins();
   const [folds, setFold] = useFolds(LIBRARY_FOLDS, {});
   const sections = contributions(on, "library_sections");
@@ -139,13 +151,18 @@ export function LibraryPluginSections() {
           <div key={key} className={"library-label-tree library-plugin-section" + (open ? "" : " folded")} role="group" aria-label={part.title}>
             <div className="label-tree-head">
               <h3>
-                <button className="link label-tree-title" aria-expanded={open} onClick={() => setFold(key, !open)} title={`${part.title} (${plugin.name})`}>
+                <button
+                  className="link label-tree-title"
+                  aria-expanded={open}
+                  onClick={() => setFold(key, !open)}
+                  title={`${open ? "Fold it away" : "Show it"}: ${part.help ? `${part.help} ` : ""}(${plugin.name})`}
+                >
                   <FoldMark open={open} />
                   {part.title}
                 </button>
               </h3>
             </div>
-            {open && <LibrarySectionBody plugin={plugin} part={part} />}
+            {open && <LibrarySectionBody plugin={plugin} part={part} search={search} />}
           </div>
         );
       })}
@@ -153,9 +170,60 @@ export function LibraryPluginSections() {
   );
 }
 
-function LibrarySectionBody({ plugin, part }: { plugin: Plugin; part: Contribution }) {
+/** One row of a Library section: `{label, count?, detail?, search?}` (a plain value is a label). */
+interface SectionRow {
+  label: string;
+  count?: number | string;
+  detail?: string;
+  search?: string;
+}
+
+function sectionRowsOf(value: Json): SectionRow[] | null {
+  const items = itemsOf(value);
+  if (items === null || !Array.isArray(value)) return null;
+  return items.map((it, i) => {
+    const v = value[i];
+    const search = v !== null && typeof v === "object" && !Array.isArray(v) && typeof v.search === "string" && v.search.trim() ? v.search.trim() : undefined;
+    return { ...it, search };
+  });
+}
+
+function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Contribution; search: SectionSearch }) {
   const answer = usePluginAnswer(plugin, "library_sections", part.name);
-  return <PluginList plugin={plugin} part={part} answer={answer} />;
+  if (answer === null) return <Asking plugin={plugin} />;
+  if (answer.error !== null) return <PartFailure plugin={plugin} part={part} error={answer.error} />;
+  const rows = sectionRowsOf(answer.value);
+  if (rows === null) return <p className="small">{valueText(answer.value)}</p>;
+  if (rows.length === 0) return <p className="muted small">Nothing to show.</p>;
+  return (
+    <ul className="library-tree" role="tree" aria-label={part.title}>
+      {rows.map((r, i) => {
+        const chosen = r.search !== undefined && search.has(r.search);
+        return (
+          <li key={i} role="treeitem" aria-selected={chosen}>
+            <div className={"library-folder" + (chosen ? " active" : "")}>
+              <span className="twisty" />
+              {r.search !== undefined ? (
+                <button
+                  className="link folder-name"
+                  onClick={() => search.toggle(r.search!)}
+                  title={`${r.detail ? `${r.detail}. ` : ""}${chosen ? "Click to take it out of the search" : "Click to search"}: ${r.search}`}
+                >
+                  {chosen && <span className="tree-check" aria-hidden="true">✓ </span>}
+                  <span className="label-name">{r.label}</span>
+                </button>
+              ) : (
+                <span className="folder-name" title={r.detail}>
+                  <span className="label-name">{r.label}</span>
+                </span>
+              )}
+              {r.count !== undefined && <span className="count">{r.count}</span>}
+            </div>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 /** Whether a file action is offered on this file (its endings; none declared: .lbd files). */
@@ -165,23 +233,35 @@ function offeredOn(suffixes: string[], path: string | undefined): boolean {
   return suffixes.length === 0 ? name.endsWith(".lbd") : suffixes.some((s) => name.endsWith(s.toLowerCase()));
 }
 
-/** The plugins' actions for the selected file, under its details: one box per plugin. */
-export function SelectedFilePluginBox({ path }: { path: string }) {
+/** What the plugins offer for `paths`: one file, its file actions; several, the actions on
+ *  selected files. Each with its plugin, in the plugins' order. */
+function offeredFor(on: Plugin[], paths: string[]): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
+  const one = paths.length === 1;
+  return on
+    .map((plugin) =>
+      one
+        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, paths[0])) }
+        : { plugin, kind: "actions" as const, parts: plugin.parts.actions as Contribution[] },
+    )
+    .filter((b) => b.parts.length > 0);
+}
+
+/** The plugins' actions for the selected files, under their details in the Library: one box per
+ * plugin. One file: its file actions (they get its path); several: the actions on selected files
+ * (they get every path). */
+export function PluginActionsBox({ paths }: { paths: string[] }) {
   const { on } = usePlugins();
   const toast = useToast();
-  const boxes = on
-    .map((plugin) => ({ plugin, actions: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, path)) }))
-    .filter((b) => b.actions.length > 0);
   return (
     <>
-      {boxes.map(({ plugin, actions }) => (
+      {offeredFor(on, paths).map(({ plugin, kind, parts }) => (
         <div key={plugin.id} className="plugin-box" role="group" aria-label={plugin.name}>
           <div className="plugin-box-head">
             <strong>{plugin.name}</strong>
           </div>
           <div className="plugin-box-actions">
-            {actions.map((a) => (
-              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, "file_actions", a)}>
+            {parts.map((a) => (
+              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, kind, a, {}, paths)}>
                 {a.title}
               </button>
             ))}
@@ -194,31 +274,35 @@ export function SelectedFilePluginBox({ path }: { path: string }) {
 
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
-/** The plugins' entries for a file's right-click menu, after LBD's own, behind a line. */
-export function pluginFileEntries(toast: Toast, path?: string): MenuEntry[] {
-  const entries: MenuEntry[] = contributions(pluginsNow().on, "file_actions")
-    .filter(({ part }) => offeredOn(part.suffixes, path))
-    .map(({ plugin, part }) => ({
+/** The plugins' entries for the right-click menu of a file (`paths`: it alone) or of several
+ * selected files, after LBD's own, behind a line. The tooltip names the plugin. */
+export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuEntry[] {
+  const files = typeof paths === "string" ? [paths] : paths;
+  const entries: MenuEntry[] = offeredFor(pluginsNow().on, files).flatMap(({ plugin, kind, parts }) =>
+    parts.map((part) => ({
       label: part.title,
       title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
-      onClick: () => void runAndSay(toast, plugin, "file_actions", part),
-    }));
+      onClick: () => void runAndSay(toast, plugin, kind, part, {}, files),
+    })),
+  );
   return entries.length ? ["-", ...entries] : [];
 }
 
 // ---- Explore and Figure: the file panel's tabs, analyses, exporters ------------------------------------
 
-/** The plugins' tabs in the file panel of `page` (ids `plugin:<plugin id>/<tab name>`). */
-export function usePanelTabs(page: "explore" | "figure"): { id: string; label: string; content: () => ReactNode }[] {
+/** The plugins' tabs in the file panel of `page` (ids `plugin:<plugin id>/<tab name>`), about the
+ *  open file `path` (a tab that declares the file gets it). */
+export function usePanelTabs(page: "explore" | "figure", path: string): { id: string; label: string; content: () => ReactNode }[] {
   const { on } = usePlugins();
   return contributions(on, "inspector_tabs")
     .filter(({ part }) => part.pages.includes(page))
-    .map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: part.title, content: () => <PanelTab plugin={plugin} tab={part} /> }));
+    .map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: part.title, content: () => <PanelTab plugin={plugin} tab={part} path={path} /> }));
 }
 
 /** A plugin's tab in a file panel: the facts its function returns (pairs of name and value). */
-function PanelTab({ plugin, tab }: { plugin: Plugin; tab: InspectorTabPart }) {
-  const answer = usePluginAnswer(plugin, "inspector_tabs", tab.name);
+function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart; path: string }) {
+  const filled = filesArgs("inspector_tabs", tab, [path]);
+  const answer = usePluginAnswer(plugin, "inspector_tabs", tab.name, typeof filled === "string" ? {} : filled);
   let body: ReactNode;
   if (answer === null) body = <Asking plugin={plugin} />;
   else if (answer.error !== null) body = <PartFailure plugin={plugin} part={tab} error={answer.error} />;
@@ -330,7 +414,7 @@ function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; ti
     .filter((j) => j.owner === plugin.id)
     .map((j) => `${j.id}:${j.state}`)
     .join(" ");
-  const answer = usePluginAnswer(plugin, "status_items", part.name, jobs);
+  const answer = usePluginAnswer(plugin, "status_items", part.name, {}, jobs);
   if (answer === null) return null;
   if (answer.error !== null) {
     // the failure, said in the tooltip; a click shows the plugin's log for it (Show in Output)
@@ -352,168 +436,3 @@ function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; ti
   );
 }
 
-// ---- Settings → Plugins ---------------------------------------------------------------------------------
-
-/** What a plugin adds, in words, for its card (from its manifest). */
-export function addsOf(plugin: Plugin): string[] {
-  const p = plugin.parts;
-  const titles = (xs: Contribution[]) => xs.map((x) => `“${x.title}”`).join(", ");
-  const out: string[] = [];
-  if (p.commands.length || p.actions.length) out.push(`☰ menu → Tools → ${plugin.name}: ${titles([...p.commands, ...p.actions])}`);
-  const left = p.views.filter((v) => v.side === "left");
-  const right = p.views.filter((v) => v.side === "right");
-  if (left.length) out.push(`Left side bar: ${titles(left)}`);
-  if (right.length) out.push(`Right side bar: ${titles(right)}`);
-  if (p.library_sections.length) out.push(`Library: ${titles(p.library_sections)}`);
-  if (p.file_actions.length) out.push(`A file's right-click menu and actions: ${titles(p.file_actions)}`);
-  if (p.actions.length) out.push(`Several selected files: ${titles(p.actions)}`);
-  if (p.inspector_tabs.length) out.push(`The file panel: ${titles(p.inspector_tabs)}`);
-  if (p.analyses.length) out.push(`Explore → Analysis: ${titles(p.analyses)}`);
-  if (p.exporters.length) out.push(`Figure → Export: ${titles(p.exporters)}`);
-  if (p.converters.length) out.push(`Converts: ${titles(p.converters)}`);
-  if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
-  if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
-  if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
-  return out;
-}
-
-/** What a plugin declares about itself, in words (the manifest's `[declares]`). */
-function declaresOf(plugin: Plugin): string[] {
-  const d = (plugin.info.manifest?.declares ?? {}) as Record<string, Record<string, Json> | undefined>;
-  const net = d.network;
-  const files = d.files;
-  const extra = d.extra;
-  return [
-    `Internet: ${net?.uses ? `uses it${net.why ? ` (${valueText(net.why)})` : ""}` : "doesn't use it"}`,
-    `Files: ${files?.reads === "more" ? `reads other files too${files.why ? ` (${valueText(files.why)})` : ""}` : "reads only the files LBD gives it"}`,
-    `Data files: ${extra?.writes ? "asks LBD to save its results into them" : "writes nothing into them"}`,
-  ];
-}
-
-/** Settings → Plugins: one card per plugin found: on or off, what it adds and declares, its settings. */
-export function PluginSettings() {
-  const store = usePlugins();
-  const toast = useToast();
-  const later = (what: string) => () => toast(`${what} isn't built yet in this version of LBD.`, "warning");
-  return (
-    <div className="plugin-settings">
-      <div className="plugin-settings-top">
-        <button onClick={later("Adding a plugin from a file")}>Add from file…</button>
-        <button onClick={later("Adding a plugin from a folder")}>Add from folder…</button>
-        <span className="spacer" />
-        <button className="link small" onClick={later("Starting without plugins")}>Start without plugins</button>
-      </div>
-      <p className="muted small">
-        A plugin is a program: it runs with your rights on this computer. Add plugins only from people you trust. Plugins are off until you turn them on.
-      </p>
-      {store.problem && <Problem>{store.problem}</Problem>}
-      {!store.enabled && <p className="small">The viewer was started without plugins (--no-plugins): none is loaded.</p>}
-      {store.enabled && store.revision >= 0 && store.all.length === 0 && <p className="muted small">No plugin is added.</p>}
-      {store.all.map((p) => (
-        <PluginCard key={p.id} plugin={p} />
-      ))}
-    </div>
-  );
-}
-
-function PluginCard({ plugin }: { plugin: Plugin }) {
-  const toast = useToast();
-  const info = plugin.info;
-  // while it is being turned on or off: the switch shows the state asked for
-  const [asked, setAsked] = useState<boolean | null>(null);
-  const turn = async (on: boolean) => {
-    setAsked(on);
-    try {
-      await setPluginOn(plugin.id, on);
-    } catch (e) {
-      toast(`${plugin.name} wasn't turned ${on ? "on" : "off"}: ${e instanceof Error ? e.message : String(e)}`, "error");
-    } finally {
-      setAsked(null);
-    }
-  };
-  const adds = addsOf(plugin);
-  return (
-    <div className="plugin-card" role="group" aria-label={plugin.name}>
-      <div className="plugin-card-head">
-        <div>
-          <strong>{plugin.name}</strong>{" "}
-          <span className="muted small">
-            {plugin.id} {plugin.version}
-            {info.plugin_dev ? " (development)" : ""}
-          </span>
-          {info.metadata.summary && <div className="muted small">{info.metadata.summary}</div>}
-        </div>
-        <span className="spacer" />
-        <label className="check" title={info.usable ? undefined : (info.error ?? undefined)}>
-          <input type="checkbox" checked={asked ?? info.on} disabled={asked !== null || !info.usable} onChange={(e) => void turn(e.target.checked)} /> On
-        </label>
-      </div>
-      {info.error && <Problem>{info.error}</Problem>}
-      {adds.length > 0 && (
-        <details open>
-          <summary>What it adds</summary>
-          <ul className="small">
-            {adds.map((a) => (
-              <li key={a}>{a}</li>
-            ))}
-          </ul>
-        </details>
-      )}
-      {info.manifest && (
-        <details>
-          <summary>What it declares</summary>
-          <ul className="small">
-            {declaresOf(plugin).map((d) => (
-              <li key={d}>{d}</li>
-            ))}
-          </ul>
-          <p className="muted small">Declarations are the author's statements; LBD checks some of them, not all.</p>
-        </details>
-      )}
-      {Object.keys(plugin.settings).length > 0 && info.usable && (
-        <details>
-          <summary>Its settings</summary>
-          <PluginSettingsForm plugin={plugin} />
-        </details>
-      )}
-      <div className="muted small">
-        From {info.source === "development" ? "a development folder" : info.source === "folder" ? "LBD's plugin folder" : "LBD's Python"}: {info.where}
-      </div>
-    </div>
-  );
-}
-
-/** A plugin's settings form (SchemaForm from its manifest's settings); each change is saved. */
-function PluginSettingsForm({ plugin }: { plugin: Plugin }) {
-  const { revision } = usePlugins();
-  const [got, setGot] = useState<PluginSettingValues | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
-    let live = true;
-    api.pluginSettings(plugin.id).then(
-      (s) => live && setGot(s),
-      (e: unknown) => live && setProblem(`${plugin.name}'s settings can't be read: ${e instanceof Error ? e.message : String(e)}`),
-    );
-    return () => {
-      live = false;
-    };
-  }, [plugin.id, plugin.name, revision]);
-  if (!got) return problem ? <Problem>{problem}</Problem> : <p className="muted small">Reading its settings…</p>;
-  const save = async (values: JsonObject) => {
-    try {
-      setGot(await api.setPluginSettings(plugin.id, values));
-      setProblem(null);
-    } catch (e) {
-      setProblem(`Not saved: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  };
-  return (
-    <>
-      {problem && <Problem>{problem}</Problem>}
-      {got.notes.map((n) => (
-        <Problem key={n}>{n}</Problem>
-      ))}
-      <SchemaForm schema={{ type: "object", properties: got.schema } as SchemaNode} value={got.values} onChange={(v) => void save(v)} label={`${plugin.name} settings`} />
-    </>
-  );
-}

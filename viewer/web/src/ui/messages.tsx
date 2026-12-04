@@ -288,7 +288,15 @@ export function TextDialog({ title, intro, text, onClose }: { title: string; int
     );
   };
   return (
-    <dialog ref={ref} className="confirm-dialog text-dialog" onCancel={onClose} aria-labelledby="text-dialog-title">
+    <dialog
+      ref={ref}
+      className="confirm-dialog text-dialog"
+      onCancel={(e) => {
+        e.stopPropagation(); // React passes Esc on to a dialog this one is in (Settings): only this one closes
+        onClose();
+      }}
+      aria-labelledby="text-dialog-title"
+    >
       <h3 id="text-dialog-title">{title}</h3>
       <p>{intro}</p>
       <textarea readOnly value={text ?? "…"} rows={14} aria-label={title} />

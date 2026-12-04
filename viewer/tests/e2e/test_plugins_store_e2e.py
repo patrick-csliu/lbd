@@ -33,12 +33,12 @@ def test_turning_the_demo_off_and_on_in_one_tab_shows_in_another(demo_viewer, ne
     card = demo_card(one)
     expect(card).to_contain_text("(development)")
     expect(card).to_contain_text("Left side bar: “Demo runs”")       # what it adds, from its manifest
-    card.get_by_role("checkbox", name="On", exact=True).uncheck()
+    card.get_by_role("switch", name="On", exact=True).click()
     expect(status_item(other)).to_have_count(0)                       # off means gone, in every tab
     expect(view).to_have_count(0)
     expect(left_view_button(other)).to_have_count(0)
 
-    card.get_by_role("checkbox", name="On", exact=True).check()
+    card.get_by_role("switch", name="On", exact=True).click()
     expect(status_item(other)).to_have_text("Demo: 0 jobs")
     expect(left_view_button(other)).to_be_visible()
 

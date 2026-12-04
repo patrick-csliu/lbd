@@ -142,7 +142,7 @@ export default function FileView(props: Props) {
   const [showInfo, setShowInfo] = useState(true);
   // the file panel (ui/SidePanel, plan 29 items 10c and 8): closed at first (the figure keeps the
   // room), on About the very first time; then as left, remembered in this browser (Figure's own)
-  const panel = useSidePanel(PANEL_KEY, { openFirst: false, firstTab: "about", tabs: PANEL_TABS });
+  const panel = useSidePanel(PANEL_KEY, { openFirst: false, firstTab: "about", tabs: PANEL_TABS, page: "figure" });
   // Zoom: Fit shows the whole figure, its width and height (F-1215): the room in the figure's box
   const [figEl, setFigEl] = useState<HTMLDivElement | null>(null);
   const [figBox, setFigBox] = useState({ w: 0, h: 0 });
@@ -883,6 +883,8 @@ export default function FileView(props: Props) {
         { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
         { id: "labels", label: "Labels", content: () => <FileLabels path={info.path} /> },
       ]}
+      // plan 30d: the plugins' tabs for Figure (from their manifests), while they are on
+      plugins={{ page: "figure", path: info.path }}
     />
   );
 

@@ -8,7 +8,8 @@ command (☰ → Tools → LBD crash):
 
 | Command | What it does | What LBD should do |
 |---|---|---|
-| `crash` | raises `ValueError("crash on purpose")` | name the plugin, its version and the call; ask whether to keep it on |
+| `crash` | raises `ValueError("crash on purpose")` | name the plugin, its version and the call (a fault: nothing is asked) |
+| `exit` | ends its own process at once (`os._exit(3)`) | say it stopped unexpectedly; ask whether to keep it on (the crash question) |
 | `hang` | sleeps 10 minutes without a word | end its process at the time limit, or after 30 s without progress |
 | `slow` | reports progress for 60 s | show the progress; **Stop** ends it |
 | `print` | prints `printed to stdout` and `printed to stderr` | write both lines into the plugin's log |

@@ -170,7 +170,7 @@ export function matches(text: string, filter: string): boolean {
 /** Where a line comes from, as in its file: its cause, or a plugin's id, version, who wrote it and its call. */
 const channel = (l: LogLine) => (l.plugin ? `[${l.plugin} ${l.plugin_version ?? ""}] [${l.who ?? "plugin"}]` : `[${l.cause}]`);
 const callTag = (l: LogLine) => (l.plugin && l.call != null ? ` [call ${l.call}]` : "");
-const asText = (l: LogLine) =>
+export const asText = (l: LogLine) =>
   `${l.time} ${l.level.toUpperCase()} [LBD ${l.version}] ${channel(l)}${callTag(l)} ${l.text}${l.detail ? "\n" + l.detail.replace(/^/gm, "    ") : ""}`;
 
 /** Over the lower part of the page, above the status bar; doesn't move the page. */

@@ -94,7 +94,7 @@ def test_plugin_dev_twice_loads_two_that_are_on(started):
 def test_no_plugins_lists_none_and_starts_no_plugin_process(started, monkeypatch):
     from lbd_viewer import plugin_state
 
-    monkeypatch.setattr(plugin_state.Plugins, "_discover", lambda self: pytest.fail("plugins were looked for"))
+    monkeypatch.setattr(plugin_state.Plugins, "_discover", lambda self, *a: pytest.fail("plugins were looked for"))
     running = started("--no-plugins")
     assert running.state.plugins.listing() == {"enabled": False, "revision": 0, "plugins": []}
     assert running.state.plugins._host is None

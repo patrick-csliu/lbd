@@ -248,6 +248,26 @@ export interface PluginSettings {
   schema: Record<string, JsonObject>;
 }
 
+// Settings → Plugins (plan 30d, 2b)
+
+/** POST /api/plugins/preview: a project folder's plugins, read from their manifests before it is added. */
+export interface PluginPreview {
+  folder: string;
+  plugins: { id: string; name: string; version: string; usable: boolean; error: string | null; metadata: Record<string, string>; manifest: JsonObject | null }[];
+}
+
+/** POST /api/plugins/{id}/check: the plugin read again; `problems` empty when it can be used. */
+export interface PluginCheck {
+  plugin: string;
+  name: string;
+  version: string;
+  usable: boolean;
+  problems: string[];
+  on: boolean;
+  changed: string[] | null;
+  revision: number;
+}
+
 // ---- Library (server: library.py; keep in sync with /api/library in server.py) ----
 
 /** One part of a search text (GET /api/library/parse; the rules: search.py). */
@@ -1990,6 +2010,18 @@ export const api = {
   /** Add a plugin from its project folder (development); off until turned on. */
   addPlugin: (path: string) => call<{ added: string[]; revision: number }>("POST", "/api/plugins/add", { path }),
   removePlugin: (id: string) => call<{ removed: string; revision: number }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`),
+  // Settings → Plugins (plan 30d, 2b)
+  /** The native folder dialog for a plugin's project folder; `path` null when cancelled (501: none here). */
+  pluginPickFolder: () => call<{ path: string | null }>("POST", "/api/plugins/pick-folder"),
+  /** What adding the folder would add, read from its manifests: nothing is added or run. */
+  pluginPreview: (path: string) => call<PluginPreview>("POST", "/api/plugins/preview", { path }),
+  /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */
+  pluginCheck: (id: string) => call<PluginCheck>("POST", `/api/plugins/${encodeURIComponent(id)}/check`),
+  /** The crash question's Don't ask again for this plugin: set, or undone (`muted` false). */
+  pluginMute: (id: string, muted: boolean) =>
+    call<{ muted: boolean; revision: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/mute`, { muted }),
+  /** Start without plugins: until the viewer stops, as `lbd-view --no-plugins`. */
+  pluginsStartWithout: () => call<{ enabled: false; revision: number }>("POST", "/api/plugins/start-without"),
   /** The Explore view LBD remembers for a file (its database, never the file); `note` says why
    *  a remembered view no longer fits. */
   remembered: (path: string) => call<{ state: JsonObject | null; note: string | null }>("GET", "/api/explore/remembered", undefined, { path }),

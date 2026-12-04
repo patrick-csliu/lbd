@@ -277,8 +277,10 @@ class StateFile:
             problems.append("'added_folders' (only text is kept)")
             data["added_folders"] = [f for f in folders if isinstance(f, str)]
         if problems:
+            data["_broken"] = True                 # the file as it was kept as state.broken.json on the next save
             self.problem = (f"{self.path} has values LBD can't use: {'; '.join(problems)}; those were set aside "
-                            f"(such a plugin is off until turned on again)")
+                            f"(such a plugin is off until turned on again; the file as it was is kept as "
+                            f"state.broken.json when LBD next saves the plugins' state)")
         return data
 
     @staticmethod
@@ -289,9 +291,15 @@ class StateFile:
                 and isinstance(data.get("added_folders", []), list))
 
     def _save(self) -> None:
-        if self._data.pop("_broken", False) and self.path.exists():
-            with contextlib.suppress(OSError):
-                os.replace(self.path, self.path.with_name("state.broken.json"))
+        if self._data.get("_broken") and self.path.exists():
+            kept = self.path.with_name("state.broken.json")
+            try:
+                os.replace(self.path, kept)
+            except OSError as e:                   # never written over before it is kept
+                raise PluginRefused(f"couldn't keep {self.path} as {kept.name} ({e.strerror or e}) before saving the "
+                                    f"plugins' state. Nothing was changed; make the folder writable and try again.",
+                                    status=500, cause=lbd.io.THE_COMPUTER) from None
+        self._data.pop("_broken", None)
         _write_json(self.path, self._data)
 
     def entry(self, plugin_id: str) -> Dict[str, Any]:
@@ -554,6 +562,7 @@ class Plugins:
         self._lock = threading.RLock()
         self._state: Optional[StateFile] = None
         self._found: Optional[List[Any]] = None
+        self._found_with: List[Path] = []   # the data folders `_found` was looked for with
         self._dev_off: set = set()          # --plugin-dev plugins turned off for this run
         self._host: Optional[Host] = None
         self._logs: Any = None
@@ -654,25 +663,32 @@ class Plugins:
 
     def _refuse_when_off(self) -> None:
         if not self.enabled:
-            raise PluginRefused("plugins are turned off in this viewer (it was started with --no-plugins, or "
-                                f"{NO_PLUGINS_ENV}=1); start it without that to use plugins", status=409)
+            raise PluginRefused("plugins are turned off in this viewer (Start without plugins, --no-plugins, or "
+                                f"{NO_PLUGINS_ENV}=1); start it again without that to use plugins", status=409)
 
     def found(self) -> List[Any]:
         """Every plugin found (`lbd.plugins.Found`), usable or not; found once, again after a
-        plugin is added or removed. A plugin that is on and whose files changed is turned off
+        plugin is added or removed or the data folders changed (a plugin project now in a data
+        folder can't be used: its processes end). A plugin that is on and whose files changed is turned off
         (its files are checked outside the lock: a plugin with many files doesn't hold up the
         other requests)."""
         self._refuse_when_off()
+        data = self._data_folders()
         with self._lock:
-            fresh = self._found is None
+            fresh = self._found is None or data != self._found_with
             if fresh:
-                self._found = self._discover()
-                used = list(self._used().values())
+                was = self._used() if self._found is not None else {}
+                self._found, self._found_with = self._discover(data), data
+                now = self._used()
+                used = list(now.values())
+                gone = [pid for pid, f in was.items() if f.usable and not (pid in now and now[pid].usable)]
                 # said before another request sees the plugins found: the Output panel's first read
                 # (its cursor is by time) must not pass these lines by (plan 30d, 2c)
                 self._log_found()
             found = list(self._found)
         if fresh:
+            for pid in gone:                       # now in a data folder (one was added): its processes end
+                self._end(pid)
             changed = [f for f in used if f.usable and self._check_files(f)]
             if changed:
                 self._changed()
@@ -680,11 +696,12 @@ class Plugins:
 
     def _check_files(self, found: Any) -> List[str]:
         """`StateFile.check_files` for the plugin (an added project folder's files too); a change
-        turned it off: said in LBD's log."""
+        turned it off and ended its processes: said in LBD's log."""
         if self.plugin_dev(found):
             return []
         changed = self.state.check_files(found, self._project_of(found))
         if changed:
+            self._end(found.id)                    # its processes run the old files: ended, never used again
             from . import log
 
             log.write("Warning", f"{found.name} {found.version} was turned off: its files changed since it was "
@@ -719,10 +736,9 @@ class Plugins:
         """The data folder `folder` is in (or is), or None."""
         return next((d for d in (self._data_folders() if data is None else data) if _inside(folder, d)), None)
 
-    def _discover(self) -> List[Any]:
+    def _discover(self, data: List[Path]) -> List[Any]:
         from lbd.plugins.discovery import Found, discover
 
-        data = self._data_folders()
         folders, refused = [], []
         for f in self.dev_folders + [Path(f) for f in self.state.added_folders()]:
             holder = self._data_folder_holding(f, data)
@@ -847,24 +863,10 @@ class Plugins:
     def add(self, path: str) -> Dict[str, Any]:
         """Add a plugin from a folder: a plugin project (development). It is off until turned on.
         Wheels and bundles are added by the installed app's part of plan 30 (30f)."""
-        self._refuse_when_off()
-        p = Path(path)
-        if not p.exists():
-            raise PluginRefused(f"{path} doesn't exist; choose a plugin's project folder", status=404)
-        if not p.is_dir():
-            raise PluginRefused(f"{p.name} is a file; for now a plugin is added from its project folder "
-                                "(the folder with its pyproject.toml)")
-        holder = self._data_folder_holding(p)
-        if holder is not None:
-            raise PluginRefused(_in_data_folder(p, holder))
-        from lbd.plugins.discovery import in_development_folder
-
-        results = in_development_folder(p)
-        if len(results) == 1 and results[0].manifest is None and results[0].error:
-            raise PluginRefused(results[0].error)
+        p, results = self._project_folder(path)
         folder = str(p.resolve())
         with self._lock:
-            if any(_inside(p, d) and _inside(d, p) for d in self.dev_folders) or folder in self.state.added_folders():
+            if self._added_already(p):
                 raise PluginRefused(f"{folder} is added already", status=409)
             self.state.add_folder(folder)
             self._found = None
@@ -1027,8 +1029,92 @@ class Plugins:
         found = self.get(plugin_id)
         host = self.host
         if host.running(call_id) != found.id or not host.stop(call_id):
-            raise PluginRefused(f"no call {call_id} of {found.name} is running: it had ended", status=404)
+            raise PluginRefused(f"no call {call_id} of {found.name} is running (it has ended, or never started); "
+                                f"there is nothing to stop", status=404)
         return {"stopping": call_id}
+
+    # -- Settings → Plugins (plan 30d, 2b): a folder looked at before it is added, Check, the crash
+    #    question asked again, Start without plugins
+
+    def _project_folder(self, path: str) -> Tuple[Path, List[Any]]:
+        """A plugin project folder given to add (or to look at before adding): checked, and its
+        plugins read from their manifests. No code of the folder runs."""
+        self._refuse_when_off()
+        p = Path(path)
+        if not p.exists():
+            raise PluginRefused(f"{path} doesn't exist; choose a plugin's project folder", status=404)
+        if not p.is_dir():
+            raise PluginRefused(f"{p.name} is a file; for now a plugin is added from its project folder "
+                                "(the folder with its pyproject.toml)")
+        holder = self._data_folder_holding(p)
+        if holder is not None:
+            raise PluginRefused(_in_data_folder(p, holder))
+        from lbd.plugins.discovery import in_development_folder
+
+        results = in_development_folder(p)
+        if len(results) == 1 and results[0].manifest is None and results[0].error:
+            raise PluginRefused(results[0].error)
+        return p, results
+
+    def _added_already(self, p: Path) -> bool:
+        return (any(_inside(p, d) and _inside(d, p) for d in self.dev_folders)
+                or str(p.resolve()) in self.state.added_folders())
+
+    def preview(self, path: str) -> Dict[str, Any]:
+        """What adding the folder would add (`POST /api/plugins/preview`), read from its manifests
+        before anything is added or run (the user's choice B1/B2): its plugins with what they add
+        and declare. Refused as `add` refuses."""
+        p, results = self._project_folder(path)
+        if self._added_already(p):
+            raise PluginRefused(f"{p.resolve()} is added already", status=409)
+        return {"folder": str(p.resolve()), "plugins": [
+            {"id": f.id, "name": f.name, "version": f.version, "usable": f.usable, "error": f.error,
+             "metadata": dict(f.metadata),
+             "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None}
+            for f in results]}
+
+    def check(self, plugin_id: str) -> Dict[str, Any]:
+        """Check (Settings → Plugins): the plugins are looked for again, so the plugin's manifest,
+        its plugin API, `requires_lbd` and its Python are read and checked afresh (a plugin that is
+        on and whose files changed is turned off, as at any look). `problems`: what is wrong."""
+        self._refuse_when_off()
+        with self._lock:
+            self._found = None
+        found = self.get(plugin_id)
+        self._changed()                            # every page reads the plugin as it is now
+        return {"plugin": plugin_id, "name": found.name, "version": found.version, "usable": found.usable,
+                "problems": [found.error] if found.error else [], "on": self.is_on(found),
+                "changed": self.state.entry(plugin_id)["changed"], "revision": self.revision}
+
+    def set_muted(self, plugin_id: str, muted: bool) -> Dict[str, Any]:
+        """The crash question's Don't ask again for this plugin, set or undone (Settings → Plugins)."""
+        found = self.get(plugin_id)
+        self.state.set_muted(plugin_id, muted)
+        self._log(found, "Info", "crashes: not asked about (Don't ask again)" if muted else "crashes: asked about again",
+                  viewer=False)
+        self._changed()
+        return {"muted": bool(muted), "revision": self.revision}
+
+    def start_without(self) -> Dict[str, Any]:
+        """Start without plugins (Settings → Plugins, ☰ → Plugins): from now until the viewer stops,
+        as `lbd-view --no-plugins`: none is looked for, listed or run, and every plugin's process
+        (its drawing workers too) ends. Which plugins are on is kept: the next start loads them as
+        before. (`LBD_NO_PLUGINS` isn't set here: no process the viewer starts loads a plugin but
+        through these plugins, which now refuse.)"""
+        with self._lock:
+            if not self.enabled:
+                return {"enabled": False, "revision": self.revision}
+            self.enabled = False
+            host, self._host = self._host, None
+            self._found = None
+        if host is not None:
+            with contextlib.suppress(Exception):
+                host.close()
+        from . import log
+
+        log.write("Info", "plugins turned off until the viewer is started again (Start without plugins)")
+        self._changed()
+        return {"enabled": False, "revision": self.revision}
 
     def _end(self, plugin_id: str) -> None:
         """End the plugin's processes (turned off, removed): the host checks no more than that."""

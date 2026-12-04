@@ -65,6 +65,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   newer copy of the plugin, idle) is said as stopped, not as a crash, and asks nothing. A plugin's
   long work that is busy answers at once ("busy with other long work") instead of waiting; arrays
   without dimensions and arrays with named fields reach a plugin and come back unchanged.
+- A plugin also can't make a hard link to a measurement file, open one to be deleted when closed,
+  change its permissions or times, or make a folder in a data folder; deleting a link or junction
+  in its own folders removes only the link. A plugin that starts Python worker processes
+  (`multiprocessing`, `ProcessPoolExecutor`) is told it can't for now and to use threads, instead
+  of Python's "daemonic processes are not allowed to have children". A plugin whose files change
+  while its process runs is turned off at its next call and its processes end at once (before, the
+  old process went on running); so do those of a plugin project that is now in a data folder. On
+  Windows a program a plugin started through a launcher ends with the plugin's process too. A
+  crash seen first by another call is still said as the crash; a process that can't start at all
+  is said as the computer's, not the plugin's; a masked array is refused instead of losing its
+  mask; two viewers no longer delete each other's plugin temporary folders; a call's `seconds`
+  leaves out starting the plugin's process; `state.json` with entries set aside is kept as
+  `state.broken.json` before it is written over.
 - A plugin added from a project folder (`POST /api/plugins/add`) is turned off when its files
   change, as an installed one is; the files are checked again before a plugin's process starts,
   and only files whose size or time changed are read. A project folder in a data folder is never
@@ -87,6 +100,25 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   panel and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
   plugin on, every page looks as before.
+- **A plugin's tab in the file panel** of Explore, Figure or both (as its manifest says), after
+  LBD's tabs: what the plugin says about the open file (it gets the file's path through the
+  parameter it declares). The tab shown last is shown again; turning the plugin off takes the tab
+  away and the panel goes back to its first tab.
+- **A plugin's sections in the Library**, after Needs attention and drawn like it: each starts
+  folded, and whether it is open is remembered in the browser. Its rows come from the plugin when
+  it is unfolded; a row that names a part of the Library's search filters the list as Needs
+  attention's rows do (a click adds it, ✓ while it is in the search; a second click takes it out).
+- **A plugin's actions on files.** Its file actions are at the end of a file's right-click menu (the
+  Library, the Files view) and in the selected file's box in the Library; its actions on several
+  files are in the Library's box for the selected files, at the end of their right-click menu and in
+  ☰ → Tools (on the files selected in the Library). The plugin gets exactly the files it was chosen
+  on, through the parameter its manifest declares for them (`x-lbd-kind = "file"` or `"files"`,
+  checked by `lbd.plugins`); any other parameter is asked in a form before it runs (**Run** /
+  **Cancel**).
+- The developer docs' Plugins part has a new page, **Places in the window**: the Library section,
+  file actions, actions on several files and the file panel's tab, each with its manifest part and
+  function from LBD's test plugin. The user docs say what a plugin may add to the Library, the
+  Files sidebar's right-click menu and the file panel.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
@@ -118,6 +150,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the kinds of file it names (its own endings too, `GET /api/list?also=`), and its own file tabs,
   which follow Figure's rules (one browser tab per file, Move to another page). Every file
   list's right-click offers **Open in** the page. Its own content comes in a later version.
+- **Settings → Plugins** shows a card per plugin: on or off, its version (*development* for one
+  given with `--plugin-dev`) and where it comes from, what it adds and declares, its settings (a
+  value you set is marked; emptied, it goes back to the plugin's default), **Check** (its manifest
+  and the versions it needs, read again), **Report…** (a text for its author with the last lines
+  of its log, shown before copying) and **Remove…**. It says how often the plugin stopped working
+  and, after *Don't ask again*, offers **Ask again**. **Add a plugin…** reads a plugin's project
+  folder and lists what it adds and declares before anything is added or run; the plugin is off
+  until you turn it on. **Start without plugins…** turns every plugin off until LBD is started
+  again, as `lbd-view --no-plugins`; your open files stay open.
+- **☰ → File** opens LBD's own tools: *Add a folder…* (the Library's Add folder), *Open a file…*
+  (the Files view), *Check folders now* and *Rebuild the Library…*. ☰ → Plugins has *Add a
+  plugin…* and *Start without plugins…*; ☰ → Help → *Report a problem* opens the docs' page on
+  reporting a problem.
+- **When a plugin stops working**, every open browser tab asks *<plugin> stopped working*: **Keep
+  it on** or **Turn it off**, with **Don't ask again for this plugin** and **Show in Output**;
+  answered in one tab, the question leaves the others. LBD's test plugin for failures gains a
+  command that ends its own process.
 
 ## 3.1.1 (2026-12-03)
 

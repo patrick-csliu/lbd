@@ -42,6 +42,8 @@ import { PluginViewBody, useViews } from "./plugins/PluginParts";
 import type { PluginView } from "./plugins/PluginParts";
 import { ActivityBar, PinButton, SideBackdrop, SideView, useViewPlaces } from "./ActivityBar";
 import type { BarItem, Place } from "./ActivityBar";
+import { crashAnswered, crashAsked, CrashQuestions } from "./plugins/CrashQuestion";
+import type { CrashAsk } from "./plugins/CrashQuestion";
 import { StatusBar } from "./StatusBar";
 import "./plugins/plugins.css";
 
@@ -944,6 +946,8 @@ function Shell() {
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
           else if (data.event === "plugins_changed") pluginsChanged(data.revision as number);
+          else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
+          else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
             await refreshState();
             setStyleRevision((n) => n + 1);
@@ -1265,6 +1269,18 @@ function Shell() {
     setPage(p);
   };
 
+  /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
+   * shown, else on Explore. */
+  const openFiles = () => {
+    const p: Page = page === "figure" ? "figure" : "explore";
+    setLeftView(null);                                        // Files in the left bar (plan 30d, 2c)
+    if (filesFloat) {
+      if (p !== page) drawerOnSwitch.current = true;
+      else setDrawerOpen(true);
+    } else if (!foldersShown) setFilesOpen(true);
+    setPage(p);
+  };
+
   // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
   const narrowBar = useMedia(NARROW_BAR_MEDIA);
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
@@ -1384,7 +1400,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
-        <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
+        <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={openFiles} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">
@@ -1811,6 +1827,7 @@ function Shell() {
         </div>
       )}
       <StatusBar />
+      <CrashQuestions />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}

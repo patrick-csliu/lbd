@@ -161,7 +161,8 @@ def test_a_page_call_without_a_limit_can_be_stopped_and_busy_answers_at_once(cfg
         t.join(20)
         r = out["r"]
         assert r.status_code == 409 and r.json()["failure"] == "stopped" and r.json()["call"] == n
-        assert client.post("/api/plugins/lbd-crash/stop", json={"call": n}).status_code == 404      # ended
+        ended = client.post("/api/plugins/lbd-crash/stop", json={"call": n})
+        assert ended.status_code == 404 and "(it has ended, or never started)" in ended.json()["detail"]
         again = client.post("/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "print", "call": n})
         assert again.status_code == 200 and again.json()["result"]["call_id"] == n   # a number may be used again once ended
         assert set(again.json()["result"]) == {"value", "warnings", "call_id", "seconds", "plugin", "version"}
@@ -170,3 +171,36 @@ def test_a_page_call_without_a_limit_can_be_stopped_and_busy_answers_at_once(cfg
     finally:
         state.close()
         assert state.plugins._host.processes() == []
+
+
+# ---- the second review's findings (plan 30c, p30-1fix2) -------------------------------------------
+
+
+def test_a_plugin_whose_files_change_while_its_process_runs_is_turned_off_and_its_process_ends(cfg, tmp_path):
+    import shutil
+
+    from lbd_viewer.plugin_state import Plugins
+
+    hello = TEST_PLUGINS.parents[1] / "examples" / "plugins" / "lbd-hello"
+    project = tmp_path / "lbd-hello"
+    shutil.copytree(hello, project, ignore=shutil.ignore_patterns("__pycache__"))
+    state = AppState(cfg, token="t", pages=Pages(offline_grace=600))
+    state.plugins = Plugins(cfg.dir, environment=False,
+                            host_factory=lambda p: ph.PluginHost(p, warm=False, reap_every=None, recheck_every=0.0))
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000", raise_server_exceptions=False)
+    client.headers["X-LBD-Token"] = "t"
+    call = {"kind": "commands", "name": "hello"}
+    try:
+        client.post("/api/plugins/add", json={"path": str(project)}).raise_for_status()
+        client.post("/api/plugins/lbd-hello/on").raise_for_status()
+        assert client.post("/api/plugins/lbd-hello/call", json=call).status_code == 200
+        assert [p["plugin"] for p in state.plugins.host.processes()] == ["lbd-hello"]
+        code = project / "src" / "lbd_hello" / "commands.py"
+        code.write_text(code.read_text(encoding="utf-8") + "\n# changed\n", encoding="utf-8")
+        r = client.post("/api/plugins/lbd-hello/call", json=call)
+        assert r.status_code == 409 and "was turned off: its files changed" in r.json()["detail"]
+        assert state.plugins.host.processes() == []                     # the old code runs no more
+        client.post("/api/plugins/lbd-hello/on").raise_for_status()     # on again: a new process, the new files
+        assert client.post("/api/plugins/lbd-hello/call", json=call).status_code == 200
+    finally:
+        state.close()

@@ -2,6 +2,7 @@ import { createContext, KeyboardEvent, MouseEvent, useCallback, useContext, useE
 import { api, baseName, DirListing, FileKind, fileKind, isLive, joinPath, LIVE_FIGURE_TIP, SearchResult } from "./api";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry, systemNames } from "./menu";
 import { useToast } from "./toast";
+import { pluginFileEntries } from "./plugins/PluginParts";
 import { useDiskVersion } from "./watch";
 import { fileEntries, renameRequest, trashRequest } from "./fileActions";
 import { NO_FILTERS } from "./libraryQuery";
@@ -172,6 +173,7 @@ export default function FolderPanel(props: Props) {
         "-",
         { label: "Rename…", onClick: () => askRename(path) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(path), danger: true },
+        ...pluginFileEntries(toast, path), // plan 30d: a plugin's entries, after all of LBD's
       );
     setMenu(menuAt(e, items));
   };

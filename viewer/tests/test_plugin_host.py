@@ -8,6 +8,7 @@ import subprocess
 import sys
 import threading
 import time
+from pathlib import Path
 
 import numpy as np
 import psutil
@@ -526,17 +527,29 @@ def _soon(check, seconds=5.0):
 
 
 def test_a_call_leaves_no_temporary_folder_even_when_its_worker_is_ended(plugins, tmp_path):
+    """Each worker has its own folder `.temp/<id>/<pid>-<start>`: a call's folder in it is deleted
+    after the call; what an ended worker left goes when the next worker makes its first call, but
+    never the folder of a process that still runs (another viewer's worker of the same plugin)."""
     h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path / "cache", reap_every=None)
+    plugin_temp = tmp_path / "cache" / ".temp" / "lbd-echo"
+    me = psutil.Process()
+    living = plugin_temp / f"{me.pid}-{int(me.create_time() * 1000)}"          # as another viewer's worker
+    (living / "call1-x").mkdir(parents=True)
+    (plugin_temp / "call" / "call7-x").mkdir(parents=True)                      # an older LBD's
     try:
         h.call("lbd-echo", "commands/write_own", limit=10)
-        temp = tmp_path / "cache" / ".temp" / "lbd-echo" / "call"        # the worker of calls with a limit
+        (temp,) = [p for p in plugin_temp.iterdir() if p != living]             # the worker of calls with a limit
+        worker = psutil.Process(h.processes()[0]["pid"])
+        assert temp.name == f"{worker.pid}-{int(worker.create_time() * 1000)}"
         empty = lambda: _soon(lambda: list(temp.iterdir()) == [])          # noqa: E731 - deleted right after its answer
-        assert temp.is_dir() and empty()
+        assert empty()
         with pytest.raises(ph.PluginTimeout):
             h.call("lbd-echo", "commands/sleep", {"seconds": 30}, limit=1)
         assert len(list(temp.iterdir())) == 1                              # the ended worker's
         h.call("lbd-echo", "commands/quiet", limit=10)                     # the next worker removes it
-        assert empty()
+        (new,) = [p for p in plugin_temp.iterdir() if p != living]
+        assert new != temp and _soon(lambda: list(new.iterdir()) == [])
+        assert (living / "call1-x").is_dir()                               # a process that runs keeps its folder
     finally:
         h.close()
 
@@ -941,7 +954,8 @@ def test_a_check_before_a_process_starts_can_refuse(plugins, tmp_path):
         if found.id == "lbd-other":
             raise Refused("LBD other was turned off: its files changed")
 
-    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None, before_start=before_start)
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None, before_start=before_start,
+                      recheck_every=600)
     try:
         h.call("lbd-echo", "commands/pid", limit=10)
         h.call("lbd-echo", "commands/pid", limit=10)
@@ -961,5 +975,324 @@ def test_the_plugin_cache_is_beside_the_viewers_plugin_folder(plugins, data_fold
         assert h.cache_root == tmp_path / "local" / "plugin-cache"
         r = h.call("lbd-echo", "commands/write_own", {"parameters": {}, "settings": {}}, {}, 10, None)
         assert r.value == ["results.lbd"] and (tmp_path / "local" / "plugin-cache" / "lbd-echo" / "results.lbd").exists()
+    finally:
+        h.close()
+
+
+# ---- the second review's findings (plan 30c, p30-1fix2) -------------------------------------------
+
+LIFE = r'''
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+
+def refused(attempts):
+    out = {}
+    for name, attempt in attempts.items():
+        try:
+            attempt()
+            out[name] = "done"
+        except PermissionError as e:
+            out[name] = str(e)
+    return out
+
+
+def link_then_write(ctx, path):
+    alias = os.path.join(ctx.temp_dir, "alias")
+    os.link(path, alias)
+    with open(alias, "r+b") as f:
+        f.write(b"CHANGED BY PLUGIN")
+    return "written"
+
+
+def delete_on_close(path):
+    fd = os.open(path, os.O_RDONLY | os.O_TEMPORARY)
+    os.close(fd)
+    return "closed"
+
+
+def folder_changes(path, folder):
+    return refused({
+        "os.mkdir": lambda: os.mkdir(os.path.join(folder, "new folder")),
+        "os.makedirs": lambda: os.makedirs(os.path.join(folder, "a", "b")),
+        "os.makedirs of the data folder, exist_ok": lambda: os.makedirs(folder, exist_ok=True),
+        "os.chmod": lambda: os.chmod(path, 0o444),
+        "os.utime": lambda: os.utime(path, (0, 0)),
+    })
+
+
+def pool(path):
+    import multiprocessing as mp
+
+    with mp.get_context("spawn").Pool(1) as p:
+        return p.apply(os.remove, (path,))
+
+
+def process_pool(path):
+    from concurrent.futures import ProcessPoolExecutor
+
+    with ProcessPoolExecutor(1) as ex:
+        return ex.submit(os.remove, path).result()
+
+
+def threads():
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(2) as ex:
+        return sum(ex.map(lambda n: n * n, range(4)))
+
+
+def link_to_data(ctx, folder):
+    # a junction (Windows) or a link to the data folder in the call's temporary folder: LBD's
+    # cleanup removes the link, never the data, and nothing of it is said in the next call
+    link = os.path.join(ctx.temp_dir, "data-link")
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(folder, link)
+    else:
+        os.symlink(folder, link, target_is_directory=True)
+    return sorted(os.listdir(link))
+
+
+def masked():
+    return np.ma.array([1.0, 2.0], mask=[0, 1])
+
+
+def orphan(ctx, seconds):
+    # a launcher that starts a program and ends at once (as "start" or a helper script does)
+    inner = "import time; time.sleep(120)"
+    outer = (f"import subprocess, sys; p = subprocess.Popen([sys.executable, '-c', {inner!r}], "
+             "stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL); print(p.pid, flush=True)")
+    out = subprocess.run([sys.executable, "-c", outer], capture_output=True, text=True).stdout
+    (ctx.cache_dir / "orphan.txt").write_text(out.strip())
+    time.sleep(seconds)
+    return "slept"
+
+
+def sleep(seconds):
+    time.sleep(seconds)
+    return seconds
+
+
+def pid():
+    return os.getpid()
+'''
+
+
+@pytest.fixture(scope="module")
+def life(tmp_path_factory, data_folder):
+    root = tmp_path_factory.mktemp("life")
+    f = found(make_plugin(root, "lbd-life", LIFE, commands("link_then_write", "delete_on_close", "folder_changes", "pool",
+                                                            "process_pool", "threads", "link_to_data", "masked", "orphan",
+                                                            "sleep", "pid"), name="Life"))
+    logs = Logs()
+    h = ph.PluginHost({"lbd-life": f}.__getitem__, data_folders=lambda: [str(data_folder)], on_log=logs, warm=False,
+                      cache_root=tmp_path_factory.mktemp("life-cache"), reap_every=None)
+    h.logs = logs
+    yield h
+    h.close()
+
+
+def _refusal(action, name, done, what="measurement files"):
+    return f"Life 0.1.0 tried to {action} {name}. Plugins may not change {what}; nothing was {done}. {pw.WHAT_TO_DO}"
+
+
+def test_a_hard_link_to_a_measurement_file_is_refused(life, data_folder):
+    """A second name of the file, anywhere (here the plugin's own temporary folder), would let the
+    plugin write the measured data through it."""
+    target = data_folder / "sweep.lbd"
+    before = _sha(target)
+    with pytest.raises(ph.PluginFailure) as e:
+        life.call("lbd-life", "commands/link_then_write", {"path": str(target)}, limit=10)
+    assert str(e.value).startswith(_refusal("make a hard link to", "sweep.lbd", "linked"))
+    assert _sha(target) == before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="O_TEMPORARY is Windows'")
+def test_opening_a_file_to_be_deleted_when_closed_is_deleting_it(life, data_folder):
+    notes = data_folder / "notes.txt"
+    with pytest.raises(ph.PluginFailure) as e:
+        life.call("lbd-life", "commands/delete_on_close", {"path": str(notes)}, limit=10)
+    assert str(e.value).startswith(_refusal("delete", "notes.txt", "deleted", "files in your data folders"))
+    assert notes.read_text() == "notes"
+    assert any("refused os.open(..., O_TEMPORARY) on" in t for _, t in life.logs.of(e.value.call_id))
+
+
+def test_making_folders_and_changing_permissions_or_times_in_a_data_folder_are_refused(life, data_folder):
+    target = data_folder / "sweep.lbd"
+    stat, listing = target.stat(), sorted(p.name for p in data_folder.iterdir())
+    r = life.call("lbd-life", "commands/folder_changes", {"path": str(target), "folder": str(data_folder)}, limit=10)
+    assert r.value == {
+        "os.mkdir": _refusal("make the folder", "new folder", "made", "your data folders"),
+        "os.makedirs": _refusal("make the folder", "a", "made", "your data folders"),
+        "os.makedirs of the data folder, exist_ok": "done",          # it is there: nothing to make, nothing said
+        "os.chmod": _refusal("change the permissions of", "sweep.lbd", "changed"),
+        "os.utime": _refusal("change the times of", "sweep.lbd", "changed"),
+    }
+    assert len(r.warnings) == 4
+    assert sorted(p.name for p in data_folder.iterdir()) == listing
+    assert os.access(target, os.W_OK) and target.stat().st_mtime_ns == stat.st_mtime_ns
+
+
+@pytest.mark.parametrize("how", ["pool", "process_pool"])
+def test_python_worker_processes_are_refused_in_words(life, data_folder, how):
+    """The plugin's process is a daemon: multiprocessing can't start Python worker processes in it.
+    Said as the plugin's, with what to do; nothing runs; threads work."""
+    notes = data_folder / "notes.txt"
+    with pytest.raises(ph.PluginFailure) as e:
+        life.call("lbd-life", f"commands/{how}", {"path": str(notes)}, limit=30)
+    said = (f"Life 0.1.0 tried to start a Python worker process (multiprocessing, ProcessPoolExecutor). Plugins "
+            f"can't start Python worker processes for now; nothing was started. {pw.PROCESSES_TO_DO}")
+    assert str(e.value).startswith(said) and "daemonic" not in str(e.value)
+    assert lbd.io.cause_of(e.value) == lbd.io.A_PLUGIN and e.value.kind == "fault"
+    assert notes.read_text() == "notes"
+    assert life.call("lbd-life", "commands/threads", limit=10).value == 14
+
+
+def test_a_link_to_a_data_folder_in_the_temporary_folder_is_removed_not_followed(life, data_folder):
+    """LBD's cleanup of the call's temporary folder removes the link (a junction on Windows), never
+    the data, and says nothing of it in the next call."""
+    listing = sorted(p.name for p in data_folder.iterdir())
+    r = life.call("lbd-life", "commands/link_to_data", {"folder": str(data_folder)}, limit=10)
+    assert r.value == listing and r.warnings == []
+    nxt = life.call("lbd-life", "commands/pid", limit=10)
+    assert nxt.warnings == [] and sorted(p.name for p in data_folder.iterdir()) == listing
+    assert not any("refused" in t for _, t in life.logs.of(r.call_id) + life.logs.of(nxt.call_id))
+
+
+def test_a_masked_array_is_refused_not_sent_without_its_mask(life):
+    with pytest.raises(ph.PluginFailure, match=r"gave an answer LBD can't take: the result is a masked array, whose "
+                                               r"mask LBD can't take: fill it \(a.filled\(np.nan\)\)"):
+        life.call("lbd-life", "commands/masked", limit=10)
+    with pytest.raises(pw.Unsendable, match=r"the arguments\['a'\] is a masked array"):
+        pw.encode({"a": np.ma.array([1.0], mask=[1])}, [], "the arguments")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="the job object is Windows'")
+def test_a_program_a_launcher_left_ends_with_the_plugins_process(life, tmp_path):
+    with pytest.raises(ph.PluginTimeout):
+        life.call("lbd-life", "commands/orphan", {"seconds": 60}, limit=6)
+    left = int((Path(life.cache_root) / "lbd-life" / "orphan.txt").read_text())
+    try:
+        assert _soon(lambda: not _alive(left)), "the launcher's program still runs"
+    finally:
+        if _alive(left):
+            psutil.Process(left).kill()
+        for q in life.questions.pending():
+            life.questions.answer(q.id, keep_on=True)
+
+
+def test_working_folder_is_taken_off_the_plugins_import_path(tmp_path):
+    """Started with `python -m` in a data folder, the viewer hands its working folder on: a file
+    there is never imported in place of the plugin's module."""
+    (tmp_path / "lbd_hello_shadow.py").write_text("raise SystemExit('imported from the working folder')\n")
+    code = ("import sys, os; import lbd_viewer.plugin_worker as pw; assert '' in sys.path; pw._drop_working_folder(); "
+            "print('' in sys.path, any(os.path.abspath(p) == os.getcwd() for p in sys.path)); "
+            "import importlib.util; print(importlib.util.find_spec('lbd_hello_shadow') is None)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=60, cwd=tmp_path)
+    assert out.stdout.split() == ["False", "False", "True"], out.stdout + out.stderr
+
+
+def test_a_crash_seen_first_by_another_call_is_still_the_crash(plugins, tmp_path, monkeypatch):
+    """A call that finds the crashed process first starts a new one; the call that ran in it still
+    hears its crash (with the question), never "LBD ended its process"."""
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        h.call("lbd-echo", "commands/pid", limit=10)
+        (w,) = h._workers.values()
+        hold, real = threading.Event(), w.receive
+
+        def receive(timeout):
+            hold.wait()                                        # the running call notices only later
+            return real(timeout)
+
+        w.receive = receive
+        out = {}
+
+        def running():
+            try:
+                h.call("lbd-echo", "commands/sleep", {"seconds": 20}, limit=30)
+            except ph.PluginFailure as e:
+                out["e"] = e
+
+        t = threading.Thread(target=running)
+        t.start()
+        assert _soon(lambda: w.busy.locked())
+        psutil.Process(w.process.pid).kill()
+        assert _soon(lambda: not w.process.is_alive())
+        assert h._worker(plugins["lbd-echo"], "call") is not w             # another call: a new process
+        hold.set()
+        t.join(20)
+        assert isinstance(out["e"], ph.PluginCrashed) and "stopped unexpectedly" in str(out["e"])
+        assert out["e"].question is not None
+    finally:
+        h.close()
+
+
+def test_the_files_are_checked_again_while_its_process_runs_and_before_a_new_one(plugins, tmp_path):
+    checked, refuse = [], []
+
+    def before_start(found):
+        checked.append(found.id)
+        if refuse:
+            raise PermissionError("its files changed")
+
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None,
+                      before_start=before_start, recheck_every=0.0)
+    try:
+        h.call("lbd-echo", "commands/pid", limit=10)
+        h.call("lbd-echo", "commands/pid", limit=10)
+        assert checked == ["lbd-echo", "lbd-echo"]                     # before each call (here: no pause)
+        refuse.append(True)
+        with pytest.raises(PermissionError):
+            h.call("lbd-echo", "commands/pid", limit=10)               # its process runs: refused all the same
+        refuse.clear()
+        # a process ended between the check and the call (the idle reaper): checked again before a new one
+        h.recheck_every = 600.0
+        checked.clear()
+        real = h._needs_start
+        h._needs_start = lambda found, lane: (real(found, lane), h.end_idle())[0]
+        h.idle_after = 0.0
+        h.call("lbd-echo", "commands/pid", limit=10)
+        assert checked == ["lbd-echo"]
+    finally:
+        h.close()
+
+
+def test_a_process_that_cant_start_is_the_computers_not_the_plugins(plugins, tmp_path, monkeypatch):
+    import plugin_helpers
+
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    try:
+        monkeypatch.setattr(pw, "serve", plugin_helpers.exit_at_once)
+        with pytest.raises(ph.PluginStartFailed) as e:
+            h.call("lbd-echo", "commands/pid", limit=10)
+        assert str(e.value).startswith("LBD couldn't start a process for Echo 0.1.0: it ended at once (exit code 5), "
+                                       "before any of the plugin's code ran.")
+        assert lbd.io.cause_of(e.value) == lbd.io.THE_COMPUTER and e.value.question is None
+        monkeypatch.undo()
+        h.start_limit = 0.0
+        with pytest.raises(ph.PluginStartFailed, match="couldn't start a process for Echo 0.1.0 within 0 s") as e:
+            h.call("lbd-echo", "commands/pid", limit=10)
+        assert lbd.io.cause_of(e.value) == lbd.io.THE_COMPUTER and h.questions.pending() == []
+    finally:
+        h.close()
+
+
+def test_a_calls_time_leaves_out_its_process_start(plugins, tmp_path, monkeypatch):
+    h = ph.PluginHost(plugins.__getitem__, warm=False, cache_root=tmp_path, reap_every=None)
+    real = ph.PluginHost._wait_ready
+
+    def slow_start(self, *a):
+        time.sleep(1.5)
+        return real(self, *a)
+
+    monkeypatch.setattr(ph.PluginHost, "_wait_ready", slow_start)
+    try:
+        assert h.call("lbd-echo", "commands/quiet", limit=10).seconds < 1.5
     finally:
         h.close()
