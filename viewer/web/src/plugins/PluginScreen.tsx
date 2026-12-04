@@ -1,24 +1,34 @@
 // A plugin's own screen (plan 30e, lane 3e; 30-implementation §0.10): its page's HTML (the
 // manifest's `[[contributions.pages]]` `ui`), shown in an <iframe sandbox="allow-scripts"> from
-// /plugin-ui/<id>/<ui>. The frame has a unique origin: it can't read LBD's page, its token, its
-// storage or cookies, and its answer's CSP lets it connect nowhere. It talks to LBD only by
-// postMessage, through LBD's lbd-screen.js, with four requests answered here:
+// /plugin-ui/<id>/<key>/<ui> (the key: this run's, from /api/plugins, so other websites can't tell
+// which plugins are on). The frame has a unique origin: it can't read LBD's page, its token, its
+// storage or cookies, and its answer's CSP lets it connect nowhere. It talks to LBD only through
+// LBD's lbd-screen.js, with four requests answered here:
 //
 // - `lbd.call(contribution, args)`: one of the same plugin's contributions ("kind/name"), as the
-//   page calls it (a failure is also said with Show in Output). What it hands back to write into a
-//   file (results, proposed metadata) is asked in LBD's own dialog, as from a menu (proposals.ts),
-//   never in the screen: the screen's answer is the call's, before anything is written;
+//   page calls it (a failure is also said with Show in Output); only the kinds a page calls
+//   (commands, file actions, actions, views, Library sections, inspector tabs, status items,
+//   analyses: the server refuses the others). What it hands back to write into a file (results,
+//   proposed metadata) is asked in LBD's own dialog, as from a menu (proposals.ts), never in the
+//   screen: the screen's answer is the call's, before anything is written;
 // - `lbd.selection()`: {files: the Library's selected files, file: the file open on its page};
 // - `lbd.toast(text)`: a message in LBD's toasts, with the plugin's name;
 // - `lbd.theme()`: {scheme: "light" | "dark", colors}; `lbd.on("theme", f)` hears a change.
 //
-// Only messages from this frame's window (and from a unique origin, "null") are answered.
+// **One document, one channel** (review 30e #2): the screen's document says "hello" (a message from
+// this frame's window, from a unique origin, "null"), and is handed a MessageChannel's port, once;
+// every request and answer goes through that port. A page the screen loads in its own place (its
+// script can always navigate its frame) never has the port, so it can't use LBD. The page also
+// notices it: a second load of the frame, a second "hello", or a port that no longer answers once
+// the frame has loaded; then the frame is removed, said once, and written in the plugin's log as
+// a Warning. Calls and toasts are limited to RATE a second per screen; more are refused (said once).
 // A page that `opens = "window"` is shown in a floating window (PluginWindows) instead of the top bar.
 
 import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
+import { showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
 import { CloseButton } from "../ui/buttons";
 import { cut, failureAction, failureText, librarySelection, MESSAGE_MAX } from "./plugins";
@@ -26,6 +36,10 @@ import { askProposals } from "./proposals";
 import type { PagePart, PartKind, Plugin } from "./plugins";
 
 const COLORS = ["bg", "panel", "text", "muted", "border", "accent", "accent-text", "danger", "warn"];
+/** Calls and toasts a screen may ask for per second (each); more are refused. */
+export const RATE = 5;
+/** How long a screen's port may take to answer LBD's check after the frame loaded (ms). */
+const PONG_WAIT = 5000;
 
 /** The theme a screen is told: light or dark, and LBD's main colours (CSS values). */
 export function screenTheme(): JsonObject {
@@ -36,73 +50,152 @@ export function screenTheme(): JsonObject {
   };
 }
 
-/** The address of a page's screen: its `ui` file under /plugin-ui/<id>/. */
-export function screenUrl(plugin: Plugin, part: PagePart): string {
-  const ui = part.ui ?? "";
-  return `/plugin-ui/${encodeURIComponent(plugin.id)}/${ui.split("/").map(encodeURIComponent).join("/")}`;
+/** The address of a page's screen: its `ui` file in the plugin's screen folder; null when the
+ *  `ui` isn't a plain path in the package (LBD's manifest check refuses those too). */
+export function screenUrl(plugin: Plugin, part: PagePart): string | null {
+  const parts = (part.ui ?? "").split("/");
+  if (!plugin.info.screen || parts.some((s) => s === "" || s === "." || s === ".." || /[\\:]/.test(s))) return null;
+  return plugin.info.screen + parts.map(encodeURIComponent).join("/");
 }
 
 export function PluginScreen({ plugin, part, file = null }: { plugin: Plugin; part: PagePart; file?: string | null }) {
+  const [opened, setOpened] = useState(0);
+  const src = screenUrl(plugin, part);
+  if (src === null) return <p className="plugin-screen-closed muted">{`${plugin.name}'s page “${part.title}” names no HTML file in its package (its ui “${part.ui ?? ""}”); the plugin's author can fix its manifest.`}</p>;
+  // a new address or Open again: a new frame, with its own channel
+  return <ScreenFrame key={`${src}#${opened}`} plugin={plugin} part={part} file={file} src={src} openAgain={() => setOpened((n) => n + 1)} />;
+}
+
+function ScreenFrame({ plugin, part, file, src, openAgain }: { plugin: Plugin; part: PagePart; file: string | null; src: string; openAgain: () => void }) {
   const toast = useToast();
   const frame = useRef<HTMLIFrameElement>(null);
-  const fileRef = useRef(file);
-  fileRef.current = file;
+  const [left, setLeft] = useState(false);
+  const latest = useRef({ plugin, part, file, toast });
+  latest.current = { plugin, part, file, toast };
+  // the frame's channel: its port, how often the frame loaded, whether the port answered LBD's check
+  const link = useRef({ port: null as MessagePort | null, loads: 0, checked: false, pong: false, left: false });
+  const asked = useRef({ second: 0, call: 0, toast: 0, said: false });
 
   useEffect(() => {
+    const l = link.current;
+    const leave = () => {
+      if (l.left) return;
+      l.left = true;
+      l.port?.close();
+      setLeft(true);
+      const { plugin: p, part: page, toast: say } = latest.current;
+      const action = { label: "Show in Output", onClick: () => showInOutput(p.id, null) };
+      api.pluginScreenLeft(p.id, page.name).then(
+        (r) => say(cut(r.text, MESSAGE_MAX), "warning", action),
+        () => say(`${p.name} ${p.version} left its own screen (it loaded another page in its place); LBD closed the screen.`, "warning"),
+      );
+    };
+    // the port is checked once the frame has loaded: the page now in the frame must answer through it
+    const check = () => {
+      if (l.checked || l.left || !l.port || l.loads < 1) return;
+      l.checked = true;
+      l.port.postMessage({ lbd: 1, event: "ping" });
+      window.setTimeout(() => {
+        if (!l.pong) leave();
+      }, PONG_WAIT);
+    };
+    const onLoad = () => {
+      l.loads += 1;
+      if (l.loads > 1) leave();
+      else check();
+    };
     const answer = async (method: string, params: JsonObject): Promise<Json> => {
+      const { plugin: p, toast: say } = latest.current;
+      if (method === "call" || method === "toast") {
+        const a = asked.current;
+        const now = Math.floor(Date.now() / 1000);
+        if (now !== a.second) Object.assign(a, { second: now, call: 0, toast: 0 });
+        if (++a[method as "call" | "toast"] > RATE) {
+          if (!a.said) say(`${p.name}'s screen asks too often (more than ${RATE} ${method === "call" ? "calls" : "messages"} a second); LBD refuses the rest.`, "warning");
+          a.said = true;
+          throw new Error(`refused: more than ${RATE} lbd.${method} a second`);
+        }
+      }
       if (method === "call") {
         const [kind, name] = String(params.contribution ?? "").split("/");
-        const parts = plugin.parts as unknown as Record<string, { name: string; title: string }[]>;
+        const parts = p.parts as unknown as Record<string, { name: string; title: string }[]>;
         const c = (parts[kind] ?? []).find((x) => x.name === name);
-        if (!kind || !name || !c) throw new Error(`${plugin.name} has no contribution ${String(params.contribution)}`);
+        if (!kind || !name || !c) throw new Error(`${p.name} has no contribution ${String(params.contribution)}`);
         const args = params.args && typeof params.args === "object" && !Array.isArray(params.args) ? (params.args as JsonObject) : {};
         try {
-          const { result: r, proposals } = await api.pluginCall(plugin.id, kind as PartKind, name, args);
-          for (const path of r.saved ?? []) toast(`Saved ${path} (${plugin.name})`);
-          for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
-          askProposals(toast, proposals); // the user confirms in LBD's dialog, as from a menu
+          const { result: r, proposals } = await api.pluginCall(p.id, kind as PartKind, name, args);
+          for (const path of r.saved ?? []) say(`Saved ${path} (${p.name})`);
+          for (const w of r.warnings) say(cut(w, MESSAGE_MAX), "warning");
+          askProposals(say, proposals); // the user confirms in LBD's dialog, as from a menu
           return { value: r.value, warnings: r.warnings, ...(r.saved ? { saved: r.saved } : {}), ...(r.seed !== undefined ? { seed: r.seed } : {}) };
         } catch (e) {
-          if (!(e instanceof ApiError && e.plugin?.failure === "stopped")) toast(cut(failureText(plugin, c, e), MESSAGE_MAX), "error", failureAction(e));
+          if (!(e instanceof ApiError && e.plugin?.failure === "stopped")) say(cut(failureText(p, c, e), MESSAGE_MAX), "error", failureAction(e));
           throw e;
         }
       }
-      if (method === "selection") return { files: librarySelection(), file: fileRef.current };
+      if (method === "selection") return { files: librarySelection(), file: latest.current.file };
       if (method === "toast") {
         const text = String(params.text ?? "");
-        toast(cut(text.startsWith(plugin.name) ? text : `${plugin.name}: ${text}`, MESSAGE_MAX));
+        say(cut(text.startsWith(p.name) ? text : `${p.name}: ${text}`, MESSAGE_MAX));
         return null;
       }
       if (method === "theme") return screenTheme();
       throw new Error(`lbd.${method} isn't one of LBD's requests (call, selection, toast, theme)`);
     };
-    const onMessage = (e: MessageEvent) => {
-      const win = frame.current?.contentWindow;
-      if (!win || e.source !== win || e.origin !== "null") return; // only this screen, sandboxed
-      const m = e.data as { lbd?: number; id?: number; method?: string; params?: JsonObject } | null;
-      if (!m || m.lbd !== 1 || typeof m.id !== "number" || typeof m.method !== "string") return;
+    const onPort = (e: MessageEvent) => {
+      const port = l.port;
+      const m = e.data as { lbd?: number; id?: number; method?: string; params?: JsonObject; event?: string } | null;
+      if (!port || l.left || !m || m.lbd !== 1) return;
+      if (m.event === "pong") {
+        l.pong = true;
+        return;
+      }
+      if (typeof m.id !== "number" || typeof m.method !== "string") return;
       const params = m.params && typeof m.params === "object" ? m.params : {};
       answer(m.method, params).then(
-        (result) => win.postMessage({ lbd: 1, id: m.id, result }, "*"),
-        (err: unknown) => win.postMessage({ lbd: 1, id: m.id, error: err instanceof Error ? err.message : String(err) }, "*"),
+        (result) => !l.left && port.postMessage({ lbd: 1, id: m.id, result }),
+        (err: unknown) => !l.left && port.postMessage({ lbd: 1, id: m.id, error: err instanceof Error ? err.message : String(err) }),
       );
     };
-    window.addEventListener("message", onMessage);
+    const onHello = (e: MessageEvent) => {
+      const win = frame.current?.contentWindow;
+      if (!win || e.source !== win || e.origin !== "null") return; // only this screen, sandboxed
+      const m = e.data as { lbd?: number; method?: string } | null;
+      if (!m || m.lbd !== 1 || m.method !== "hello" || l.left) return;
+      if (l.port) return leave(); // a second document in the frame
+      const channel = new MessageChannel();
+      l.port = channel.port1;
+      l.port.onmessage = onPort;
+      win.postMessage({ lbd: 1, event: "port" }, "*", [channel.port2]);
+      check();
+    };
+    const iframe = frame.current;
+    iframe?.addEventListener("load", onLoad);
+    window.addEventListener("message", onHello);
     // the theme changes (Settings, or the system's): the screen hears it
-    const observer = new MutationObserver(() => frame.current?.contentWindow?.postMessage({ lbd: 1, event: "theme", data: screenTheme() }, "*"));
+    const observer = new MutationObserver(() => !l.left && l.port?.postMessage({ lbd: 1, event: "theme", data: screenTheme() }));
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     return () => {
-      window.removeEventListener("message", onMessage);
+      iframe?.removeEventListener("load", onLoad);
+      window.removeEventListener("message", onHello);
       observer.disconnect();
+      l.port?.close();
     };
-  }, [plugin, toast]);
+  }, []);
 
+  if (left)
+    return (
+      <div className="plugin-screen plugin-screen-closed" role="status">
+        <p>{`${plugin.name} left its own screen (it loaded another page in its place), so LBD closed it.`}</p>
+        <button onClick={openAgain}>Open again</button>
+      </div>
+    );
   return (
     <iframe
       ref={frame}
       className="plugin-screen"
       title={`${part.title} (${plugin.name})`}
-      src={screenUrl(plugin, part)}
+      src={src}
       sandbox="allow-scripts"
       referrerPolicy="no-referrer"
     />

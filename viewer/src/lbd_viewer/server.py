@@ -26,7 +26,7 @@ import sys
 import threading
 import time
 import warnings
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
 
 import matplotlib
@@ -151,6 +151,8 @@ class AppState:
         self.config = config
         self.pages = pages or Pages()       # the browser tabs showing the viewer (pages.py)
         self.token = token or secrets.token_urlsafe(24)
+        # the folder of a plugin's screen holds this key (/plugin-ui/<id>/<key>/…, plan 30e review #17)
+        self.screen_key = secrets.token_urlsafe(16)
         # `--dev` (its token is "dev"): every refused request (4xx) is written to the viewer's log
         # with its URL and answer, so a page that sends one in a loop can be traced (F-614)
         self.log_refused = token == "dev"
@@ -1591,11 +1593,11 @@ PLUGIN_SCREEN_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascr
 PLUGIN_SCREEN_MAX = 4 * 1024 * 1024
 
 
-def plugin_screen_csp(base: str, plugin_id: str) -> str:
+def plugin_screen_csp(base: str, plugin_id: str, key: str) -> str:
     """A plugin screen's security header: sandboxed (scripts only: a unique origin, so no cookies,
     storage or LBD's page), scripts, styles, pictures and fonts only from its own folder (and LBD's
     lbd-screen.js), no connection anywhere, no form, no frame, no other page framing it."""
-    own = f"{base}/plugin-ui/{plugin_id}/"
+    own = f"{base}/plugin-ui/{plugin_id}/{key}/"
     return (f"sandbox allow-scripts; default-src 'none'; script-src {own} {base}/plugin-ui/lbd-screen.js; "
             f"style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own}; connect-src 'none'; "
             f"frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
@@ -1603,22 +1605,26 @@ def plugin_screen_csp(base: str, plugin_id: str) -> str:
 
 # LBD's script in a plugin's screen: `lbd.call(contribution, args)`, `lbd.selection()`,
 # `lbd.toast(text)`, `lbd.theme()`, each a Promise answered by the page (PluginScreen.tsx) by
-# postMessage; `lbd.on("theme", f)` hears the theme change. Only messages from the page that shows it.
+# postMessage; `lbd.on("theme", f)` hears the theme change. It says "hello" to the page that shows
+# it, which hands this document a channel of its own (a MessagePort) once: every request and answer
+# goes through it, so a page loaded in the screen's place later can't use it (review 30e #2).
 PLUGIN_SCREEN_JS = """\
 (function () {
   "use strict";
-  var pending = {}, next = 1, listeners = {};
+  if (window.lbd) return;
+  var pending = {}, next = 1, listeners = {}, port = null, waiting = [];
   function ask(method, params) {
     return new Promise(function (resolve, reject) {
       var id = next++;
       pending[id] = { resolve: resolve, reject: reject };
-      window.parent.postMessage({ lbd: 1, id: id, method: method, params: params || {} }, "*");
+      var m = { lbd: 1, id: id, method: method, params: params || {} };
+      if (port) port.postMessage(m); else waiting.push(m);
     });
   }
-  window.addEventListener("message", function (e) {
-    if (e.source !== window.parent) return;
+  function heard(e) {
     var m = e.data;
     if (!m || m.lbd !== 1) return;
+    if (m.event === "ping") { port.postMessage({ lbd: 1, event: "pong" }); return; }
     if (typeof m.event === "string") {
       (listeners[m.event] || []).forEach(function (f) { f(m.data); });
       return;
@@ -1628,7 +1634,17 @@ PLUGIN_SCREEN_JS = """\
     delete pending[m.id];
     if (typeof m.error === "string") p.reject(new Error(m.error));
     else p.resolve(m.result);
+  }
+  window.addEventListener("message", function (e) {
+    if (e.source !== window.parent || port) return;
+    var m = e.data;
+    if (!m || m.lbd !== 1 || m.event !== "port" || !e.ports || !e.ports[0]) return;
+    port = e.ports[0];
+    port.onmessage = heard;
+    waiting.forEach(function (w) { port.postMessage(w); });
+    waiting = [];
   });
+  window.parent.postMessage({ lbd: 1, method: "hello" }, "*");
   window.lbd = Object.freeze({
     call: function (contribution, args) { return ask("call", { contribution: contribution, args: args || {} }); },
     selection: function () { return ask("selection"); },
@@ -1693,6 +1709,8 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Every plugin found (one per id): its manifest, where it comes from, on or off, why it
         can't be used, its crashes; `enabled` false with --no-plugins."""
         listing = state.plugins.listing()
+        for p in listing["plugins"]:                # the folder its screen's files are served from (plan 30e, 3e)
+            p["screen"] = f"/plugin-ui/{p['id']}/{state.screen_key}/"
         if state.plugins.enabled and state.config.plugin_automations():
             state.automations.start()               # automations turned on before: looking again (plan 30e, 3e)
         return listing
@@ -1774,6 +1792,21 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Stop the plugin's running call `call`: its cancel flag now, its process ended 5 s later
         if it goes on. The call answers 409 "stopped"."""
         return state.plugins.stop(plugin_id, body.call)
+
+    @app.post("/api/plugins/{plugin_id}/screen-left")
+    def plugins_screen_left(plugin_id: str, body: Dict[str, Any] = Body(...)):
+        """A screen loaded another page in its own place (PluginScreen.tsx noticed it and closed
+        the screen, review 30e #2): written as a Warning in the plugin's log, like undeclared
+        internet use. {"text": what the page says}."""
+        found = state.plugins.get(plugin_id)
+        page = next((p for p in found.manifest.contributions.pages if p.name == body.get("page")), None) \
+            if found.manifest is not None else None
+        what = f'its screen "{page.title}"' if page is not None else "its own screen"
+        text = (f"{found.name} {found.version} left {what}: it loaded another page in its place, which could send "
+                f"what the screen was shown elsewhere. LBD closed the screen; open it again to use it, and tell the "
+                f"plugin's author if it happens again.")
+        state.plugins.logs.lbd_line(found.id, found.version, None, "Warning", text)
+        return {"text": text}
 
     @app.get("/api/plugins/{plugin_id}/icon")
     def plugins_icon(plugin_id: str, kind: str = Query(""), name: str = Query("")):
@@ -3718,26 +3751,42 @@ def create_app(state: AppState) -> FastAPI:
         return Response(PLUGIN_SCREEN_JS, media_type="text/javascript",
                         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
 
-    @app.get("/plugin-ui/{plugin_id}/{path:path}")
-    def plugin_screen_file(plugin_id: str, path: str, request: Request):
+    @app.get("/plugin-ui/{plugin_id}/{key}/{path:path}")
+    def plugin_screen_file(plugin_id: str, key: str, path: str, request: Request):
         """A file of a plugin's screen: under the folder of one of its pages' `ui` in its package,
-        only while the plugin is on; HTML, scripts, styles, pictures and fonts only."""
+        only while the plugin is on; HTML, scripts, styles, pictures and fonts only. `key`: this
+        run's screen key (in each plugin's `screen` folder in /api/plugins), so another website
+        can't tell which plugins are on (review 30e #17). The path is checked as text before
+        anything touches the disk (#1: on Windows `//host/…` or `\\\\host\\…` makes Windows
+        contact that host), then resolved and checked again (links)."""
+        nothing = HTTPException(404, "no such screen file")
+        if not secrets.compare_digest(key.encode(), state.screen_key.encode()):
+            raise nothing
         try:
+            from lbd.plugins.manifest import package_path     # a file in a plugin's package, checked as text
+
+            package_path(path)
             found = state.plugins.get_on(plugin_id)
-        except plugin_state.PluginRefused as e:
-            raise HTTPException(404, str(e)) from None
+        except (ValueError, plugin_state.PluginRefused):
+            raise nothing from None
+        uis = [p.ui for p in found.manifest.contributions.pages]
+        if not any(PurePosixPath(ui).parent in PurePosixPath(path).parents for ui in uis):   # as text: no disk yet
+            raise HTTPException(404, f"{found.name} has no screen file {path!r}")
         package = Path(found.where).parent.resolve()
-        folders = {(package / p.ui).resolve().parent for p in found.manifest.contributions.pages}
-        target = (package / path).resolve() if path and "\x00" not in path else package
+        folders = {(package / ui).resolve().parent for ui in uis}
+        target = (package / path).resolve()
         suffix = target.suffix.lower()
         if not any(f == target.parent or f in target.parents for f in folders) or suffix not in PLUGIN_SCREEN_TYPES \
                 or not target.is_file():
             raise HTTPException(404, f"{found.name} has no screen file {path!r}")
         if target.stat().st_size > PLUGIN_SCREEN_MAX:
             raise HTTPException(400, f"{found.name}'s screen file {path!r} is larger than 4 MB")
+        data = target.read_bytes()
+        if len(data) > PLUGIN_SCREEN_MAX:                              # grew since (as the icon route)
+            raise HTTPException(400, f"{found.name}'s screen file {path!r} is larger than 4 MB")
         base = str(request.base_url).rstrip("/")
-        return Response(target.read_bytes(), media_type=PLUGIN_SCREEN_TYPES[suffix],
-                        headers={"Content-Security-Policy": plugin_screen_csp(base, plugin_id),
+        return Response(data, media_type=PLUGIN_SCREEN_TYPES[suffix],
+                        headers={"Content-Security-Policy": plugin_screen_csp(base, plugin_id, key),
                                  "X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache",
                                  "Referrer-Policy": "no-referrer"})
 

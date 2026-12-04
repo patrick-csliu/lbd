@@ -145,3 +145,65 @@ def test_the_demo_window_floats(demo_viewer, new_page):
     expect(frame.locator("#answer")).to_have_text("LBD Demo: command ran")
     window.get_by_role("button", name="Close Demo window").click()
     expect(window).to_have_count(0)
+
+
+# ---- review 30e (screen-jobs) #2: a screen that leaves its own document is closed
+
+def _plugin_log(viewer) -> str:
+    path = viewer.state.plugins.folder / "lbd-demo" / "plugin.log"
+    return path.read_text(encoding="utf-8") if path.exists() else ""
+
+
+def test_a_screen_that_loads_another_page_in_its_place_is_closed_and_said_once(demo_viewer, new_page):
+    """A screen's script can always navigate its own frame (and so send what it saw in the address).
+    LBD notices the frame's second load: the frame is removed, the user is told once (with Show in
+    Output), and the plugin's log has a Warning. The page that loaded never gets LBD's channel."""
+    from pageui import toast
+
+    page = new_page("Library")
+    open_screen(page)
+    screen_frame(page).evaluate("() => { location.href = 'about:blank'; }")
+    note = toast(page, "LBD Demo 0.1.0 left its screen")
+    expect(note).to_have_count(1)
+    expect(note).to_contain_text("LBD closed the screen")
+    expect(note.get_by_role("button", name="Show in Output")).to_be_visible()
+    expect(page.locator("iframe.plugin-screen")).to_have_count(0)
+    expect(page.get_by_text("LBD Demo left its own screen")).to_be_visible()
+    assert "WARNING" in _plugin_log(demo_viewer) and "left its screen" in _plugin_log(demo_viewer)
+    # Open again: a new frame with a channel of its own, working as before
+    page.get_by_role("button", name="Open again").click()
+    frame = page.frame_locator("iframe.plugin-screen")
+    frame.get_by_role("button", name="Say hello").click()
+    expect(frame.locator("#answer")).to_have_text("LBD Demo: command ran")
+
+
+def test_requests_outside_the_screen_s_channel_are_not_answered(demo_viewer, new_page):
+    """LBD answers only through the port it handed the screen's document: a request posted to LBD's
+    window, even from the screen's own frame, gets no answer; a second "hello" (another document)
+    closes the screen."""
+    page = new_page("Library")
+    open_screen(page)
+    frame = screen_frame(page)
+    answered = frame.evaluate("""() => new Promise((resolve) => {
+        let got = false;
+        window.addEventListener("message", (e) => { if (e.data && e.data.lbd === 1 && "result" in e.data) got = true; });
+        window.parent.postMessage({lbd: 1, id: 99, method: "selection", params: {}}, "*");
+        setTimeout(() => resolve(got), 300);
+    })""")
+    assert answered is False
+    expect(page.locator("iframe.plugin-screen")).to_have_count(1)            # not a reason to close it
+    frame.evaluate("""() => window.parent.postMessage({lbd: 1, method: "hello"}, "*")""")
+    expect(page.locator("iframe.plugin-screen")).to_have_count(0)
+
+
+def test_a_screen_asking_too_often_is_refused_and_told_once(demo_viewer, new_page):
+    from pageui import toast
+
+    page = new_page("Library")
+    open_screen(page)
+    refused = screen_frame(page).evaluate("""async () => {
+        const out = await Promise.allSettled(Array.from({length: 12}, (_, i) => lbd.toast("note " + i)));
+        return out.filter((r) => r.status === "rejected").length;
+    }""")
+    assert refused >= 12 - 2 * 5                     # at most RATE a second (the burst may span two seconds)
+    expect(toast(page, "screen asks too often")).to_have_count(1)
