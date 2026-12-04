@@ -31,3 +31,11 @@ def summarize(paths, ctx=None):
     ctx.save_summary(rows, name="Demo summary")
     return f"LBD Demo: a summary of {len(paths)} files"
 # --8<-- [end:summarize]
+
+
+# --8<-- [start:add_noise]
+def add_noise(grid, scale=0.1, ctx=None):
+    """An operation with random numbers (`random = true`): noise from `ctx.rng`, whose seed LBD
+    records, so the same seed gives the same numbers."""
+    return grid.with_values(grid.a + scale * ctx.rng.standard_normal(grid.a.shape))
+# --8<-- [end:add_noise]

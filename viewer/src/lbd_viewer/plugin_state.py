@@ -1015,6 +1015,11 @@ class Plugins:
             raise PluginRefused(f"{found.name} has no {kind} named {name!r}", status=404) from None
         if getattr(contribution, "function", None) is None:
             raise PluginRefused(f"{found.name}'s {contribution.title} isn't a function to call")
+        seed = None
+        if getattr(contribution, "random", False) and isinstance(args, dict) and "seed" in args \
+                and "seed" not in (getattr(contribution, "parameters", None) or {}):
+            args = dict(args)                      # `random = true`: the seed asked for (plan 30e, 3e), not a parameter
+            seed = args.pop("seed")
         parameters = self.parameters(found, contribution, args)
         from .plugin_host import DEFAULT, CallRefused     # the kind's time limit: plugin_host.LIMITS, or `seconds`
         try:
@@ -1023,6 +1028,8 @@ class Plugins:
                 extra["writable"] = list(writable)
             if where:
                 extra["where"] = where
+            if seed is not None:
+                extra["seed"] = seed
             return self.host.call(plugin_id, f"{kind}/{name}",
                                   {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
                                   dict(given or {}), DEFAULT, on_progress, **extra)

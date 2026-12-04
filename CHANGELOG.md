@@ -206,6 +206,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   beside the first file (never over another file), with an axis *file* naming each file, a value
   per result (with its error, if given), and in its metadata which plugin made it (`made_by`) and
   from which files (`derived_from`); its path is said when it is saved.
+- **Random numbers that can be made again**: a contribution that declares `random = true` gets
+  `ctx.rng`, seeded with a seed LBD chooses (or the one asked for) and hands back with its result;
+  the same data, parameters and seed give the same numbers.
 
 ## 3.1.1 (2026-12-03)
 

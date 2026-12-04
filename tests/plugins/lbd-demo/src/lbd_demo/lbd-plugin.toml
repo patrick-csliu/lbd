@@ -151,6 +151,21 @@ suffixes = [".demo.txt"]
 signature = { starts_with = "# demo-table 1" }
 function = "lbd_demo.converter:convert"
 
+# --- lane p30-3e ---
+# random numbers with a seed LBD records (random = true gives ctx.rng): an Explore operation
+[[contributions.operations]]
+name = "add_noise"
+title = "Demo noise"
+function = "lbd_demo.long_work:add_noise"
+random = true
+
+  [contributions.operations.parameters.scale]
+  type = "number"
+  title = "Size of the noise"
+  minimum = 0
+  default = 0.1
+# --- end p30-3e ---
+
 # ---- Explore: an analysis (Processing → Analysis) ----
 [[contributions.analyses]]
 name = "peak_fit"

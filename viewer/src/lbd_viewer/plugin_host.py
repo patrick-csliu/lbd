@@ -660,7 +660,7 @@ class PluginHost:
     def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
-             where: Optional[str] = None, writable: Sequence[str] = ()) -> Result:
+             where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None) -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
         keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
@@ -669,7 +669,9 @@ class PluginHost:
         `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
         about, for the plugin's log. `call_id`: one `new_call_id` gave (to `stop` the call), not
         used by a call running now (CallRefused). `writable`: paths the call may write although they
-        are in a data folder (an exporter's temporary file, plugin_outputs.py). Raises PluginFailure (or a subclass); what
+        are in a data folder (an exporter's temporary file, plugin_outputs.py). `seed`: for a
+        contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
+        result's `seed` says which was used. Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
             ended_before = self._ended.get(plugin_id, 0)
@@ -688,6 +690,10 @@ class PluginHost:
         if limit is DEFAULT:
             limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
         title = getattr(c, "title", None) or c.name
+        if getattr(c, "random", False):
+            seed = new_seed() if seed is None else check_seed(seed)
+        elif seed is not None:
+            raise UnknownContribution(f"{found} {contribution} doesn't declare random = true, so it takes no seed")
         call = _Call(call_id if call_id is not None else self.new_call_id(), found.id)
         named = dict(plugin=found.id, name=found.name, version=found.version, title=title, call_id=call.id)
         with self._lock:
@@ -704,7 +710,8 @@ class PluginHost:
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                               settings, [str(w) for w in writable])
+                               settings, [str(w) for w in writable], seed)
+            result.seed = seed
             if kind in DISPLAY_KINDS:
                 _check_display_size(result.value, title, found, named)
         except (PluginStopped, PluginBusy) as e:
@@ -824,7 +831,7 @@ class PluginHost:
         return w.end()
 
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
-             writable=()) -> Result:
+             writable=(), seed=None) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -878,7 +885,7 @@ class PluginHost:
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
                                   "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
-                                  "writable": list(writable)}}
+                                  "writable": list(writable), "seed": seed}}
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:
@@ -1059,6 +1066,23 @@ class PluginHost:
                                  kind="fault", traceback=trace, **named)
         return PluginFailure(f"{what} failed: {text.rstrip('.')}. It is a problem in the plugin, not in LBD or your data; "
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
+
+
+SEED_MAX = 2 ** 53          # seeds are whole numbers below this: exact as JSON numbers in every language
+
+
+def new_seed() -> int:
+    """A seed from the system's random source (plan 30e, 3e: `random = true`)."""
+    import secrets
+
+    return secrets.randbelow(SEED_MAX)
+
+
+def check_seed(seed: Any) -> int:
+    """A seed asked for (to make numbers again): a whole number 0 … 2**53 - 1, else CallRefused."""
+    if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed < SEED_MAX:
+        raise CallRefused(f"a seed is a whole number from 0 to {SEED_MAX - 1}, not {seed!r}")
+    return seed
 
 
 def _check_display_size(value: Any, title: str, found: Any, named: Dict[str, Any]) -> None:

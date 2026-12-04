@@ -170,6 +170,7 @@ class Context:
       that changes a result is a parameter, so it is recorded with the result).
     - `temp_dir`: an empty folder for this call, deleted after it. `cache_dir`: kept between calls.
     - `lbd_version`, `plugin_id`, `plugin_version`.
+    - `rng` and `seed`: random numbers that can be made again (`random = true` in the manifest).
     """
 
     def __init__(self, *, plugin_id: str, plugin_version: str, lbd_version: str,
@@ -179,7 +180,8 @@ class Context:
                  on_warn: Optional[Callable[[str], None]] = None,
                  cancelled: Optional[Callable[[], bool]] = None,
                  on_row: Optional[Callable[[str, str, str], None]] = None,
-                 on_summary: Optional[Callable[[list, str], None]] = None):
+                 on_summary: Optional[Callable[[list, str], None]] = None,
+                 seed: Optional[int] = None):
         self.plugin_id = plugin_id
         self.plugin_version = plugin_version
         self.lbd_version = lbd_version
@@ -191,6 +193,21 @@ class Context:
         self._cancelled = cancelled
         self._on_row = on_row
         self._on_summary = on_summary
+        self.seed: Optional[int] = seed
+        self._rng: Any = None
+
+    @property
+    def rng(self) -> "np.random.Generator":
+        """A random generator (`numpy.random.Generator`) seeded with `ctx.seed`, for a contribution
+        that declares `random = true`. LBD chooses the seed (or takes the one asked for) and records
+        it with the results, so the same data, parameters and seed give the same numbers again.
+        Use it instead of `numpy.random` and `random`, whose numbers can't be made again."""
+        if self.seed is None:
+            raise RuntimeError(f"{self.plugin_id}: ctx.rng is only given to a contribution that declares "
+                               f"random = true in its manifest (LBD then records the seed with its results)")
+        if self._rng is None:
+            self._rng = np.random.default_rng(self.seed)
+        return self._rng
 
     def row(self, item: str, status: str = "done", text: str = "") -> None:
         """Long work on several items (the selected files, say): how one item ended, shown in the

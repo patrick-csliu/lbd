@@ -842,7 +842,8 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
                           temp_dir=temp, cache_dir=cache, on_progress=progress, on_warn=worker.warn,
-                          cancelled=worker.cancelled.is_set, on_row=row, on_summary=summary)
+                          cancelled=worker.cancelled.is_set, on_row=row, on_summary=summary,
+                          seed=p.get("seed"))
         kwargs = decode(p.get("args") or {}, arrays)
         if _takes_ctx(function):
             kwargs["ctx"] = ctx
