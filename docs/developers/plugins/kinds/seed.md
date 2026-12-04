@@ -36,3 +36,6 @@ Where LBD records the seed, so the same numbers come back:
 
 Use only `ctx.rng` for random numbers: `numpy.random` or `random` without a seed give other
 numbers each time, and LBD can't record them.
+
+`examples/plugins/lbd-peaks` in LBD's repository uses `ctx.rng` in an analysis: the errors of the peaks it finds come from searching again with
+random noise, so the same seed gives the same errors (see [Analyses](analyses.md#in-an-example-plugin)).

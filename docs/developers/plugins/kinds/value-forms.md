@@ -52,3 +52,6 @@ print(magnitude_squared(np.array([[3 + 4j, 1j]]), axis=1))     # [[25.  1.]]
 - A panel whose form's plugin is off or not installed shows the magnitude instead, and says so.
 - An analysis that works on complex values as stored is told the form shown (`grid.form`); see
   [Analyses](analyses.md).
+
+`examples/plugins/lbd-peaks` in LBD's repository has this value form as a plugin would ship it,
+titled **|value|² (magnitude squared)** (`explore.py`, `magnitude_squared`).

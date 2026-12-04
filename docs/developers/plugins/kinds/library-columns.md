@@ -72,3 +72,11 @@ such as `counts([{"title": "cool down 3", "values": [{"name": "S21"}]}])`.
 
 10 s per call (of up to 50 files): about 0.2 s per file. An extractor computes from the header; it
 reads no files.
+
+## In an example plugin
+
+`examples/plugins/lbd-textdata` in LBD's repository shows each table's number of rows: the length of a file's one axis, from the header alone.
+
+```python
+--8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/library.py:rows"
+```

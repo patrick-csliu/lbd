@@ -41,3 +41,6 @@ results go into. It reads and acts, but never edits a measurement file.
 ## Time limit
 
 None; **Stop** in Jobs ends a call.
+
+`examples/plugins/lbd-textdata` in LBD's repository checks each new text table in a folder and keeps its size in a summary file
+(`work.py`, `check_new_table`, and its manifest's `[[contributions.automations]]`).

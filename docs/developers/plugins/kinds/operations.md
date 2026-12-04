@@ -103,3 +103,16 @@ print(turn(grid).a)          # [[-2.+1.j  0.+3.j]]
   without it and the other operations still run.
 - A figure's view may hold such a step (`steps`); a figure is drawn without plugins, so it says so
   and is drawn without that step.
+
+## In an example plugin
+
+`examples/plugins/lbd-peaks` in LBD's repository smooths each trace with scipy's Savitzky–Golay
+filter, leaving missing values missing:
+
+```toml
+--8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:smooth"
+```
+
+```python
+--8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/explore.py:smooth"
+```

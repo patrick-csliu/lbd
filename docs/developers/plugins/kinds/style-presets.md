@@ -33,3 +33,5 @@ LBD's built-in style):
   (a preset of yours, kept as it is), and it is the plugin's again, changed, when the plugin is on.
 - A file that can't be used (not found, not JSON, a style of an older LBD, a setting this LBD
   can't take, outside the package) is not offered, and LBD's log says why.
+
+`examples/plugins/lbd-textdata` in LBD's repository ships a preset, `lbd-textdata.table` (`styles/table.lbd.json`).
