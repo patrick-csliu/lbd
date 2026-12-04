@@ -53,6 +53,8 @@ export interface StatusItemPart {
 }
 export interface ExporterPart extends Contribution {
   suffix: string;
+  /** what it is handed: the data file, the numbers as shown, or the figure (as SVG) */
+  takes: "file" | "table" | "figure";
 }
 export interface AnalysisPart extends Contribution {
   offered_on: string[];

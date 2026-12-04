@@ -180,6 +180,21 @@ export interface JobInfo {
 
 // ---- Plugins (server: plugin_state.py; keep in sync with add_plugin_routes in server.py) ----
 
+/** What a plugin's exporter is asked to export (server: PluginExportBody): Figure's figure as
+ *  shown (`spec`, `preset`, `style`, `whole`), or an Explore panel's numbers (`session`), or the
+ *  whole file (`path` alone). */
+export interface PluginExportBody {
+  name: string;
+  path: string;
+  session?: string | null;
+  spec?: PlotSpec | null;
+  preset?: string | null;
+  style?: JsonObject | null;
+  whole?: boolean;
+  parameters?: JsonObject;
+  call?: number;
+}
+
 /** A plugin the viewer found (one per id): where it comes from, on or off, why it can't be used. */
 export interface PluginInfo {
   id: string;
@@ -1999,6 +2014,10 @@ export const api = {
   pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}, callId?: number) =>
     call<{ result: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
       callId !== undefined ? { kind, name, args, call: callId } : { kind, name, args }),
+  /** Export with a plugin's format (plan 30e, 3e): the system's Save dialog, then the plugin's
+   *  call; `path` null if the dialog was cancelled. 501: no dialog on this computer. */
+  pluginExport: (id: string, body: PluginExportBody) =>
+    call<{ path: string | null; warnings: string[]; result?: PluginCallResult }>("POST", `/api/plugins/${encodeURIComponent(id)}/export`, body),
   /** A call number for the next pluginCall, given before it so it can be stopped. */
   pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */

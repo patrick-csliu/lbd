@@ -196,6 +196,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   file, each with how it ended (done, *skipped* with the reason, failed with the error; a plugin
   says so with `ctx.row`). **Stop** keeps the files done; the others stay as they were. A plugin
   silent for 30 s says so in its job, beside Stop.
+- **A plugin's export formats work**: their buttons after LBD's in Figure → **Export**, and under
+  **Other formats** in Explore's Save as CSV dialog (the panel's numbers, or the whole file). You
+  choose where in the system's Save dialog; the plugin writes a temporary file beside it, which LBD
+  renames once the export worked, so a failed or stopped export leaves nothing behind. A data file
+  is never replaced by an export, and the plugin may write no other file there.
 
 ## 3.1.1 (2026-12-03)
 

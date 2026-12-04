@@ -63,6 +63,7 @@ from . import jobs, live, memory, reading, screen, summaries, versions, workers 
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
+from . import plugin_outputs  # noqa: E402  (plan 30e, 3e: what a plugin's long work makes, written by LBD)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -553,6 +554,20 @@ class RenderBody(_Body):
     # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
     # preset and the file's own, so a setting removed from the preset shows as removed
     style_complete: bool = False
+
+
+# ---- plan 30e, lane 3e: a plugin's exporter (plugin_outputs.py) ----
+class PluginExportBody(_Body):
+    name: str                                # the exporter (the manifest's `name`)
+    path: str                                # the data file shown (Figure), or Explore's file
+    session: Optional[str] = None            # Explore's view: its numbers as shown (Save as CSV's dialog)
+    spec: Optional[Dict[str, Any]] = None    # Figure: the figure as shown (as /api/export/save)
+    preset: Optional[str] = None
+    style: Optional[Dict[str, Any]] = None
+    whole: bool = False
+    parameters: Dict[str, Any] = {}          # the exporter's own parameters (its form)
+    call: Optional[int] = Field(None, ge=1)  # a number from /api/plugins/call-id: Stop can name the call
+# ---- end of lane 3e's part
 
 
 class StylePreviewBody(_Body):
@@ -3182,6 +3197,68 @@ def create_app(state: AppState) -> FastAPI:
         except OSError as e:
             raise HTTPException(400, f"couldn't save {target}: {e.strerror or e}")
         return {"path": str(target), "warnings": warns}
+
+    # -- a plugin's exporter (plan 30e, lane 3e): Figure → Export and Explore's Save as CSV dialog.
+    #    The data is made ready first (its errors show before the dialog); the plugin writes a
+    #    temporary file beside the target, renamed by LBD once the call worked (plugin_outputs.py).
+    @app.exception_handler(plugin_outputs.OutputRefused)
+    @app.exception_handler(plugin_outputs.ExportFailed)
+    async def _output_refused(request: Request, exc: ValueError):
+        return _answer(request, exc, 400, {"detail": str(exc)})
+
+    @app.post("/api/plugins/{plugin_id}/export")
+    def plugin_export(plugin_id: str, body: PluginExportBody):
+        """Export with one of a plugin's exporters: {"path": the file written, or null if the Save
+        dialog was cancelled; "warnings"; "result": the call's}. A long export is listed in Jobs."""
+        found = state.plugins.get_on(plugin_id)
+        try:
+            c = found.manifest.contribution("exporters", body.name)
+        except KeyError:
+            raise HTTPException(404, f"{found.name} has no export format named {body.name!r}") from None
+        s = _session(body.session) if body.session else None
+        p = s.path if s is not None else state.check_allowed(body.path)
+        given: Dict[str, Any] = {}
+        notes: List[str] = []
+        if c.takes == "file":
+            if scan.is_writing(p.name):
+                raise HTTPException(409, f"{p.name} is being measured; export it as {c.title} once it is finished")
+            given["source"] = str(p)
+        elif c.takes == "table":
+            if s is not None:
+                table = csv_export.session_table(s)
+            else:
+                refuse_figure(p)
+                from lbd.plot import api as lp_api, tables
+
+                rb = RenderBody(path=body.path, spec=body.spec, preset=body.preset, style=body.style, whole=body.whole)
+                with collect_warnings() as warns:
+                    style, _ = _style_for(rb, p, notes)
+                    spec = {k: v for k, v in (body.spec or {}).items() if k in lp_api.SPEC_KEYS}
+                    table = tables.table(p, style=style, file_style=False, **spec)
+                notes += warns
+            given["table"] = plugin_outputs.table_for_plugin(table)
+        else:                                            # "figure": the figure as Export draws it, as SVG
+            rb = RenderBody(path=body.path, spec=body.spec, preset=body.preset, style=body.style, whole=body.whole,
+                            format="svg")
+            _, _, data, _, warns = _export(rb)
+            notes += warns
+            given["figure"] = data.decode("utf-8")
+        chosen = native_save_dialog(p.parent, plugin_outputs.default_name(p, c.suffix), c.suffix.lstrip("."),
+                                    f"Export as {c.title}", "this export needs the system's Save dialog")
+        if chosen is None:
+            return {"path": None, "warnings": notes}
+        target = plugin_outputs.check_target(chosen, c.suffix, [p])
+        temp = plugin_outputs.temp_for(target)
+        given["target"] = str(temp)
+        try:
+            result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, "exporters", c.name, body.parameters,
+                                      call_id=body.call, files=[], title=f"Export as {c.title}: {target.name}",
+                                      given=given, writable=[str(temp)], where=str(p))
+            plugin_outputs.finish_export(temp, target, f"{found.name} {found.version} ({c.title})")
+        finally:
+            plugin_outputs.drop_temp(temp)
+        return {"path": str(target), "warnings": notes + list(result.warnings),
+                "result": jsonable(plugin_state.result_json(result))}
 
     # -- styles
 

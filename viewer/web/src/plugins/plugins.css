@@ -128,3 +128,6 @@
 .add-plugin-list { display: grid; gap: 8px; max-height: 50vh; overflow-y: auto; }
 .add-plugin-list ul, .crash-question ul { margin: 4px 0 4px 18px; padding: 0; }
 .crash-question .crash-what { max-height: 8em; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+
+/* ---- the plugins' export formats in Explore's Save as CSV dialog (plan 30e, 3e) ---- */
+.plugin-exports { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 0; }

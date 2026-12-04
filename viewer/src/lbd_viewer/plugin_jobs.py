@@ -30,7 +30,7 @@ from typing import Any, Dict, List, Optional, Sequence
 from . import jobs as jobs_
 from .plugin_host import PluginStopped, Progress
 
-JOB_KINDS = ("commands", "file_actions", "actions")
+JOB_KINDS = ("commands", "file_actions", "actions", "exporters", "automations")
 JOB_AFTER = 1.0          # seconds a call runs before it is listed in Jobs (sooner when it reports progress)
 
 
@@ -139,24 +139,28 @@ def given_files(contribution: Any, args: Any) -> List[str]:
 
 
 def call(plugins: Any, jobs: jobs_.Jobs, plugin_id: str, kind: str, name: str, args: Dict[str, Any],
-         call_id: Optional[int] = None, after: float = JOB_AFTER) -> Any:
-    """`plugins.call(...)`, listed in Jobs while it runs long (for `JOB_KINDS`; others as they are)."""
+         call_id: Optional[int] = None, after: float = JOB_AFTER, files: Optional[Sequence[str]] = None,
+         title: Optional[str] = None, **lbd_part: Any) -> Any:
+    """`plugins.call(...)`, listed in Jobs while it runs long (for `JOB_KINDS`; others as they are).
+    `files`: the job's items (default: the files the call is given, `given_files`); `title`: the
+    job's (default: the contribution's); `lbd_part`: LBD's own part of the call (`given`,
+    `writable`, `where`: plugin_state.Plugins.call)."""
     if kind not in JOB_KINDS:
-        return plugins.call(plugin_id, kind, name, args, call_id=call_id)
+        return plugins.call(plugin_id, kind, name, args, call_id=call_id, **lbd_part)
     found = plugins.get_on(plugin_id)
     try:
         contribution = found.manifest.contribution(kind, name)
     except KeyError:                     # refused by the call below, in its own words
-        return plugins.call(plugin_id, kind, name, args, call_id=call_id)
-    title = contribution.title
+        return plugins.call(plugin_id, kind, name, args, call_id=call_id, **lbd_part)
+    title = title or contribution.title
     if call_id is None:
         call_id = plugins.new_call_id()
-    run = _Run(jobs, plugins, plugin_id, call_id, title, given_files(contribution, args))
+    run = _Run(jobs, plugins, plugin_id, call_id, title, given_files(contribution, args) if files is None else files)
     timer = threading.Timer(after, run.show)
     timer.daemon = True
     timer.start()
     try:
-        return plugins.call(plugin_id, kind, name, args, call_id=call_id, on_progress=run.on_progress)
+        return plugins.call(plugin_id, kind, name, args, call_id=call_id, on_progress=run.on_progress, **lbd_part)
     except PluginStopped:
         run.stopped = True
         raise

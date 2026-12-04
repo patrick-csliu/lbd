@@ -810,7 +810,8 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     if cache:
         os.makedirs(cache, exist_ok=True)
     temp = tempfile.mkdtemp(prefix=f"call{p['call']}-", dir=_temp_root(worker, cache))
-    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []))
+    given = [str(w) for w in p.get("writable") or []]     # what LBD lets this call write (an exporter's file)
+    worker.watch.set_folders(folders, [temp] + ([cache] if cache else []) + given)
     try:
         try:
             function = _function(worker, p["function"])

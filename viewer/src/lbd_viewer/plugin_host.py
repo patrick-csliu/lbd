@@ -65,7 +65,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Protocol, Tuple
+from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import lbd.io
 
@@ -646,7 +646,7 @@ class PluginHost:
     def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
-             where: Optional[str] = None) -> Result:
+             where: Optional[str] = None, writable: Sequence[str] = ()) -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
         keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
@@ -654,7 +654,8 @@ class PluginHost:
         plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
         `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
         about, for the plugin's log. `call_id`: one `new_call_id` gave (to `stop` the call), not
-        used by a call running now (CallRefused). Raises PluginFailure (or a subclass); what
+        used by a call running now (CallRefused). `writable`: paths the call may write although they
+        are in a data folder (an exporter's temporary file, plugin_outputs.py). Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
             ended_before = self._ended.get(plugin_id, 0)
@@ -689,7 +690,7 @@ class PluginHost:
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                               settings)
+                               settings, [str(w) for w in writable])
             if kind in DISPLAY_KINDS:
                 _check_display_size(result.value, title, found, named)
         except (PluginStopped, PluginBusy) as e:
@@ -808,7 +809,8 @@ class PluginHost:
                 self._workers.pop((w.found.id, w.lane))
         return w.end()
 
-    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings) -> Result:
+    def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
+             writable=()) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -861,7 +863,8 @@ class PluginHost:
             folders = [str(f) for f in self.data_folders()]
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
-                                  "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders}}
+                                  "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
+                                  "writable": list(writable)}}
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:

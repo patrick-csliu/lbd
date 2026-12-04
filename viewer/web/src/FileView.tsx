@@ -1057,7 +1057,7 @@ export default function FileView(props: Props) {
                   <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
                     Copy picture
                   </button>
-                  <PluginExportButtons />
+                  <PluginExportButtons from={() => ({ path, spec: wholeSpec, preset: changes.preset, style: wholeStyle, whole: true })} />
                 </span>
               </div>
               {memoryAsk_ && (

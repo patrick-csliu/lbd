@@ -188,6 +188,16 @@ suffix = ".csv"
 takes = "table"
 function = "lbd_demo.exporter:export"
 
+# --- lane p30-3e ---
+# an exporter of the whole data file (Figure → Export; Explore's Save as CSV dialog)
+[[contributions.exporters]]
+name = "value_list"
+title = "Demo value list"
+suffix = ".txt"
+takes = "file"
+function = "lbd_demo.exporter:value_list"
+# --- end p30-3e ---
+
 # ---- the status bar ----
 [[contributions.status_items]]
 name = "status"
