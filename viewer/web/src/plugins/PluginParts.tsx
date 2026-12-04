@@ -10,16 +10,14 @@ import type { ReactNode } from "react";
 
 import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
-import type { SchemaNode } from "../jsonTools";
 import type { MenuEntry } from "../menu";
 import { useJobs } from "../JobsButton";
 import { ShowInOutput, showInOutput } from "../OutputPanel";
-import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
 import { askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
-import type { AnalysisPart, Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
+import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
 import type { PluginCallResult, PluginExportBody } from "../api";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
@@ -400,43 +398,6 @@ function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart
         <span className="muted small">({plugin.name})</span>
       </div>
       {body}
-    </div>
-  );
-}
-
-/** Explore → Processing → Analysis: each analysis a plugin offers, its form drawn from its
- * parameters. Running them comes with a later part of plan 30 (30e); until then Run says so. */
-export function AnalysisBlock() {
-  const { on } = usePlugins();
-  const analyses = contributions(on, "analyses");
-  if (analyses.length === 0) return null;
-  return (
-    <div className="plugin-analysis">
-      <div className="plugin-analysis-head">
-        <strong>Analysis</strong>
-      </div>
-      {analyses.map(({ plugin, part }) => (
-        <AnalysisCard key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} />
-      ))}
-    </div>
-  );
-}
-
-function AnalysisCard({ plugin, part }: { plugin: Plugin; part: AnalysisPart }) {
-  const toast = useToast();
-  const [values, setValues] = useState<JsonObject>({});
-  return (
-    <div className="plugin-analysis-card" role="group" aria-label={part.title}>
-      <div className="plugin-box-head">
-        <strong>{part.title}</strong>
-        <span className="muted small">({plugin.name})</span>
-      </div>
-      {Object.keys(part.parameters).length > 0 && (
-        <SchemaForm schema={{ type: "object", properties: part.parameters } as SchemaNode} value={values} onChange={setValues} label={part.title} />
-      )}
-      <div className="plugin-box-actions">
-        <button onClick={() => toast(`${plugin.name}: “${part.title}” can't run yet: this version of LBD shows a plugin's analyses but doesn't run them.`, "warning")}>Run</button>
-      </div>
     </div>
   );
 }

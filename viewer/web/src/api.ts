@@ -1495,6 +1495,8 @@ export interface PlaceEntry {
   title: string;
   /** The plot types it is offered for (null: every type). */
   kinds: string[] | null;
+  /** A plugin's entry (plan 30, 3a): its plugin and version (Explore only). */
+  plugin?: { id: string; version: string };
 }
 
 /** The places a figure's look can grow by (plan 30, 0f). */
@@ -1957,6 +1959,9 @@ export interface OperationInfo {
   params: OperationParam[];
   /** the Explore plot types that offer it */
   kinds: string[];
+  /** A plugin's operation (plan 30, 3a): its parameters (JSON Schema, by name) and its plugin. */
+  parameters?: Record<string, unknown>;
+  plugin?: { id: string; name: string; version: string };
 }
 export interface Op {
   op: OpName;
@@ -1968,7 +1973,11 @@ export interface Op {
   bins?: number; // histogram, I/Q histogram
   tau?: number; // electrical delay, s
   phi?: number; // rotation, degrees
-  [param: string]: string | number | boolean | undefined; // another operation's parameters (its `params`)
+  /** A plugin's step (plan 30, 3a): op "<plugin id>:<name>", recorded with its plugin and version. */
+  plugin?: string;
+  version?: string;
+  params?: Record<string, unknown>; // its parameters (the plugin's JSON Schema)
+  [param: string]: string | number | boolean | undefined | Record<string, unknown>; // another operation's parameters (its `params`)
 }
 export interface OpsInfo {
   notes: (string | null)[]; // per operation: null (applied), "off", or why not
@@ -1981,6 +1990,53 @@ export interface OpsInfo {
   names_note?: string; // why there is no legend (a summarised plot)
   offered?: string[]; // the operations this plot type offers (16.50)
   none_here?: string; // this plot type takes no operations: why, and that the list is kept (20.15)
+  /** plan 30, 3a: a plugin's step that failed, by its place: its plugin and call (Show in Output) */
+  plugin_failures?: Record<string, { plugin: string; call: number | null }>;
+  /** plan 30, 3a: the places of plugins' steps not run (the plugin is off or missing): the row is off, with why */
+  plugin_skipped?: number[];
+}
+
+// ---- a plugin's analysis in Explore (plan 30, 3a; plugin_explore.py) ----
+
+/** A column of the results: a number the analysis declares. */
+export interface AnalysisColumn {
+  name: string;
+  title: string;
+  unit: string;
+  [more: string]: unknown;
+}
+/** One row of the results: a trace (or all traces). */
+export interface AnalysisRow {
+  index: number; // the trace's place (-1: all traces)
+  color: string | null;
+  at: string; // the trace's coordinate as shown, or its label
+  t: number | null; // a map's row: its coordinate (where its marks go)
+  numbers: Record<string, [number | null, number | null]>; // name -> [value, error], stored units
+  points: number | null;
+  error: string | null;
+  warnings: string[];
+  notes: string[];
+  call: number | null;
+  curves: { x: (number | null)[]; y: (number | null)[]; label: string }[];
+  marks: { x: number | null; y?: number | null; label?: string }[];
+}
+export interface AnalysisPage {
+  run: number;
+  plugin: string;
+  version: string;
+  name: string;
+  title: string;
+  state: "running" | "done" | "stopped" | "failed";
+  error: string | null;
+  error_call: number | null;
+  done: number;
+  total: number;
+  columns: AnalysisColumn[];
+  since: number;
+  rows: AnalysisRow[];
+  kind: string;
+  along: "x" | "traces";
+  seconds: number;
 }
 
 export interface ExploreFrame {
@@ -2200,6 +2256,15 @@ export const api = {
   exploreCalculate: (session: string, what: "delay" | "rotation", index: number, xlim: number[], trace?: number) =>
     call<{ value: number; unit: string }>("POST", `/api/explore/${encodeURIComponent(session)}/calculate`, { what, index, xlim, trace }),
   /** Save a cut as a new .lbd file; without a path, only suggest one. */
+  exploreStopPlugin: (session: string) => call<{ stopped: boolean }>("POST", `/api/explore/${encodeURIComponent(session)}/stop-plugin`),
+  analysisStart: (session: string, body: { plugin: string; name: string; params: Record<string, unknown>; along?: string; trace?: number }) =>
+    call<AnalysisPage>("POST", `/api/explore/${encodeURIComponent(session)}/analyses`, body),
+  analysisPage: (session: string, run: number, since: number) =>
+    call<AnalysisPage>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}?since=${since}`),
+  analysisStop: (session: string, run: number) => call<{ stopping: number }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/stop`),
+  analysisCopy: (session: string, run: number) => call<{ text: string }>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/copy`),
+  analysisSave: (session: string, run: number, path?: string) =>
+    call<{ path: string; notes?: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/save`, { path: path ?? null }),
   exploreSaveCut: (session: string, which: "row" | "column" | "trace", index: Record<string, number>, trace?: number, path?: string) =>
     call<{ path: string }>("POST", `/api/explore/${encodeURIComponent(session)}/save-cut`, { which, index, trace, path: path ?? null }),
   /** Save what panels show as CSV: without `path` the plan (name, size, options); with it, a job. */

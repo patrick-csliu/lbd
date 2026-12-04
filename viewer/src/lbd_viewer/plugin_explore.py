@@ -1,0 +1,879 @@
+"""Plugins in Explore (plan 30, step 3a): their operations, value forms and analyses.
+
+Plugin code never runs here: each call goes to the plugin's own process (plugin_host.py) through
+the viewer's plugins (plugin_state.py), which refuse a plugin that is off. What a plugin hands back
+is checked here before anything of it is shown or saved ("plugins hand results, LBD writes").
+
+**Operations** (+ Add operation): `operation_descriptors` lists the operations of the plugins that
+are on, after LBD's own, for the page. A plugin's step has its own shape (lbd.plot.operations,
+`check_plugin_step`): `{"op": "<plugin id>:<name>", "plugin", "version", "on", "along", "params"}`,
+remembered with the Explore view. `StepRunner` runs such a step on the grid Explore made
+(`operations.grid_of`), in the plugin's process: the plugin always works along x (for "across
+traces" LBD turns the grid before and after the call); its answer must be a Grid with as many
+traces (or one), real numbers, one x per point. A plugin that is off or missing leaves its row off
+with the reason and the other operations run; a plugin's failure turns the row red with its words
+(and Show in Output). A newer picture asked for while a plugin's step runs stops that call
+(`stop_running`): the older answer is dropped.
+
+**Value forms** (the Complex values list): `sync_value_forms` registers the value forms of the
+plugins that are on in lbd.plot's registry (`lbd.plot.value_forms`), named "<plugin id>:<name>",
+and takes away those of plugins turned off. Their numbers are worked out in the plugin's process.
+They are Explore's only: a figure is drawn by LBD's own drawing processes, which run no plugin, so
+the Figure page doesn't list them (a figure of such numbers: Save as .lbd from an analysis).
+
+**Analyses** (Processing → Analysis): `start_analysis` runs one in a thread of its own, per row
+(`per_trace`) with progress and Stop (the rows done stay), on the data the panel shows (or, with
+`input = "complex"`, the complex numbers as stored with the form shown, `Grid.form`). Each row
+has its numbers (declared results only, checked), the points it used, its error in words, its
+warnings; curves and marks are drawn over the picture by the page. `save_results` writes them as a
+new `.lbd` file (LBD writes; never over an existing file): the data shown, each result along the
+traces with its error as a value of its own, the curves, and the record of where it came from
+(`/meta/derived_from`, `DERIVED_FROM_LAYOUT`).
+"""
+
+from __future__ import annotations
+
+import contextvars
+import datetime as _dt
+import itertools
+import json
+import math
+import re
+import threading
+import time
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+import numpy as np
+
+import lbd
+from lbd.plot import operations as plot_ops
+from lbd.plot import value_forms
+
+from . import VERSION_SHOWN
+from .explore import ExploreError
+
+EXPLORE_KINDS = ("curve", "heatmap")      # Explore's plot types whose data is a grid of traces
+CURVE_POINTS_MAX = 100_000                # an analysis's curve, at most
+MARKS_MAX = 1000                          # an analysis's marks per call, at most
+ROWS_SENT_MAX = 2000                      # rows of a run the page gets in one answer
+RUNS_KEPT = 8                             # finished runs kept per session (for Save as .lbd)
+DERIVED_FROM_LAYOUT = 1                   # the layout of /meta/derived_from LBD writes
+
+
+def _plugin_failure():
+    from . import plugin_host
+
+    return plugin_host
+
+
+def _refused():
+    from .plugin_state import PluginRefused
+
+    return PluginRefused
+
+
+# ---- the plugins that are on --------------------------------------------------------------------
+
+
+def plugins_on(plugins: Any) -> List[Any]:
+    """The plugins that are on (`lbd.plugins.Found`, with their manifests), in id order; none when
+    plugins are turned off for this viewer."""
+    if plugins is None or not getattr(plugins, "enabled", False):
+        return []
+    out = []
+    for pid in sorted({f.id for f in plugins.found()}):
+        try:
+            out.append(plugins.get_on(pid))
+        except _refused():
+            continue
+    return out
+
+
+def _who(found: Any) -> str:
+    return f"{found.name} {found.version}"
+
+
+# ---- operations ---------------------------------------------------------------------------------
+
+
+def operation_descriptors(plugins: Any) -> List[Dict[str, Any]]:
+    """The operations of the plugins that are on, as the page reads LBD's own (`/api/operations`),
+    after them: name "<plugin id>:<name>", title, tip, the ways it runs, the plot types that offer
+    it (curves and maps), its parameters (JSON Schema) and its plugin (id, name, version)."""
+    out = []
+    for found in plugins_on(plugins):
+        for c in found.manifest.contributions.operations:
+            if c.input != "shown":
+                continue                    # (not listed: see the module's docstring of this lane's hand-back)
+            out.append({"name": f"{found.id}:{c.name}", "title": c.title, "tip": c.help or "", "group": "values",
+                        "along": list(c.along), "params": [], "parameters": c.parameters,
+                        "kinds": [k for k in c.offered_on if k in EXPLORE_KINDS],
+                        "plugin": {"id": found.id, "name": found.name, "version": found.version}})
+    return out
+
+
+def offered_on(step: Dict[str, Any], kind: str) -> bool:
+    """Whether a plugin's step can run on Explore's plot type `kind` (curves and maps: the grid)."""
+    return kind in EXPLORE_KINDS
+
+
+def to_plugin_grid(g: Any, along: str, form: Optional[str] = None) -> Any:
+    """LBD's grid (lbd.plot.operations.Grid) as the plugin's (`lbd.plugins.Grid`), turned so the
+    plugin works along x (for `along` "traces" the traces' coordinate becomes x)."""
+    from lbd.plugins import api
+
+    if g.ragged:
+        raise plot_ops.OpError("a plugin's operation needs one shared horizontal axis (not a value as x)")
+    q = lambda v: api.Quantity(v.label, v.unit) if v is not None else None    # noqa: E731
+    if along == "traces":
+        if g.t is None or g.a.shape[0] < 2:
+            raise plot_ops.OpError("across traces needs several traces")
+        return api.Grid(a=np.asarray(g.a).T, x=np.asarray(g.t, dtype=float), value=q(g.value), xq=q(g.tq),
+                        t=np.asarray(g.x, dtype=float), tq=q(g.xq), kind=g.kind, form=form)
+    labels = tuple(str(x) for x in g.labels) if g.labels and len(g.labels) == g.a.shape[0] else ()
+    return api.Grid(a=np.asarray(g.a), x=np.asarray(g.x, dtype=float), value=q(g.value), xq=q(g.xq),
+                    t=None if g.t is None else np.asarray(g.t, dtype=float), tq=q(g.tq), labels=labels, kind=g.kind,
+                    form=form)
+
+
+class StepFailed(plot_ops.OpError):
+    """A plugin's step that failed: its words at its row, with the plugin and call (Show in Output)."""
+
+    def __init__(self, text: str, plugin: str, call: Optional[int]):
+        super().__init__(text)
+        self.plugin, self.call = plugin, call
+
+
+class StepRunner:
+    """Runs the plugin steps of one Explore session's operations (`lbd.plot.operations.run`'s
+    `plugin`). `failures` collects, by the step's place, the plugin and call of each failed one."""
+
+    def __init__(self, plugins: Callable[[], Any], where: str, on_call: Optional[Callable[[Optional[int]], None]] = None):
+        self.get_plugins = plugins                  # asked for only when a plugin's step runs
+        self.where = where
+        self.on_call = on_call or (lambda call: None)
+        self.failures: Dict[int, Dict[str, Any]] = {}      # id(step) -> {plugin, call}
+
+    def __call__(self, g: Any, step: Dict[str, Any]) -> Any:
+        try:
+            return self._run(g, step)
+        except StepFailed as e:
+            self.failures[id(step)] = {"plugin": e.plugin, "call": e.call}
+            raise
+
+    def _run(self, g: Any, step: Dict[str, Any]) -> Any:
+        hosting = _plugin_failure()
+        self.plugins = self.get_plugins()
+        name = step["op"].partition(":")[2]
+        try:
+            found = self.plugins.get_on(step["plugin"]) if self.plugins is not None else None
+        except _refused() as e:
+            raise plot_ops.StepSkipped(f"not run: {e}") from None
+        if found is None:
+            raise plot_ops.StepSkipped(f"not run: {step['plugin']} isn't available here")
+        try:
+            c = found.manifest.contribution("operations", name)
+        except KeyError:
+            raise plot_ops.StepSkipped(f"not run: {_who(found)} has no operation {name!r} (the step was made with "
+                                       f"version {step['version']})") from None
+        try:
+            params = self.plugins.parameters(found, c, step.get("params") or {})
+        except _refused() as e:
+            raise plot_ops.OpError(str(e)) from None
+        along = step.get("along", "x")
+        if along not in c.along:
+            raise plot_ops.OpError(f"{c.title} ({found.name}) runs {' or '.join(c.along)}, not {along}")
+        grid = to_plugin_grid(g, along)
+        call = self.plugins.host.new_call_id()
+        self.on_call(call)
+        try:
+            result = self.plugins.host.call(found.id, f"operations/{name}", {"grid": grid, **params}, {},
+                                            call_id=call, where=self.where)
+        except hosting.PluginStopped:
+            raise                                    # a newer picture asked for: this one is dropped
+        except hosting.PluginFailure as e:
+            raise StepFailed(str(e), found.id, e.call_id) from None
+        finally:
+            self.on_call(None)
+        out = result.value
+        problem = _grid_problem(out, grid, c.title)
+        if problem:
+            text = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
+            self._log(found, result.call_id, text)
+            raise StepFailed(text, found.id, result.call_id)
+        return _from_plugin_grid(g, out, along, grid)
+
+    def _log(self, found: Any, call: int, text: str) -> None:
+        try:
+            self.plugins.logs.lbd_line(found.id, found.version, call, "Error", f"LBD refused its answer: {text}")
+        except Exception:                            # noqa: BLE001 - a log that fails mustn't hide the answer
+            pass
+
+
+def _grid_problem(out: Any, given: Any, title: str) -> Optional[str]:
+    """What is wrong with an operation's answer (None: it can be shown)."""
+    from lbd.plugins import api
+
+    if not isinstance(out, api.Grid):
+        return f"returned {type(out).__name__}, not a Grid"
+    n = given.a.shape[0]
+    if out.a.shape[0] not in (n, 1):
+        return f"returned {out.a.shape[0]} traces for {n}"
+    if out.a.dtype.kind not in "biuf":
+        return f"returned {'complex numbers' if out.a.dtype.kind == 'c' else out.a.dtype} for numbers as shown"
+    if not all(isinstance(x, str) for x in out.labels):
+        return "returned labels that aren't text"
+    if out.t is not None and out.a.shape[0] == n and np.shape(out.t) != (n,):
+        return "returned a traces' coordinate of the wrong length"
+    return None
+
+
+def _from_plugin_grid(g: Any, out: Any, along: str, given: Any) -> Any:
+    """The plugin's answer as LBD's grid again (turned back for "across traces")."""
+    Q = plot_ops.Quantity
+    a = np.asarray(out.a, dtype=float)
+    value = Q(out.value.label, out.value.unit)
+    same_x = out.a.shape == given.a.shape and np.array_equal(np.asarray(out.x, dtype=float), np.asarray(given.x, dtype=float))
+    if along == "traces":
+        if out.a.shape[0] == 1 and given.a.shape[0] > 1:                 # one row along the traces: one curve
+            return replace(g, a=a, x=np.asarray(out.x, dtype=float), t=None, tq=None, kind="curve",
+                           value=value, one_to_one=False, labels=list(out.labels) or None,
+                           xq=Q(out.xq.label, out.xq.unit))
+        t = g.t if same_x else np.asarray(out.x, dtype=float)
+        tq = g.tq if same_x else Q(out.xq.label, out.xq.unit)
+        return replace(g, a=a.T, t=t, tq=tq, value=value, one_to_one=g.one_to_one and same_x)
+    if out.a.shape[0] == 1 and g.a.shape[0] > 1:                          # a reduction: one curve
+        return replace(g, a=a, x=g.x if same_x else np.asarray(out.x, dtype=float), t=None, tq=None, kind="curve",
+                       value=value, one_to_one=False, labels=list(out.labels) or None,
+                       xq=g.xq if same_x else Q(out.xq.label, out.xq.unit))
+    x = g.x if same_x else np.asarray(out.x, dtype=float)
+    xq = g.xq if same_x else Q(out.xq.label, out.xq.unit)
+    labels = list(out.labels) if out.labels else g.labels
+    return replace(g, a=a, x=x, xq=xq, value=value, labels=labels, one_to_one=g.one_to_one and same_x)
+
+
+# ---- value forms --------------------------------------------------------------------------------
+
+_FORMS_LOCK = threading.Lock()
+_FORMS: Dict[str, Tuple[str, str, int]] = {}     # "<id>:<name>" -> (plugin id, version, id of the Plugins) registered here
+
+
+# The file a value form's numbers are for (its call's `where`, in the plugin's log): set by the
+# request that draws (server.py, the Explore routes); each request has its own.
+WHERE: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("lbd_value_form_where", default=None)
+
+
+def _form_numbers(plugins: Any, plugin_id: str, name: str, title: str) -> Callable[[np.ndarray, int], np.ndarray]:
+    def numbers(z: np.ndarray, axis: int) -> np.ndarray:
+        hosting = _plugin_failure()
+        z = np.asarray(z)
+        try:
+            found = plugins.get_on(plugin_id)
+        except _refused() as e:
+            raise ExploreError(f"the value form “{title}” isn't available: {e}. Choose another form "
+                               f"in Complex values.") from None
+        result = plugins.host.call(plugin_id, f"value_forms/{name}", {"z": z, "axis": int(axis)}, {}, where=WHERE.get())
+        out = result.value
+        if not isinstance(out, np.ndarray) or out.shape != z.shape or out.dtype.kind not in "biuf":
+            what = (f"an array of shape {out.shape} ({out.dtype})" if isinstance(out, np.ndarray)
+                    else type(out).__name__)
+            text = (f"{_who(found)} ({title}) returned {what} for {z.shape} complex numbers; it should return real "
+                    f"numbers of the same shape: a problem in the plugin")
+            raise hosting.PluginFailure(text, plugin=found.id, name=found.name, version=found.version, title=title,
+                                        kind="result", call_id=result.call_id)
+        return np.asarray(out, dtype=float)
+    return numbers
+
+
+def _template(text: str, key: str, value: str) -> str:
+    return text.replace("{" + key + "}", value)
+
+
+def sync_value_forms(plugins: Any) -> None:
+    """The value forms of the plugins that are on, registered in lbd.plot's registry; those of
+    plugins turned off (or of another version) taken away."""
+    want: Dict[str, Tuple[Any, Any]] = {}
+    for found in plugins_on(plugins):
+        for c in found.manifest.contributions.value_forms:
+            want[f"{found.id}:{c.name}"] = (found, c)
+    with _FORMS_LOCK:
+        for name in list(_FORMS):
+            # another plugin version, or another viewer's plugins (a viewer started again in this process)
+            if name not in want or _FORMS[name] != (want[name][0].id, want[name][0].version, id(plugins)):
+                value_forms.FORMS.pop(name, None)
+                _FORMS.pop(name)
+        for name, (found, c) in want.items():
+            if name in _FORMS or name in value_forms.FORMS:
+                continue
+            value_forms.register(value_forms.ValueForm(
+                name, c.title, _form_numbers(plugins, found.id, c.name, c.title),
+                label=lambda text, t=c.label: _template(t, "label", text),
+                unit=lambda unit, t=c.unit: _template(t, "unit", unit),
+                along=c.along, kinds=tuple(k for k in c.offered_on if k in EXPLORE_KINDS)))
+            _FORMS[name] = (found.id, found.version, id(plugins))
+
+
+def form_plugins(listed: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """`value_forms.listed()` with each plugin's form marked with its plugin (id, version): the page
+    lists those in Explore only."""
+    with _FORMS_LOCK:
+        known = dict(_FORMS)
+    return [{**f, "plugin": {"id": known[f["name"]][0], "version": known[f["name"]][1]}} if f["name"] in known else f
+            for f in listed]
+
+
+def checked_spec(plugins: Any, spec: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """An Explore spec whose complex form is a plugin's that isn't available: shown as the
+    magnitude, with a note saying why (the form stays remembered for when the plugin is on)."""
+    mode = (spec or {}).get("complex")
+    if not isinstance(mode, str) or ":" not in mode:
+        return spec, []
+    sync_value_forms(plugins)
+    if mode in value_forms.FORMS:
+        return spec, []
+    pid = mode.partition(":")[0]
+    try:
+        found = plugins.get_on(pid) if plugins is not None and plugins.enabled else None
+        why = f"{_who(found)} has no value form {mode.partition(':')[2]!r}" if found else "plugins are off here"
+    except _refused() as e:
+        why = str(e)
+    return {**spec, "complex": "abs"}, [f"The value form {mode} isn't available ({why}): shown as the magnitude."]
+
+
+# ---- analyses -----------------------------------------------------------------------------------
+
+
+def analysis_of(plugins: Any, plugin_id: str, name: str) -> Tuple[Any, Any]:
+    """(found, the analysis contribution); refused with words when off or unknown."""
+    found = plugins.get_on(plugin_id)
+    try:
+        return found, found.manifest.contribution("analyses", name)
+    except KeyError:
+        raise _refused()(f"{_who(found)} has no analysis {name!r}", status=404) from None
+
+
+def columns_of(c: Any, params: Dict[str, Any], units: Dict[str, str]) -> List[Dict[str, Any]]:
+    """The results table's columns: each declared result (a template `center_{k}` with `count_from`
+    made into `center_1`, `center_2` … from that parameter), its title and its unit (`unit`, or
+    `unit_from` the data's: x, value, t, 1/x, x/value, value/x)."""
+    out = []
+    for r in c.results:
+        unit = r.unit if r.unit is not None else _unit_from(r.unit_from, units)
+        if r.count_from:
+            n = params.get(r.count_from)
+            if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+                raise ExploreError(f"{c.title}: the result {r.name} is counted by the parameter {r.count_from}, "
+                                   f"which isn't a whole number here ({n!r})")
+            for k in range(1, n + 1):
+                out.append({"name": r.name.replace("{k}", str(k)), "title": r.title.replace("{k}", str(k)), "unit": unit})
+        else:
+            out.append({"name": r.name, "title": r.title, "unit": unit})
+    return out
+
+
+def _unit_from(how: Optional[str], units: Dict[str, str]) -> str:
+    if not how:
+        return ""
+    if how in ("x", "value", "t"):
+        return units.get(how, "")
+    a, _, b = how.partition("/")
+    top, bottom = (units.get(a, "") if a != "1" else "1"), units.get(b, "")
+    if not bottom:
+        return "" if top == "1" else top
+    return f"{top}/{bottom}"
+
+
+@dataclass
+class Row:
+    """One row of an analysis's results: a trace (or all of them)."""
+    index: int                                   # the trace's place in the grid (-1: all traces)
+    at: str                                      # the trace's coordinate as shown, or its label
+    numbers: Dict[str, List[Optional[float]]] = field(default_factory=dict)   # name -> [value, error]
+    points: Optional[int] = None                 # the points it was given (after cropping)
+    error: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+    call: Optional[int] = None
+    curves: List[Dict[str, Any]] = field(default_factory=list)   # {x, y, label}: stored units (y complex: as given)
+    marks: List[Dict[str, Any]] = field(default_factory=list)    # {x, y, label}
+    t: Optional[float] = None                    # the trace's coordinate (a map's row: where its marks go)
+
+    def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
+        out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
+               "error": self.error, "warnings": self.warnings, "notes": self.notes, "call": self.call,
+               "marks": self.marks, "curves": [_drawn_curve(c, form) for c in self.curves]}
+        return out
+
+
+def _drawn_curve(c: Dict[str, Any], form: Optional[str]) -> Dict[str, Any]:
+    y = np.asarray(c["y"])
+    if np.iscomplexobj(y):                       # 05-A6: in the panel's complex form
+        y = value_forms.apply(y, "", "", form or "abs")[0] if (form or "abs") in value_forms.FORMS else np.abs(y)
+    return {"x": _floats(c["x"]), "y": _floats(y), "label": c.get("label", "")}
+
+
+def _floats(a: Any) -> List[Optional[float]]:
+    return [None if not math.isfinite(v) else float(v) for v in np.asarray(a, dtype=float).ravel()]
+
+
+@dataclass
+class Run:
+    """An analysis running (or done) on an Explore session's data."""
+    id: int
+    plugin: str
+    plugin_name: str
+    version: str
+    name: str
+    title: str
+    params: Dict[str, Any]
+    along: str
+    columns: List[Dict[str, Any]]
+    total: int
+    form: Optional[str]
+    source: Dict[str, Any]                       # what Save as .lbd needs: the data, axes, steps
+    rows: List[Row] = field(default_factory=list)
+    state: str = "running"                       # running, done, stopped, failed
+    error: Optional[str] = None
+    error_call: Optional[int] = None
+    call: Optional[int] = None                   # the call running now
+    stop: threading.Event = field(default_factory=threading.Event)
+    started: float = field(default_factory=time.monotonic)
+    seconds: float = 0.0
+
+    def page(self, since: int = 0) -> Dict[str, Any]:
+        rows = self.rows[since:since + ROWS_SENT_MAX]
+        return {"run": self.id, "plugin": self.plugin, "version": self.version, "name": self.name, "title": self.title,
+                "state": self.state, "error": self.error, "error_call": self.error_call, "done": len(self.rows),
+                "total": self.total, "columns": self.columns, "since": since, "rows": [r.page(self.form, self.source["colors"]) for r in rows],
+                "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3)}
+
+
+_RUN_IDS = itertools.count(1)
+
+
+def _at_texts(g: Any) -> List[str]:
+    """Each trace's coordinate as shown (with its unit's prefix), else its label, else its number."""
+    n = g.a.shape[0]
+    if g.t is not None and g.tq is not None and np.shape(g.t) == (n,):
+        t = np.asarray(g.t, dtype=float)
+        f, unit = 1.0, g.tq.unit
+        if unit:
+            from lbd.plot.units import prefix_scale
+
+            f, unit = prefix_scale(t, unit, warn=False)
+        return [f"{g.tq.label} = {v * f:.6g}{(' ' + unit) if unit else ''}" for v in t]
+    if g.labels and len(g.labels) == n:
+        return [str(x) for x in g.labels]
+    return [f"trace {k + 1}" for k in range(n)]
+
+
+def _complex_grid(s: Any, chosen: Optional[set]) -> Any:
+    """The complex numbers the panel shows, as stored (after the complex operations), as a grid."""
+    z, x = plot_ops.traces_of(getattr(s, "complex_data", None) or s.data, s.spec, s.base_kind)
+    base = s.grid_shown_base(chosen)
+    if z.shape != base.a.shape:
+        raise ExploreError("the complex numbers as stored don't line up with the traces shown here (several values "
+                           "in one plot?); show one value to analyse its complex numbers")
+    a = np.where(np.isnan(base.a), np.nan + 0j, z)       # traces left out stay empty
+    return replace(base, a=a, x=x)
+
+
+def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
+    """The grid cut to each range parameter with `x-lbd-crop` (05-A4)."""
+    for key, schema in c.parameters.items():
+        if schema.get("x-lbd-kind") == "range" and schema.get("x-lbd-crop") and params.get(key) is not None:
+            lo, hi = sorted(float(v) for v in params[key])
+            keep = (grid.x >= lo) & (grid.x <= hi)
+            grid = replace(grid, a=grid.a[:, keep], x=grid.x[keep])
+    return grid
+
+
+def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
+                   along: Optional[str] = None, trace: Optional[int] = None) -> Run:
+    """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
+    rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`)."""
+    from lbd.plugins import api
+
+    found, c = analysis_of(plugins, plugin_id, name)
+    params = plugins.parameters(found, c, params)
+    along = along or c.along[0]
+    if along not in c.along:
+        raise ExploreError(f"{c.title} runs {' or '.join(c.along)}, not {along}")
+    with s.lock:
+        kind = s.view.name
+        if kind not in EXPLORE_KINDS or kind not in c.offered_on:
+            offered = ", ".join(c.offered_on)
+            raise ExploreError(f"{c.title} ({found.name}) is offered on {offered}; this panel shows {kind}")
+        chosen = s.chosen_traces()
+        complex_value = any(np.dtype(s.data.values[n].dtype).kind == "c" for n in s.spec["values"])
+        form = s.spec.get("complex") if complex_value else None
+        if c.input == "complex":
+            if not complex_value:
+                raise ExploreError(f"{c.title} ({found.name}) works on complex values; this value is real")
+            if c.accepts and form not in c.accepts:
+                names = dict((f["name"], f["title"]) for f in value_forms.listed())
+                raise ExploreError(f"{c.title} ({found.name}) works on {', '.join(names.get(a, a) for a in c.accepts)}, "
+                                   f"not on {names.get(form, form)}: choose one of those in Complex values")
+            g = _complex_grid(s, chosen)
+        else:
+            if c.accepts and complex_value and form not in c.accepts:
+                names = dict((f["name"], f["title"]) for f in value_forms.listed())
+                raise ExploreError(f"{c.title} ({found.name}) works on {', '.join(names.get(a, a) for a in c.accepts)}, "
+                                   f"not on {names.get(form, form)}: choose one of those in Complex values")
+            g = s.grid_shown(chosen)
+        source = {"kind": kind, "path": str(s.path), "file": s.path.name, "id": s.data.id, "title": s.data.title,
+                  "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_shown(),
+                  "x_name": s.axis_names()[0], "t_name": s.axis_names()[1], "value": s.spec["values"][0],
+                  "colors": s.trace_colors()}
+    if along == "traces":
+        if g.ragged or g.t is None or g.a.shape[0] < 2:
+            raise ExploreError(f"{c.title} along the traces needs several traces sharing one horizontal axis")
+        g = replace(g, a=g.a.T, x=g.t, t=g.x, xq=g.tq, tq=g.xq, labels=None)
+        source["x_name"], source["t_name"] = source["t_name"], source["x_name"]
+        source["colors"] = []
+    if g.ragged:
+        raise ExploreError(f"{c.title} needs one shared horizontal axis (not a value as x)")
+    shown = [k for k in range(g.a.shape[0]) if np.isfinite(g.a[k]).any()]     # traces left out are empty
+    if c.traces == "cursor1":
+        if trace is None or not 0 <= trace < g.a.shape[0]:
+            raise ExploreError(f"{c.title} works on the trace under cursor 1: place cursor 1 on a trace first")
+        shown = [trace]
+    if not shown:
+        raise ExploreError("no trace shown has a value")
+    if c.max_traces is not None and c.per_trace is False and len(shown) > c.max_traces:
+        raise ExploreError(f"{c.title} takes at most {c.max_traces} traces; {len(shown)} are shown: choose fewer")
+    units = {"x": g.xq.unit if g.xq else "", "value": g.value.unit if g.value else "", "t": g.tq.unit if g.tq else ""}
+    columns = columns_of(c, params, units)
+    source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind)
+    run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
+              title=c.title, params=params, along=along, columns=columns,
+              total=len(shown) if c.per_trace else 1, form=form, source=source)
+    _keep(s, run)
+    threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api), name=f"analysis-{run.id}",
+                     daemon=True).start()
+    return run
+
+
+def _keep(s: Any, run: Run) -> None:
+    runs = getattr(s, "analysis_runs", None)
+    if runs is None:
+        runs = s.analysis_runs = {}
+    runs[run.id] = run
+    for old in sorted(runs)[:-RUNS_KEPT]:
+        if runs[old].state != "running":
+            runs.pop(old)
+
+
+def run_of(s: Any, run_id: int) -> Run:
+    run = (getattr(s, "analysis_runs", None) or {}).get(run_id)
+    if run is None:
+        raise ExploreError(f"the analysis {run_id} isn't known here (the page was reloaded, or it is long ago): "
+                           "run it again")
+    return run
+
+
+def stop(plugins: Any, run: Run) -> None:
+    """Stop a run: no new row starts; the call running now is stopped (the rows done stay)."""
+    run.stop.set()
+    call = run.call
+    if call is not None:
+        try:
+            plugins.host.stop(call)
+        except Exception:                            # noqa: BLE001 - ended meanwhile
+            pass
+
+
+def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
+    hosting = _plugin_failure()
+    ats = _at_texts(g)
+    where = str(s.path)
+    try:
+        if c.per_trace:
+            todo = [(k, ats[k], replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1],
+                                        labels=[g.labels[k]] if g.labels and len(g.labels) == g.a.shape[0] else None))
+                    for k in shown]
+        else:
+            todo = [(-1, f"{len(shown)} trace{'s' if len(shown) != 1 else ''}", g)]
+        for k, at, part in todo:
+            if run.stop.is_set():
+                run.state = "stopped"
+                return
+            row = Row(index=k, at=at, t=_t_of(g, k))
+            part = _crop(part, c, run.params)
+            points = int(np.isfinite(part.a).sum()) if not c.per_trace else int(np.isfinite(part.a[0]).sum())
+            row.points = points
+            if c.min_points is not None and points < c.min_points:
+                row.error = f"{points} point{'s' if points != 1 else ''} to work on; {c.title} needs at least {c.min_points}"
+                run.rows.append(row)
+                continue
+            if c.max_points is not None and part.a.shape[1] > c.max_points:
+                row.error = f"{part.a.shape[1]} points; {c.title} takes at most {c.max_points}: crop the range"
+                run.rows.append(row)
+                continue
+            grid = to_plugin_grid(part, "x", form=run.form)
+            call = plugins.host.new_call_id()
+            run.call = call
+            try:
+                result = plugins.host.call(found.id, f"analyses/{run.name}", {"grid": grid, **run.params}, {},
+                                           call_id=call, where=where)
+            except hosting.PluginStopped as e:
+                run.call = None
+                if run.stop.is_set():
+                    run.state = "stopped"
+                    return
+                row.error, row.call = str(e), e.call_id
+                run.rows.append(row)
+                continue
+            except hosting.PluginFailure as e:
+                run.call = None
+                row.error, row.call = str(e), e.call_id
+                if e.kind in ("crash", "load"):              # the plugin can't go on: the run ends here
+                    run.rows.append(row)
+                    run.state, run.error, run.error_call = "failed", str(e), e.call_id
+                    return
+                run.rows.append(row)
+                continue
+            run.call = None
+            row.call, row.warnings = result.call_id, list(result.warnings)
+            problem = _take(row, result.value, run, c, api)
+            if problem:
+                row.error = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
+                row.numbers, row.curves, row.marks = {}, [], []
+                try:
+                    plugins.logs.lbd_line(found.id, found.version, result.call_id, "Error",
+                                          f"LBD refused its answer: {row.error}")
+                except Exception:                    # noqa: BLE001 - a log that fails mustn't hide the answer
+                    pass
+            run.rows.append(row)
+        run.state = "done"
+    except Exception as e:                           # noqa: BLE001 - said on the page, never lost
+        run.state, run.error = "failed", f"{type(e).__name__}: {e}" if not isinstance(e, ExploreError) else str(e)
+    finally:
+        run.call = None
+        run.seconds = time.monotonic() - run.started
+
+
+def _t_of(g: Any, k: int) -> Optional[float]:
+    if k < 0 or g.t is None or np.shape(g.t) != (g.a.shape[0],):
+        return None
+    v = float(np.asarray(g.t, dtype=float)[k])
+    return v if math.isfinite(v) else None
+
+
+def _take(row: Row, value: Any, run: Run, c: Any, api: Any) -> Optional[str]:
+    """Check an analysis's answer and put it into `row`; what is wrong, or None."""
+    if not isinstance(value, api.Analysis):
+        return f"returned {type(value).__name__}, not an Analysis"
+    declared = {col["name"]: col for col in run.columns}
+    for n in value.numbers:
+        if not isinstance(n, api.Number):
+            return f"returned {type(n).__name__} among its numbers"
+        if n.name not in declared:
+            return f"returned the number {n.name!r}, which it doesn't declare ({', '.join(declared) or 'none'})"
+        if n.name in row.numbers:
+            return f"returned the number {n.name!r} twice"
+        if n.unit and n.unit != declared[n.name]["unit"]:
+            return f"returned {n.name} in {n.unit!r}; it declares {declared[n.name]['unit'] or 'no unit'!r}"
+        v, err = _number(n.value), _number(n.error) if n.error is not None else None
+        if v is False or err is False:
+            return f"returned a {n.name} that isn't a number"
+        if v is None:
+            row.notes.append(f"{n.name}: no number")
+        row.numbers[n.name] = [v, err]
+    complex_ok = run.source["input"] == "complex"
+    total = 0
+    for cv in value.curves:
+        if not isinstance(cv, api.Curve):
+            return f"returned {type(cv).__name__} among its curves"
+        if np.iscomplexobj(cv.y) and not complex_ok:
+            return "returned a complex curve; only an analysis with input = \"complex\" may"
+        if np.iscomplexobj(cv.x) or cv.x.dtype.kind not in "biufc" or cv.y.dtype.kind not in "biufc":
+            return "returned a curve that isn't numbers"
+        total += cv.x.size
+        if total > CURVE_POINTS_MAX:
+            return f"returned curves of more than {CURVE_POINTS_MAX:,} points"
+        row.curves.append({"x": np.asarray(cv.x, dtype=float), "y": np.asarray(cv.y), "label": str(cv.label)})
+    if len(value.marks) > MARKS_MAX:
+        return f"returned {len(value.marks)} marks; at most {MARKS_MAX}"
+    for m in value.marks:
+        if not isinstance(m, api.Mark):
+            return f"returned {type(m).__name__} among its marks"
+        x, y = (_number(m.x) if m.x is not None else None), (_number(m.y) if m.y is not None else None)
+        if x is False or y is False:
+            return "returned a mark that isn't at a number"
+        row.marks.append({"x": x, "y": y, "label": str(m.label)})
+    row.notes += [str(t) for t in value.notes][:20]
+    return None
+
+
+def _number(v: Any) -> Any:
+    """A float (None for NaN), or False when it isn't a real number."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, np.integer, np.floating)):
+        return False
+    v = float(v)
+    if math.isinf(v):
+        return False
+    return None if math.isnan(v) else v
+
+
+# ---- Copy and Save as .lbd ----------------------------------------------------------------------
+
+
+def copy_text(run: Run) -> str:
+    """The results as tab-separated text: the trace, each number and its error (stored units in the
+    headings), the points, the error words."""
+    head = ["trace"]
+    for col in run.columns:
+        unit = f" ({col['unit']})" if col["unit"] else ""
+        head += [f"{col['title']}{unit}", f"{col['title']} error{unit}"]
+    head += ["points", "problem"]
+    lines = ["\t".join(head)]
+    for r in run.rows:
+        cells = [r.at]
+        for col in run.columns:
+            v, e = r.numbers.get(col["name"], [None, None])
+            cells += ["" if v is None else repr(v), "" if e is None else repr(e)]
+        cells += ["" if r.points is None else str(r.points), r.error or ""]
+        lines.append("\t".join(cells))
+    return "\n".join(lines) + "\n"
+
+
+def suggest_path(s: Any, run: Run) -> Path:
+    """A new file next to the measurement: "<file> – <analysis>.lbd" (a number added if taken)."""
+    text = re.sub(r'[\\/:*?"<>|]', "-", run.title)
+    base = f"{s.path.stem} – {text}"
+    path = s.path.with_name(base + ".lbd")
+    n = 2
+    while path.exists():
+        path = s.path.with_name(f"{base} ({n}).lbd")
+        n += 1
+    return path
+
+
+def _name(text: str, taken: set) -> str:
+    """A value or axis name for the new file: LBD's names, never one taken."""
+    out = re.sub(r"[^A-Za-z0-9_]", "_", text).strip("_") or "x"
+    if not out[0].isalpha():
+        out = "v_" + out
+    name, n = out, 2
+    while name in taken:
+        name, n = f"{out}_{n}", n + 1
+    taken.add(name)
+    return name
+
+
+def results_dataset(run: Run) -> Tuple[Any, List[str]]:
+    """The new file's contents (an `lbd.Dataset`) and notes on what couldn't be kept.
+
+    - the traces' axis (the panel's: a series axis or a map's rows; none for one trace) and the
+      data's x axis, as the measurement has them;
+    - `data`: the data analysed as shown (complex as stored, for `input = "complex"`);
+    - each result along the traces (one number per row; NaN where a row failed) and its error as a
+      value of its own, paired in `derived_from.errors` (never by name);
+    - `curve`: each row's first curve when every row's has the same x (axis `curve_x`);
+    - `/meta/derived_from`: where it came from (`DERIVED_FROM_LAYOUT`)."""
+    src, g = run.source, run.source["grid"]
+    notes: List[str] = []
+    rows = [r for r in run.rows]
+    traced = run.source["per_trace"] and len(rows) > 0 and g.t is not None
+    taken: set = set()
+    d = lbd.Dataset(title=f"{src['title'] or Path(src['file']).stem} – {run.title}",
+                    description=f"{run.title} ({run.plugin_name} {run.version}) on '{src['file']}', saved by LBD "
+                                f"Viewer's Explore view.")
+    x_name = _name(src["x_name"] or (g.xq.label if g.xq else "") or "x", taken)
+    d.add_axis(x_name, np.asarray(g.x, dtype=float), unit=g.xq.unit if g.xq else "", label=g.xq.label if g.xq else "")
+    shown = run.source["shown"]
+    t_name = None
+    if traced:
+        t_name = _name(src["t_name"] or (g.tq.label if g.tq else "") or "trace", taken)
+        t = np.asarray(g.t, dtype=float)[[r.index for r in rows]]
+        d.add_axis(t_name, t, unit=g.tq.unit if g.tq else "", label=g.tq.label if g.tq else "")
+        data = np.asarray(g.a)[[r.index for r in rows]]
+        d.add_value(_name("data", taken), data, axes=[t_name, x_name], unit=g.value.unit, label=g.value.label)
+    else:
+        data = np.asarray(g.a)[shown]
+        if data.shape[0] == 1:
+            d.add_value(_name("data", taken), data[0], axes=x_name, unit=g.value.unit, label=g.value.label)
+        else:
+            notes.append("the data shown isn't kept: its traces have no coordinate")
+    errors: Dict[str, str] = {}
+    saved: List[str] = []
+    for col in run.columns:
+        values = np.array([np.nan if r.numbers.get(col["name"], [None])[0] is None else r.numbers[col["name"]][0]
+                           for r in rows], dtype=float)
+        errs = [r.numbers.get(col["name"], [None, None])[1] for r in rows]
+        name = _name(col["name"], taken)
+        saved.append(name)
+        axes = [t_name] if t_name else []
+        d.add_value(name, values if t_name else values[0] if values.size else np.nan, axes=axes, unit=col["unit"],
+                    label=col["title"])
+        if any(e is not None for e in errs):
+            ename = _name(f"{col['name']}_error", taken)
+            ev = np.array([np.nan if e is None else e for e in errs], dtype=float)
+            d.add_value(ename, ev if t_name else ev[0], axes=axes, unit=col["unit"], label=f"{col['title']} error")
+            errors[name] = ename
+    firsts = [r.curves[0] if r.curves else None for r in rows]
+    have = [c for c in firsts if c is not None]
+    if have:
+        same = all(c["x"].shape == have[0]["x"].shape and np.array_equal(c["x"], have[0]["x"]) for c in have)
+        if same and (t_name or len(rows) == 1):
+            cx = _name("curve_x", taken)
+            d.add_axis(cx, have[0]["x"], unit=g.xq.unit if g.xq else "", label=g.xq.label if g.xq else "")
+            cplx = any(np.iscomplexobj(c["y"]) for c in have)
+            ys = np.full((len(rows), have[0]["x"].size), np.nan + (0j if cplx else 0.0))
+            for i, c in enumerate(firsts):
+                if c is not None:
+                    ys[i] = c["y"]
+            label = have[0]["label"] or "curve"
+            if t_name:
+                d.add_value(_name("curve", taken), ys, axes=[t_name, cx], unit=g.value.unit, label=label)
+            else:
+                d.add_value(_name("curve", taken), ys[0], axes=cx, unit=g.value.unit, label=label)
+        else:
+            notes.append("the curves aren't kept: their x differ between rows")
+    step = {"analysis": f"{run.plugin}:{run.name}", "plugin": run.plugin, "version": run.version,
+            "title": run.title, "parameters": run.params, "along": run.along, "form": run.form,
+            "points": {r.at: r.points for r in rows},
+            "failed": {r.at: r.error for r in rows if r.error},
+            "stopped": run.state == "stopped"}
+    d.meta = {"derived_from": {
+        "layout": DERIVED_FROM_LAYOUT, "file": src["file"], "id": src["id"] or "",
+        "made": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "lbd": f"LBD Viewer {VERSION_SHOWN}",
+        "steps": json.dumps(src["steps"] + [step], ensure_ascii=False, default=_jsonable),
+        **({"errors": errors} if errors else {})}}
+    if src["meta"]:
+        d.meta["source_meta"] = src["meta"]
+    if saved and t_name:                             # the first result against the traces' coordinate
+        d.plot = {"kind": "curve", "values": saved[:1]}
+    if src["id"]:
+        d._parent_id = src["id"]                     # a new measurement made from the source (format 1.1)
+    return d, notes
+
+
+def _jsonable(v: Any) -> Any:
+    if isinstance(v, np.generic):
+        return v.item()
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return str(v)
+
+
+def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:
+    """Write `run`'s results as a new `.lbd` file at `path` (never over an existing one)."""
+    path = Path(path)
+    if run.state == "running":
+        raise ExploreError("the analysis is still running: wait for it, or Stop it, then save")
+    if not run.rows:
+        raise ExploreError("the analysis has no rows to save")
+    if path.suffix.lower() != ".lbd":
+        raise ExploreError(f"results are saved as a .lbd file, not '{path.name}'")
+    if path.exists():
+        raise ExploreError(f"'{path.name}' exists already; choose another name")
+    if not path.parent.is_dir():
+        raise ExploreError(f"the folder '{path.parent}' doesn't exist")
+    d, notes = results_dataset(run)
+    d.save(path)
+    return path, notes

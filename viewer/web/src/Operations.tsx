@@ -2,6 +2,11 @@ import { KeyboardEvent, MouseEvent, useEffect, useRef, useState } from "react";
 import { RemoveButton } from "./ui/buttons";
 import { api, Op, OperationInfo, OpsInfo } from "./api";
 import { ContextMenu, MenuAt, MenuEntry } from "./menu";
+import { ShowInOutput } from "./OutputPanel";
+import { usePlugins } from "./plugins/plugins";
+import { SchemaForm } from "./SchemaForm";
+import type { JsonObject } from "./api";
+import type { SchemaNode } from "./jsonTools";
 
 /**
  * The Operations section of the Explore view's side panel: a list of operations on the data as
@@ -19,6 +24,11 @@ import { ContextMenu, MenuAt, MenuEntry } from "./menu";
  *
  * Which operations there are, their names, tips, parameters' defaults and the ways they run come
  * from the server's one list (GET /api/operations, lbd.plot.operations): no copy here.
+ *
+ * Plugins' operations (plan 30, 3a) come after LBD's in that list and in + Add operation: a step
+ * "<plugin id>:<name>" with its plugin, version and `params` (a form drawn from its JSON Schema).
+ * The plugin runs it in its own process; a step whose plugin is off or missing stays in the list,
+ * off, with why (`info.plugin_skipped`).
  */
 
 interface Props {
@@ -67,12 +77,17 @@ export function loadOperations(): Promise<OperationInfo[]> {
   return loading;
 }
 
+// the plugins' list revision the operations were read at: their operations come and go with them
+let seenRevision: number | undefined;
+
 /** The list of operations (null until it arrives), and why it couldn't be read. */
 export function useOperations(): { list: OperationInfo[] | null; error: string | null } {
+  const { revision } = usePlugins();
   const [list, setList] = useState<OperationInfo[] | null>(known);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    if (known) return;
+    if (seenRevision !== undefined && seenRevision !== revision) loading = null; // read again
+    seenRevision = revision;
     let live = true;
     loadOperations()
       .then((l) => live && setList(l))
@@ -80,7 +95,7 @@ export function useOperations(): { list: OperationInfo[] | null; error: string |
     return () => {
       live = false;
     };
-  }, []);
+  }, [revision]);
   return { list, error };
 }
 
@@ -89,8 +104,18 @@ export function operationTitle(op: string): string {
   return known?.find((k) => k.name === op)?.title ?? op;
 }
 
+/** A step's name when its operation isn't in the list (a plugin's that is off or missing). */
+function stepTitle(o: Op, k: OperationInfo | undefined): string {
+  if (k) return k.title;
+  return o.plugin ? `${o.op.slice(o.op.indexOf(":") + 1)} (${o.plugin} ${o.version ?? ""})`.replace(" )", ")") : o.op;
+}
+
 /** A new step of operation `k`: its default way and parameters. */
 function newStep(k: OperationInfo): Op {
+  if (k.plugin) {
+    // a plugin's: recorded with its plugin and version; its parameters start empty (their defaults)
+    return { op: k.name, plugin: k.plugin.id, version: k.plugin.version, params: {}, along: k.along.includes("x") ? "x" : "traces" };
+  }
   const step: Op = { op: k.name, ...Object.fromEntries(k.params.map((p) => [p.name, p.default])) };
   if (k.group !== "complex") step.along = k.along.includes("x") ? "x" : "traces";
   return step;
@@ -169,11 +194,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
           "-" as const,
         ]
       : [];
-    const items: MenuEntry[] = [...complexItems, ...KINDS.filter((k) => offered.has(k.name)).map((k) => ({
-      label: k.title,
+    const entry = (k: OperationInfo): MenuEntry => ({
+      label: k.plugin ? `${k.title} (${k.plugin.name})` : k.title,
       disabled: !tracesLabel && !k.along.includes("x"), // across traces needs several traces
       onClick: () => onChange([...ops, newStep(k)]),
-    }))];
+    });
+    // plugins' operations after LBD's own, on the plot types they are offered on
+    const mine = KINDS.filter((k) => !k.plugin && offered.has(k.name)).map(entry);
+    const theirs = info?.none_here ? [] : KINDS.filter((k) => k.plugin && k.kinds.includes(kind)).map(entry);
+    const items: MenuEntry[] = [...complexItems, ...mine, ...(mine.length && theirs.length ? ["-" as const] : []), ...theirs];
     setMenu({ x: r.left, y: r.bottom, items });
   };
 
@@ -259,13 +288,17 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
           const k = byOp.get(o.op);
           const [binsMin, binsMax] = range(k, "bins", 2, 10000);
           const note = info?.notes[i] ?? null;
-          const bad = on && note !== null && note !== "off";
+          const skipped = !!o.plugin && (info?.plugin_skipped ?? []).includes(i);  // its plugin off or missing
+          const bad = on && note !== null && note !== "off" && !skipped;
+          const failed = info?.plugin_failures?.[String(i)];
+          const title = stepTitle(o, k);
           return (
-            <li key={i} className={bad ? "bad" : o.on === false || !on ? "off" : ""}>
+            <li key={i} className={bad ? "bad" : o.on === false || !on || skipped ? "off" : ""}>
               <div className="op-row">
-                <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${k?.title ?? o.op} on`} />
+                <input type="checkbox" checked={o.on !== false} onChange={(e) => set(i, { on: e.target.checked })} aria-label={`${title} on`} />
                 <span className="op-name" title={k?.tip}>
-                  {k?.title ?? o.op}
+                  {title}
+                  {k?.plugin && <span className="muted small"> ({k.plugin.name})</span>}
                 </span>
                 <span className="spacer" />
                 <button className="link" disabled={i === 0 || isComplex(ops[i - 1])} onClick={() => move(i, -1)} aria-label="Move up">
@@ -274,8 +307,16 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                 <button className="link" disabled={i === ops.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                   ▼
                 </button>
-                <RemoveButton what={k?.title ?? o.op} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
               </div>
+              {k?.plugin && k.parameters && Object.keys(k.parameters).length > 0 && (
+                <SchemaForm
+                  schema={{ type: "object", properties: k.parameters } as SchemaNode}
+                  value={(o.params ?? {}) as JsonObject}
+                  onChange={(v) => set(i, { params: v })}
+                  label={title}
+                />
+              )}
               <div className="op-settings">
                 {k && k.along.length > 1 && tracesLabel ? (
                   <select aria-label={`${k.title}: along`} value={o.along ?? "x"} onChange={(e) => set(i, { along: e.target.value as "x" | "traces" })}>
@@ -323,7 +364,12 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   </label>
                 )}
               </div>
-              {bad && <div className="field-error">{note}</div>}
+              {bad && (
+                <div className="field-error">
+                  {note} {failed && <ShowInOutput error={{ plugin: { id: failed.plugin, call: failed.call } }} />}
+                </div>
+              )}
+              {skipped && on && o.on !== false && <div className="muted small" role="note">{note}</div>}
             </li>
           );
         })}

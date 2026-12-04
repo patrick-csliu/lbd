@@ -50,6 +50,7 @@ import { CloseButton } from "./ui/buttons";
 import { PlotMessages, PlotProblem, ReportIt, withoutFileName } from "./ui/messages";
 import type { PlotMessage } from "./ui/messages";
 import { useToast } from "./toast";
+import type { AnalysisDrawn, AnalysisLink } from "./plugins/AnalysisPanel";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
 const DEBUG = (() => {
@@ -136,6 +137,68 @@ function toPx(m: Mapping, x: number, y: number): [number, number] {
   const x0 = fwd(m.xscale, m.view.xlim[0]), x1 = fwd(m.xscale, m.view.xlim[1]);
   const y0 = fwd(m.yscale, m.view.ylim[0]), y1 = fwd(m.yscale, m.view.ylim[1]);
   return [l + ((fwd(m.xscale, x) - x0) / (x1 - x0)) * w, t + h - ((fwd(m.yscale, y) - y0) / (y1 - y0)) * h];
+}
+
+/** A plugin's analysis on the plot (plan 30, 3a): each row's curves and marks in its trace's
+ *  colour, on a light edge as the cursors are. Curves on a curve plot; on a map, the marks at their
+ *  row. Run across the traces, its x is another axis than the plot's: nothing is drawn. */
+function paintAnalysis(ctx: CanvasRenderingContext2D, m: Mapping, d: AnalysisDrawn | null) {
+  if (!d || d.along !== "x") return;
+  const edge = "rgba(255,255,255,0.85)";
+  for (const row of d.rows) {
+    const color = row.color ?? "#333";
+    if (d.kind === "curve") {
+      for (const c of row.curves) {
+        ctx.beginPath();
+        let pen = false;
+        c.x.forEach((x, i) => {
+          const y = c.y[i];
+          if (x === null || y === null) return void (pen = false);
+          const [px, py] = toPx(m, x, y);
+          if (pen) ctx.lineTo(px, py);
+          else ctx.moveTo(px, py);
+          pen = true;
+        });
+        ctx.lineJoin = "round";
+        ctx.setLineDash([]);
+        ctx.strokeStyle = edge;
+        ctx.lineWidth = 4;
+        ctx.stroke();
+        ctx.setLineDash([6, 3]);
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 1.75;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+    for (const k of row.marks) {
+      if (k.x === null) continue;
+      const y = k.y ?? (d.kind === "heatmap" ? row.t : null);
+      ctx.beginPath();
+      if (y === null || y === undefined) {
+        // a mark at x only: a short tick at the bottom and top of the plot
+        const [px] = toPx(m, k.x, m.view.ylim[0]);
+        const [, top, , h] = m.plot;
+        ctx.moveTo(px, top);
+        ctx.lineTo(px, top + 10);
+        ctx.moveTo(px, top + h - 10);
+        ctx.lineTo(px, top + h);
+      } else {
+        const [px, py] = toPx(m, k.x, y);
+        ctx.moveTo(px, py - 6);
+        ctx.lineTo(px + 6, py);
+        ctx.lineTo(px, py + 6);
+        ctx.lineTo(px - 6, py);
+        ctx.closePath();
+      }
+      ctx.strokeStyle = edge;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
 }
 
 function toData(m: Mapping, px: number, py: number): [number, number] {
@@ -277,6 +340,8 @@ export interface ExploreActions {
   /** What Copy picture takes from this panel: its canvases and the area they fill on the page
    *  ("screen": the plot with cursors and cuts; "plot": the plot alone). */
   snapshot: (what: PictureWhat) => { canvases: HTMLCanvasElement[]; area: Element } | null;
+  /** A plugin's analysis on this panel (plan 30, 3a): its requests, the view and cursors, its drawing. */
+  analysis: AnalysisLink;
 }
 
 const CURSOR_COLORS = ["#e0001b", "#0057d9"];
@@ -491,6 +556,7 @@ export default function ExploreView({
   const pan = useRef<{ x: number; y: number; view: View } | null>(null);
   const turning = useRef<{ x: number; y: number; angle: Angle; moved: boolean } | null>(null); // a 3D plot: left drag
   const picked = useRef<[number, number] | null>(null); // a 3D plot: where the bar read is, CSS pixels
+  const analysisDrawn = useRef<AnalysisDrawn | null>(null); // a plugin's analysis: its curves and marks (plan 30, 3a)
   const down = useRef<{ x: number; y: number } | null>(null);
 
   // The mapping of what is on screen: the last picture, whose axes and data always belong
@@ -536,6 +602,7 @@ export default function ExploreView({
     ctx.clip();
     const r = readingRef.current;
     const [cl, ct] = [l, t];
+    paintAnalysis(ctx, m, analysisDrawn.current);
     // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
     // (a blue cursor on a blue map); the edge is solid under a dashed line. Every picture is drawn
     // on white, in either theme (F-1805), so the edge is light.
@@ -823,6 +890,7 @@ export default function ExploreView({
         );
       })
       .catch((e) => {
+        if (e instanceof ApiError && e.status === 409 && e.plugin?.failure === "stopped" && dirty.current) return; // a newer picture stopped a plugin's step of this one: the newer is asked (below)
         if (e instanceof ApiError && e.status === 404) {
           if (session.current === sid) reopenOnce(); // the picture is asked for again once it is open
           // the old session's answer, come after the reopening: the new session's own request was
@@ -1332,7 +1400,11 @@ export default function ExploreView({
     // a new equation for x or y: that axis measures something else now
     // other operations or equations: other numbers, so the colour range held for the old ones
     // goes (F-1206: a zoomed map kept the stored numbers' range: one flat colour)
-    if (JSON.stringify(numberSettings(before)) !== JSON.stringify(numberSettings(settings))) heldClim.current = null;
+    const otherNumbers = JSON.stringify(numberSettings(before)) !== JSON.stringify(numberSettings(settings));
+    if (otherNumbers) heldClim.current = null;
+    // a plugin's step of the picture being drawn: stopped, so the newer one comes soon (plan 30, 3a)
+    if (otherNumbers && inflight.current && session.current && numberSettings(before).ops.some((o) => o.plugin))
+      api.exploreStopPlugin(session.current).catch(() => undefined);
     const eb = before.equations ?? {}, ea = settings.equations ?? {};
     const ex = (eb.x ?? "") !== (ea.x ?? ""), ey = (eb.y ?? "") !== (ea.y ?? "");
     if (ex || ey) {
@@ -1771,6 +1843,22 @@ export default function ExploreView({
       if (what === "plot" || !stage.current) return { canvases: [pic], area: pic };
       const more = [overlay.current, topCut.current, rightCut.current].filter((c): c is HTMLCanvasElement => !!c);
       return { canvases: [pic, ...more], area: stage.current };
+    },
+    analysis: {
+      call: <T,>(fn: (session: string) => Promise<T>) => {
+        const sid = session.current;
+        return sid ? onSession(sid, fn).then(([, r]) => r) : Promise.reject(new Error("the plot isn't open yet"));
+      },
+      context: () => {
+        const m = frame.current?.meta, r = readingRef.current;
+        const xs = (r?.cursors ?? []).filter((c): c is CursorRead => !!c).map((c) => c.x);
+        const c1 = r?.cursors[0];
+        return { xlim: m ? ([m.xlim[0], m.xlim[1]] as [number, number]) : null, cursorsX: xs, ...(c1?.trace !== undefined ? { trace: c1.trace } : {}) };
+      },
+      show: (d) => {
+        analysisDrawn.current = d;
+        paintOverlay();
+      },
     },
   };
 

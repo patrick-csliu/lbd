@@ -73,6 +73,23 @@ step: every writer keeps the group); every other `fixture.lbd` has none (Python 
 | datasets | `positions` float64 `[1, 3]`; `table` float64 2 × 3, `10·i + j` (`[[0, 1, 2], [10, 11, 12]]`); `names` texts `["first", "zweite – ü"]` |
 | group `details` | attribute `method="local maxima"`, dataset `widths` float64 `[0.1, 0.2]` |
 
+## Derived result fixture definition (plan 30, 3a)
+
+`run_all.py` writes `derived/derived.lbd` as LBD Viewer's Explore saves a plugin's analysis
+(**Save as .lbd**), with its own code (`plugin_explore.results_dataset`) from fixed rows: the demo's
+peak fit on two traces, the second failed. Every **check** reads it.
+
+| Item | Definition |
+|---|---|
+| title | `Sweep – Demo peak fit`; `parent_id` `01936d2a-7e10-7000-8000-00000000c0de` (the source's id) |
+| axes | `f` `[4e9, 5e9, 6e9]` Hz; `power` `[-30, -20]` dBm; `curve_x` `[4e9, 5e9, 6e9]` Hz |
+| value `data(power, f)` | float64 `[[1, 5, 2], [11, 15, 12]]`, dB: the data analysed |
+| values `centre(power)`, `width(power)` | float64, Hz: `[5e9, NaN]` and `[2e8, NaN]` (the second row failed) |
+| values `centre_error(power)`, `width_error(power)` | float64, Hz: `[1e8, NaN]` and `[2e6, NaN]` |
+| value `curve(power, curve_x)` | float64 `[[0.5, 5, 0.5], [NaN, NaN, NaN]]` |
+| meta `derived_from` | `layout` 1, `file` `sweep.lbd`, `id` the source's id, `made` a UTC time (`…T…Z`), `lbd` starting `LBD Viewer `, `errors` `{centre: centre_error, width: width_error}`, `steps` the JSON text of 3 steps: the value shown (`{"value": "S21", "form": null}`), the plugin operation (`op` `lbd-demo:add_offset`, `params.offset` 2) and the analysis (`analysis` `lbd-demo:peak_fit`, `version` `0.1.0`, one entry in `failed`, `stopped` false) |
+| meta `source_meta` | `{sample: "chip – é"}` (the source file's metadata) |
+
 ## Converted file definition (plan 30e)
 
 `run_all.py` writes `converted/converted.demo.txt` (the text below, `\n` line ends) and converts it

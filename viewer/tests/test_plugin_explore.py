@@ -1,0 +1,328 @@
+"""Plan 30e step 3a with LBD's test plugin (tests/plugins/lbd-demo) loaded for development: its
+operation, value form and analyses in Explore, run in the plugin's own worker, with the results the
+demo fixes."""
+
+import json
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+from fastapi.testclient import TestClient
+
+import lbd
+from lbd_viewer.server import AppState, create_app
+
+from plugin_helpers import TEST_PLUGINS
+
+DEMO = TEST_PLUGINS / "lbd-demo"
+
+
+@pytest.fixture(scope="module")
+def shared(tmp_path_factory):
+    """One viewer for the file (the plugin's worker starts once): its data folder is `data_dir`."""
+    from lbd_viewer.config import Config
+
+    root = tmp_path_factory.mktemp("plugin_explore")
+    (root / "data").mkdir()
+    state = AppState(Config(root / "config"), token="t")
+    state.plugins.use_options(dev_folders=[DEMO])
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(root / "data")}).raise_for_status()
+    yield client, state, root / "data"
+    state.close()
+
+
+@pytest.fixture()
+def viewer(shared):
+    client, state, _ = shared
+    yield client, state
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()     # as it was, for the next test
+
+
+@pytest.fixture()
+def data_dir(shared):
+    return shared[2]
+
+
+@pytest.fixture()
+def sweep(data_dir):
+    """3 traces over 4–6 GHz: a line of 2 dB/GHz plus 10 dB per trace, each with a peak at 5 GHz."""
+    f = np.linspace(4e9, 6e9, 201)
+    d = lbd.Dataset(title="sweep")
+    d.add_axis("power", np.array([-30.0, -20.0, -10.0]), unit="dBm", label="Power")
+    d.add_axis("f", f, unit="Hz", label="Frequency")
+    a = 10 * np.arange(3.0)[:, None] + 2e-9 * (f[None, :] - 4e9)
+    a[:, 100] += 50
+    d.add_value("S21", a, axes=["power", "f"], unit="dB")
+    path = data_dir / "sweep_plugin.lbd"
+    d.save(path, overwrite=True)
+    return path
+
+
+@pytest.fixture()
+def iq(data_dir):
+    """2 traces of complex numbers: trace k is (k + 1) + 2j everywhere."""
+    d = lbd.Dataset(title="iq")
+    d.add_axis("n", np.array([0.0, 1.0]), unit="", label="n")
+    d.add_axis("t", np.linspace(0, 1, 11), unit="s", label="Time")
+    d.add_value("z", (np.arange(2.0)[:, None] + 1 + 2j) * np.ones((1, 11)), axes=["n", "t"], unit="V")
+    path = data_dir / "iq_plugin.lbd"
+    d.save(path, overwrite=True)
+    return path
+
+
+SPEC = {"kind": "curve", "x": "f", "series": "power"}
+OFFSET = {"op": "lbd-demo:add_offset", "plugin": "lbd-demo", "version": "0.1.0", "params": {"offset": 2}}
+
+
+def open_view(client, path, spec=SPEC):
+    r = client.post("/api/explore", json={"path": str(path), "spec": spec, "width": 640, "height": 420, "dpr": 1})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def render(client, o, settings):
+    r = client.post(f"/api/explore/{o['session']}/render", json={"settings": settings})
+    assert r.status_code == 200, r.text
+    return json.loads(r.headers["X-LBD-Frame"])
+
+
+def finished(client, o, run, timeout=30):
+    end = time.monotonic() + timeout
+    while True:
+        r = client.get(f"/api/explore/{o['session']}/analyses/{run['run']}")
+        assert r.status_code == 200, r.text
+        page = r.json()
+        if page["state"] != "running" or time.monotonic() > end:
+            return page
+        time.sleep(0.05)
+
+
+# ---- operations --------------------------------------------------------------------------------
+
+def test_a_plugin_operation_is_listed_after_lbds_own(viewer):
+    client, _ = viewer
+    listed = client.get("/api/operations").json()["operations"]
+    names = [o["name"] for o in listed]
+    assert names[-1] == "lbd-demo:add_offset" and names.index("lbd-demo:add_offset") > names.index("derivative")
+    op = listed[-1]
+    assert op["plugin"] == {"id": "lbd-demo", "name": op["plugin"]["name"], "version": "0.1.0"}
+    assert op["parameters"]["offset"]["default"] == 1.0
+
+
+def test_a_plugin_operation_runs_in_its_worker(viewer, sweep):
+    client, state = viewer
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [OFFSET]})
+    assert meta["ops"]["notes"] == [None]
+    sess = state.explore.get(o["session"])
+    assert sess.grid_shown(None).a[0, 0] == pytest.approx(2.0) and sess.grid_shown(None).a[2, 0] == pytest.approx(22.0)
+
+
+def test_a_plugin_that_is_off_leaves_its_row_off_with_the_reason(viewer, sweep):
+    client, state = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [OFFSET, {"op": "subtract_first"}]})
+    assert meta["ops"]["plugin_skipped"] == [0] and "not run" in meta["ops"]["notes"][0]
+    assert meta["ops"]["notes"][1] is None                    # the rest of the chain still runs
+    assert state.explore.get(o["session"]).grid_shown(None).a[2, 0] == pytest.approx(20.0)
+
+
+def test_wrong_parameters_are_said_at_the_row(viewer, sweep):
+    client, _ = viewer
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [{**OFFSET, "params": {"offset": "x"}}]})
+    assert meta["ops"]["notes"][0] and "offset" in meta["ops"]["notes"][0]
+
+
+# ---- value forms -------------------------------------------------------------------------------
+
+def test_a_plugin_value_form_is_listed_and_drawn(viewer, iq):
+    client, state = viewer
+    places = client.get("/api/places").json()
+    mine = [e for e in places["value_forms"] if e.get("name") == "lbd-demo:magnitude_squared"]
+    assert mine and mine[0]["plugin"] == {"id": "lbd-demo", "version": "0.1.0"}
+    o = open_view(client, iq, {"kind": "curve", "x": "t", "series": "n", "complex": "lbd-demo:magnitude_squared"})
+    render(client, o, {})
+    sess = state.explore.get(o["session"])
+    assert sess.ax.get_ylabel().startswith("|z|²")
+    assert sess.grid_shown(None).a[1, 0] == pytest.approx(abs(2 + 2j) ** 2)
+
+
+def test_a_missing_value_form_draws_the_magnitude_and_says_so(viewer, iq):
+    client, _ = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    r = client.post("/api/explore", json={"path": str(iq), "width": 640, "height": 420, "dpr": 1,
+                                          "spec": {"kind": "curve", "x": "t", "series": "n",
+                                                   "complex": "lbd-demo:magnitude_squared"}})
+    assert r.status_code == 200, r.text
+    assert "magnitude_squared" in json.dumps(r.json())
+
+
+# ---- analyses ----------------------------------------------------------------------------------
+
+def start(client, o, name, params=None, **more):
+    r = client.post(f"/api/explore/{o['session']}/analyses",
+                    json={"plugin": "lbd-demo", "name": name, "params": params or {}, **more})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_the_demo_peak_fit_gives_its_fixed_results(viewer, sweep):
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {})
+    page = finished(client, o, start(client, o, "peak_fit"))
+    assert page["state"] == "done", page
+    rows = page["rows"]
+    assert len(rows) == 3 and all(r["error"] is None for r in rows)
+    centre = rows[0]["numbers"]["centre"]
+    assert centre[0] == pytest.approx(5e9) and centre[1] == pytest.approx(1e6)
+    assert rows[0]["numbers"]["width"][0] == pytest.approx(2e8)
+    assert rows[0]["marks"][0]["x"] == pytest.approx(5e9) and len(rows[0]["curves"][0]["x"]) == 201
+
+
+def test_a_cropped_range_reaches_the_plugin_cut(viewer, sweep):
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {})
+    page = finished(client, o, start(client, o, "peak_fit", {"fit_range": [4.2e9, 4.8e9]}))
+    row = page["rows"][0]
+    assert row["numbers"]["centre"][0] == pytest.approx(4.8e9)        # the largest value in the range
+    assert len(row["curves"][0]["x"]) == 61 and row["points"] == 61    # 4.2–4.8 GHz in steps of 10 MHz
+    few = finished(client, o, start(client, o, "peak_fit", {"fit_range": [4.0e9, 4.03e9]}))
+    assert "at least 6" in few["rows"][0]["error"]
+
+
+def test_complex_input_gets_the_stored_numbers_and_the_form_shown(viewer, iq):
+    client, _ = viewer
+    o = open_view(client, iq, {"kind": "curve", "x": "t", "series": "n", "complex": "abs"})
+    render(client, o, {})
+    page = finished(client, o, start(client, o, "mean_point"))
+    assert page["state"] == "done", page
+    r1 = page["rows"][1]
+    assert r1["numbers"]["re"][0] == pytest.approx(2) and r1["numbers"]["im"][0] == pytest.approx(2)
+    assert "shown as abs" in r1["notes"]
+    o2 = open_view(client, iq, {"kind": "curve", "x": "t", "series": "n", "complex": "phase"})
+    render(client, o2, {})
+    r = client.post(f"/api/explore/{o2['session']}/analyses", json={"plugin": "lbd-demo", "name": "mean_point", "params": {}})
+    assert r.status_code == 400 and "Phase" in r.text
+
+
+def test_a_long_map_can_be_stopped(viewer, data_dir):
+    client, _ = viewer
+    d = lbd.Dataset(title="rows")
+    d.add_axis("k", np.arange(1000.0), unit="", label="k")
+    d.add_axis("x", np.arange(20.0), unit="s", label="x")
+    d.add_value("v", np.ones((1000, 20)), axes=["k", "x"], unit="V")
+    path = data_dir / "rows.lbd"
+    d.save(path, overwrite=True)
+    o = open_view(client, path, {"kind": "heatmap", "x": "x", "y": "k"})
+    render(client, o, {})
+    run = start(client, o, "slow_count", {"wait": 0.02})
+    end = time.monotonic() + 30
+    while client.get(f"/api/explore/{o['session']}/analyses/{run['run']}").json()["done"] < 3 and time.monotonic() < end:
+        time.sleep(0.05)
+    client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/stop").raise_for_status()
+    page = finished(client, o, run)
+    assert page["state"] == "stopped" and 0 < len([r for r in page["rows"] if r["numbers"]]) < 1000
+
+
+def test_copy_and_save_as_lbd(viewer, sweep, data_dir):
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {"ops": [OFFSET]})
+    run = start(client, o, "peak_fit")
+    finished(client, o, run)
+    text = client.get(f"/api/explore/{o['session']}/analyses/{run['run']}/copy").json()["text"]
+    assert text.splitlines()[0].split("\t")[:2] and len(text.splitlines()) == 4
+    target = data_dir / "fit.lbd"
+    target.unlink(missing_ok=True)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert r.status_code == 200, r.text
+    f = lbd.load(target)
+    assert f.values["centre"].data[1] == pytest.approx(5e9)
+    df = f.meta["derived_from"]
+    steps = json.loads(df["steps"])
+    assert steps[-1]["analysis"] == "lbd-demo:peak_fit" and steps[-1]["plugin"] == "lbd-demo"
+    assert any(s.get("op") == "lbd-demo:add_offset" and s.get("version") == "0.1.0" for s in steps)
+    again = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert again.status_code == 400
+    # without a Save dialog the page saves at the suggested name: never one that is taken
+    suggested = Path(client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={}).json()["path"])
+    assert suggested.parent == sweep.parent and not suggested.exists()
+    suggested.write_bytes(b"")
+    try:
+        other = Path(client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={}).json()["path"])
+        assert other.name == suggested.stem + " (2).lbd", other
+    finally:
+        suggested.unlink()
+
+
+# ---- a newer picture stops the plugin's step of the older one ----------------------------------
+
+SLOW_OP = '''
+import time
+
+def slow_offset(grid, *, wait=0.0):
+    time.sleep(wait)
+    return grid.with_values(grid.a + 1)
+'''
+SLOW_MANIFEST = '''
+[[contributions.operations]]
+name = "slow_offset"
+title = "Slow offset"
+function = "PACKAGE.calls:slow_offset"
+along = ["x"]
+
+  [contributions.operations.parameters.wait]
+  type = "number"
+  title = "Wait"
+  default = 0.0
+'''
+
+
+@pytest.fixture()
+def slow_viewer(tmp_path, cfg):
+    from plugin_helpers import make_plugin
+
+    folder = make_plugin(tmp_path / "plugins", "lbd-slowop", SLOW_OP, SLOW_MANIFEST)
+    (tmp_path / "data").mkdir()
+    state = AppState(cfg, token="t")
+    state.plugins.use_options(dev_folders=[folder])
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(tmp_path / "data")}).raise_for_status()
+    yield client, state, tmp_path / "data"
+    state.close()
+
+
+def test_a_newer_request_stops_the_older_plugin_call(slow_viewer):
+    import threading
+
+    client, state, data = slow_viewer
+    d = lbd.Dataset(title="line")
+    d.add_axis("x", np.arange(5.0), unit="s", label="x")
+    d.add_value("v", np.zeros(5), axes="x", unit="V")
+    d.save(data / "line.lbd")
+    o = open_view(client, data / "line.lbd", {"kind": "curve", "x": "x"})
+    render(client, o, {})
+    step = lambda wait: {"op": "lbd-slowop:slow_offset", "plugin": "lbd-slowop", "version": "0.1.0", "params": {"wait": wait}}
+    sess = state.explore.get(o["session"])
+    answers = []
+    older = threading.Thread(target=lambda: answers.append(
+        client.post(f"/api/explore/{o['session']}/render", json={"settings": {"ops": [step(20)]}})))
+    started = time.monotonic()
+    older.start()
+    end = time.monotonic() + 30
+    while getattr(sess, "plugin_call", None) is None and time.monotonic() < end:
+        time.sleep(0.02)
+    assert client.post(f"/api/explore/{o['session']}/stop-plugin").json() == {"stopped": True}
+    older.join(30)
+    (r,) = answers
+    assert r.status_code == 409 and r.json()["failure"] == "stopped" and time.monotonic() - started < 15
+    meta = render(client, o, {"ops": [step(0)]})                       # the newer one is drawn
+    assert meta["ops"]["notes"] == [None] and sess.grid_shown(None).a[0, 0] == pytest.approx(1.0)

@@ -1,0 +1,309 @@
+// Explore → Processing → Analysis (plan 30, 3a): each analysis a plugin that is on offers for this
+// plot type, its form drawn from its parameters (SchemaForm). Run sends what the panel shows (after
+// its operations) to the plugin's own process, a row per trace as each is done: progress and Stop,
+// an error per row (Show in Output), the results table (Copy, Save as .lbd: LBD writes the file,
+// with where it came from), and the curves and marks drawn on the plot in the trace's colour.
+// Without a plugin that offers one, nothing is shown here.
+
+import { useEffect, useRef, useState } from "react";
+
+import { api, ApiError } from "../api";
+import type { AnalysisPage, AnalysisRow, JsonObject } from "../api";
+import type { SchemaNode } from "../jsonTools";
+import { ShowInOutput } from "../OutputPanel";
+import { SchemaForm } from "../SchemaForm";
+import { useToast } from "../toast";
+import { columnSi } from "../units";
+import { contributions, usePlugins } from "./plugins";
+import type { AnalysisPart, Plugin } from "./plugins";
+
+/** What the panel's plot gives an analysis (ExploreView's `actions.analysis`). */
+export interface AnalysisLink {
+  /** A request on the panel's session (opened again if it expired). */
+  call: <T>(fn: (session: string) => Promise<T>) => Promise<T>;
+  /** Where the view and cursors are (stored units): a range's or point's starting value. */
+  context: () => { xlim: [number, number] | null; cursorsX: number[]; trace?: number };
+  /** Draw a run's curves and marks on the plot (null: none). */
+  show: (drawn: AnalysisDrawn | null) => void;
+}
+
+/** A run's curves and marks, as the plot draws them. */
+export interface AnalysisDrawn {
+  kind: string;
+  along: "x" | "traces";
+  rows: AnalysisRow[];
+}
+
+/** The analysis last run in a panel (remembered with the panel, never in the file). */
+export interface PanelAnalysis {
+  plugin: string;
+  version: string;
+  name: string;
+  params: JsonObject;
+}
+
+const POLL_MS = 300;
+
+export function AnalysisPanel({ kind, link, remembered, onRemember }: {
+  kind: string;
+  link: AnalysisLink | null;
+  remembered?: PanelAnalysis;
+  onRemember: (a: PanelAnalysis) => void;
+}) {
+  const { on, revision } = usePlugins();
+  const offered = contributions(on, "analyses").filter(({ part }) => part.offered_on.includes(kind));
+  const [drawnBy, setDrawnBy] = useState<string | null>(null);
+  // (known once the list is read: revision -1 until then)
+  const missing = remembered && revision >= 0 && !on.some((p) => p.id === remembered.plugin && p.parts.analyses.some((a) => a.name === remembered.name));
+  if (offered.length === 0 && !missing) return null;
+  return (
+    <div className="plugin-analysis">
+      <div className="plugin-analysis-head">
+        <strong>Analysis</strong>
+      </div>
+      {missing && (
+        <p className="muted small" role="note">
+          The last analysis here, {remembered.name} of {remembered.plugin} {remembered.version}, isn't run: its plugin is off or not installed.
+        </p>
+      )}
+      {offered.map(({ plugin, part }) => {
+        const key = `${plugin.id}/${part.name}`;
+        return (
+          <AnalysisCard
+            key={key}
+            plugin={plugin}
+            part={part}
+            link={link}
+            start={remembered?.plugin === plugin.id && remembered.name === part.name ? remembered.params : undefined}
+            drawn={drawnBy === key}
+            onDrawn={(d) => {
+              setDrawnBy(d ? key : null);
+              link?.show(d);
+            }}
+            onRun={(params) => onRemember({ plugin: plugin.id, version: plugin.version, name: part.name, params })}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+/** The parameters to send: what is set, and each range or point left empty from where its
+ *  `x-lbd-default` says (the view, the cursors, cursor 1). */
+function filled(part: AnalysisPart, values: JsonObject, ctx: ReturnType<AnalysisLink["context"]> | null): JsonObject {
+  const out: JsonObject = { ...values };
+  for (const [name, schema] of Object.entries(part.parameters)) {
+    if (out[name] !== undefined || !ctx) continue;
+    const how = schema["x-lbd-default"], what = schema["x-lbd-kind"];
+    const xs = [...ctx.cursorsX].sort((a, b) => a - b);
+    if (what === "range" && how === "view" && ctx.xlim) out[name] = [Math.min(...ctx.xlim), Math.max(...ctx.xlim)];
+    else if (what === "range" && how === "cursors") {
+      if (xs.length >= 2) out[name] = [xs[0], xs[xs.length - 1]];
+      else if (ctx.xlim) out[name] = [Math.min(...ctx.xlim), Math.max(...ctx.xlim)];
+    } else if (what === "point" && how === "cursor1" && ctx.cursorsX.length) out[name] = ctx.cursorsX[0];
+  }
+  return out;
+}
+
+function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
+  plugin: Plugin;
+  part: AnalysisPart;
+  link: AnalysisLink | null;
+  start?: JsonObject;
+  drawn: boolean;
+  onDrawn: (d: AnalysisDrawn | null) => void;
+  onRun: (params: JsonObject) => void;
+}) {
+  const toast = useToast();
+  const [values, setValues] = useState<JsonObject>(start ?? {});
+  const [run, setRun] = useState<AnalysisPage | null>(null);
+  const [problem, setProblem] = useState<{ text: string; error: unknown } | null>(null);
+  const live = useRef(true);
+  const runId = useRef<number | null>(null);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+    };
+  }, []);
+
+  // each new row drawn on the plot (this card's run only)
+  const onDrawnRef = useRef(onDrawn);
+  onDrawnRef.current = onDrawn;
+  useEffect(() => {
+    if (run && drawn) onDrawnRef.current({ kind: run.kind, along: run.along, rows: run.rows });
+  }, [run, drawn]);
+
+  const poll = async (first: AnalysisPage) => {
+    let page = first;
+    let rows = first.rows;
+    while (live.current && runId.current === first.run && page.state === "running") {
+      await new Promise((r) => window.setTimeout(r, POLL_MS));
+      if (!link || runId.current !== first.run) return;
+      page = await link.call((id) => api.analysisPage(id, first.run, rows.length));
+      rows = [...rows, ...page.rows];
+      if (live.current && runId.current === first.run) setRun({ ...page, rows });
+    }
+  };
+
+  const runIt = () => {
+    if (!link) return;
+    const ctx = link.context();
+    const params = filled(part, values, ctx);
+    setProblem(null);
+    onRun(values);
+    link
+      .call((id) => api.analysisStart(id, { plugin: plugin.id, name: part.name, params, ...(ctx.trace !== undefined ? { trace: ctx.trace } : {}) }))
+      .then((page) => {
+        runId.current = page.run;
+        setRun(page);
+        onDrawn({ kind: page.kind, along: page.along, rows: page.rows });
+        return poll(page);
+      })
+      .catch((e) => live.current && setProblem({ text: e instanceof Error ? e.message : String(e), error: e }));
+  };
+
+  const stop = () => {
+    if (link && run) link.call((id) => api.analysisStop(id, run.run)).catch((e) => setProblem({ text: (e as Error).message, error: e }));
+  };
+
+  const copy = async () => {
+    if (!link || !run) return;
+    try {
+      const { text } = await link.call((id) => api.analysisCopy(id, run.run));
+      await navigator.clipboard.writeText(text);
+      toast("Copied: paste it into a spreadsheet or your notes.");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't use the clipboard here.", "error");
+    }
+  };
+
+  const save = async () => {
+    if (!link || !run) return;
+    try {
+      const { path } = await link.call((id) => api.analysisSave(id, run.run));
+      const cut = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1;
+      let where: string | null = path;
+      try {
+        // the system's Save dialog says where; without one (501) the suggested name next to the file
+        where = (await api.pickSave(path, path.slice(cut), "lbd", `Save the results of ${part.title} as a new file`)).path;
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 501)) throw e;
+      }
+      if (where === null) return;
+      const saved = await link.call((id) => api.analysisSave(id, run.run, where!));
+      toast(`Saved ${saved.path}${saved.notes?.length ? ` (${saved.notes.join("; ")})` : ""}`);
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
+  const running = run?.state === "running";
+  return (
+    <div className="plugin-analysis-card" role="group" aria-label={part.title}>
+      <div className="plugin-box-head">
+        <strong>{part.title}</strong>
+        <span className="muted small">({plugin.name})</span>
+      </div>
+      {Object.keys(part.parameters).length > 0 && (
+        <SchemaForm schema={{ type: "object", properties: part.parameters } as SchemaNode} value={values} onChange={setValues} label={part.title} />
+      )}
+      <div className="plugin-box-actions">
+        {running ? (
+          <button onClick={stop} title="Stop: the rows done stay">Stop</button>
+        ) : (
+          <button onClick={runIt} disabled={!link} title={link ? `Run ${part.title} on what this panel shows` : "The plot isn't open yet"}>
+            Run
+          </button>
+        )}
+        {run && !running && run.rows.length > 0 && (
+          <>
+            <button onClick={copy} title="The results as a table (tab-separated, stored units)">Copy</button>
+            <button onClick={save} title="The results as a new .lbd file, with where they came from (the file is not changed)">Save as .lbd</button>
+          </>
+        )}
+        {run && !running && (
+          <button className="link" onClick={() => onDrawn(drawn ? null : { kind: run.kind, along: run.along, rows: run.rows })}>
+            {drawn ? "Hide on plot" : "Show on plot"}
+          </button>
+        )}
+      </div>
+      {problem && (
+        <div className="field-error" role="alert">
+          {problem.text} <ShowInOutput error={problem.error} />
+        </div>
+      )}
+      {run && <Results run={run} />}
+    </div>
+  );
+}
+
+const STATES: Record<AnalysisPage["state"], string> = { running: "Running", done: "Done", stopped: "Stopped", failed: "Failed" };
+
+function Results({ run }: { run: AnalysisPage }) {
+  const cols = run.columns.map((c) => {
+    const nums = run.rows.flatMap((r) => [r.numbers[c.name]?.[0] ?? null]);
+    return { ...c, fmt: columnSi(nums, c.unit, 6) };
+  });
+  const errors = run.rows.filter((r) => r.error).length;
+  return (
+    <div className="plugin-analysis-results">
+      <div className="small" role="status">
+        {STATES[run.state]}: {run.done} of {run.total} row{run.total === 1 ? "" : "s"}
+        {errors ? `, ${errors} with an error` : ""}
+        {run.state === "running" && <progress max={run.total} value={run.done} aria-label="Progress" />}
+      </div>
+      {run.error && (
+        <div className="field-error">
+          {run.error} <ShowInOutput error={{ plugin: { id: run.plugin, call: run.error_call } }} />
+        </div>
+      )}
+      {run.rows.length > 0 && (
+        <table className="plugin-facts plugin-analysis-table">
+          <thead>
+            <tr>
+              <th />
+              {cols.map((c) => (
+                <th key={c.name}>
+                  {c.title}
+                  {c.fmt.unit ? ` (${c.fmt.unit})` : ""}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {run.rows.map((r) => (
+              <tr key={r.index} className={r.error ? "bad" : undefined}>
+                <th>
+                  {r.color && <span className="trace-swatch" style={{ background: r.color }} />} {r.at}
+                </th>
+                {r.error ? (
+                  <td colSpan={Math.max(cols.length, 1)} className="field-error">
+                    {r.error} {r.call !== null && <ShowInOutput error={{ plugin: { id: run.plugin, call: r.call } }} />}
+                  </td>
+                ) : (
+                  cols.map((c) => {
+                    const [v, e] = r.numbers[c.name] ?? [null, null];
+                    return (
+                      <td key={c.name} title={[...r.warnings, ...r.notes].join("\n") || undefined}>
+                        {c.fmt.show(v)}
+                        {e !== null && e !== undefined && <span className="muted"> ± {c.fmt.show(e)}</span>}
+                      </td>
+                    );
+                  })
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {run.rows.some((r) => r.warnings.length || r.notes.length) && (
+        <ul className="muted small plugin-analysis-notes">
+          {run.rows.flatMap((r) => [...r.warnings.map((w) => `${r.at}: ${w}`), ...r.notes.map((n) => `${r.at}: ${n}`)]).slice(0, 20).map((t, i) => (
+            <li key={i}>{t}</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

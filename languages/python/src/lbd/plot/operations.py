@@ -462,9 +462,51 @@ def _checked_param(p: Param, v: Any, where: str) -> Any:
     return v
 
 
-def check(ops: Any) -> List[Dict[str, Any]]:
+# -- a plugin's operation as a step (plan 30, 3a) ------------------------------------------------------
+#
+# A plugin's operation is a step of its own shape, named "<plugin id>:<name>" (LBD's own names have
+# no ":"), with the plugin and its version recorded and its parameters kept apart from the step's
+# own words: {"op": "lbd-demo:offset", "plugin": "lbd-demo", "version": "0.1.0", "on": true,
+# "along": "x", "params": {...}}. Its parameters are the plugin's (JSON Schema in its manifest):
+# checked where it is run, never here. `run` hands such a step to whoever can run it (`plugin`);
+# where nobody can (a figure drawn without the plugin), the step is said and skipped.
+
+PLUGIN_STEP_KEYS = ("op", "plugin", "version", "on", "along", "params")
+
+
+def is_plugin_step(step: Any) -> bool:
+    """Whether `step` names a plugin's operation ("<plugin id>:<name>")."""
+    return isinstance(step, dict) and isinstance(step.get("op"), str) and ":" in step["op"]
+
+
+def check_plugin_step(step: Dict[str, Any], where: str) -> Dict[str, Any]:
+    """A plugin's step, its shape checked (BadOps naming what is wrong); its parameters are the
+    plugin's and are checked where it runs."""
+    unknown = sorted(set(step) - set(PLUGIN_STEP_KEYS))
+    if unknown:
+        raise BadOps(f"{where}: unknown key{'s' if len(unknown) > 1 else ''} {', '.join(unknown)} (a plugin's "
+                     f"step has {', '.join(PLUGIN_STEP_KEYS)})")
+    plugin, _, name = step["op"].partition(":")
+    if not plugin or not name or step.get("plugin") != plugin:
+        raise BadOps(f"{where}: a plugin's step is named \"<plugin id>:<name>\" and records its plugin "
+                     f"(\"plugin\": \"{plugin}\")")
+    version = step.get("version")
+    if not isinstance(version, str) or not version:
+        raise BadOps(f"{where}: a plugin's step records the plugin's version (\"version\": \"1.0.0\")")
+    along = step.get("along", "x")
+    if along not in ALONG:
+        raise BadOps(f"{where}: along must be one of {', '.join(ALONG)}")
+    params = step.get("params", {})
+    if not isinstance(params, dict):
+        raise BadOps(f"{where}: params are {{name: value}}")
+    return {"op": step["op"], "plugin": plugin, "version": version, "on": step.get("on", True) is not False,
+            "along": along, "params": dict(params)}
+
+
+def check(ops: Any, plugins: bool = False) -> List[Dict[str, Any]]:
     """A list of steps, checked: each {op, along?, on?, <parameters>}; a missing parameter gets its
-    default. The operations on the complex values come first."""
+    default. The operations on the complex values come first. `plugins`: a plugin's steps are
+    taken too (`check_plugin_step`); without, they are refused."""
     if ops is None:
         return []
     if not isinstance(ops, list):
@@ -472,6 +514,12 @@ def check(ops: Any) -> List[Dict[str, Any]]:
     out = []
     seen_real = False
     for i, step in enumerate(ops):
+        if is_plugin_step(step):
+            if not plugins:
+                raise BadOps(f"operation {i + 1} ({step['op']}) is a plugin's; it isn't run here")
+            out.append(check_plugin_step(step, f"operation {i + 1} ({step['op']})"))
+            seen_real = True
+            continue
         op = OPERATIONS.get(step.get("op")) if isinstance(step, dict) and isinstance(step.get("op"), str) else None
         if op is None:
             raise BadOps(f"operation {i + 1}: unknown; use one of {', '.join(OPERATIONS)}")
@@ -500,15 +548,45 @@ class Result:
     applied: int                     # how many were applied
 
 
-def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False) -> Result:
+class StepSkipped(Exception):
+    """A plugin's step that isn't run here (its plugin is off or missing): its row says why, and the
+    chain goes on without it."""
+
+    cause = YOUR_ACTION
+
+
+def not_run_here(g: Grid, step: Dict[str, Any]) -> Grid:
+    """A plugin's step where no plugin runs (a figure, `lp.plot`): said, and drawn without it."""
+    raise StepSkipped(f"a step of the plugin {step['plugin']} {step['version']}, which isn't run here: "
+                      "drawn without it")
+
+
+def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False,
+        plugin: Callable[[Grid, Dict[str, Any]], Grid] = not_run_here) -> Result:
     """Apply the operations that are on, in order. One that can't apply stops the chain there:
     its row says why, the rows after it say they weren't applied, and the result is the grid
-    before it (never a silent half-result)."""
+    before it (never a silent half-result). A plugin's step is run by `plugin(grid, step)` (an
+    OpError stops the chain as above; StepSkipped says why at its row and the chain goes on)."""
     notes: List[Optional[str]] = [None] * len(ops)
     applied = 0
     for i, step in enumerate(ops):
         if not step.get("on", True):
             notes[i] = "off"
+            continue
+        if is_plugin_step(step):
+            if iq_done:
+                notes[i] = "not applied: the I/Q histogram is the last operation"
+                continue
+            try:
+                g = plugin(g, step)
+                applied += 1
+            except StepSkipped as e:
+                notes[i] = str(e)
+            except OpError as e:
+                notes[i] = str(e)
+                for j in range(i + 1, len(ops)):
+                    notes[j] = "not applied (an operation above can't apply)"
+                break
             continue
         op = OPERATIONS[step["op"]]
         if op.on_complex:                            # applied before the grid was made (complex_data, iq_grid)
@@ -826,7 +904,7 @@ def check_view(v: Any, kind: str) -> List[Dict[str, Any]]:
     from .view import RenderError
 
     try:
-        steps = check(v)
+        steps = check(v, plugins=True)          # a plugin's steps: recorded with plugin and version
     except BadOps as e:
         raise RenderError(f"steps: {e}") from None
     if steps and kind not in FIGURE_KINDS:

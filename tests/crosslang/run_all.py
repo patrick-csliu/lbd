@@ -74,6 +74,7 @@ def main(argv=None) -> int:
     step("old form files", old_form_files(langs, root))
     step("plot keep file", plot_keep_file(langs, root))
     step("plugins file", plugins_file(langs, root))
+    step("derived file", derived_file(root))
     step("converted file", converted_file(langs, root))
     for lang in langs:
         print(f"[check] {lang.name}")
@@ -145,6 +146,42 @@ def plot_keep_file(langs, root: Path) -> bool:
             for key, value in attrs.items():
                 g.attrs[key] = json.dumps(value)
             g.attrs["zzz_attr"] = "kept"
+    return True
+
+
+DERIVED_SOURCE_ID = "01936d2a-7e10-7000-8000-00000000c0de"
+
+
+def derived_file(root: Path) -> bool:
+    """A plugin's analysis saved from Explore (plan 30, 3a), in `derived/derived.lbd`, written by
+    LBD Viewer's own code (plugin_explore.results_dataset) from fixed rows: every check reads it
+    (README.md, "Derived result fixture definition")."""
+    import numpy as np
+    from lbd.plot.operations import Grid, Quantity
+    from lbd_viewer import plugin_explore as pe
+
+    print("[derived] an analysis's results as LBD Viewer saves them, in derived/derived.lbd")
+    g = Grid(a=np.array([[1.0, 5.0, 2.0], [11.0, 15.0, 12.0]]), x=np.array([4e9, 5e9, 6e9]), t=np.array([-30.0, -20.0]),
+             value=Quantity("S21", "dB"), xq=Quantity("Frequency", "Hz"), tq=Quantity("Power", "dBm"))
+    rows = [pe.Row(index=0, at="Power = -30 dBm", t=-30.0, points=3,
+                   numbers={"centre": [5e9, 1e8], "width": [2e8, 2e6]},
+                   curves=[{"x": np.array([4e9, 5e9, 6e9]), "y": np.array([0.5, 5.0, 0.5]), "label": "peak"}],
+                   marks=[{"x": 5e9, "y": None, "label": "centre"}]),
+            pe.Row(index=1, at="Power = -20 dBm", t=-20.0, points=1,
+                   error="1 point to work on; Demo peak fit needs at least 2")]
+    source = {"kind": "curve", "path": "sweep.lbd", "file": "sweep.lbd", "id": DERIVED_SOURCE_ID, "title": "Sweep",
+              "meta": {"sample": "chip – é"}, "spec": {}, "x_name": "f", "t_name": "power", "value": "S21",
+              "colors": [], "grid": g, "shown": [0, 1], "units": {}, "input": "shown", "per_trace": True,
+              "steps": [{"value": "S21", "form": None},
+                        {"op": "lbd-demo:add_offset", "plugin": "lbd-demo", "version": "0.1.0", "on": True,
+                         "along": "x", "params": {"offset": 2}}]}
+    run = pe.Run(id=1, plugin="lbd-demo", plugin_name="LBD Demo", version="0.1.0", name="peak_fit",
+                 title="Demo peak fit", params={"background": "constant"}, along="x",
+                 columns=[{"name": "centre", "title": "Centre", "unit": "Hz"}, {"name": "width", "title": "Width", "unit": "Hz"}],
+                 total=2, form=None, source=source, rows=rows, state="done")
+    out = root / "derived"
+    out.mkdir(exist_ok=True)
+    pe.save_results(run, out / "derived.lbd")
     return True
 
 

@@ -73,7 +73,7 @@ def changes(settings: Dict[str, Any]) -> Dict[str, Any]:
     if settings.get("ops_on") is False:
         return {}
     out: Dict[str, Any] = {}
-    ops = ops_mod.check(settings.get("ops"))
+    ops = ops_mod.check(settings.get("ops"), plugins=True)
     if any(op["on"] for op in ops):
         out["ops"] = ops                                 # those off too: each has its note
     equations = {k: v for k, v in (settings.get("equations") or {}).items() if v.strip()}

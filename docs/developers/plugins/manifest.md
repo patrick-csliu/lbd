@@ -52,6 +52,7 @@ LBD's own keywords:
 | `x-lbd-default` | a range: `"all"`, `"view"`, `"cursors"`; a point: `"cursor1"` | where the field starts when the form opens |
 | `x-lbd-advanced` | `true` | the field is under More |
 | `x-lbd-group` | text | a heading the field is shown under |
+| `x-lbd-crop` | `true` | on an analysis's range: LBD cuts the data to the range before the call (the analysis gets only those points) |
 
 Any other keyword (also `$ref`) is refused with its place. For example:
 

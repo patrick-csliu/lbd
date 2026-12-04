@@ -234,6 +234,11 @@ nav:
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
           - The log, and debugging: developers/plugins/log-and-debugging.md
+          # --- lane p30-3a: kinds of contributions ---
+          - "Kinds: operations": developers/plugins/kinds/operations.md
+          - "Kinds: value forms": developers/plugins/kinds/value-forms.md
+          - "Kinds: analyses": developers/plugins/kinds/analyses.md
+          # --- end p30-3a ---
           # --- lane p30-3e: kinds pages ---
           - "Kinds: jobs": developers/plugins/kinds/jobs.md
           - "Kinds: exporters": developers/plugins/kinds/exporters.md

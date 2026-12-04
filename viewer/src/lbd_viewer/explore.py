@@ -1062,7 +1062,7 @@ class ExploreSession:
         try:
             # operations this plot type doesn't offer (a saved view made on another) are left out (16.50)
             if settings.get("ops"):
-                settings["ops"], self.left_out = ops_mod.offered_only(self.view.name, ops_mod.check(settings["ops"]))
+                settings["ops"], self.left_out = ops_mod.offered_only(self.view.name, ops_mod.check(settings["ops"], plugins=True))
             else:
                 self.left_out = {}
         except ops_mod.BadOps as e:
@@ -1120,7 +1120,7 @@ class ExploreSession:
                 notes.append(f"{len(positions) - len(kept)} chosen positions of '{name}' no longer exist; left out")
             chosen = set(kept)
         try:
-            op_list = ops_mod.check(settings.get("ops"))
+            op_list = ops_mod.check(settings.get("ops"), plugins=True)
             if settings.get("ops_on") is False:          # the section's switch: all off, the list kept
                 op_list = [{**op, "on": False} for op in op_list]
             eqs = settings.get("equations") or {}
@@ -1292,6 +1292,7 @@ class ExploreSession:
         if key == self.ops_key:
             return False
         self.ops_key, self.ops_list = None, ops
+        self.plugin_failures, self.plugin_skipped = {}, []      # plan 30, 3a: of the plugins' steps
         self._apply_complex(ops)
         model, result, shown = self.base_model, None, None
         self.eq_state: Dict[str, Dict[str, str]] = {}
@@ -1314,7 +1315,11 @@ class ExploreSession:
                 except ops_mod.OpError as e:
                     result = ops_mod.Result(base, [str(e) if o is iq else None for o in ops], 0)
             if result is None:
-                result = ops_mod.run(start, ops, iq_done=start is not base)
+                steps = self._plugin_steps()             # plan 30, 3a: a plugin's steps, in its process
+                result = ops_mod.run(start, ops, iq_done=start is not base, plugin=steps)
+                self.plugin_failures = {i: steps.failures[id(op)] for i, op in enumerate(ops) if id(op) in steps.failures}
+                self.plugin_skipped = [i for i, (op, note) in enumerate(zip(ops, result.notes))
+                                       if ops_mod.plot_ops.is_plugin_step(op) and note and note.startswith("not run: ")]
             if not any(np.dtype(self.data.values[n].dtype).kind == "c" for n in self.spec["values"]):
                 # F-607: kept from a complex value; on a real one they change nothing, and say so
                 result = ops_mod.Result(result.grid, [
@@ -1416,6 +1421,10 @@ class ExploreSession:
             self.eq_legend = equations.names_of(self, ops_mod.grid_of(self, None), arrays=False)[1]
         info: Dict[str, Any] = {"notes": r.notes if r else ["off"] * len(self.ops_list), "applied": r.applied if r else 0,
                                 "equations": getattr(self, "eq_state", {}), "names": self.eq_legend}
+        if getattr(self, "plugin_failures", None):       # plan 30, 3a: a plugin's failed step (Show in Output)
+            info["plugin_failures"] = {str(i): f for i, f in self.plugin_failures.items()}
+        if getattr(self, "plugin_skipped", None):        # its plugin off or missing: the row off, with why
+            info["plugin_skipped"] = list(self.plugin_skipped)
         if self.summarised:                              # no legend: equations aren't used on a summary
             info["names_note"] = ("Equations need the full data, and this plot is shown from a summary "
                                   "(the data is larger than the memory LBD may use now: the free memory, "
@@ -1425,6 +1434,72 @@ class ExploreSession:
             info["unit"] = self.ops_shown.value_unit
             info["one_to_one"] = r.grid.one_to_one
         return info
+
+    # -- plan 30, 3a: plugins in Explore (plugin_explore.py). `plugins` (set by the server: a
+    #    function giving the viewer's plugins) is asked for only when a plugin's step runs.
+
+    def _plugin_steps(self) -> Any:
+        """What runs a plugin's step of the operations (in the plugin's process); the call running
+        now is `plugin_call`, so a newer picture can stop it (plugin_explore.stop_running)."""
+        from .plugin_explore import StepRunner
+
+        getter = getattr(self, "plugins", None)
+
+        def on_call(call: Optional[int]) -> None:
+            self.plugin_call = call
+        return StepRunner(lambda: getter() if getter is not None else None, str(self.path), on_call)
+
+    def chosen_traces(self) -> Optional[set]:
+        """The traces chosen in the panel (its `select`), or None for all."""
+        axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
+        positions = ((self.settings or {}).get("select") or {}).get(axis)
+        if not axis or positions is None:
+            return None
+        n = len(self.data.axes[axis].data)
+        return {i for i in positions if isinstance(i, int) and 0 <= i < n}
+
+    def grid_shown_base(self, chosen: Optional[set]) -> Any:
+        """The panel's data before operations, as a grid (traces left out: empty)."""
+        return ops_mod.grid_of(self, chosen)
+
+    def grid_shown(self, chosen: Optional[set]) -> Any:
+        """The panel's data as shown: after the operations and equations that applied."""
+        r = self.ops_result
+        if r is not None and r.applied and r.grid is not None:
+            return r.grid
+        return self.grid_shown_base(chosen)
+
+    def steps_shown(self) -> List[Dict[str, Any]]:
+        """What made the numbers shown, as a record: the value form, the operations that are on, the
+        equations (for a saved result's `derived_from.steps`)."""
+        out: List[Dict[str, Any]] = [{"value": self.spec["values"][0], "form": self.spec.get("complex")}]
+        if (self.settings or {}).get("ops_on") is not False:
+            out += [dict(op) for op in self.ops_list if op.get("on", True)]
+            eqs = {k: v for k, v in ((self.settings or {}).get("equations") or {}).items() if v and v.strip()}
+            if eqs:
+                out.append({"equations": eqs})
+        return out
+
+    def axis_names(self) -> Tuple[Optional[str], Optional[str]]:
+        """The names of the horizontal axis and of the traces' axis in the file, or None where the
+        operations made another quantity of it."""
+        shown = self.ops_shown if (self.ops_result is not None and self.ops_result.applied) else None
+        x = self.spec.get("x") if self.base_kind == "heatmap" else self.spec.get("along", self.spec.get("x"))
+        t = self.spec.get("y") if self.base_kind == "heatmap" else self.spec.get("series")
+        if shown is not None and shown.x_changed:
+            x = None
+        if shown is not None and shown.t_changed:
+            t = None
+        return x, t
+
+    def trace_colors(self) -> List[str]:
+        """Each curve's colour (an analysis's curves are drawn in their trace's), or [] for a map."""
+        from matplotlib.colors import to_hex
+
+        try:
+            return [to_hex(line.get_color()) for line in getattr(self, "lines", [])] if self.kind == "curve" else []
+        except (ValueError, TypeError, AttributeError):
+            return []
 
     def _apply_map(self, settings: Dict[str, Any], chosen: Optional[set], clim) -> None:
         old = (self.settings.get("select") or {}).get(self.spec.get("y"))

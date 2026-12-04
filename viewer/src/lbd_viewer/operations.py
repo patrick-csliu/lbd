@@ -33,6 +33,7 @@ OFFERED: Dict[str, List[str]] = {
     # on the points (16.8): rotation on the I/Q pair, the mean per axis
     "scatter": ["rotation", "auto_rotate", "subtract_mean"],
 }
+PLUGIN_KINDS = ("curve", "heatmap")     # where a plugin's operation runs (on the grid: plan 30, 3a)
 KIND_TITLES = {"curve": "Curves", "heatmap": "Heat map", "groupmap": "a variable sweep's map", "matrix": "Matrix",
                "bars": "Bars", "bars3d": "3D bars", "histogram": "Histogram", "scatter": "Scatter"}
 
@@ -52,7 +53,7 @@ def offered_only(kind: str, ops: List[Dict[str, Any]]) -> Tuple[List[Dict[str, A
     offered = OFFERED.get(kind, [])
     out, left = [], {}
     for i, op in enumerate(ops):
-        if op["op"] in offered:
+        if op["op"] in offered or (plot_ops.is_plugin_step(op) and kind in PLUGIN_KINDS):   # a plugin's: on the grid
             out.append(op)
         else:
             out.append({**op, "on": False})

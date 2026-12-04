@@ -5,10 +5,10 @@ name starting with `_`. They are the plugin API `lbd_plugin_api = 1`: kept worki
 months and one major LBD release after a new API number appears.
 
 - Data handed to a plugin: `Grid` (traces × points, as Explore shows them) with its `Quantity`s.
-- What a plugin hands back: `Number`, `Curve`, `Mark` (an analysis's results), `Output` (a
-  converter's new file), `FileResults` (results to keep in a file) and `MetaProposal` (changes to
-  a file's metadata). LBD draws and writes them, the last two after the user confirms; a plugin
-  never writes a measurement file.
+- What a plugin hands back: `Analysis` (an analysis's results: `Number`s, `Curve`s, `Mark`s and
+  notes), a `Grid` (an operation's), `Output` (a converter's new file), `FileResults` (results to
+  keep in a file) and `MetaProposal` (changes to a file's metadata). LBD draws and writes them, the
+  last two after the user confirms; a plugin never writes a measurement file.
 - `Context`: what a call gets besides its data: the plugin's settings (read-only), a temporary
   and a cache folder, progress and Stop, warnings.
 - `PluginError`: a failure the user should read ("fewer than 3 points in the fit range"); any
@@ -26,7 +26,7 @@ import logging
 from dataclasses import dataclass, replace
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Optional, Tuple
+from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
 
 from lbd.io import A_PLUGIN
 
@@ -74,6 +74,10 @@ class Grid:
     - `value`, `xq`, `tq`: what `a`, `x` and `t` are (`tq` None without `t`).
     - `labels`: one per trace.
     - `kind`: the plot type it comes from ("curve", "heatmap", ...).
+    - `form`: for complex values, the value form Explore shows ("abs", "db", "phase", …: the
+      names of `lbd.plot.value_forms`); None for real values. A contribution with
+      `input = "complex"` gets the complex numbers in `a` and can make what is shown with
+      `lbd.plot.value_forms.apply(a, label, unit, form)`.
 
     A plugin always works along `x`: for work across traces LBD turns the grid before and after
     the call.
@@ -86,6 +90,7 @@ class Grid:
     tq: Optional[Quantity] = None
     labels: Tuple[str, ...] = ()
     kind: str = "curve"
+    form: Optional[str] = None
 
     def __post_init__(self):
         a, x = np.asarray(self.a), np.asarray(self.x)
@@ -175,6 +180,17 @@ class Mark:
     def __post_init__(self):
         if self.x is None and self.y is None:
             raise ValueError("Mark: give x, y or both")
+
+
+@dataclass(frozen=True)
+class Analysis:
+    """What an analysis returns: its `numbers` (each a declared result, with its error), `curves`
+    and `marks` LBD draws over the data, and `notes` (a few words each: "the width is less than two
+    points: poorly resolved"). A per-trace analysis returns one for its trace."""
+    numbers: Sequence[Number] = ()
+    curves: Sequence[Curve] = ()
+    marks: Sequence[Mark] = ()
+    notes: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
