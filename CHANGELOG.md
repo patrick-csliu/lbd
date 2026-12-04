@@ -87,6 +87,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   panel and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
   plugin on, every page looks as before.
+- **A plugin's tab in the file panel** of Explore, Figure or both (as its manifest says), after
+  LBD's tabs: what the plugin says about the open file (it gets the file's path through the
+  parameter it declares). The tab shown last is shown again; turning the plugin off takes the tab
+  away and the panel goes back to its first tab.
 - **A plugin's sections in the Library**, after Needs attention and drawn like it: each starts
   folded, and whether it is open is remembered in the browser. Its rows come from the plugin when
   it is unfolded; a row that names a part of the Library's search filters the list as Needs

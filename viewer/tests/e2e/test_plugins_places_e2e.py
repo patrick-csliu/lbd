@@ -138,6 +138,29 @@ def test_an_action_on_selected_files_with_none_selected_says_so(demo_viewer, new
     expect(toast(page, "works on the selected files: select them in the Library first")).to_be_visible(timeout=CALL_MS)
 
 
+def test_the_panel_tab_is_about_the_open_file_on_explore_and_figure(demo_viewer, new_page):
+    page = new_page("Explore")
+    row(page, "a.lbd").dblclick()
+    tabs = page.locator(".explore-inspector").get_by_role("tab")
+    expect(tabs.last).to_have_text("Demo")                               # after LBD's tabs
+    tabs.last.click()
+    facts = page.locator(".explore-inspector .plugin-facts")
+    expect(facts).to_contain_text("a.lbd", timeout=CALL_MS)                             # the open file, given by LBD
+
+    page.get_by_role("tab", name="Figure", exact=True).click()
+    row(page, "b.lbd").dblclick()
+    panel = page.locator(".figure-inspector")
+    panel.get_by_role("button", name=re.compile("^Show the inspector")).click()
+    panel.get_by_role("tab", name="Demo").click()
+    expect(panel.locator(".plugin-facts")).to_contain_text("b.lbd")
+
+    turn(demo_viewer, False)                                              # off means gone, on both pages
+    expect(panel.get_by_role("tab", name="Demo")).to_have_count(0)
+    expect(panel.get_by_role("tab", name="About")).to_have_attribute("aria-selected", "true")
+    page.get_by_role("tab", name="Explore", exact=True).click()
+    expect(page.locator(".explore-inspector").get_by_role("tab", name="Demo")).to_have_count(0)
+
+
 def test_without_plugins_the_library_and_panels_have_no_plugin_part(viewer, new_page):
     page = new_page("Library")
     shows(page, every_file(viewer))

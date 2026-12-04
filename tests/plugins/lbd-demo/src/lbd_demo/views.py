@@ -2,6 +2,8 @@
 status bar): fixed, made-up items, each naming its place. LBD draws them; the plugin only returns
 what they hold."""
 
+from pathlib import Path
+
 
 def runs(ctx=None):
     return [{"label": "Left view: Cooldown 12", "count": 41}, {"label": "Cooldown 11", "count": 128},
@@ -22,8 +24,11 @@ def groups(ctx=None):
 # --8<-- [end:groups]
 
 
-def inspector(ctx=None):
-    return [("Panel tab", "LBD Demo"), ("Traces shown", "21")]
+# --8<-- [start:inspector]
+def inspector(path, ctx=None):
+    """A panel tab: pairs of name and value about the open file `path`."""
+    return [("Panel tab", "LBD Demo"), ("File", Path(path).name), ("Traces shown", "21")]
+# --8<-- [end:inspector]
 
 
 def status(ctx=None):

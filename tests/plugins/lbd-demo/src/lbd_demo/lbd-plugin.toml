@@ -145,11 +145,17 @@ results = [
   default = "constant"
 
 # ---- the file panel: a tab on Explore and on Figure ----
+# --8<-- [start:inspector_tab]
 [[contributions.inspector_tabs]]
 name = "demo"
 title = "Demo"
 pages = ["explore", "figure"]
 function = "lbd_demo.views:inspector"
+
+  [contributions.inspector_tabs.parameters.path]
+  x-lbd-kind = "file"                  # LBD fills it: the file open on the page
+  title = "The open file"
+# --8<-- [end:inspector_tab]
 
 # ---- Figure: an exporter ----
 [[contributions.exporters]]
