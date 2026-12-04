@@ -257,7 +257,7 @@ def _from_plugin_grid(g: Any, out: Any, along: str, given: Any) -> Any:
 # ---- value forms --------------------------------------------------------------------------------
 
 _FORMS_LOCK = threading.Lock()
-_FORMS: Dict[str, Tuple[str, str]] = {}          # "<id>:<name>" -> (plugin id, version) registered here
+_FORMS: Dict[str, Tuple[str, str, int]] = {}     # "<id>:<name>" -> (plugin id, version, id of the Plugins) registered here
 
 
 # The file a value form's numbers are for (its call's `where`, in the plugin's log): set by the
@@ -300,7 +300,8 @@ def sync_value_forms(plugins: Any) -> None:
             want[f"{found.id}:{c.name}"] = (found, c)
     with _FORMS_LOCK:
         for name in list(_FORMS):
-            if name not in want or _FORMS[name] != (want[name][0].id, want[name][0].version):
+            # another plugin version, or another viewer's plugins (a viewer started again in this process)
+            if name not in want or _FORMS[name] != (want[name][0].id, want[name][0].version, id(plugins)):
                 value_forms.FORMS.pop(name, None)
                 _FORMS.pop(name)
         for name, (found, c) in want.items():
@@ -311,7 +312,7 @@ def sync_value_forms(plugins: Any) -> None:
                 label=lambda text, t=c.label: _template(t, "label", text),
                 unit=lambda unit, t=c.unit: _template(t, "unit", unit),
                 along=c.along, kinds=tuple(k for k in c.offered_on if k in EXPLORE_KINDS)))
-            _FORMS[name] = (found.id, found.version)
+            _FORMS[name] = (found.id, found.version, id(plugins))
 
 
 def form_plugins(listed: List[Dict[str, Any]]) -> List[Dict[str, Any]]:

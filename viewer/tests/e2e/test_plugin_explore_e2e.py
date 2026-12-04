@@ -82,6 +82,6 @@ def test_a_plugin_value_form_is_in_explores_complex_values(demo_viewer, new_page
     frames(page, lambda: row(page, "iq.lbd").dblclick())
     choice = explore(page).get_by_label("Complex values")
     expect(choice.locator("option", has_text="Demo |value|²")).to_have_count(1)
-    with page.expect_response(lambda r: r.url.endswith("/spec") and r.ok, timeout=CALL_MS):
-        choice.select_option(label="Demo |value|²")
+    frames(page, lambda: choice.select_option(label="Demo |value|²"))   # drawn with the plugin's numbers
+    expect(choice).to_have_value("lbd-demo:magnitude_squared")
     expect(explore(page).locator(".explore-error, .plot-problem")).to_have_count(0)
