@@ -5,6 +5,7 @@
 // A node is one of these fields:
 //   bool    `type: boolean`                       a choice of yes / no
 //   choice  `enum: [...]`                         a choice of its values
+//           `oneOf: [{const, title}, ...]`        a choice of the consts, each shown by its title
 //   number  `type: number | integer`              a number, checked against minimum / maximum;
 //           with `x-lbd-unit-from: <name>`        the unit of <name> shown beside it
 //   text    `type: string`                        a text
@@ -32,8 +33,9 @@ export interface Field {
   node: SchemaNode;
   /** null (automatic) is allowed */
   nullable: boolean;
-  /** choice: the values offered */
+  /** choice: the values offered, and the words shown for each (a `oneOf`'s titles; else the value) */
   choices: Json[];
+  labels: string[];
   /** range and point: the two numbers' nodes and names */
   parts: SchemaNode[];
   names: string[];
@@ -84,7 +86,7 @@ export function fieldOf(raw: SchemaNode | undefined, defs: Record<string, Schema
   }
   if (node.$ref) node = { ...defs[refName(node.$ref)], ...pick(node, ["title", "description", "default"]) };
   const unitFrom = typeof node["x-lbd-unit-from"] === "string" ? (node["x-lbd-unit-from"] as string) : null;
-  const field: Field = { kind: "json", node, nullable, choices: [], parts: [], names: [], item: null, unitFrom, why: "" };
+  const field: Field = { kind: "json", node, nullable, choices: [], labels: [], parts: [], names: [], item: null, unitFrom, why: "" };
   const lbdKind = node["x-lbd-kind"];
   if (lbdKind !== undefined) {
     if (lbdKind === "file") return { ...field, kind: "file" };
@@ -94,7 +96,16 @@ export function fieldOf(raw: SchemaNode | undefined, defs: Record<string, Schema
     }
     return { ...field, why: `x-lbd-kind '${String(lbdKind)}' is not one LBD knows (${EXTRA_KINDS.join(", ")})` };
   }
-  if (Array.isArray(node.enum)) return { ...field, kind: "choice", choices: node.enum as Json[] };
+  if (Array.isArray(node.enum)) return { ...field, kind: "choice", choices: node.enum as Json[], labels: (node.enum as Json[]).map((v) => String(v)) };
+  // `oneOf` of `const`s (each with its `title`): a choice, its values shown by their titles
+  const options = alternatives?.filter((x) => x.type !== "null") ?? [];
+  if (options.length > 1 && options.every((x) => x.const !== undefined))
+    return {
+      ...field,
+      kind: "choice",
+      choices: options.map((x) => x.const as Json),
+      labels: options.map((x) => (typeof x.title === "string" && x.title ? x.title : String(x.const))),
+    };
   if (node.type === "boolean") return { ...field, kind: "bool" };
   if (node.type === "number" || node.type === "integer") return { ...field, kind: "number" };
   if (node.type === "string") return { ...field, kind: "text" };
@@ -119,6 +130,16 @@ function pairNames(kind: "range" | "point", parts: SchemaNode[]): string[] {
   const own = parts.map((p) => (typeof p.title === "string" ? p.title : ""));
   const plain = kind === "range" ? ["from", "to"] : ["x", "y"];
   return own.map((t, i) => t || plain[i]);
+}
+
+/** A value as the field shows it: a choice's words for its value (a `oneOf`'s title), else
+ * shownValue. */
+export function fieldValueText(field: Field, v: Json | undefined): string {
+  if (field.kind === "choice" && v !== undefined && v !== null) {
+    const i = field.choices.findIndex((c) => JSON.stringify(c) === JSON.stringify(v));
+    if (i >= 0) return field.labels[i];
+  }
+  return shownValue(v);
 }
 
 /** A value below the changes or a default, as a placeholder shows it ("automatic", "yes" …). */

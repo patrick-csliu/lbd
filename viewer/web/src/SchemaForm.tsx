@@ -14,7 +14,7 @@ import { useId, useState } from "react";
 
 import { Icon } from "./icons";
 import type { SchemaNode } from "./jsonTools";
-import { fieldOf, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "./schemaFields.ts";
+import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "./schemaFields.ts";
 import type { Field } from "./schemaFields.ts";
 import { titleOf } from "./styleLayers.ts";
 import type { Json, JsonObject, Source } from "./styleLayers.ts";
@@ -110,7 +110,7 @@ function SchemaFieldRow({ field, defs, title, description, path, value, onChange
         {title}
       </label>
       <span className="style-field-control">
-        <SchemaControl id={id} field={field} defs={defs} label={title} value={value} below={fallback === undefined ? "not set" : shownValue(fallback)} placeholder={fallback === undefined ? "" : shownValue(fallback)} belowValue={fallback} effective={set ? value : fallback} onChange={onChange} unit={field.unitFrom && unitOf ? unitOf(field.unitFrom) : undefined} lists={lists} />
+        <SchemaControl id={id} field={field} defs={defs} label={title} value={value} below={fallback === undefined ? "not set" : fieldValueText(field, fallback)} placeholder={fallback === undefined ? "" : shownValue(fallback)} belowValue={fallback} effective={set ? value : fallback} onChange={onChange} unit={field.unitFrom && unitOf ? unitOf(field.unitFrom) : undefined} lists={lists} />
       </span>
       <SourceChip src={{ from: set ? "changed" : fallback === undefined ? "not set" : "default", inherited: fallback, inheritedFrom: "default" }} label={label} onReset={() => onChange(undefined)} />
       {field.kind === "json" && <small className="muted style-field-help">Written as JSON: {field.why}.</small>}
@@ -194,9 +194,9 @@ export function SchemaControl({ field, defs = {}, label, value, below, placehold
       <select id={id} aria-label={id ? undefined : label} value={value === undefined ? "" : value === null ? "__auto" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "__auto" ? null : field.choices[texts.indexOf(e.target.value)])}>
         <option value="">{`(${below})`}</option>
         {field.nullable && <option value="__auto">automatic</option>}
-        {texts.map((o) => (
+        {texts.map((o, i) => (
           <option key={o} value={o}>
-            {o}
+            {field.labels[i] ?? o}
           </option>
         ))}
       </select>

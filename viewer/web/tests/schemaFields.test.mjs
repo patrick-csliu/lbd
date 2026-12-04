@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fieldOf, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "../src/schemaFields.ts";
+import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "../src/schemaFields.ts";
 
 test("bool: type boolean", () => {
   const f = fieldOf({ type: "boolean", default: true });
@@ -19,6 +19,22 @@ test("choice: enum, its values as given; nullable with anyOf null", () => {
   assert.equal(f.nullable, true);
   assert.deepEqual(f.choices, [1, 2]);
   assert.equal(f.node.title, "Order");
+});
+
+test("choice: oneOf of consts, each shown by its title (the value without one)", () => {
+  const f = fieldOf({ type: "string", title: "Start from", default: "view",
+                      oneOf: [{ const: "cursors", title: "Cursors" }, { const: "view", title: "Visible range" }, { const: "all" }] });
+  assert.equal(f.kind, "choice");
+  assert.deepEqual(f.choices, ["cursors", "view", "all"]);
+  assert.deepEqual(f.labels, ["Cursors", "Visible range", "all"]);
+  assert.equal(f.node.title, "Start from");
+  assert.equal(fieldValueText(f, "view"), "Visible range");
+  assert.equal(fieldValueText(f, "other"), "other");
+  const auto = fieldOf({ oneOf: [{ const: 1, title: "One" }, { const: 2, title: "Two" }, { type: "null" }] });
+  assert.equal(auto.kind, "choice");
+  assert.equal(auto.nullable, true);
+  assert.deepEqual(auto.labels, ["One", "Two"]);
+  assert.deepEqual(fieldOf({ enum: ["a", "b"] }).labels, ["a", "b"]);
 });
 
 test("number: number or integer, nullable with a type list; x-lbd-unit-from kept", () => {
