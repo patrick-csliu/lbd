@@ -1058,17 +1058,21 @@ function Shell() {
     /** "Move … to Page N" for each other page, and "… to a new browser tab". */
     const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
       const moving = chosen.some((p) => locks.get(p)?.transfer); // already on its way: one move at a time
+      // a file also open on a plugin's page here moves from there, or not at all (plan 30d, 2c)
+      const shared = chosen.find((p) => heldHere(p, "figure"));
+      const why = shared ? `${baseName(shared)} is open on another page of this browser tab too: close it there first.` : undefined;
       return [
         ...listed.map((o): MenuEntry =>
           live.has(o.page)
             ? {
                 label: `Move ${what ? `${what} ` : ""}to Page ${o.number}${o.files.length ? ` (${o.files.map(baseName).slice(0, 2).join(", ")}${o.files.length > 2 ? ", …" : ""})` : ""}`,
                 onClick: () => moveTabs(chosen, o),
-                disabled: moving,
+                disabled: moving || !!shared,
+                title: why,
               }
             : { label: `Page ${o.number} was closed`, onClick: () => undefined, disabled: true },
         ),
-        { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null), disabled: moving },
+        { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null), disabled: moving || !!shared, title: why },
       ];
     };
     const allTabs: MenuEntry[] = [
@@ -1089,7 +1093,7 @@ function Shell() {
     if (chosen.length === 1) items.push("-", ...fileEntries(path, state?.platform ?? "", toast, () => askRenameTab(path)));
     if (chosen.length < all.length) items.push("-", ...allTabs); // else the first group already does it
     return { x: tabMenu.x, y: tabMenu.y, items };
-  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab]);
+  }, [tabMenu, otherPages, tabs, selected, locks, askCloseTabs, moveTabs, state?.platform, toast, askRenameTab, heldHere, pageTabs]);
 
   // ---- the left and right bars of work pages (plan 30 §3b 3a; ActivityBar.tsx) ------------------
   // Work pages (Library, Explore, Figure) have a left bar: LBD's Files on Explore and Figure, then
@@ -1148,7 +1152,7 @@ function Shell() {
     const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
       const shared = chosen.find((p) => heldHere(p, key));
       const moving = chosen.some((p) => locks.get(p)?.transfer);
-      const why = shared ? `${baseName(shared)} is open in another place of this page too: close it there first.` : undefined;
+      const why = shared ? `${baseName(shared)} is open on another page of this browser tab too: close it there first.` : undefined;
       return [
         ...otherPages.map((o): MenuEntry => ({ label: `Move ${what ? `${what} ` : ""}to Page ${o.number}`, onClick: () => moveTabs(chosen, o, key as PluginKey), disabled: moving || !!shared, title: why })),
         { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => moveTabs(chosen, null, key as PluginKey), disabled: moving || !!shared, title: why },

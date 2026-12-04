@@ -87,3 +87,21 @@ def test_in_a_narrow_window_the_page_is_in_the_more_menu(demo_viewer, new_page):
     menu(page, PAGE).click()
     expect(page.get_by_role("button", name="More pages")).to_have_class("top-more active")
     expect(page.locator(".plugin-page-body h2", has_text=PAGE)).to_be_visible()
+
+
+def test_a_file_open_in_figure_and_on_the_page_stays_this_browser_tabs_until_both_close_it(demo_viewer, new_page):
+    page = new_page("Figure")
+    expect(page_button(page)).to_be_visible()                                  # the plugins are read
+    row(page, "curve.lbd").dblclick()
+    expect(tab(page, "curve.lbd")).to_be_visible()
+    row(page, "curve.lbd").click(button="right")
+    menu(page, f"Open in {PAGE}").click()
+    on_page = page_tabs(page).locator('.tab[data-file="curve.lbd"]')
+    expect(on_page).to_be_visible()
+    on_page.click(button="right")
+    expect(menu(page, "Move to a new browser tab")).to_be_disabled()           # open in Figure here too
+    page.keyboard.press("Escape")
+    on_page.get_by_role("button", name="Close curve.lbd").click()              # Figure still holds it
+    other = new_page("Figure")
+    row(other, "curve.lbd").dblclick()
+    expect(other.get_by_role("dialog").get_by_text("Already open in Page 1")).to_be_visible()
