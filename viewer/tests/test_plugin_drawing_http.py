@@ -25,8 +25,15 @@ POLAR = {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "lbd": {"lbd-demo:
          "plugins": {"lbd-demo": "0.1.0"}}
 
 
+def no_demo_code() -> bool:
+    """Nothing of the demo's code is imported in this process (its package or any module of it)."""
+    return not any(m == "lbd_demo" or m.startswith("lbd_demo.") for m in sys.modules)
+
+
 @pytest.fixture()
 def viewer(cfg, data_dir):
+    for m in [m for m in sys.modules if m == "lbd_demo" or m.startswith("lbd_demo.")]:
+        del sys.modules[m]                                # a fresh start: another test's script may have used it
     state = AppState(cfg, token="t")
     state.plugins.use_options(dev_folders=[DEMO])
     client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
@@ -52,6 +59,90 @@ def polar_file(data_dir):
 
 def drawn(svg: str, gid: str) -> int:
     return len(re.findall(rf'<g id="{gid}(_\d+)?"', svg))
+
+
+def test_a_plugin_whose_parts_cant_be_registered_breaks_nothing(viewer, polar_file, monkeypatch):
+    """Review 30e #1: registering one plugin's drawing parts fails (here its plot options): every
+    page still loads, that plugin's drawing parts are left out (none half registered) and said in
+    its log and LBD's, the plugin stays on; once it registers, its parts are offered."""
+    client, state = viewer
+    from lbd.plot import kinds, plugin_parts
+    from lbd_viewer import plugin_log
+
+    def refuse(option):
+        raise ValueError(f"options of {option.owner!r} on plot type {option.kind!r} are registered twice")
+
+    monkeypatch.setattr(kinds, "register_option", refuse)
+    for route in ("/api/state", "/api/places", "/api/styles"):
+        assert client.get(route).status_code == 200, route
+    places = client.get("/api/places").json()
+    assert not [p for key in ("additions", "axis_formats", "plot_options") for p in places[key]
+                if isinstance(p, dict) and str(p.get("name", "")).startswith("lbd-demo")]
+    assert "lbd-demo:polar" not in rnd_kinds() and "lbd-demo" not in plugin_parts.PLUGINS
+    assert "lbd-demo.print" not in {s["name"] for s in client.get("/api/styles").json()}
+    r = client.post("/api/render", json={"path": str(polar_file)})
+    assert r.status_code == 200 and any("which isn't loaded here" in w for w in r.json()["warnings"])
+    assert [p["on"] for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "lbd-demo"] == [True]
+    lines = [line["text"] for line in plugin_log.read(plugin_log.path_of(state.plugins.folder, "lbd-demo"))]
+    said = [t for t in lines if "its drawing parts can't be offered" in t]
+    assert len(said) == 1 and "registered twice" in said[0] and "It is a problem in the plugin" in said[0]
+    monkeypatch.undo()
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    assert client.get("/api/places").status_code == 200
+    assert "lbd-demo:polar" in rnd_kinds() and ("curve", "lbd-demo:baseline") in kinds.PLOT_OPTIONS
+
+
+def rnd_kinds():
+    from lbd.plot import kinds
+
+    return set(kinds.KINDS)
+
+
+DAMAGED = [{"lbd_view": 2, "kind": "curve", "values": ["v"], "drawings": 5},
+           {"lbd_view": 2, "kind": "curve", "values": ["v"], "drawings": "lbd-demo:mean_line"},
+           {"lbd_view": 2, "kind": "curve", "values": ["v"], "lbd": 5},
+           {"lbd_view": 2, "kind": "curve", "values": ["v"], "lbd": {"curve": {"axis_formats": [1], "plugins": 3}}}]
+
+
+@pytest.mark.parametrize("no_plugins", [False, True])
+def test_a_damaged_saved_view_draws_as_before_plugins(cfg, data_dir, tmp_path, no_plugins):
+    """Review 30e #2, the global rule: a damaged saved view (and every saved view of the mock data's
+    Broken/) draws on the Figure page and previews as before plan 30, with or without plugins
+    (--no-plugins): a note, never a failure of LBD."""
+    import mock_broken
+    from lbd_viewer import previews
+
+    state = AppState(cfg, token="t")
+    state.preview_processes = False
+    state.plugins.use_options(no_plugins=no_plugins)
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+    try:
+        files = []
+        for i, spec in enumerate(DAMAGED):
+            d = lbd.Dataset(title=f"damaged {i}")
+            d.add_axis("t", np.linspace(0, 1, 10), unit="s")
+            d.add_value("v", np.arange(10.0), axes="t", unit="V")
+            d.plot = spec
+            files.append(d.save(data_dir / f"damaged{i}.lbd"))
+        r = client.post("/api/render", json={"path": str(files[0])})
+        assert r.status_code == 200 and any("drawings must be a list" in w for w in r.json()["warnings"]), r.text
+        if not no_plugins:
+            mock_broken.write_saved_views(data_dir)
+            files += sorted((data_dir / "saved-views").glob("*.lbd"))
+        for p in files:
+            r = client.post("/api/render", json={"path": str(p)})
+            assert r.status_code < 500, (p.name, r.text)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                header = lbd.info(p)
+                previews.uses_saved_view(header)              # never raises
+                if len([v for v in header.values.values() if len(v.shape) > 0]):
+                    assert previews.draw_automatic(p, lp.default_style())[:4] == b"RIFF", p.name
+    finally:
+        state.close()
 
 
 def test_the_picture_the_export_and_lp_plot_are_one_figure(viewer, polar_file, tmp_path, monkeypatch):
@@ -110,7 +201,7 @@ def test_the_server_lists_the_parts_of_plugins_that_are_on(viewer, polar_file):
     assert {"name": "lbd-demo:mean_line", "title": "Mean line (demo)", "kinds": ["curve"]} in places["additions"]
     assert {"name": "lbd-demo:degrees", "title": "Degrees (demo)", "kinds": None} in places["axis_formats"]
     assert {"name": "lbd-demo:baseline", "title": "Baseline (demo)", "kinds": ["curve"]} in places["plot_options"]
-    assert "lbd_demo.drawing" not in sys.modules                 # from its manifest: none of its code here
+    assert no_demo_code()                 # from its manifest: none of its code here
 
 
 def test_a_plugin_turned_off_is_said_and_its_parts_not_drawn(viewer, polar_file):
@@ -137,7 +228,7 @@ def test_a_preview_never_loads_a_plugin(viewer, polar_file):
     picture = previews.draw_automatic(polar_file, lp.default_style())
     assert picture[:4] == b"RIFF"
     assert plugin_draw._shared is None or plugin_draw.shared().processes() == []
-    assert "lbd_demo.drawing" not in sys.modules
+    assert no_demo_code()
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         assert lbd.load(polar_file).plot["kind"] == "lbd-demo:polar"
@@ -150,7 +241,7 @@ def test_explore_opens_a_file_whose_saved_view_is_a_plugins_plot_type(viewer, po
     r = client.post("/api/explore", json={"path": str(polar_file), "width": 300, "height": 200})
     assert r.status_code == 200, r.text
     assert r.json()["spec"]["kind"] in ("curve", "heatmap")
-    assert "lbd_demo.drawing" not in sys.modules
+    assert no_demo_code()
 
 
 def test_the_styles_page_lists_the_demos_preset_and_previews_its_drawing(viewer):

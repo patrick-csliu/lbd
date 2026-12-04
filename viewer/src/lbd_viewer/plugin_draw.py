@@ -321,11 +321,23 @@ def declare() -> Dict[str, Any]:
                 end(pid)
         for pid, f in on.items():
             if pid not in declared:
-                for note in plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent):
-                    import lbd
+                import lbd
 
-                    from . import log
+                from . import log
 
+                try:
+                    notes = plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent)
+                except Exception as e:        # noqa: BLE001 - one plugin's parts mustn't break LBD's pages
+                    plugin_parts.remove(pid)  # (add takes out what it registered; this in any case)
+                    text = (f"its drawing parts can't be offered and are left out: {e}. It is a problem in the "
+                            "plugin (tell its author); its other parts work as before.")
+                    say = getattr(plugins, "_log", None)
+                    if say is not None:                # its own log and LBD's
+                        say(f, "Warning", text)
+                    else:
+                        log.write("Warning", f"{f.name} {f.version}: {text}", cause=lbd.io.A_PLUGIN)
+                    continue
+                for note in notes:
                     log.write("Warning", note, cause=lbd.io.A_PLUGIN)
                 declared[pid] = f
         return dict(declared)

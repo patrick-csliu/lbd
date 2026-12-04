@@ -52,7 +52,7 @@ from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
 # The plot types Explore shows: those with an Explore class (lbd_viewer.kinds), read when used
-KINDS = rnd.kinds.Names(lambda: tuple(k for k in rnd.kinds.KINDS if k in kinds.interactions()))
+KINDS = rnd.kinds.Names(lambda: tuple(k for k in tuple(rnd.kinds.KINDS) if k in kinds.interactions()))
 # What Explore takes from a file's saved figure view (`/plot` spec), only the first time it opens a
 # file it remembers nothing for (plan 20.2): the data choices and the scales, by the view's paths
 # (lbd.plot.view). Never the figure's style, labels, calls, limits or looks. One list, served to

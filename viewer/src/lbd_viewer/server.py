@@ -1053,7 +1053,7 @@ def _catalogue() -> Dict[str, Any]:
     from lbd.plot.style import catalogue
 
     kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
-              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in rnd.kinds.KINDS.values()]
+              "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in list(rnd.kinds.KINDS.values())]
     # the properties a property cycle may set, with each one's input (plan 29 item 5)
     return {**catalogue(), "kinds": kinds, "cycle": cycle_properties()}
 
@@ -3117,7 +3117,7 @@ def create_app(state: AppState) -> FastAPI:
         first = next((n for n in asked if n in d.values), None) or next(
             (n for n in names if len(d.values[n].shape) > 0), names[0] if names else None)
         out = []
-        for k in rnd.kinds.KINDS.values():
+        for k in list(rnd.kinds.KINDS.values()):     # a copy: a plugin turned on meanwhile changes it
             why = k.fits(d, first) if first else "this file has no values"
             each = {n: k.fits(d, n) for n in names}
             # `refused`: why it can't draw each other value, so the value list can say so (F-016)

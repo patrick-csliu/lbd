@@ -203,6 +203,59 @@ def test_registered_parts_are_taken_out_with_their_plugin(demo):
     assert plugin_parts.PLUGINS == {}
 
 
+def test_registering_is_all_or_nothing(clean):
+    """Review 30e #1: a part that can't be registered (here the same plot options twice) takes out
+    every part registered for the plugin before it, and the error is raised; nothing is left."""
+    from types import SimpleNamespace as NS
+
+    option = NS(name="base", title="Base", kinds=["curve"], options={})
+    addition = NS(name="mark", title="Mark", offered_on=["curve"], options={})
+    c = NS(plot_types=[], drawing_additions=[addition], axis_formats=[], style_presets=[],
+           plot_options=[option, option])
+    before = (dict(kinds.PLOT_OPTIONS), dict(additions.ADDITIONS))
+    with pytest.raises(ValueError, match="registered twice"):
+        plugin_parts.add("lbd-dup", "Dup", "1.0", c)
+    assert (dict(kinds.PLOT_OPTIONS), dict(additions.ADDITIONS)) == before
+    assert "lbd-dup" not in plugin_parts.PLUGINS and "lbd-dup" not in plugin_parts._PARTS
+    c.plot_options = [option]                                 # put right: registered, and taken out whole
+    plugin_parts.add("lbd-dup", "Dup", "1.0", c)
+    assert ("curve", "lbd-dup:base") in kinds.PLOT_OPTIONS and "lbd-dup:mark" in additions.ADDITIONS
+    plugin_parts.remove("lbd-dup")
+    assert (dict(kinds.PLOT_OPTIONS), dict(additions.ADDITIONS)) == before
+
+
+def test_the_lists_of_parts_are_read_from_a_copy(monkeypatch):
+    """Review 30e #14: the viewer turns a plugin on (its parts registered) while another request
+    lists the parts: the list is made from a copy, never "dictionary changed size"."""
+    class Late:
+        """A part whose title, when read, registers another part (as a turn-on meanwhile does)."""
+        def __init__(self, registry, key):
+            self.registry, self.key, self.name, self.owner, self.kind, self.kinds = registry, key, "lbd-late:x", "lbd-late:x", "curve", None
+
+        @property
+        def title(self):
+            self.registry.setdefault(self.key, self)
+            return "Late"
+
+    for registry, key, listed in ((additions.ADDITIONS, "lbd-late:y", additions.listed),
+                                  (kinds.PLOT_OPTIONS, ("curve", "lbd-late:y"), kinds.listed_options),
+                                  (ticks.AXIS_FORMATS, "lbd-late:y", ticks.listed_formats)):
+        monkeypatch.setitem(registry, "lbd-late:x" if registry is not kinds.PLOT_OPTIONS else ("curve", "lbd-late:x"),
+                            Late(registry, key))
+        assert "Late" in [p["title"] for p in listed()]
+        registry.pop(key, None)
+
+
+def test_the_parts_of_a_damaged_view_are_found_without_failing():
+    """Review 30e #2: a saved view of any shape (a damaged file) gives its plugins' parts, or none."""
+    for spec in ({"kind": "curve", "drawings": 5}, {"drawings": "lbd-demo:x"}, {"lbd": 5}, {"lbd": {"curve": 5}},
+                 {"lbd": {"curve": {"axis_formats": ["lbd-demo:degrees"], "plugins": 3}}}, {"kind": ["lbd-demo:polar"]},
+                 5, None, [1, 2]):
+        assert plugin_parts.parts_of(spec) == {}, spec
+    assert plugin_parts.parts_of({"kind": "lbd-demo:polar", "drawings": [5, {"type": "lbd-demo:mean_line"}]}) == {
+        "lbd-demo": [("plot type", "lbd-demo:polar"), ("drawing addition", "lbd-demo:mean_line")]}
+
+
 def test_a_part_whose_code_isnt_loaded_says_so():
     """Registered from the manifest only (as the viewer's server does), never drawn there."""
     from lbd.plugins import read_manifest

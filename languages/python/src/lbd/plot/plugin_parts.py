@@ -258,9 +258,24 @@ def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any
     """Register the drawing parts the manifest `contributions` declares for plugin `plugin_id`
     (replacing what was registered for it before), and its style presets (read from `folder`, the
     manifest's folder; none without it). Returns notes about parts that can't be offered here (plot
-    options for a plot type this LBD doesn't have, a preset file that can't be used)."""
+    options for a plot type this LBD doesn't have, a preset file that can't be used).
+
+    All or nothing: when one part can't be registered (ValueError, e.g. a name another part has),
+    every part registered for the plugin is taken out again and the error raised."""
     remove(plugin_id)
     done: List[Tuple[str, Any]] = []
+    _PARTS[plugin_id] = done                         # each entry as it is registered: `remove` finds it
+    try:
+        notes = _add(plugin_id, name, version, contributions, folder, done)
+    except BaseException:
+        remove(plugin_id)
+        raise
+    PLUGINS[plugin_id] = (name, version)
+    return notes
+
+
+def _add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any,
+         done: List[Tuple[str, Any]]) -> List[str]:
     notes: List[str] = []
     for c in (contributions.style_presets if folder is not None else ()):
         preset, why = _preset(plugin_id, folder, c)
@@ -308,8 +323,6 @@ def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any
                 continue
             kinds.register_option(kinds.PlotOption(ref, kind, c.title, options_check(c.options, c.title), draw_option))
             done.append(("options", (kind, ref)))
-    _PARTS[plugin_id] = done
-    PLUGINS[plugin_id] = (name, version)
     return notes
 
 
@@ -371,8 +384,11 @@ def check_shape(v: Any) -> Dict[str, str]:
 
 
 def parts_of(spec: Mapping[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
-    """The plugins' parts a view uses: {plugin id: [(what, name)]}, in the view's order."""
+    """The plugins' parts a view uses: {plugin id: [(what, name)]}, in the view's order. Any shape
+    is taken (a damaged saved view): a part that isn't where a view keeps it is not one."""
     found: Dict[str, List[Tuple[str, str]]] = {}
+    if not isinstance(spec, Mapping):
+        return found
 
     def note(what: str, name: Any) -> None:
         pid = plugin_of(name)
@@ -380,7 +396,8 @@ def parts_of(spec: Mapping[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
             found[pid].append((what, name))
 
     note("plot type", spec.get("kind"))
-    for item in spec.get("drawings") or []:
+    drawings = spec.get("drawings")
+    for item in drawings if isinstance(drawings, list) else ():
         if isinstance(item, Mapping):
             note("drawing addition", item.get("type"))
     own = spec.get("lbd") if isinstance(spec.get("lbd"), Mapping) else {}
