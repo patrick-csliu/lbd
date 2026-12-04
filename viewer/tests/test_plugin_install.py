@@ -103,6 +103,69 @@ def test_a_wheel_with_a_name_outside_its_folder_is_refused_whole(viewer, tmp_pat
     assert not escape.exists() and not (state.plugins.folder / "lbd-hello").exists()
 
 
+def _hello_files():
+    return {f"lbd_hello/{p.relative_to(HELLO / 'src' / 'lbd_hello').as_posix()}": p.read_bytes()
+            for p in (HELLO / "src" / "lbd_hello").rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+
+
+def _nothing_written(root, state):
+    """No file of the wheel anywhere under `root` (an escape lands there), and no plugin added."""
+    names = {"lbd-plugin.toml", "commands.py", "METADATA", "RECORD", "INSTALLER", "entry_points.txt"}
+    leaked = [p for p in root.rglob("*") if p.is_file() and p.name in names]
+    assert leaked == [] and not (state.plugins.folder / "lbd-hello").exists()
+
+
+@pytest.mark.parametrize("make_id", [
+    lambda root: (root / "escaped-id").as_posix(),           # an absolute path: would replace the whole path
+    lambda root: "../../../../escaped-id",                    # climbs out of the staging folder
+    lambda root: "lbd-hello/../../escaped-id",
+    lambda root: "lbd-hello\\..\\..\\escaped-id",
+    lambda root: "lbd-Hello",                                  # not an id (the id rule's own words)
+])
+def test_a_plugin_id_that_isnt_a_plain_id_is_refused_and_nothing_is_written(viewer, tmp_path, make_id):
+    """Review 30e-install #1: the id (the entry point's name) becomes a folder; an absolute path or
+    `..` in it would put the wheel's files anywhere, already when the file is only looked at."""
+    client, state, *_ = viewer
+    wheel = write_wheel(tmp_path / "wheels", "lbd-hello", "0.1.0", _hello_files(),
+                        entry_points={make_id(tmp_path): "lbd_hello:lbd-plugin.toml"})
+    for route in ("preview", "add"):
+        r = client.post(f"/api/plugins/{route}", json={"path": str(wheel)})
+        assert r.status_code == 400 and "isn't an LBD plugin id" in r.json()["detail"], r.text
+        assert r.json()["cause"] == "a plugin"
+    _nothing_written(tmp_path, state)
+
+
+@pytest.mark.parametrize("version", ["../../../../escaped-ver", "0.1.0/../../x", "C:/x", "0.1.0:x", "0.1.0\\x",
+                                     "0.2.0", "..", "0.1.0/x"])
+def test_a_version_that_isnt_plain_or_differs_from_the_file_name_is_refused(viewer, tmp_path, version):
+    """Review 30e-install #1: METADATA's Version becomes the folder `<id>/<version>`: `..`, a drive,
+    `:` or a slash in it, or a version other than the file name's, refuse the file whole."""
+    client, state, *_ = viewer
+    wheel = write_wheel(tmp_path / "wheels", "lbd-hello", "0.1.0", _hello_files(),
+                        entry_points={"lbd-hello": "lbd_hello:lbd-plugin.toml"}, metadata_version=version)
+    for route in ("preview", "add"):
+        r = client.post(f"/api/plugins/{route}", json={"path": str(wheel)})
+        assert r.status_code == 400, r.text
+        assert "isn't a plain version number matching the 0.1.0 in its file name" in r.json()["detail"]
+    _nothing_written(tmp_path, state)
+    assert not (tmp_path.parent / "escaped-ver").exists()
+
+
+def test_an_id_with_a_line_end_is_refused(tmp_path):
+    """`fullmatch`, not `match`: `$` would also match before a last line end."""
+    wheel = plugin_install.Wheel(path=tmp_path / "x.whl", name="lbd-hello", version="0.1.0", tags=frozenset(),
+                                 plugin_ids=["lbd-hello\n"], metadata_version="0.1.0")
+    with pytest.raises(plugin_install.PluginRefused, match="isn't an LBD plugin id"):
+        plugin_install._check_plugin_names(wheel)
+
+
+def test_the_staging_folder_is_checked_once_more_before_anything_is_written(tmp_path):
+    plugin_install._inside_or_refused(tmp_path / "a" / "b", tmp_path, "x.whl")
+    for outside in (tmp_path / ".." / "b", tmp_path.parent, tmp_path):
+        with pytest.raises(plugin_install.PluginRefused, match="outside"):
+            plugin_install._inside_or_refused(outside, tmp_path, "x.whl")
+
+
 def test_a_changed_file_in_a_wheel_is_refused(viewer, tmp_path):
     client, state, *_ = viewer
     wheel = _hello_wheel(tmp_path)

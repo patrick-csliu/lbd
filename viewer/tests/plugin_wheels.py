@@ -25,12 +25,13 @@ def _digest(data: bytes) -> str:
 
 def write_wheel(out: Path, name: str, version: str, files: Dict[str, bytes], *, requires: Sequence[str] = (),
                 entry_points: Optional[Dict[str, str]] = None, tag: str = "py3-none-any", summary: str = "",
-                extra_entries: Optional[Dict[str, bytes]] = None) -> Path:
+                extra_entries: Optional[Dict[str, bytes]] = None, metadata_version: Optional[str] = None) -> Path:
     """A wheel `out/<name>-<version>-<tag>.whl` holding `files` ({path in the wheel: bytes}).
-    `extra_entries`: written as they are, not listed in RECORD (to test what LBD refuses)."""
+    `extra_entries`: written as they are, not listed in RECORD (to test what LBD refuses);
+    `metadata_version`: another `Version:` in METADATA than the file name's (to test refusals)."""
     dist = name.replace("-", "_")
     info = f"{dist}-{version}.dist-info"
-    meta = (f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\nSummary: {summary}\n"
+    meta = (f"Metadata-Version: 2.1\nName: {name}\nVersion: {metadata_version or version}\nSummary: {summary}\n"
             f"Requires-Python: >=3.9\n" + "".join(f"Requires-Dist: {r}\n" for r in requires))
     entries = dict(files)
     entries[f"{info}/METADATA"] = meta.encode()

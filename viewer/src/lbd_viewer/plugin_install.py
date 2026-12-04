@@ -47,6 +47,7 @@ import contextlib
 import hashlib
 import importlib.metadata as md
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -186,7 +187,39 @@ def read_wheel(path: Path) -> Wheel:
                 raise _refused(f"{path.name}: its entry_points.txt can't be read", cause=lbd.io.YOUR_FILE) from None
             if parser.has_section(GROUP):
                 wheel.plugin_ids = list(parser[GROUP])
+    if wheel.plugin_ids:
+        _check_plugin_names(wheel)
     return wheel
+
+
+_VERSION_CHARS = re.compile(r"[A-Za-z0-9.+!_-]+")
+
+
+def _check_plugin_names(wheel: Wheel) -> None:
+    """A plugin wheel's id (its entry point's name) and its version (METADATA's `Version`) become
+    the folder `<id>/<version>/` it is unpacked into: each must be a plain name, so that no
+    absolute path, drive or `..` in them can lead anywhere else. Refused with the reason."""
+    from lbd.plugins.manifest import ID_PATTERN
+    from packaging.utils import canonicalize_version
+    from packaging.version import InvalidVersion, Version
+
+    name = wheel.path.name
+    for pid in wheel.plugin_ids:
+        if not ID_PATTERN.fullmatch(pid):
+            raise _refused(f"{name} wasn't used: its plugin id {pid!r} isn't an LBD plugin id (lbd-<name>: lowercase "
+                           "letters, digits and dashes). Nothing was added; ask the plugin's author for a proper file.",
+                           cause=lbd.io.A_PLUGIN)
+    version = wheel.metadata_version
+    try:
+        parsed = Version(version)
+    except InvalidVersion:
+        parsed = None
+    plain = (_VERSION_CHARS.fullmatch(version) is not None
+             and not any(part in ("", ".", "..") for part in version.split(".")))
+    if parsed is None or not plain or canonicalize_version(parsed) != canonicalize_version(wheel.version):
+        raise _refused(f"{name} wasn't used: its version {version!r} (in its METADATA) isn't a plain version number "
+                       f"matching the {wheel.version} in its file name. Nothing was added; ask the plugin's author for "
+                       "a proper file.", cause=lbd.io.A_PLUGIN)
 
 
 def _b64(digest: bytes) -> str:
@@ -677,6 +710,14 @@ def remove_tree(path: Path) -> None:
     _while_in_use(go)
 
 
+def _inside_or_refused(path: Path, folder: Path, what: str) -> None:
+    """`path` lies inside `folder` (resolved: no `..`, link or drive leads elsewhere), else refused."""
+    root = folder.resolve()
+    if root not in path.resolve().parents:
+        raise _refused(f"{what} wasn't used: it would be put at {path}, outside {folder}. Nothing was added; ask the "
+                       "plugin's author for a proper file.", cause=lbd.io.A_PLUGIN)
+
+
 # ---- adding: what the dialog shows first, then the plugins added
 
 
@@ -735,6 +776,7 @@ class Adding:
         for n, wheel in enumerate(source.plugins):
             pid = wheel.plugin_ids[0]
             staged = scratch / f"p{n}" / pid / wheel.metadata_version
+            _inside_or_refused(staged, scratch, wheel.path.name)      # read_wheel checked the names: a last guard
             item = Prepared(wheel=wheel, staged=staged)
             out.append(item)
             if len(wheel.plugin_ids) != 1:
@@ -820,6 +862,7 @@ class Adding:
 
     def _move_in(self, item: Prepared) -> None:
         dest = self.folder / item.id / item.found.version
+        _inside_or_refused(dest, self.folder, item.wheel.path.name)
         if dest.exists():                               # left by an add cut short: never a plugin in use
             remove_tree(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
