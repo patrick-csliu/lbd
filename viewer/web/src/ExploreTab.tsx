@@ -1697,10 +1697,17 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
 export function FileLabels({ path }: { path: string }) {
   const toast = useToast();
   const [row, setRow] = useState<LibraryRow | null | undefined>(undefined);
+  const [reader, setReader] = useState<string | null>(null); // plan 30e: opened through a plugin's reader
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
   const [login, setLogin] = useState("");
   const load = useCallback(() => {
-    api.libraryFile(path).then((f) => setRow(f.row)).catch((e) => toast((e as Error).message, "error"));
+    api
+      .libraryFile(path)
+      .then((f) => {
+        setReader(f.read_only ? f.read_only.plugin_name : null);
+        setRow(f.row);
+      })
+      .catch((e) => toast((e as Error).message, "error"));
     api.libraryFacets("").then(setFacets).catch(() => setFacets(null));
   }, [path, toast]);
   useEffect(() => {
@@ -1709,6 +1716,8 @@ export function FileLabels({ path }: { path: string }) {
   }, [load]);
   useEffect(() => onLabelsChanged(() => load()), [load]); // changed in another page too (F-2009)
   if (row === undefined) return <p className="muted small">Reading the labels…</p>;
+  if (reader !== null)
+    return <p className="small">This file is opened read-only through {reader}: it has no labels. Convert it to .lbd to label it.</p>;
   if (row === null)
     return <p className="small">This file isn't in the Library's folders; its labels are shown once its folder is added.</p>;
   const change = async (c: LabelChanges) => {

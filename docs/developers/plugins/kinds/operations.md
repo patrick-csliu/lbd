@@ -30,7 +30,8 @@ offered_on = ["curve", "heatmap"]
 - `along`: `"x"` (each trace on its own, along the horizontal axis) or `"traces"` (across the
   traces: LBD turns the grid so the traces' coordinate is `x`); with both, the row offers the choice.
 - `offered_on`: the plot types it is offered on. Explore runs operations on curves and maps
-  (`"curve"`, `"heatmap"`).
+  (`"curve"`, `"heatmap"`). A step already in the list when the panel shows another plot type isn't
+  run there: its row says so.
 - `parameters`: a JSON Schema each ([the manifest](../manifest.md#parameters-and-settings)); the row
   draws its form from them, and LBD checks the values before every call.
 - `input = "complex"`: an operation on the complex numbers as stored (below).

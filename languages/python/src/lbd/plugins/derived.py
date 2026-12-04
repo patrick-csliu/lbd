@@ -16,8 +16,8 @@ pages (docs/developers/plugins/derived-from.md).
 | `contribution` | which of its parts: `"<kind>/<name>"` as in its manifest (`analyses/peak_fit`) |
 | `parameters` | the parameters it was called with, as JSON text |
 | `files`, `ids` | the sources: each one's file name (never its folder) and LBD id (`""` for a file that isn't `.lbd`), one entry per source, in order |
-| `sha256`, `size`, `modified` | for sources that aren't `.lbd` files (a converter's): each one's SHA-256, size in bytes and time (ISO-8601 with its UTC offset), in the order of `files` |
-| `steps` | Explore's analyses only: what made the numbers analysed, as JSON text (the value form, the operations that were on, the equations, then the analysis) |
+| `sha256`, `size`, `modified` | a converter's source only (LBD tells a file converted before by them): each one's SHA-256, size in bytes and time (ISO-8601 with its UTC offset), in the order of `files` |
+| `steps` | Explore's analyses only: what made the numbers analysed, as JSON text (the value form, the operations and equations that applied, then the analysis) |
 | `errors` | when results have errors: a group `{result value: its error value}` |
 | `seed` | for a plugin part that declares `random = true`: the seed of its random numbers |
 | `made` | when the file was made (UTC, ISO-8601 with milliseconds and `Z`) |

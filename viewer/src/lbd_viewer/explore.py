@@ -1067,8 +1067,11 @@ class ExploreSession:
                 self.left_out = {}
         except ops_mod.BadOps as e:
             raise ExploreError(str(e)) from None
-        if settings == self.settings and (getattr(self, "crange_info", None) or {}).get("state") != "working":
+        plugins_now = self._plugins_key(settings.get("ops") or [])     # a plugin turned on or off: again (30e #5)
+        if (settings == self.settings and plugins_now == getattr(self, "plugins_seen", None)
+                and (getattr(self, "crange_info", None) or {}).get("state") != "working"):
             return []                                    # (a range of every slice still coming: again)
+        self.plugins_seen = plugins_now
         if settings.get("crange", "slice") not in ("slice", "all"):
             raise ExploreError(f"crange must be 'slice' or 'all', not {settings['crange']!r}")
         try:                                             # a scatter plot's side histograms (plan 26 item 6)
@@ -1288,7 +1291,8 @@ class ExploreSession:
         if self.view.operations == "before":             # the type runs them itself, on its numbers
             self.ops_list = ops
             return False
-        key = json.dumps([ops, sorted(chosen) if chosen is not None else None, eqs])
+        # a plugin turned on or off or updated changes what its steps give (review 30e #5)
+        key = json.dumps([ops, sorted(chosen) if chosen is not None else None, eqs, self._plugins_key(ops)])
         if key == self.ops_key:
             return False
         self.ops_key, self.ops_list = None, ops
@@ -1357,7 +1361,7 @@ class ExploreSession:
         (its row says why, as `operations.run` says for the rows below it)."""
         is_plugin = ops_mod.plot_ops.is_complex_plugin_step
         cx = [op for op in ops if (op["op"] in ("delay", "rotation", "auto_rotate") or is_plugin(op)) and op["on"]]
-        key = json.dumps(cx)
+        key = json.dumps([cx, self._plugins_key(cx)])
         if key == self.complex_key:
             return
         data = self.data
@@ -1404,12 +1408,41 @@ class ExploreSession:
         traces = None
         if trace is not None and self.base_kind == "curve":
             traces = [int(trace) % self._per_value()]
+        data, above = self._complex_above(ops, index)
         try:
-            out = ops_mod.calculate(self.data, self.spec, self.base_kind, ops, index, what,
+            out = ops_mod.calculate(data, self.spec, self.base_kind, above + [ops[index]], len(above), what,
                                     list(xlim), traces)
         except ops_mod.BadOps as e:
             raise ExploreError(str(e)) from None
         return out
+
+    def _complex_above(self, ops: List[Dict[str, Any]], index: int) -> Tuple[Any, List[Dict[str, Any]]]:
+        """The data Calculate works from for operation `index`: the complex values as the steps
+        above it make them, as `_apply_complex` does, a plugin's steps on the complex values
+        included (review 30e #1). Returns (the data after the last plugin step, LBD's steps after
+        it, which `operations.calculate` applies). A plugin step above that is off or missing is
+        left out, as the picture leaves it out; one that fails is said: Calculate can't work from
+        the data shown then."""
+        is_plugin = ops_mod.plot_ops.is_complex_plugin_step
+        above = [op for op in ops[:index] if op["on"]]
+        if not any(is_plugin(op) for op in above):
+            return self.data, list(ops[:index])
+        data, batch, runner = self.data, [], self._plugin_steps()
+        for k, op in enumerate(ops[:index]):
+            if not op["on"]:
+                continue
+            if not is_plugin(op):
+                batch.append(op)
+                continue
+            data, batch = ops_mod.complex_data(data, self.spec, batch), []
+            try:
+                data = runner.apply_complex(data, self.spec, op)
+            except ops_mod.plot_ops.StepSkipped:
+                continue                                 # left out, as the picture leaves it out
+            except ops_mod.OpError as e:
+                raise ExploreError(f"Calculate works from the data the operations above make, and operation {k + 1} "
+                                   f"can't apply ({e}): change it or turn it off first") from None
+        return data, batch
 
     def _takes_equations(self) -> bool:
         """Whether this plot type uses equations: curves, maps and the histogram (on its numbers,
@@ -1462,6 +1495,12 @@ class ExploreSession:
     # -- plan 30, 3a: plugins in Explore (plugin_explore.py). `plugins` (set by the server: a
     #    function giving the viewer's plugins) is asked for only when a plugin's step runs.
 
+    def user_file(self) -> Path:
+        """The user's file (a plugin's log names it): for a file a plugin's reader opened
+        (`read_only`, plan 30e), the original, not LBD's copy that `path` is."""
+        foreign = getattr(self, "read_only", None)
+        return foreign.path if foreign is not None else self.path
+
     def _plugin_steps(self) -> Any:
         """What runs a plugin's step of the operations (in the plugin's process); the call running
         now is `plugin_call`, so a newer picture can stop it (plugin_explore.stop_running)."""
@@ -1471,8 +1510,18 @@ class ExploreSession:
 
         def on_call(call: Optional[int]) -> None:
             self.plugin_call = call
-        return StepRunner(lambda: getter() if getter is not None else None, str(self.path), on_call,
-                          getattr(self, "complex_outcomes", None))
+        return StepRunner(lambda: getter() if getter is not None else None, str(self.user_file()), on_call,
+                          getattr(self, "complex_outcomes", None), kind=self.view.name)
+
+    def _plugins_key(self, ops: List[Dict[str, Any]]) -> Any:
+        """What, besides the steps, a plugin's step's outcome depends on (review 30e #5): the
+        plugins' state (a plugin turned on or off, updated, found: the plugins' `revision`) and the
+        plot type (a step offered on another one is left out). None without a plugin step."""
+        if not any(ops_mod.plot_ops.is_plugin_step(op) for op in ops):
+            return None
+        getter = getattr(self, "plugins", None)
+        plugins = getter() if getter is not None else None
+        return [getattr(plugins, "enabled", None), getattr(plugins, "revision", None), self.view.name]
 
     def chosen_traces(self) -> Optional[set]:
         """The traces chosen in the panel (its `select`), or None for all."""
@@ -1495,12 +1544,19 @@ class ExploreSession:
         return self.grid_shown_base(chosen)
 
     def steps_shown(self) -> List[Dict[str, Any]]:
-        """What made the numbers shown, as a record: the value form, the operations that are on, the
-        equations (for a saved result's `derived_from.steps`)."""
+        """What made the numbers shown, as a record: the value form, the operations that applied,
+        the equations that applied (for a saved result's `derived_from.steps`). A step that is on
+        but didn't apply (its plugin off, a failure, "an operation above can't apply") and an
+        equation with an error made nothing shown, so they aren't recorded (review 30e #4)."""
         out: List[Dict[str, Any]] = [{"value": self.spec["values"][0], "form": self.spec.get("complex")}]
         if (self.settings or {}).get("ops_on") is not False:
-            out += [dict(op) for op in self.ops_list if op.get("on", True)]
-            eqs = {k: v for k, v in ((self.settings or {}).get("equations") or {}).items() if v and v.strip()}
+            r, left = self.ops_result, getattr(self, "left_out", {}) or {}
+            notes = r.notes if r is not None else []
+            out += [dict(op) for i, op in enumerate(self.ops_list)
+                    if op.get("on", True) and i not in left and i < len(notes) and notes[i] is None]
+            state = getattr(self, "eq_state", {}) or {}
+            eqs = {k: v for k, v in ((self.settings or {}).get("equations") or {}).items()
+                   if v and v.strip() and k in state and "error" not in state[k]}
             if eqs:
                 out.append({"equations": eqs})
         return out
@@ -2179,6 +2235,11 @@ class Sessions:
             s = self._by_id.pop(sid, None)
         if s is not None:
             s.close()
+
+    def paths(self) -> List[Path]:
+        """The files the open sessions read (for a foreign file: LBD's copy of it)."""
+        with self._lock:
+            return [s.path for s in self._by_id.values()]
 
     def _expire(self) -> None:
         """Close sessions unused for `idle` seconds; closed in a thread of their own, since one may

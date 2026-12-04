@@ -75,7 +75,9 @@ def suffix_of(name: str, suffixes: Sequence[str]) -> Optional[str]:
 def signature_fits(path: Path, signature: Any) -> bool:
     """Whether the file fits the manifest's `signature` (None: every file does). Reads at most
     `HEAD_BYTES` of a file for `starts_with`, and only the root of an HDF5 file's paths for
-    `hdf5_has`; a file that can't be read doesn't fit."""
+    `hdf5_has`; a file that can't be read doesn't fit. An HDF5 file is opened without HDF5's file
+    lock, as LBD opens every file it only reads: the Library checks files while another program
+    may be writing them, and a lock taken here would make that program's next write fail."""
     if signature is None:
         return True
     starts = getattr(signature, "starts_with", None)
@@ -93,7 +95,7 @@ def signature_fits(path: Path, signature: Any) -> bool:
         import h5py
 
         try:
-            with h5py.File(path, "r") as f:
+            with h5py.File(path, "r", locking=False) as f:
                 return all(p in f for p in has)
         except (OSError, ValueError):
             return False
@@ -281,6 +283,23 @@ def _rename_new(tmp: Path, target: Path) -> bool:
     return True
 
 
+def save_new(d: Any, path: Path) -> bool:
+    """Save the dataset `d` as the new file `path` (an `.lbd` name), never over another file: under
+    a temporary name in the same folder, then renamed without replacing. False when `path` is
+    taken (nothing is kept then); a save that fails leaves nothing behind."""
+    path = Path(path)
+    tmp = _temporary(path.parent, path.name[: -len(".lbd")] if path.name.lower().endswith(".lbd") else path.name)
+    try:
+        d.save(tmp)
+    except BaseException:
+        _remove(tmp)
+        raise
+    if _rename_new(tmp, path):
+        return True
+    _remove(tmp)
+    return False
+
+
 def place(tmp: Path, folder: Path, base: str) -> Path:
     """Rename the checked temporary file `tmp` to `<base>.lbd` in `folder`, or `<base> (2).lbd` …
     when that name is in use. Returns the name it got."""
@@ -304,8 +323,9 @@ def write_outputs(outputs: Sequence[Tuple[Any, Optional[str]]], *, source: Path,
                   on_written: Optional[Callable[[Path], None]] = None) -> Written:
     """Write each (dataset, suggested name) of a conversion into `folder` as a new `.lbd` file,
     with `note` as its `/meta/derived_from`: under a temporary name, read back, then renamed to
-    a free name (never over another file). `check`: refuse what `check_dataset` refuses (off for
-    datasets LBD read back from its own scratch copy, which `fresh` made new). A dataset without
+    a free name (never over another file). `check`: refuse what `check_dataset` refuses (LBD Viewer
+    checks a dataset read back from its scratch copy again, after `fresh`: the check in the
+    plugin's own process ran beside its code). A dataset without
     a `created` time gets the source's (said in `notes`). Raises ConvertFailed for the first
     output that can't be written; those written before stay (they are complete files)."""
     import lbd
@@ -392,11 +412,16 @@ def note_of(path: Path) -> Optional[Dict[str, Any]]:
     return found if found is not None and "sha256" in found else None
 
 
-def converted_before(record: Dict[str, Any], candidates: Iterable[Tuple[Path, Optional[Dict[str, Any]]]]) -> Before:
-    """Which `candidates` ([(an .lbd file, its note or None to read it)]) were converted from the
-    source `record` describes: by SHA-256 (the same file) or by name (an earlier version)."""
+def converted_before(record: Dict[str, Any], candidates: Iterable[Tuple[Path, Optional[Dict[str, Any]]]],
+                     near: Optional[Iterable[Path]] = None) -> Before:
+    """Which `candidates` ([(an .lbd file, its note, `{}` for none, or None to read it)]) were
+    converted from the source `record` describes: by SHA-256 (the same file, wherever it is) or by
+    name (an earlier version). A name match counts only for a file in one of the folders `near`
+    (the source's and the destination's; None: anywhere): another folder's file of the same name
+    is another file (review 30e #11)."""
     out = Before()
     seen = set()
+    folders = None if near is None else {os.path.normcase(str(Path(f))) for f in near}
     for path, note in candidates:
         key = os.path.normcase(str(path))
         if key in seen:
@@ -409,7 +434,8 @@ def converted_before(record: Dict[str, Any], candidates: Iterable[Tuple[Path, Op
         sources = derived.sources_of(note)
         if any(src.get("sha256") == record["sha256"] for src in sources):
             out.same.append(Path(path))
-        elif any(src["file"] == record["file"] for src in sources):
+        elif any(src["file"] == record["file"] for src in sources) and (
+                folders is None or os.path.normcase(str(Path(path).parent)) in folders):
             out.changed.append(Path(path))
     return out
 
@@ -421,6 +447,28 @@ def folder_candidates(folder: Path) -> List[Tuple[Path, None]]:
                 if e.is_file() and e.name.lower().endswith(".lbd") and not is_temporary(e.name)]
     except OSError:
         return []
+
+
+class FolderNotes:
+    """The notes of where the `.lbd` files of folders came from, each folder read once (review 30e
+    #17): converting many sources into one folder reads each file's header once, not once per
+    source. A file written meanwhile is added with `add`."""
+
+    def __init__(self) -> None:
+        self._by_folder: Dict[str, List[Tuple[Path, Dict[str, Any]]]] = {}
+
+    def of(self, folder: Path) -> List[Tuple[Path, Dict[str, Any]]]:
+        """[(an .lbd file of `folder`, its note or `{}`)], as `converted_before` takes them."""
+        key = os.path.normcase(str(Path(folder)))
+        if key not in self._by_folder:
+            self._by_folder[key] = [(p, note_of(p) or {}) for p, _ in folder_candidates(folder)]
+        return self._by_folder[key]
+
+    def add(self, path: Path) -> None:
+        """A file written into a folder already read."""
+        key = os.path.normcase(str(Path(path).parent))
+        if key in self._by_folder:
+            self._by_folder[key].append((Path(path), note_of(path) or {}))
 
 
 # ---- converting in this Python (`lbd convert`, scripts) ---------------------------------------------------
@@ -516,10 +564,12 @@ class Converted:
 
 
 def convert_here(source: Path, match: Match, *, to: Optional[Path] = None, parameters: Optional[Dict[str, Any]] = None,
-                 again: bool = False, on_progress: Optional[Callable[[float, float, str], None]] = None) -> Converted:
+                 again: bool = False, on_progress: Optional[Callable[[float, float, str], None]] = None,
+                 notes: Optional[FolderNotes] = None) -> Converted:
     """Convert `source` with `match` (a converter found by `matching`) in this Python: the plugin's
     code runs here (as `lbd.plugins.use` does for drawing), LBD writes the files as LBD Viewer does.
-    A source converted before (in the destination folder) is skipped unless `again`."""
+    A source converted before (in the destination folder) is skipped unless `again`. `notes`: the
+    folders' notes, shared by the sources of one command (each folder read once)."""
     import tempfile
 
     from lbd import __version__
@@ -539,7 +589,8 @@ def convert_here(source: Path, match: Match, *, to: Optional[Path] = None, param
         return out
     params = parameters_of(found, part, parameters or {})
     record = source_record(source)
-    before = converted_before(record, folder_candidates(folder))
+    notes = notes if notes is not None else FolderNotes()
+    before = converted_before(record, notes.of(folder))
     if before and not again:
         out.skipped = before.words(source.name)
         return out
@@ -559,6 +610,7 @@ def convert_here(source: Path, match: Match, *, to: Optional[Path] = None, param
             words = str(e) if isinstance(e, PluginError) else f"{type(e).__name__}: {e} (a problem in the plugin)"
             raise ConvertFailed(f"{who} couldn't convert {source.name}: {words}", cause=A_PLUGIN) from e
         note = converted_note(record, match.ref, found.version, params)
-        written = write_outputs(outputs, source=source, folder=folder, suffix=match.suffix, note=note, who=who)
+        written = write_outputs(outputs, source=source, folder=folder, suffix=match.suffix, note=note, who=who,
+                                on_written=notes.add)
     out.paths, out.notes = written.paths, written.notes
     return out

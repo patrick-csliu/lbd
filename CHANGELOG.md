@@ -324,7 +324,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   A file converted before is said and only converted again when asked. It runs as a job with
   **Stop**. The same from a terminal: `lbd convert FILE...` (Python, with `lbd[plugins]`).
 - **Open in Explore** for another program's file a plugin's reader opens: shown read-only, as the
-  plugin reads it; nothing is written to it or next to it, and nothing is saved from it.
+  plugin reads it; nothing is written to it or next to it, and nothing is saved from it. LBD keeps
+  what the plugin read in its own folder, at most 20 files and 2 GB together (never one open in
+  Explore). A file no plugin's reader takes is said as before.
 
 ## 3.1.1 (2026-12-03)
 

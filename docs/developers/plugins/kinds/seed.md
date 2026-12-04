@@ -30,8 +30,13 @@ Where LBD records the seed, so the same numbers come back:
   the same numbers whenever it is drawn again; an analysis's **Save as .lbd** keeps the step, seed
   included, in `steps` ([Where a file came from](../derived-from.md)). A step without a seed (written
   by hand) isn't run: its row says so.
-- **An analysis**: each run has one seed (every row's call gets it), shown beside the results'
-  progress; **Save as .lbd** writes it as `derived_from.seed` and in the analysis's step.
+- **An analysis**: each run has one seed, shown beside the results' progress. A run row by row
+  (`per_trace = true`) gives each row its own seed made from it, so the rows' random numbers are
+  independent of each other: the seed of the trace at place `k` of the data analysed is
+  `numpy.random.SeedSequence([seed, k])`'s first 64-bit number shifted right by 11 bits (a whole
+  number below 2^53); a run over all traces at once uses the run's seed. **Save as .lbd** writes
+  the run's seed as `derived_from.seed` and in the analysis's step, and each row's in the step's
+  `rows` ([Where a file came from](../derived-from.md)).
 - **A summary file** (`ctx.save_summary`) of a call with `random = true`: `derived_from.seed`.
 
 Use only `ctx.rng` for random numbers: `numpy.random` or `random` without a seed give other

@@ -167,8 +167,14 @@ def test_a_random_analysis_records_its_seed(viewer, sweep, data_dir):
     assert first["seed"] == 11 and isinstance(other["seed"], int)
     means = [r["numbers"]["mean"][0] for r in first["rows"]]
     assert means == [r["numbers"]["mean"][0] for r in again["rows"]]
-    noise = np.random.default_rng(11).standard_normal()
-    assert means[0] == pytest.approx(float(np.mean(2e-9 * (np.linspace(4e9, 6e9, 201) - 4e9))) + 50 / 201 + noise)
+    # each row its own random numbers, from the run's seed and the row's trace (review 30e #14)
+    from lbd_viewer.plugin_explore import row_seed
+
+    line = float(np.mean(2e-9 * (np.linspace(4e9, 6e9, 201) - 4e9))) + 50 / 201
+    for k in range(3):
+        noise = np.random.default_rng(row_seed(11, k)).standard_normal()
+        assert means[k] == pytest.approx(line + 10 * k + noise)
+    assert len({row_seed(11, k) for k in range(3)}) == 3 and all(0 <= row_seed(11, k) < 2 ** 53 for k in range(3))
     target = data_dir / "noisy.lbd"
     target.unlink(missing_ok=True)
     r = client.post(f"/api/explore/{o['session']}/analyses/{first['run']}/save", json={"path": str(target)})
@@ -176,6 +182,7 @@ def test_a_random_analysis_records_its_seed(viewer, sweep, data_dir):
     df = lbd.load(target).meta["derived_from"]
     steps = json.loads(df["steps"])
     assert df["seed"] == 11 and steps[-1]["seed"] == 11                  # the analysis's
+    assert [r["seed"] for r in steps[-1]["rows"]] == [row_seed(11, k) for k in range(3)]       # each row's
     assert [s["seed"] for s in steps if s.get("op") == "lbd-demo:add_noise"] == [3]   # the operation's, in its step
     # a seed is only for an analysis that makes random numbers
     r = client.post(f"/api/explore/{o['session']}/analyses", json={"plugin": "lbd-demo", "name": "peak_fit", "seed": 1})
@@ -407,6 +414,13 @@ along = ["x"]
   type = "number"
   title = "Wait"
   default = 0.0
+
+[[contributions.operations]]
+name = "curves_only"
+title = "Curves only"
+function = "PACKAGE.calls:slow_offset"
+along = ["x"]
+offered_on = ["curve"]
 '''
 
 
@@ -451,3 +465,164 @@ def test_a_newer_request_stops_the_older_plugin_call(slow_viewer):
     assert r.status_code == 409 and r.json()["failure"] == "stopped" and time.monotonic() - started < 15
     meta = render(client, o, {"ops": [step(0)]})                       # the newer one is drawn
     assert meta["ops"]["notes"] == [None] and sess.grid_shown(None).a[0, 0] == pytest.approx(1.0)
+
+
+def test_two_saves_at_once_never_replace_each_other(viewer, sweep, data_dir, monkeypatch):
+    """Review 30e #9: Save clicked twice: the second save finds the name taken after its check
+    (the first wrote meanwhile) and is refused; the first file stays as it was."""
+    from lbd_viewer import plugin_explore
+
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {})
+    run = start(client, o, "peak_fit")
+    finished(client, o, run)
+    target = data_dir / "twice.lbd"
+    target.unlink(missing_ok=True)
+    made = plugin_explore.results_dataset
+
+    def the_other_save_first(r):
+        d, notes = made(r)
+        made(r)[0].save(target)                      # the other click's file, equal numbers
+        return d, notes
+
+    monkeypatch.setattr(plugin_explore, "results_dataset", the_other_save_first)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert r.status_code == 400 and "exists already; choose another name" in r.json()["detail"]
+    assert lbd.info(target).title and not [p for p in data_dir.iterdir() if ".tmp-" in p.name]
+    target.unlink()
+
+
+def test_calculate_works_from_the_data_a_plugins_complex_step_makes(viewer, iq):
+    """Review 30e #1: z = (k + 1) + 2i spreads along Re (rotation 0°); turned by the demo's step it
+    spreads along Im: Calculate on the rotation below the step gives -90°, the angle of the data shown."""
+    client, _ = viewer
+    o = open_view(client, iq, IQ)
+    rotation = {"op": "rotation", "phi": 0}
+    meta = render(client, o, {"ops": [TURN, rotation]})
+    assert meta["ops"]["notes"] == [None, None], meta["ops"]
+    r = client.post(f"/api/explore/{o['session']}/calculate", json={"what": "rotation", "index": 1, "xlim": [0, 1]})
+    assert r.status_code == 200, r.text
+    assert r.json()["value"] == pytest.approx(-90.0) and r.json()["unit"] == "°"
+    plain = open_view(client, iq, IQ)
+    render(client, plain, {"ops": [rotation]})
+    r = client.post(f"/api/explore/{plain['session']}/calculate", json={"what": "rotation", "index": 0, "xlim": [0, 1]})
+    assert r.json()["value"] == pytest.approx(0.0, abs=1e-9)
+
+
+def test_a_step_offered_on_curves_only_isnt_run_on_a_map(slow_viewer):
+    """Review 30e #16: the manifest's `offered_on` holds for a step already in the list when the
+    panel's plot type changes, not only for the menu."""
+    client, state, data = slow_viewer
+    d = lbd.Dataset(title="map")
+    d.add_axis("y", np.arange(3.0), unit="V", label="y")
+    d.add_axis("x", np.arange(5.0), unit="s", label="x")
+    d.add_value("v", np.zeros((3, 5)), axes=["y", "x"], unit="V")
+    d.save(data / "map.lbd")
+    step = {"op": "lbd-slowop:curves_only", "plugin": "lbd-slowop", "version": "0.1.0"}
+    curves = open_view(client, data / "map.lbd", {"kind": "curve", "x": "x", "series": "y"})
+    assert render(client, curves, {"ops": [step]})["ops"]["notes"] == [None]
+    heat = open_view(client, data / "map.lbd", {"kind": "heatmap", "x": "x", "y": "y"})
+    meta = render(client, heat, {"ops": [step]})
+    assert meta["ops"]["notes"][0] == "not run: Curves only (lbd-slowop) is offered on Curves, not on Heat map"
+    assert meta["ops"]["plugin_skipped"] == [0]
+    np.testing.assert_allclose(state.explore.get(heat["session"]).grid_shown(None).a, 0.0)
+
+
+def test_turning_a_plugin_off_or_on_redraws_its_steps(viewer, sweep):
+    """Review 30e #5: the same settings drawn again after the plugin is turned off say "not run",
+    and after it is turned on again apply it."""
+    client, state = viewer
+    o = open_view(client, sweep)
+    assert render(client, o, {"ops": [OFFSET]})["ops"]["notes"] == [None]
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    meta = render(client, o, {"ops": [OFFSET]})
+    assert meta["ops"]["plugin_skipped"] == [0] and meta["ops"]["notes"][0].startswith("not run")
+    assert state.explore.get(o["session"]).grid_shown(None).a[0, 0] == pytest.approx(0.0)
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    assert render(client, o, {"ops": [OFFSET]})["ops"]["notes"] == [None]
+    assert state.explore.get(o["session"]).grid_shown(None).a[0, 0] == pytest.approx(2.0)
+
+
+def test_only_the_steps_that_applied_are_recorded(viewer, sweep, data_dir):
+    """Review 30e #4: Save as .lbd records the steps that made the numbers: not a plugin's step that
+    wasn't run (its plugin off), not an equation with an error."""
+    client, state = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [OFFSET, {"op": "subtract_first"}], "equations": {"x": "nonsense(", "y": "2 * y"}})
+    assert meta["ops"]["plugin_skipped"] == [0]
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    s = state.explore.get(o["session"])
+    steps = s.steps_shown()
+    assert [st.get("op") for st in steps[1:-1]] == ["subtract_first"] and steps[-1] == {"equations": {"y": "2 * y"}}
+
+
+def test_two_values_in_one_plot_keep_every_rows_results(viewer, data_dir):
+    """Review 30e #3: a per-trace analysis of two values in one curve plot (traces without a
+    coordinate, labels only): each row's results are saved, along an axis `trace` whose elements
+    are the rows' texts; the steps list each row (review 30e #15)."""
+    client, _ = viewer
+    f = np.linspace(4e9, 6e9, 201)
+    d = lbd.Dataset(title="two")
+    d.add_axis("f", f, unit="Hz", label="Frequency")
+    a, b = np.zeros(201), np.zeros(201)
+    a[50], b[150] = 1.0, 1.0
+    d.add_value("a", a, axes="f", unit="V")
+    d.add_value("b", b, axes="f", unit="V")
+    path = data_dir / "two_values.lbd"
+    d.save(path, overwrite=True)
+    o = open_view(client, path, {"kind": "curve", "x": "f", "values": ["a", "b"]})
+    render(client, o, {})
+    run = start(client, o, "peak_fit")
+    page = finished(client, o, run)
+    assert page["state"] == "done" and len(page["rows"]) == 2, page
+    target = data_dir / "two_values_fit.lbd"
+    target.unlink(missing_ok=True)
+    r = client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/save", json={"path": str(target)})
+    assert r.status_code == 200, r.text
+    assert r.json()["notes"] == []
+    saved = lbd.load(target)
+    np.testing.assert_allclose(saved.values["centre"].data, [4.5e9, 5.5e9])
+    assert saved.values["centre"].axes == ["trace"] and list(saved.axes["trace"].elements) == [x["at"] for x in page["rows"]]
+    assert saved.values["data"].data.shape == (2, 201)
+    steps = json.loads(saved.meta["derived_from"]["steps"])
+    assert steps[-1]["rows"] == [{"trace": 0, "at": page["rows"][0]["at"], "points": 201, "error": None},
+                                 {"trace": 1, "at": page["rows"][1]["at"], "points": 201, "error": None}]
+    assert "points" not in steps[-1] and "failed" not in steps[-1]
+
+
+def test_a_page_never_says_done_without_its_last_rows():
+    """Review 30e #10: the state is read before the rows: a row added between the two reads comes
+    with the next page, and a run that ended with more rows than one answer holds says how many."""
+    from lbd_viewer import plugin_explore as pe
+
+    run = pe.Run(id=1, plugin="p", plugin_name="P", version="1", name="n", title="T", params={}, along="x",
+                 columns=[], total=3, form=None, source={"colors": [], "kind": "curve"})
+
+    class Racing(list):
+        """The worker adds its last row and ends just after the page has read the state."""
+        def _ends(self):
+            if run.state == "running" and super().__len__() == 2:
+                self.append(pe.Row(index=2, at="t3"))
+                run.state = "done"
+
+        def __len__(self):
+            self._ends()
+            return super().__len__()
+
+        def __getitem__(self, i):
+            got = super().__getitem__(i)
+            self._ends()
+            return got
+
+    run.rows = Racing([pe.Row(index=0, at="t1"), pe.Row(index=1, at="t2")])
+    page = run.page(0)
+    assert page["state"] == "running" or len(page["rows"]) == page["done"]
+    assert run.page(len(page["rows"]))["state"] == "done"
+    big = pe.Run(id=2, plugin="p", plugin_name="P", version="1", name="n", title="T", params={}, along="x",
+                 columns=[], total=5000, form=None, source={"colors": [], "kind": "curve"}, state="done",
+                 rows=[pe.Row(index=k, at=str(k)) for k in range(5000)])
+    first = big.page(0)
+    assert len(first["rows"]) == pe.ROWS_SENT_MAX and first["done"] == 5000      # the page asks on for the rest
+    assert len(big.page(4000)["rows"]) == 1000
