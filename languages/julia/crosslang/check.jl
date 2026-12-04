@@ -293,6 +293,30 @@ for lang in sort(readdir(root))
         isfile(g) && check_open(g)
     end
 end
+# A plugin's analysis saved from Explore (README.md, "Derived result fixture definition").
+let p = joinpath(root, "derived", "derived.lbd")
+    isfile(p) && @testset "julia reads derived derived.lbd" begin
+        d = LBD.load(p)
+        @test d.title == "Sweep – Demo peak fit" && d.parent_id == "01936d2a-7e10-7000-8000-00000000c0de"
+        @test d["f"].data == [4e9, 5e9, 6e9] && d["f"].unit == "Hz"
+        @test d["power"].data == [-30.0, -20.0] && d["power"].unit == "dBm"
+        @test d["data"].data == [1.0 5 2; 11 15 12] && d["data"].unit == "dB"
+        @test isequal(d["centre"].data, [5e9, NaN]) && d["centre"].unit == "Hz"
+        @test isequal(d["width"].data, [2e8, NaN])
+        @test isequal(d["centre_error"].data, [1e8, NaN]) && isequal(d["width_error"].data, [2e6, NaN])
+        @test isequal(d["curve"].data, [0.5 5 0.5; NaN NaN NaN])
+        df = d.meta["derived_from"]
+        @test df["layout"] == 1 && df["file"] == "sweep.lbd" && df["id"] == d.parent_id
+        @test startswith(df["lbd"], "LBD Viewer ") && occursin(r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$", df["made"])
+        @test df["errors"]["centre"] == "centre_error" && df["errors"]["width"] == "width_error"
+        steps = JSON3.read(df["steps"])
+        @test length(steps) == 3 && steps[1][:value] == "S21" && steps[1][:form] === nothing
+        @test steps[2][:op] == "lbd-demo:add_offset" && steps[2][:params][:offset] == 2
+        @test steps[3][:analysis] == "lbd-demo:peak_fit" && steps[3][:version] == "0.1.0"
+        @test length(steps[3][:failed]) == 1 && steps[3][:stopped] == false
+        @test d.meta["source_meta"]["sample"] == "chip – é"
+    end
+end
 # Every file of every folder, resaved on a scratch copy (README.md, "Resaving every file").
 for lang in sort(readdir(root)), name in (isdir(joinpath(root, lang)) ? sort(readdir(joinpath(root, lang))) : String[])
     endswith(name, ".lbd") && isfile(joinpath(root, lang, "fixture.lbd")) || continue   # the fixtures' folders

@@ -339,3 +339,540 @@ def checked_spec(plugins: Any, spec: Dict[str, Any]) -> Tuple[Dict[str, Any], Li
     except _refused() as e:
         why = str(e)
     return {**spec, "complex": "abs"}, [f"The value form {mode} isn't available ({why}): shown as the magnitude."]
+
+
+# ---- analyses -----------------------------------------------------------------------------------
+
+
+def analysis_of(plugins: Any, plugin_id: str, name: str) -> Tuple[Any, Any]:
+    """(found, the analysis contribution); refused with words when off or unknown."""
+    found = plugins.get_on(plugin_id)
+    try:
+        return found, found.manifest.contribution("analyses", name)
+    except KeyError:
+        raise _refused()(f"{_who(found)} has no analysis {name!r}", status=404) from None
+
+
+def columns_of(c: Any, params: Dict[str, Any], units: Dict[str, str]) -> List[Dict[str, Any]]:
+    """The results table's columns: each declared result (a template `center_{k}` with `count_from`
+    made into `center_1`, `center_2` … from that parameter), its title and its unit (`unit`, or
+    `unit_from` the data's: x, value, t, 1/x, x/value, value/x)."""
+    out = []
+    for r in c.results:
+        unit = r.unit if r.unit is not None else _unit_from(r.unit_from, units)
+        if r.count_from:
+            n = params.get(r.count_from)
+            if not isinstance(n, int) or isinstance(n, bool) or n < 0:
+                raise ExploreError(f"{c.title}: the result {r.name} is counted by the parameter {r.count_from}, "
+                                   f"which isn't a whole number here ({n!r})")
+            for k in range(1, n + 1):
+                out.append({"name": r.name.replace("{k}", str(k)), "title": r.title.replace("{k}", str(k)), "unit": unit})
+        else:
+            out.append({"name": r.name, "title": r.title, "unit": unit})
+    return out
+
+
+def _unit_from(how: Optional[str], units: Dict[str, str]) -> str:
+    if not how:
+        return ""
+    if how in ("x", "value", "t"):
+        return units.get(how, "")
+    a, _, b = how.partition("/")
+    top, bottom = (units.get(a, "") if a != "1" else "1"), units.get(b, "")
+    if not bottom:
+        return "" if top == "1" else top
+    return f"{top}/{bottom}"
+
+
+@dataclass
+class Row:
+    """One row of an analysis's results: a trace (or all of them)."""
+    index: int                                   # the trace's place in the grid (-1: all traces)
+    at: str                                      # the trace's coordinate as shown, or its label
+    numbers: Dict[str, List[Optional[float]]] = field(default_factory=dict)   # name -> [value, error]
+    points: Optional[int] = None                 # the points it was given (after cropping)
+    error: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)
+    notes: List[str] = field(default_factory=list)
+    call: Optional[int] = None
+    curves: List[Dict[str, Any]] = field(default_factory=list)   # {x, y, label}: stored units (y complex: as given)
+    marks: List[Dict[str, Any]] = field(default_factory=list)    # {x, y, label}
+    t: Optional[float] = None                    # the trace's coordinate (a map's row: where its marks go)
+
+    def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
+        out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
+               "error": self.error, "warnings": self.warnings, "notes": self.notes, "call": self.call,
+               "marks": self.marks, "curves": [_drawn_curve(c, form) for c in self.curves]}
+        return out
+
+
+def _drawn_curve(c: Dict[str, Any], form: Optional[str]) -> Dict[str, Any]:
+    y = np.asarray(c["y"])
+    if np.iscomplexobj(y):                       # 05-A6: in the panel's complex form
+        y = value_forms.apply(y, "", "", form or "abs")[0] if (form or "abs") in value_forms.FORMS else np.abs(y)
+    return {"x": _floats(c["x"]), "y": _floats(y), "label": c.get("label", "")}
+
+
+def _floats(a: Any) -> List[Optional[float]]:
+    return [None if not math.isfinite(v) else float(v) for v in np.asarray(a, dtype=float).ravel()]
+
+
+@dataclass
+class Run:
+    """An analysis running (or done) on an Explore session's data."""
+    id: int
+    plugin: str
+    plugin_name: str
+    version: str
+    name: str
+    title: str
+    params: Dict[str, Any]
+    along: str
+    columns: List[Dict[str, Any]]
+    total: int
+    form: Optional[str]
+    source: Dict[str, Any]                       # what Save as .lbd needs: the data, axes, steps
+    rows: List[Row] = field(default_factory=list)
+    state: str = "running"                       # running, done, stopped, failed
+    error: Optional[str] = None
+    error_call: Optional[int] = None
+    call: Optional[int] = None                   # the call running now
+    stop: threading.Event = field(default_factory=threading.Event)
+    started: float = field(default_factory=time.monotonic)
+    seconds: float = 0.0
+
+    def page(self, since: int = 0) -> Dict[str, Any]:
+        rows = self.rows[since:since + ROWS_SENT_MAX]
+        return {"run": self.id, "plugin": self.plugin, "version": self.version, "name": self.name, "title": self.title,
+                "state": self.state, "error": self.error, "error_call": self.error_call, "done": len(self.rows),
+                "total": self.total, "columns": self.columns, "since": since, "rows": [r.page(self.form, self.source["colors"]) for r in rows],
+                "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3)}
+
+
+_RUN_IDS = itertools.count(1)
+
+
+def _at_texts(g: Any) -> List[str]:
+    """Each trace's coordinate as shown (with its unit's prefix), else its label, else its number."""
+    n = g.a.shape[0]
+    if g.t is not None and g.tq is not None and np.shape(g.t) == (n,):
+        t = np.asarray(g.t, dtype=float)
+        f, unit = 1.0, g.tq.unit
+        if unit:
+            from lbd.plot.units import prefix_scale
+
+            f, unit = prefix_scale(t, unit, warn=False)
+        return [f"{g.tq.label} = {v * f:.6g}{(' ' + unit) if unit else ''}" for v in t]
+    if g.labels and len(g.labels) == n:
+        return [str(x) for x in g.labels]
+    return [f"trace {k + 1}" for k in range(n)]
+
+
+def _complex_grid(s: Any, chosen: Optional[set]) -> Any:
+    """The complex numbers the panel shows, as stored (after the complex operations), as a grid."""
+    z, x = plot_ops.traces_of(getattr(s, "complex_data", None) or s.data, s.spec, s.base_kind)
+    base = s.grid_shown_base(chosen)
+    if z.shape != base.a.shape:
+        raise ExploreError("the complex numbers as stored don't line up with the traces shown here (several values "
+                           "in one plot?); show one value to analyse its complex numbers")
+    a = np.where(np.isnan(base.a), np.nan + 0j, z)       # traces left out stay empty
+    return replace(base, a=a, x=x)
+
+
+def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
+    """The grid cut to each range parameter with `x-lbd-crop` (05-A4)."""
+    for key, schema in c.parameters.items():
+        if schema.get("x-lbd-kind") == "range" and schema.get("x-lbd-crop") and params.get(key) is not None:
+            lo, hi = sorted(float(v) for v in params[key])
+            keep = (grid.x >= lo) & (grid.x <= hi)
+            grid = replace(grid, a=grid.a[:, keep], x=grid.x[keep])
+    return grid
+
+
+def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
+                   along: Optional[str] = None, trace: Optional[int] = None) -> Run:
+    """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
+    rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`)."""
+    from lbd.plugins import api
+
+    found, c = analysis_of(plugins, plugin_id, name)
+    params = plugins.parameters(found, c, params)
+    along = along or c.along[0]
+    if along not in c.along:
+        raise ExploreError(f"{c.title} runs {' or '.join(c.along)}, not {along}")
+    with s.lock:
+        kind = s.view.name
+        if kind not in EXPLORE_KINDS or kind not in c.offered_on:
+            offered = ", ".join(c.offered_on)
+            raise ExploreError(f"{c.title} ({found.name}) is offered on {offered}; this panel shows {kind}")
+        chosen = s.chosen_traces()
+        complex_value = any(np.dtype(s.data.values[n].dtype).kind == "c" for n in s.spec["values"])
+        form = s.spec.get("complex") if complex_value else None
+        if c.input == "complex":
+            if not complex_value:
+                raise ExploreError(f"{c.title} ({found.name}) works on complex values; this value is real")
+            if c.accepts and form not in c.accepts:
+                names = dict((f["name"], f["title"]) for f in value_forms.listed())
+                raise ExploreError(f"{c.title} ({found.name}) works on {', '.join(names.get(a, a) for a in c.accepts)}, "
+                                   f"not on {names.get(form, form)}: choose one of those in Complex values")
+            g = _complex_grid(s, chosen)
+        else:
+            if c.accepts and complex_value and form not in c.accepts:
+                names = dict((f["name"], f["title"]) for f in value_forms.listed())
+                raise ExploreError(f"{c.title} ({found.name}) works on {', '.join(names.get(a, a) for a in c.accepts)}, "
+                                   f"not on {names.get(form, form)}: choose one of those in Complex values")
+            g = s.grid_shown(chosen)
+        source = {"kind": kind, "path": str(s.path), "file": s.path.name, "id": s.data.id, "title": s.data.title,
+                  "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_shown(),
+                  "x_name": s.axis_names()[0], "t_name": s.axis_names()[1], "value": s.spec["values"][0],
+                  "colors": s.trace_colors()}
+    if along == "traces":
+        if g.ragged or g.t is None or g.a.shape[0] < 2:
+            raise ExploreError(f"{c.title} along the traces needs several traces sharing one horizontal axis")
+        g = replace(g, a=g.a.T, x=g.t, t=g.x, xq=g.tq, tq=g.xq, labels=None)
+        source["x_name"], source["t_name"] = source["t_name"], source["x_name"]
+        source["colors"] = []
+    if g.ragged:
+        raise ExploreError(f"{c.title} needs one shared horizontal axis (not a value as x)")
+    shown = [k for k in range(g.a.shape[0]) if np.isfinite(g.a[k]).any()]     # traces left out are empty
+    if c.traces == "cursor1":
+        if trace is None or not 0 <= trace < g.a.shape[0]:
+            raise ExploreError(f"{c.title} works on the trace under cursor 1: place cursor 1 on a trace first")
+        shown = [trace]
+    if not shown:
+        raise ExploreError("no trace shown has a value")
+    if c.max_traces is not None and c.per_trace is False and len(shown) > c.max_traces:
+        raise ExploreError(f"{c.title} takes at most {c.max_traces} traces; {len(shown)} are shown: choose fewer")
+    units = {"x": g.xq.unit if g.xq else "", "value": g.value.unit if g.value else "", "t": g.tq.unit if g.tq else ""}
+    columns = columns_of(c, params, units)
+    source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind)
+    run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
+              title=c.title, params=params, along=along, columns=columns,
+              total=len(shown) if c.per_trace else 1, form=form, source=source)
+    _keep(s, run)
+    threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api), name=f"analysis-{run.id}",
+                     daemon=True).start()
+    return run
+
+
+def _keep(s: Any, run: Run) -> None:
+    runs = getattr(s, "analysis_runs", None)
+    if runs is None:
+        runs = s.analysis_runs = {}
+    runs[run.id] = run
+    for old in sorted(runs)[:-RUNS_KEPT]:
+        if runs[old].state != "running":
+            runs.pop(old)
+
+
+def run_of(s: Any, run_id: int) -> Run:
+    run = (getattr(s, "analysis_runs", None) or {}).get(run_id)
+    if run is None:
+        raise ExploreError(f"the analysis {run_id} isn't known here (the page was reloaded, or it is long ago): "
+                           "run it again")
+    return run
+
+
+def stop(plugins: Any, run: Run) -> None:
+    """Stop a run: no new row starts; the call running now is stopped (the rows done stay)."""
+    run.stop.set()
+    call = run.call
+    if call is not None:
+        try:
+            plugins.host.stop(call)
+        except Exception:                            # noqa: BLE001 - ended meanwhile
+            pass
+
+
+def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
+    hosting = _plugin_failure()
+    ats = _at_texts(g)
+    where = str(s.path)
+    try:
+        if c.per_trace:
+            todo = [(k, ats[k], replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1],
+                                        labels=[g.labels[k]] if g.labels and len(g.labels) == g.a.shape[0] else None))
+                    for k in shown]
+        else:
+            todo = [(-1, f"{len(shown)} trace{'s' if len(shown) != 1 else ''}", g)]
+        for k, at, part in todo:
+            if run.stop.is_set():
+                run.state = "stopped"
+                return
+            row = Row(index=k, at=at, t=_t_of(g, k))
+            part = _crop(part, c, run.params)
+            points = int(np.isfinite(part.a).sum()) if not c.per_trace else int(np.isfinite(part.a[0]).sum())
+            row.points = points
+            if c.min_points is not None and points < c.min_points:
+                row.error = f"{points} point{'s' if points != 1 else ''} to work on; {c.title} needs at least {c.min_points}"
+                run.rows.append(row)
+                continue
+            if c.max_points is not None and part.a.shape[1] > c.max_points:
+                row.error = f"{part.a.shape[1]} points; {c.title} takes at most {c.max_points}: crop the range"
+                run.rows.append(row)
+                continue
+            grid = to_plugin_grid(part, "x", form=run.form)
+            call = plugins.host.new_call_id()
+            run.call = call
+            try:
+                result = plugins.host.call(found.id, f"analyses/{run.name}", {"grid": grid, **run.params}, {},
+                                           call_id=call, where=where)
+            except hosting.PluginStopped as e:
+                run.call = None
+                if run.stop.is_set():
+                    run.state = "stopped"
+                    return
+                row.error, row.call = str(e), e.call_id
+                run.rows.append(row)
+                continue
+            except hosting.PluginFailure as e:
+                run.call = None
+                row.error, row.call = str(e), e.call_id
+                if e.kind in ("crash", "load"):              # the plugin can't go on: the run ends here
+                    run.rows.append(row)
+                    run.state, run.error, run.error_call = "failed", str(e), e.call_id
+                    return
+                run.rows.append(row)
+                continue
+            run.call = None
+            row.call, row.warnings = result.call_id, list(result.warnings)
+            problem = _take(row, result.value, run, c, api)
+            if problem:
+                row.error = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
+                row.numbers, row.curves, row.marks = {}, [], []
+                try:
+                    plugins.logs.lbd_line(found.id, found.version, result.call_id, "Error",
+                                          f"LBD refused its answer: {row.error}")
+                except Exception:                    # noqa: BLE001 - a log that fails mustn't hide the answer
+                    pass
+            run.rows.append(row)
+        run.state = "done"
+    except Exception as e:                           # noqa: BLE001 - said on the page, never lost
+        run.state, run.error = "failed", f"{type(e).__name__}: {e}" if not isinstance(e, ExploreError) else str(e)
+    finally:
+        run.call = None
+        run.seconds = time.monotonic() - run.started
+
+
+def _t_of(g: Any, k: int) -> Optional[float]:
+    if k < 0 or g.t is None or np.shape(g.t) != (g.a.shape[0],):
+        return None
+    v = float(np.asarray(g.t, dtype=float)[k])
+    return v if math.isfinite(v) else None
+
+
+def _take(row: Row, value: Any, run: Run, c: Any, api: Any) -> Optional[str]:
+    """Check an analysis's answer and put it into `row`; what is wrong, or None."""
+    if not isinstance(value, api.Analysis):
+        return f"returned {type(value).__name__}, not an Analysis"
+    declared = {col["name"]: col for col in run.columns}
+    for n in value.numbers:
+        if not isinstance(n, api.Number):
+            return f"returned {type(n).__name__} among its numbers"
+        if n.name not in declared:
+            return f"returned the number {n.name!r}, which it doesn't declare ({', '.join(declared) or 'none'})"
+        if n.name in row.numbers:
+            return f"returned the number {n.name!r} twice"
+        if n.unit and n.unit != declared[n.name]["unit"]:
+            return f"returned {n.name} in {n.unit!r}; it declares {declared[n.name]['unit'] or 'no unit'!r}"
+        v, err = _number(n.value), _number(n.error) if n.error is not None else None
+        if v is False or err is False:
+            return f"returned a {n.name} that isn't a number"
+        if v is None:
+            row.notes.append(f"{n.name}: no number")
+        row.numbers[n.name] = [v, err]
+    complex_ok = run.source["input"] == "complex"
+    total = 0
+    for cv in value.curves:
+        if not isinstance(cv, api.Curve):
+            return f"returned {type(cv).__name__} among its curves"
+        if np.iscomplexobj(cv.y) and not complex_ok:
+            return "returned a complex curve; only an analysis with input = \"complex\" may"
+        if np.iscomplexobj(cv.x) or cv.x.dtype.kind not in "biufc" or cv.y.dtype.kind not in "biufc":
+            return "returned a curve that isn't numbers"
+        total += cv.x.size
+        if total > CURVE_POINTS_MAX:
+            return f"returned curves of more than {CURVE_POINTS_MAX:,} points"
+        row.curves.append({"x": np.asarray(cv.x, dtype=float), "y": np.asarray(cv.y), "label": str(cv.label)})
+    if len(value.marks) > MARKS_MAX:
+        return f"returned {len(value.marks)} marks; at most {MARKS_MAX}"
+    for m in value.marks:
+        if not isinstance(m, api.Mark):
+            return f"returned {type(m).__name__} among its marks"
+        x, y = (_number(m.x) if m.x is not None else None), (_number(m.y) if m.y is not None else None)
+        if x is False or y is False:
+            return "returned a mark that isn't at a number"
+        row.marks.append({"x": x, "y": y, "label": str(m.label)})
+    row.notes += [str(t) for t in value.notes][:20]
+    return None
+
+
+def _number(v: Any) -> Any:
+    """A float (None for NaN), or False when it isn't a real number."""
+    if isinstance(v, bool) or not isinstance(v, (int, float, np.integer, np.floating)):
+        return False
+    v = float(v)
+    if math.isinf(v):
+        return False
+    return None if math.isnan(v) else v
+
+
+# ---- Copy and Save as .lbd ----------------------------------------------------------------------
+
+
+def copy_text(run: Run) -> str:
+    """The results as tab-separated text: the trace, each number and its error (stored units in the
+    headings), the points, the error words."""
+    head = ["trace"]
+    for col in run.columns:
+        unit = f" ({col['unit']})" if col["unit"] else ""
+        head += [f"{col['title']}{unit}", f"{col['title']} error{unit}"]
+    head += ["points", "problem"]
+    lines = ["\t".join(head)]
+    for r in run.rows:
+        cells = [r.at]
+        for col in run.columns:
+            v, e = r.numbers.get(col["name"], [None, None])
+            cells += ["" if v is None else repr(v), "" if e is None else repr(e)]
+        cells += ["" if r.points is None else str(r.points), r.error or ""]
+        lines.append("\t".join(cells))
+    return "\n".join(lines) + "\n"
+
+
+def suggest_path(s: Any, run: Run) -> Path:
+    """A new file next to the measurement: "<file> – <analysis>.lbd" (a number added if taken)."""
+    text = re.sub(r'[\\/:*?"<>|]', "-", run.title)
+    base = f"{s.path.stem} – {text}"
+    path = s.path.with_name(base + ".lbd")
+    n = 2
+    while path.exists():
+        path = s.path.with_name(f"{base} ({n}).lbd")
+        n += 1
+    return path
+
+
+def _name(text: str, taken: set) -> str:
+    """A value or axis name for the new file: LBD's names, never one taken."""
+    out = re.sub(r"[^A-Za-z0-9_]", "_", text).strip("_") or "x"
+    if not out[0].isalpha():
+        out = "v_" + out
+    name, n = out, 2
+    while name in taken:
+        name, n = f"{out}_{n}", n + 1
+    taken.add(name)
+    return name
+
+
+def results_dataset(run: Run) -> Tuple[Any, List[str]]:
+    """The new file's contents (an `lbd.Dataset`) and notes on what couldn't be kept.
+
+    - the traces' axis (the panel's: a series axis or a map's rows; none for one trace) and the
+      data's x axis, as the measurement has them;
+    - `data`: the data analysed as shown (complex as stored, for `input = "complex"`);
+    - each result along the traces (one number per row; NaN where a row failed) and its error as a
+      value of its own, paired in `derived_from.errors` (never by name);
+    - `curve`: each row's first curve when every row's has the same x (axis `curve_x`);
+    - `/meta/derived_from`: where it came from (`DERIVED_FROM_LAYOUT`)."""
+    src, g = run.source, run.source["grid"]
+    notes: List[str] = []
+    rows = [r for r in run.rows]
+    traced = run.source["per_trace"] and len(rows) > 0 and g.t is not None
+    taken: set = set()
+    d = lbd.Dataset(title=f"{src['title'] or Path(src['file']).stem} – {run.title}",
+                    description=f"{run.title} ({run.plugin_name} {run.version}) on '{src['file']}', saved by LBD "
+                                f"Viewer's Explore view.")
+    x_name = _name(src["x_name"] or (g.xq.label if g.xq else "") or "x", taken)
+    d.add_axis(x_name, np.asarray(g.x, dtype=float), unit=g.xq.unit if g.xq else "", label=g.xq.label if g.xq else "")
+    shown = run.source["shown"]
+    t_name = None
+    if traced:
+        t_name = _name(src["t_name"] or (g.tq.label if g.tq else "") or "trace", taken)
+        t = np.asarray(g.t, dtype=float)[[r.index for r in rows]]
+        d.add_axis(t_name, t, unit=g.tq.unit if g.tq else "", label=g.tq.label if g.tq else "")
+        data = np.asarray(g.a)[[r.index for r in rows]]
+        d.add_value(_name("data", taken), data, axes=[t_name, x_name], unit=g.value.unit, label=g.value.label)
+    else:
+        data = np.asarray(g.a)[shown]
+        if data.shape[0] == 1:
+            d.add_value(_name("data", taken), data[0], axes=x_name, unit=g.value.unit, label=g.value.label)
+        else:
+            notes.append("the data shown isn't kept: its traces have no coordinate")
+    errors: Dict[str, str] = {}
+    saved: List[str] = []
+    for col in run.columns:
+        values = np.array([np.nan if r.numbers.get(col["name"], [None])[0] is None else r.numbers[col["name"]][0]
+                           for r in rows], dtype=float)
+        errs = [r.numbers.get(col["name"], [None, None])[1] for r in rows]
+        name = _name(col["name"], taken)
+        saved.append(name)
+        axes = [t_name] if t_name else []
+        d.add_value(name, values if t_name else values[0] if values.size else np.nan, axes=axes, unit=col["unit"],
+                    label=col["title"])
+        if any(e is not None for e in errs):
+            ename = _name(f"{col['name']}_error", taken)
+            ev = np.array([np.nan if e is None else e for e in errs], dtype=float)
+            d.add_value(ename, ev if t_name else ev[0], axes=axes, unit=col["unit"], label=f"{col['title']} error")
+            errors[name] = ename
+    firsts = [r.curves[0] if r.curves else None for r in rows]
+    have = [c for c in firsts if c is not None]
+    if have:
+        same = all(c["x"].shape == have[0]["x"].shape and np.array_equal(c["x"], have[0]["x"]) for c in have)
+        if same and (t_name or len(rows) == 1):
+            cx = _name("curve_x", taken)
+            d.add_axis(cx, have[0]["x"], unit=g.xq.unit if g.xq else "", label=g.xq.label if g.xq else "")
+            cplx = any(np.iscomplexobj(c["y"]) for c in have)
+            ys = np.full((len(rows), have[0]["x"].size), np.nan + (0j if cplx else 0.0))
+            for i, c in enumerate(firsts):
+                if c is not None:
+                    ys[i] = c["y"]
+            label = have[0]["label"] or "curve"
+            if t_name:
+                d.add_value(_name("curve", taken), ys, axes=[t_name, cx], unit=g.value.unit, label=label)
+            else:
+                d.add_value(_name("curve", taken), ys[0], axes=cx, unit=g.value.unit, label=label)
+        else:
+            notes.append("the curves aren't kept: their x differ between rows")
+    step = {"analysis": f"{run.plugin}:{run.name}", "plugin": run.plugin, "version": run.version,
+            "title": run.title, "parameters": run.params, "along": run.along, "form": run.form,
+            "points": {r.at: r.points for r in rows},
+            "failed": {r.at: r.error for r in rows if r.error},
+            "stopped": run.state == "stopped"}
+    d.meta = {"derived_from": {
+        "layout": DERIVED_FROM_LAYOUT, "file": src["file"], "id": src["id"] or "",
+        "made": _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3] + "Z",
+        "lbd": f"LBD Viewer {VERSION_SHOWN}",
+        "steps": json.dumps(src["steps"] + [step], ensure_ascii=False, default=_jsonable),
+        **({"errors": errors} if errors else {})}}
+    if src["meta"]:
+        d.meta["source_meta"] = src["meta"]
+    if saved and t_name:                             # the first result against the traces' coordinate
+        d.plot = {"kind": "curve", "values": saved[:1]}
+    if src["id"]:
+        d._parent_id = src["id"]                     # a new measurement made from the source (format 1.1)
+    return d, notes
+
+
+def _jsonable(v: Any) -> Any:
+    if isinstance(v, np.generic):
+        return v.item()
+    if isinstance(v, np.ndarray):
+        return v.tolist()
+    return str(v)
+
+
+def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:
+    """Write `run`'s results as a new `.lbd` file at `path` (never over an existing one)."""
+    path = Path(path)
+    if run.state == "running":
+        raise ExploreError("the analysis is still running: wait for it, or Stop it, then save")
+    if not run.rows:
+        raise ExploreError("the analysis has no rows to save")
+    if path.suffix.lower() != ".lbd":
+        raise ExploreError(f"results are saved as a .lbd file, not '{path.name}'")
+    if path.exists():
+        raise ExploreError(f"'{path.name}' exists already; choose another name")
+    if not path.parent.is_dir():
+        raise ExploreError(f"the folder '{path.parent}' doesn't exist")
+    d, notes = results_dataset(run)
+    d.save(path)
+    return path, notes

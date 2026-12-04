@@ -65,6 +65,28 @@ started again, as `lbd-view --no-plugins` does: their parts leave every page and
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
 them back. Use it to see whether a problem comes from a plugin.
 
+## In Explore: operations, value forms, analyses
+
+A plugin can add to an Explore panel's Processing and Data sections, on curves and maps:
+
+- **Operations**: its operations are in **+ Add operation**, after LBD's own, with its name. A
+  row shows the operation's form; the plugin works out the numbers in its own process. When the
+  plugin is off or not installed, its row stays in the list, off, with why, and the plot is drawn
+  without it.
+- **Complex values**: its ways to show complex numbers are listed after LBD's own. They are
+  Explore's only: the Figure page doesn't list them. When the plugin is off, the panel shows the
+  magnitude and says so.
+- **Analysis**: each analysis it offers has a card under **Processing → Analysis**, with its form.
+  **Run** works on what the panel shows (after its operations); the results come in a table, a row
+  per trace as each is done, with **Stop** while it runs. A row that failed says why, with **Show
+  in Output**. Its curves and marks are drawn on the plot in the trace's colour (**Hide on plot**
+  takes them away). **Copy** puts the table on the clipboard; **Save as .lbd** saves it as a new
+  file next to the data, with where it came from: the file, the operations and the analysis with
+  its plugin, version and settings. The data file itself is never changed.
+
+Which operations, form and analysis a panel used is remembered with the panel, not in the file.
+Without such a plugin, Explore has no Analysis block.
+
 ## What a plugin can and can't do
 
 - It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin

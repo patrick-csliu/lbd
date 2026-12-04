@@ -1,0 +1,125 @@
+---
+search:
+  boost: 0.3
+---
+# Kinds: analyses
+
+An analysis works out numbers from what an Explore panel shows: a fit, a peak search, a mean. It
+has a card under Explore's **Processing → Analysis** (only on the plot types it names; without a
+plugin that offers one, there is no Analysis block). **Run** sends the data as shown (after the
+panel's operations) to the plugin's own process; the results come in a table, a row per trace as
+each is done, and its curves and marks are drawn on the plot in the trace's colour. **Copy** gives
+the table as text; **Save as .lbd** writes it as a new file (LBD writes it, never the plugin).
+LBD fits nothing itself: the maths is the plugin's.
+
+## The manifest part
+
+```toml
+[[contributions.analyses]]
+name = "peak_fit"
+title = "Demo peak fit"
+function = "lbd_demo.analysis:peak_fit"
+per_trace = true
+offered_on = ["curve", "heatmap"]
+min_points = 6
+results = [
+  { name = "centre", title = "Centre", unit_from = "x" },
+  { name = "width", title = "Width", unit_from = "x" },
+]
+
+  [contributions.analyses.parameters.fit_range]
+  x-lbd-kind = "range"
+  title = "Fit range"
+  x-lbd-unit-from = "x"
+  x-lbd-default = "view"
+  x-lbd-crop = true
+
+  [contributions.analyses.parameters.background]
+  type = "string"
+  title = "Background"
+  oneOf = [{ const = "constant", title = "Constant" }, { const = "linear", title = "Linear" }]
+  default = "constant"
+```
+
+- `per_trace = true`: one call per trace shown (its grid has one trace), a row each; otherwise one
+  call with every trace shown, one row.
+- `results`: the numbers it returns, in the table's order: `unit_from` the data's (`"x"`, `"value"`,
+  `"t"`, `"1/x"`, `"x/value"`, `"value/x"`) or a fixed `unit`. A name like `center_{k}` with
+  `count_from = "<parameter>"` makes as many columns as that whole-number parameter says.
+- `x-lbd-kind = "range"` with `x-lbd-crop = true`: LBD cuts the data to that range before the
+  call, so the function gets only those points. `x-lbd-default` fills the range when it is left
+  empty: `"view"` (the panel's horizontal range), `"cursors"` (between the two cursors), `"all"`.
+  A point with `x-lbd-default = "cursor1"` starts at cursor 1.
+- `min_points`, `max_points`: a row with fewer or more points isn't sent; it says why instead.
+- `traces = "cursor1"`: only the trace cursor 1 is on. `max_traces` limits a call with every trace.
+- `input = "complex"`: it gets the complex numbers as stored (after the complex operations) and the
+  form the panel shows in `grid.form`; `accepts` lists the forms it works on (empty: all), and
+  **Run** on another form says which to choose. With the default `input = "shown"`, it gets the
+  numbers as shown.
+- `along = ["traces"]`: it works across the traces (LBD turns the grid); its curves and marks are
+  then not drawn on the plot, whose horizontal axis is another.
+
+## The function
+
+`function(grid, **parameters) -> Analysis`: it gets an `lbd.plugins.Grid` and returns an
+`lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="")`, each a declared
+result), `curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
+`input = "complex"`, drawn in the form shown), `marks` (`Mark(x, y, label)`, at most 1000) and
+`notes` (words for the row). A `PluginError` is that row's error; the other rows go on.
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Curve, Grid, Mark, Number, PluginError, Quantity
+
+
+def peak_fit(grid: Grid, fit_range=None, background="constant") -> Analysis:
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y)
+    if ok.sum() < 6:
+        raise PluginError(f"{int(ok.sum())} points in the fit range; this fit needs at least 6")
+    k = int(np.argmax(np.where(ok, y, -np.inf)))
+    centre, top = float(x[k]), float(y[k])
+    width = float(np.max(x) - np.min(x)) / 10
+    step = float(np.max(x) - np.min(x)) / max(len(x) - 1, 1)
+    bell = top * np.exp(-(((x - centre) / width) ** 2))
+    return Analysis(numbers=[Number("centre", centre, error=step / 10, unit=grid.xq.unit),
+                             Number("width", width, error=width / 100, unit=grid.xq.unit)],
+                    curves=[Curve(x, bell, label="peak")],
+                    marks=[Mark(x=centre, label="centre")])
+
+
+f = np.linspace(4e9, 6e9, 201)
+trace = Grid(a=(np.exp(-((f - 5e9) / 1e8) ** 2))[None, :], x=f,
+             value=Quantity("|S21|", ""), xq=Quantity("Frequency", "Hz"))
+result = peak_fit(trace)
+print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1000000.0, unit='Hz')
+```
+
+(LBD's test plugin's `peak_fit` is this one: a stand-in whose results a test can know.)
+
+## What LBD does with it
+
+- Each call has 30 seconds (`seconds` in the manifest, at most 300). The card shows the rows done of
+  all, with **Stop**: no new row starts, the call running is stopped, and the rows done stay.
+- What a call returns is checked: an `Analysis`; only declared numbers, each once; units as
+  declared; curves and marks within their limits. Anything else makes that row's error, said as the
+  plugin's problem with **Show in Output** for its call. A process that crashes ends the run.
+- The panel remembers the analysis last run, with its plugin, version and form (never in the file).
+  If its plugin is off or not installed, the card says so instead of running it.
+- **Save as .lbd** writes a new file next to the data (`<file> – <title>.lbd`, or where the Save
+  dialog says; never over a file): the traces' axis and the data's `x`, `data` (what was analysed),
+  each result as a value along the traces (NaN where a row failed) with its error as a value of its
+  own, the first curve of each row when they share their `x` (`curve` over `curve_x`), the source's
+  id as `parent_id` and its metadata as `meta.source_meta`. `meta.derived_from` says where it came
+  from:
+
+| Key | Holds |
+|---|---|
+| `layout` | `1`: this layout |
+| `file`, `id` | the source file's name and id |
+| `made`, `lbd` | when (UTC), and which LBD Viewer saved it |
+| `steps` | JSON text: the value and its form shown, the panel's operations that are on (a plugin's with its plugin and version), its equations, then the analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `points` and `failed` per row, `stopped`) |
+| `errors` | each result's name → the name of the value holding its error |
+
+Every language reads such a file as any other `.lbd` file; the cross-language checks read one
+(`tests/crosslang/README.md`, "Derived result fixture definition").

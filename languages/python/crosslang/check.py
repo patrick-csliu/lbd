@@ -316,11 +316,40 @@ def check_labels(path: Path) -> None:
         assert c == d.labels and c.written == d.labels.written, c
 
 
+def check_derived(path: Path) -> None:
+    """A plugin's analysis saved from Explore (README.md, "Derived result fixture definition")."""
+    import re
+
+    d = lbd.load(path)
+    assert d.title == "Sweep – Demo peak fit" and d.parent_id == "01936d2a-7e10-7000-8000-00000000c0de", (d.title, d.parent_id)
+    np.testing.assert_array_equal(d["f"].data, [4e9, 5e9, 6e9])
+    np.testing.assert_array_equal(d["power"].data, [-30.0, -20.0])
+    assert d["f"].unit == "Hz" and d["power"].unit == "dBm" and d["data"].unit == "dB"
+    np.testing.assert_array_equal(d["data"].data, [[1, 5, 2], [11, 15, 12]])
+    np.testing.assert_array_equal(d["centre"].data, [5e9, np.nan])
+    np.testing.assert_array_equal(d["width"].data, [2e8, np.nan])
+    np.testing.assert_array_equal(d["centre_error"].data, [1e8, np.nan])
+    np.testing.assert_array_equal(d["width_error"].data, [2e6, np.nan])
+    assert d["centre"].unit == "Hz" and d["centre"].axes == ["power"]
+    np.testing.assert_array_equal(d["curve"].data, [[0.5, 5, 0.5], [np.nan] * 3])
+    df = d.meta["derived_from"]
+    assert df["layout"] == 1 and df["file"] == "sweep.lbd" and df["id"] == d.parent_id, df
+    assert df["lbd"].startswith("LBD Viewer ") and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z", df["made"]), df
+    assert df["errors"] == {"centre": "centre_error", "width": "width_error"}, df["errors"]
+    steps = json.loads(df["steps"])
+    assert len(steps) == 3 and steps[0] == {"value": "S21", "form": None}, steps
+    assert steps[1]["op"] == "lbd-demo:add_offset" and steps[1]["params"]["offset"] == 2, steps[1]
+    assert steps[2]["analysis"] == "lbd-demo:peak_fit" and steps[2]["version"] == "0.1.0", steps[2]
+    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False, steps[2]
+    assert d.meta["source_meta"] == {"sample": "chip – é"}, d.meta
+
+
 root = Path(sys.argv[1])
 failed = False
 for name, test in (("fixture.lbd", check), ("live.lbd", check_live), ("groups.lbd", check_groups),
                    ("fixture.lbd", check_open), ("groups.lbd", check_open), ("rplus.lbd", check_rplus),
                    ("labels.lbd", check_labels), ("notsaved.lbd", check_notsaved), ("rfill.lbd", check_rfill),
+                   ("derived.lbd", check_derived),
                    ("*.lbd", check_resave)):
     for p in sorted(root.glob(f"*/{name}")):
         if test is check_resave and not (p.parent / "fixture.lbd").is_file():

@@ -1,4 +1,5 @@
-import { AnalysisBlock } from "./plugins/PluginParts";
+import { AnalysisPanel } from "./plugins/AnalysisPanel";
+import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
 import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
@@ -87,6 +88,8 @@ export interface PanelState {
   back?: PlotSpec;
   /** Follow the data (19.13): after a change, show all of the new data (undefined: the setting). */
   follow?: boolean;
+  /** The plugin's analysis last run here (plan 30, 3a): its plugin, version, name and form. */
+  analysis?: PanelAnalysis;
 }
 
 /** What is remembered for a file (LBD's database, never the file; catalog.py `upgrade`): its
@@ -688,6 +691,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         onFollowData: (on: boolean) => updatePanel(id, (s) => ((s.follow ?? followDefault) !== on ? { ...s, follow: on } : s)),
         onStat: (stat: ReduceStat) => updatePanel(id, (s) => ({ ...s, stat })),
         onListOpen: (listOpen: boolean) => updatePanel(id, (s) => ({ ...s, listOpen })),
+        onAnalysis: (analysis: PanelAnalysis) => updatePanel(id, (s) => ({ ...s, analysis })),
         // Keys [ and ]: the first slider one step.
         onStepSlider: (by: number) => {
           const r = liveRef.current[id]?.resolved?.spec, sl = r?.slices?.[0];
@@ -1143,6 +1147,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               colourFactor={actLive.sync?.shown?.color?.factor}
               setAngle={(a) => actActions.current?.setAngle(a)}
               calculate={(what, index) => actActions.current?.calculate(what, index) ?? Promise.reject(new Error("the plot isn't open yet"))}
+              analysis={(kind) => (
+                <AnalysisPanel key={act.id} kind={kind} link={analysisLink(actActions)} remembered={act.analysis} onRemember={actApi.onAnalysis} />
+              )}
               onListOpen={actApi.onListOpen}
               updateSpec={actApi.updateSpec}
               updateSettings={actApi.updateSettings}
@@ -1379,6 +1386,18 @@ interface ControlsProps {
   sidesOn?: boolean;
   /** A map's colour bar: numbers shown per file number (its unit prefix), for the colour range's boxes. */
   colourFactor?: number;
+  /** Processing → Analysis for the plot type shown (plan 30, 3a): nothing without a plugin's. */
+  analysis?: (kind: string) => ReactNode;
+}
+
+/** A panel's analysis link (its ExploreView's `actions.analysis`), the panel fixed: a drawing
+ *  cleared later goes from the panel it was drawn on. */
+function analysisLink(ref: MutableRefObject<ExploreActions | null>): AnalysisLink {
+  return {
+    call: (fn) => ref.current?.analysis.call(fn) ?? Promise.reject(new Error("the plot isn't open yet")),
+    context: () => ref.current?.analysis.context() ?? { xlim: null, cursorsX: [] },
+    show: (d) => ref.current?.analysis.show(d),
+  };
 }
 
 /** A panel's looks as a StyleLook (plotOwn.ts) for the shared Display controls: `rcparams.<name>`
@@ -1445,7 +1464,7 @@ const SECTIONS_KEY = "lbd-explore-sections";
 /** Ask the panel's controls to open a section, e.g. "processing". */
 export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
 
-function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor, analysis }: ControlsProps) {
   // the sections: Data open at first; another part of the panel can open one (the note line's
   // "N operations not applied", 20.15)
   const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
@@ -1665,7 +1684,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
           })
         }
       />}
-      <AnalysisBlock />
+      {analysis?.(kind)}
 
       </Fold>
       {children}

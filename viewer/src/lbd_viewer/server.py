@@ -778,6 +778,19 @@ class SaveCutBody(_Body):
     path: Optional[str] = None            # None: only suggest a file name
 
 
+# plan 30, 3a: a plugin's analysis in Explore (plugin_explore.py)
+class AnalysisBody(_Body):
+    plugin: str                           # the plugin's id
+    name: str                             # its analysis
+    params: Dict[str, Any] = Field(default_factory=dict)
+    along: Optional[str] = None           # "x" or "traces" (None: its first)
+    trace: Optional[int] = None           # cursor 1's trace (traces = "cursor1")
+
+
+class AnalysisSaveBody(_Body):
+    path: Optional[str] = None            # None: only suggest a file name
+
+
 # What a request was doing, for the message of an unexpected error.
 UNEXPECTED_DOING = (("/render", "drawing the plot"), ("/cursors", "reading the cursors"), ("/find", "searching"),
                     ("/histogram", "counting the values"), ("/calculate", "calculating"),
@@ -3002,6 +3015,63 @@ def create_app(state: AppState) -> FastAPI:
             except Exception:                         # noqa: BLE001 - it ended meanwhile
                 stopped = False
         return {"stopped": stopped}
+
+    @app.post("/api/explore/{session_id}/analyses")
+    def explore_analysis_start(session_id: str, body: AnalysisBody):
+        """Start a plugin's analysis on what the panel shows; its rows come with
+        GET .../analyses/{run} (per row, with progress; Stop keeps the rows done)."""
+        from . import plugin_explore
+
+        s = _session(session_id)
+        s.last_used = time.monotonic()
+        plugins = _plugins_if_any()
+        if plugins is None:
+            raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
+        run = plugin_explore.start_analysis(s, plugins, body.plugin, body.name, body.params, body.along, body.trace)
+        return run.page()
+
+    @app.get("/api/explore/{session_id}/analyses/{run_id}")
+    def explore_analysis(session_id: str, run_id: int, since: int = Query(0, ge=0)):
+        """An analysis's state and its rows from `since`."""
+        from . import plugin_explore
+
+        s = _session(session_id)
+        s.last_used = time.monotonic()
+        return jsonable(plugin_explore.run_of(s, run_id).page(since))
+
+    @app.post("/api/explore/{session_id}/analyses/{run_id}/stop")
+    def explore_analysis_stop(session_id: str, run_id: int):
+        """Stop an analysis: the rows done stay."""
+        from . import plugin_explore
+
+        run = plugin_explore.run_of(_session(session_id), run_id)
+        plugin_explore.stop(state.plugins, run)
+        return {"stopping": run.id}
+
+    @app.get("/api/explore/{session_id}/analyses/{run_id}/copy")
+    def explore_analysis_copy(session_id: str, run_id: int):
+        """The results as tab-separated text (stored units in the headings)."""
+        from . import plugin_explore
+
+        return {"text": plugin_explore.copy_text(plugin_explore.run_of(_session(session_id), run_id))}
+
+    @app.post("/api/explore/{session_id}/analyses/{run_id}/save")
+    def explore_analysis_save(session_id: str, run_id: int, body: AnalysisSaveBody):
+        """Save the results as a new .lbd file (LBD writes it; never over an existing file);
+        without a path, suggest one next to the file."""
+        from . import plugin_explore
+
+        s = _session(session_id)
+        run = plugin_explore.run_of(s, run_id)
+        if body.path is None:
+            return {"path": str(plugin_explore.suggest_path(s, run))}
+        target = Path(body.path).expanduser().resolve()
+        if target.parent != s.path.resolve().parent and _key(target) not in state.chosen:   # next to its file: allowed
+            state.check_allowed(str(target.parent))
+        saved, notes = plugin_explore.save_results(run, target)
+        if _key(s.path.resolve()) in state.opened:              # a file opened by double-click: so is its result
+            state.opened.add(_key(saved))
+        return {"path": str(saved), "notes": notes}
 
     def _export_tables(body: ExportBody) -> Tuple[List[ExploreSession], Any, List[str]]:
         """The panels' sessions, the one table of the file (the first panel and those sharing

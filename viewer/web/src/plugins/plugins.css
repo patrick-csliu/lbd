@@ -89,6 +89,13 @@
 .plugin-analysis { margin-top: 10px; }
 .plugin-analysis-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .plugin-analysis-card { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 8px; }
+.plugin-analysis-card + .plugin-analysis-card { margin-top: 8px; }
+.plugin-analysis-results { margin-top: 6px; }
+.plugin-analysis-results progress { margin-left: 8px; vertical-align: middle; width: 90px; }
+.plugin-analysis-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.plugin-analysis-table tr.bad td { white-space: normal; }
+.plugin-analysis-table .trace-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; vertical-align: middle; }
+.plugin-analysis-notes { margin: 4px 0 0; padding-left: 16px; }
 .plugin-form { display: grid; gap: 6px; margin: 6px 0; }
 .plugin-field { display: grid; grid-template-columns: minmax(90px, 40%) 1fr; gap: 6px; align-items: center; font-size: 13px; }
 .plugin-field input[type="text"], .plugin-field input:not([type]) { max-width: 100%; }

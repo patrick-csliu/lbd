@@ -54,6 +54,15 @@ for f = dir(fullfile(root, '*', 'notsaved.lbd'))'
         fprintf('  matlab reads %-7s notsaved.lbd FAILED: %s\n', lang, err.message);
     end
 end
+for f = dir(fullfile(root, '*', 'derived.lbd'))'
+    try
+        checkDerived(fullfile(f.folder, f.name));
+        fprintf('  matlab reads derived derived.lbd OK\n');
+    catch err
+        failed = true;
+        fprintf('  matlab reads derived derived.lbd FAILED: %s\n', err.message);
+    end
+end
 for name = ["fixture.lbd" "groups.lbd" "rplus.lbd" "rfill.lbd" "*.lbd"]
     for f = dir(fullfile(root, '*', name))'
         lang = string(regexp(f.folder, '[^\\/]+$', 'match', 'once'));
@@ -368,6 +377,29 @@ expect(numel(drawings) == 1 && string(drawings(1).type) == "crosslang_mark" && d
     "plot drawings");
 expect(string(d.Plot.lbd.heatmap.axis_formats.x) == "number" && d.Plot.lbd.heatmap.plugins.crosslang.on == true, ...
     "plot lbd.heatmap axis_formats and plugins");
+end
+
+function checkDerived(p)
+% A plugin's analysis saved from Explore (README.md, "Derived result fixture definition").
+d = lbd.load(p);
+expect(d.Title == "Sweep – Demo peak fit" && d.ParentId == "01936d2a-7e10-7000-8000-00000000c0de", "derived title, parent");
+expect(isequal(d.Axes.f.Data(:)', [4e9 5e9 6e9]) && d.Axes.f.Unit == "Hz", "derived f");
+expect(isequal(d.Axes.power.Data(:)', [-30 -20]) && d.Axes.power.Unit == "dBm", "derived power");
+expect(isequal(d.Values.data.Data, [1 5 2; 11 15 12]) && d.Values.data.Unit == "dB", "derived data");
+expect(isequaln(d.Values.centre.Data(:)', [5e9 NaN]) && d.Values.centre.Unit == "Hz", "derived centre");
+expect(isequaln(d.Values.width.Data(:)', [2e8 NaN]), "derived width");
+expect(isequaln(d.Values.centre_error.Data(:)', [1e8 NaN]) && isequaln(d.Values.width_error.Data(:)', [2e6 NaN]), "derived errors");
+expect(isequaln(d.Values.curve.Data, [0.5 5 0.5; NaN NaN NaN]), "derived curve");
+df = d.Meta.derived_from;
+expect(df.layout == 1 && df.file == "sweep.lbd" && df.id == d.ParentId, "derived_from file, id");
+expect(startsWith(df.lbd, "LBD Viewer ") && ~isempty(regexp(df.made, '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$', 'once')), "derived_from lbd, made");
+expect(df.errors.centre == "centre_error" && df.errors.width == "width_error", "derived_from errors");
+steps = jsondecode(char(df.steps));
+expect(iscell(steps) && numel(steps) == 3 && string(steps{1}.value) == "S21" && isempty(steps{1}.form), "derived steps: the value");
+expect(string(steps{2}.op) == "lbd-demo:add_offset" && steps{2}.params.offset == 2, "derived steps: the operation");
+expect(string(steps{3}.analysis) == "lbd-demo:peak_fit" && string(steps{3}.version) == "0.1.0" && ...
+    numel(fieldnames(steps{3}.failed)) == 1 && steps{3}.stopped == false, "derived steps: the analysis");
+expect(d.Meta.source_meta.sample == "chip – é", "derived source_meta");
 end
 
 function checkPluginData(p, there)

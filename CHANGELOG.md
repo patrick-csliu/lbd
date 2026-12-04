@@ -192,6 +192,19 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **A plugin's operations in Explore**: after LBD's own in **+ Add operation**, with the plugin's
+  name and a form for their settings; the plugin works out the numbers in its own process. A newer
+  change stops a plugin's operation still working on the older one. A step whose plugin is off or
+  not installed stays in the list, off, with why, and the plot is drawn without it.
+- **A plugin's value forms** are listed after LBD's own in Explore's **Complex values** (not on the
+  Figure page). When the plugin is off, the panel shows the magnitude and says so.
+- **A plugin's analyses run in Explore** (Processing → Analysis; before, **Run** said it couldn't
+  yet): a results table that fills a row per trace, with progress and **Stop**, each row's error
+  with **Show in Output**, its curves and marks on the plot, **Copy**, and **Save as .lbd**, a new
+  file with the results and where they came from (`meta.derived_from`: the source, the operations,
+  the analysis with its plugin and version). Every language reads such a file. Without such a
+  plugin, Explore has no Analysis block.
+- The developer docs' Plugins part has pages for three kinds: operations, value forms and analyses.
 
 ## 3.1.1 (2026-12-03)
 
