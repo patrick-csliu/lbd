@@ -86,6 +86,7 @@ function check(path)
     end
     # the writer's view and style, with their versions (spec §1.5)
     @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
+    @test d.plot["plugins"] == Dict("lbd-demo" => "1.2.0")
     @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
 end
 

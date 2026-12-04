@@ -77,9 +77,11 @@ _COMPRESS_MIN_SIZE = 1024
 VIEW_VERSION = 2
 # The keys a saved view (plot spec) may have (see the "Plot settings" documentation page): LBD's
 # data choices, then matplotlib's groups (`axes`, `right_axes`, `mappable`, the arguments of LBD's
-# calls `kwargs`, the curves' `lines`, matplotlib `calls`) and each plot type's own choices (`lbd`).
+# calls `kwargs`, the curves' `lines`, matplotlib `calls`) and each plot type's own choices (`lbd`),
+# then what the view records: the plugins its parts come from (`plugins`, {id: version}).
 PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
-                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd"})
+                            "right", "select", "axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd",
+                            "plugins"})
 _INT64 = np.iinfo(np.int64)
 
 PathLike = Union[str, "os.PathLike[str]"]

@@ -355,6 +355,7 @@ if folder == "plotolder"                         % an older LBD's view and style
 end
 % the writer's view and style, with their versions (spec 1.5)
 expect(d.Plot.lbd_view == 2 && string(d.Plot.kind) == "heatmap" && isequal(string(d.Plot.values), "M"), "plot");
+expect(isequal(fieldnames(d.Plot.plugins), {'lbd_demo'}) && d.Plot.plugins.lbd_demo == "1.2.0", "plot plugins");
 expect(d.Style.lbd_style == 4 && d.Style.rcparams.font_size == 9, "style");
 end
 

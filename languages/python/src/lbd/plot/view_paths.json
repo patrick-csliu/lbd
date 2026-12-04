@@ -4,6 +4,7 @@
     "values",
     "complex",
     "lbd",
+    "plugins",
     "axes.title",
     "axes.xscale",
     "axes.yscale",

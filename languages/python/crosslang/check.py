@@ -105,7 +105,7 @@ def check(path: Path) -> None:
         assert d.style is None and d.style_older and d.style_base is None and d.style_base_older, "older styles"
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
-    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"]} and not d.plot_older, d.plot
+    assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"], "plugins": {"lbd-demo": "1.2.0"}}         and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
     drawn(d)
 

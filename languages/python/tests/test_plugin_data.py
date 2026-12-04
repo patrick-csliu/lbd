@@ -96,3 +96,25 @@ def test_every_save_keeps_the_results_and_they_are_not_measured_data(tmp_path):
         assert got.keys() == want.keys() and got["from"] == want["from"] and got["version"] == "1.2.0", q
         np.testing.assert_array_equal(got["table"], want["table"])
         assert lbd.load(q).edited == [] and lbd.info(q).lbd_version == "1.2", q   # no version needed for it
+
+
+def test_a_view_records_the_plugins_its_parts_come_from(tmp_path):
+    """The view key `plugins` ({plugin id: version}, plan 30, 0e2.3): accepted when a program sets a
+    view, written and read back; every plot type takes it, so drawing says nothing about it."""
+    import warnings
+
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    import lbd.plot as lp
+
+    d = lbd.load(measured(tmp_path / "a.lbd"))
+    d.plot = {"kind": "curve", "plugins": {"lbd-demo": "1.2.0"}}
+    d.save(tmp_path / "a.lbd")
+    again = lbd.load(tmp_path / "a.lbd")
+    assert again.plot == {"lbd_view": 2, "kind": "curve", "plugins": {"lbd-demo": "1.2.0"}}
+    assert "plugins" in lbd.PLOT_SPEC_KEYS
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        plt.close(lp.plot(again, style="default"))
+        plt.close(lp.plot(again, kind="scatter", plugins={"lbd-demo": "1.2.0"}, style="default"))
