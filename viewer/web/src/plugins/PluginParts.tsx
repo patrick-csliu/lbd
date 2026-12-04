@@ -18,8 +18,8 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark, useFolds } from "../ui/Fold";
 import { Problem } from "../ui/messages";
-import { callPlugin, contributions, cut, failureText, filesArgs, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
-import type { AnalysisPart, Contribution, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
+import { callPlugin, contributions, cut, endsWithAny, failureText, fileActionSuffixes, filesArgs, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
+import type { AnalysisPart, Contribution, FileActionPart, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
 import type { PluginCallResult } from "../api";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
@@ -292,11 +292,9 @@ function LibrarySectionBody({ plugin, part, search }: { plugin: Plugin; part: Co
   );
 }
 
-/** Whether a file action is offered on this file (its endings; none declared: .lbd files). */
-function offeredOn(suffixes: string[], path: string | undefined): boolean {
-  if (path === undefined) return true;
-  const name = path.toLowerCase();
-  return suffixes.length === 0 ? name.endsWith(".lbd") : suffixes.some((s) => name.endsWith(s.toLowerCase()));
+/** Whether a file action is offered on this file (its endings: fileActionSuffixes). */
+function offeredOn(plugin: Plugin, part: FileActionPart, path: string | undefined): boolean {
+  return path === undefined || endsWithAny(path, fileActionSuffixes(plugin, part));
 }
 
 /** What the plugins offer for `paths`: one file, its file actions; several, the actions on
@@ -306,7 +304,7 @@ function offeredFor(on: Plugin[], paths: string[]): { plugin: Plugin; kind: "fil
   return on
     .map((plugin) =>
       one
-        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(a.suffixes, paths[0])) }
+        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(plugin, a, paths[0])) }
         : { plugin, kind: "actions" as const, parts: plugin.parts.actions as Contribution[] },
     )
     .filter((b) => b.parts.length > 0);

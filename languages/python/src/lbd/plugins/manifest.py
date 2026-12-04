@@ -279,7 +279,7 @@ class FileAction(Contribution):
     function: Optional[Function] = Field(None, description="What LBD calls (or `converter`).")
     converter: Optional[Name] = Field(None, description="One of the plugin's converters to run instead of a function.")
     parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"file\"` gets the file's path (filled by LBD); the others are set in a form.")
-    suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files).")
+    suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files; for a file action naming a converter, the converter's endings).")
 
     @model_validator(mode="after")
     def _one_of(self):

@@ -245,6 +245,10 @@ nav:
           # --- lane p30-4 ---
           - Packaging and packages: developers/plugins/packaging.md
           # --- end p30-4 ---
+          # --- lane p30-3b ---
+          - Converters: developers/plugins/kinds/converters.md
+          - Readers: developers/plugins/kinds/readers.md
+          # --- end p30-3b ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md

@@ -88,7 +88,8 @@ as JSON; `None`: "… is done.").
 
 Right-clicking `b.lbd` → **Fit this file…** → **Run** shows *LBD Demo: file action ran on b.lbd
 (peak)*. A file action may name one of the plugin's converters (`converter = "…"`) instead of a
-function: it is listed the same way.
+function: it is listed the same way (with no `suffixes` of its own, on the files the converter
+takes) and opens **Convert to .lbd…** ([Converters](kinds/converters.md)).
 
 ## An action on several files
 

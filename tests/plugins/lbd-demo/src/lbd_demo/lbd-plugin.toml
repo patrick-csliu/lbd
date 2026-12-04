@@ -253,3 +253,12 @@ title = "Demo print"
 file = "styles/print.lbd.json"
 # --8<-- [end:style_presets]
 # --- end p30-3c ---
+# --- lane p30-3b ---
+# ---- a reader: a demo text table opened read-only in Explore, not converted ----
+[[contributions.readers]]
+name = "demo_table"
+title = "Demo text table"
+suffixes = [".demo.txt", ".demo"]
+signature = { starts_with = "# demo-table 1" }
+function = "lbd_demo.reader:read"
+# --- end p30-3b ---

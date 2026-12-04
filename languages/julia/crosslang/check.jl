@@ -246,6 +246,21 @@ const PLOT_KEEP_WORDS = "fixture.lbd: the saved view has setting(s) this LBD doe
     "(did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but " *
     "not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD."
 
+# A demo table converted by LBD's test plugin (README.md, "Converted file definition").
+function check_converted(path)
+    d = LBD.load(path)
+    @test d.title == "Demo table" && d.created == "2026-01-02T03:04:05+00:00"
+    @test d["time"].data == [0.0, 1.0, 2.0] && d["signal"].data == [1.5, 2.5, 4.0]
+    @test (d["time"].unit, d["time"].label, d["signal"].unit, d["signal"].label) == ("s", "Time", "V", "Signal")
+    @test d.meta["rows"] == 3 && d.id !== nothing && d.parent_id === nothing
+    note = d.meta["converted_from"]
+    @test sort(collect(keys(note))) == sort(["file", "size", "sha256", "modified", "converter", "converter_version",
+                                             "parameters", "converted", "lbd"])
+    @test (note["file"], note["size"], note["converter"], note["converter_version"], note["parameters"]) ==
+          ("converted.demo.txt", 69, "lbd-demo:demo_table", "0.1.0", "{}")
+    @test occursin(r"^[0-9a-f]{64}$", note["sha256"]) && startswith(note["lbd"], "python lbd")
+end
+
 root = ARGS[1]
 failed = false
 for lang in sort(readdir(root))
@@ -291,6 +306,11 @@ for lang in sort(readdir(root))
         check_open(p)
         g = joinpath(root, lang, "groups.lbd")
         isfile(g) && check_open(g)
+    end
+end
+let p = joinpath(root, "converted", "converted.lbd")
+    isfile(p) && @testset "julia reads converted converted.lbd" begin
+        check_converted(p)
     end
 end
 # Every file of every folder, resaved on a scratch copy (README.md, "Resaving every file").
