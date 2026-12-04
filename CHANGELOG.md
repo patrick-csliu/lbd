@@ -16,6 +16,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   in LBD* (`lbd.LBDError.cause`, a warning's `category.cause`; LBD Viewer's refusals answer with
   it). A message about a file that breaks a rule of the file format ends with that rule, e.g.
   *(the file format's rule: §1.1)*; the words before it are unchanged.
+- **Messages on the plot take none of its room.** In Explore and Figure a problem that leaves
+  nothing to draw is said in the plot area itself; notes and warnings float in one box at the
+  panel's top right (one per Explore panel), closed by **×** or by themselves after about 8 s (the
+  countdown waits while the pointer or the focus is on the box; a message that asks for something,
+  such as *Undo it*, doesn't count down). A closed box doesn't come back: its messages are in the
+  Output panel. This replaces the folding notes under the figure. Explore's notes after a change of
+  settings are in that box too, not a red message at the bottom.
+- **Think the file is fine? Report it** after a message about your file: a text for a bug report
+  with the message, the file's structure (never its data) and LBD's version, shown before copying.
 
 ## 3.1.1 (2026-12-03)
 

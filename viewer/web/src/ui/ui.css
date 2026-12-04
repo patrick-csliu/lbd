@@ -131,3 +131,20 @@
 .side-panel.side .side-panel-resize { left: -4px; top: 0; bottom: 0; width: 8px; cursor: col-resize; }
 .side-panel.bottom .side-panel-resize { top: -4px; left: 0; right: 0; height: 8px; cursor: row-resize; }
 .side-panel-resize:hover, .side-panel-resize:focus-visible { background: var(--accent-soft); outline: none; }
+
+/* On a plot (plan 30 §3d.1): a problem that leaves nothing to draw fills the plot area; warnings
+   float in one box at the panel's top right and take none of the plot's room. */
+.plot-problem { position: absolute; inset: 0; z-index: 4; display: flex; align-items: center; justify-content: center; padding: 16px;
+  background: var(--panel); overflow: auto; }
+.plot-problem > .msg { max-width: min(560px, 100%); }
+.plot-messages { position: absolute; top: 6px; right: 6px; z-index: 6; width: max-content; max-width: min(440px, calc(100% - 12px));
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.18); overflow: hidden; }
+.plot-messages-head { display: flex; align-items: center; gap: 8px; padding: 2px 2px 0 10px; font-weight: 600; }
+.plot-messages-head > span { flex: 1; }
+.plot-messages .msg-items { padding-top: 0; }
+.plot-messages-countdown { height: 2px; background: currentColor; opacity: 0.45; transition: width 0.1s linear; }
+.text-dialog { width: min(640px, calc(100vw - 32px)); }
+.text-dialog textarea { width: 100%; box-sizing: border-box; font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 12px; }
+.text-dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+/* Figure: no figure drawn, so the problem stands in the figure's own box */
+.figure > .plot-problem { position: static; padding: 0; background: none; }

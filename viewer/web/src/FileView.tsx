@@ -14,7 +14,7 @@ import type { Json as LayerJson, JsonObject as LayerJsonObject } from "./styleLa
 import { clockTime } from "./libraryColumns";
 import { MouseEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { api, ApiError, AxisInfo, AxisValues, baseName, figurePng, FileInfo, formatBytes, Json, JsonObject, lastDownloadWarnings, PlotSpec, RenderResult, Slice, TabState, ValueInfo } from "./api";
+import { api, ApiError, AxisInfo, Cause, AxisValues, baseName, figurePng, FileInfo, formatBytes, Json, JsonObject, lastDownloadWarnings, PlotSpec, RenderResult, Slice, TabState, ValueInfo } from "./api";
 import { isEmptyObject } from "./util";
 import { copyPng } from "./clipboard";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
@@ -30,7 +30,8 @@ import { FilterBox } from "./ui/FilterBox";
 import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
 import { Fold, useFolds } from "./ui/Fold";
-import { Note, plotNotesTitle, Problem, Warning, withoutFileName } from "./ui/messages";
+import { Note, PlotMessages, PlotProblem, Problem, ReportIt, Warning, withoutFileName } from "./ui/messages";
+import type { PlotMessage } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
 import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 
@@ -133,6 +134,8 @@ export default function FileView(props: Props) {
   unsavedRef.current = changes;
   const [result, setResult] = useState<RenderResult | null>(null);
   const [renderError, setRenderError] = useState<string | null>(null);
+  // its cause (plan 30 §3d.2): "your file" offers Report it
+  const [renderCause, setRenderCause] = useState<Cause | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
@@ -348,6 +351,7 @@ export default function FileView(props: Props) {
           refused.current = sent;
           setRefusedNow(sent);
           setRenderError((e as Error).message);
+          setRenderCause(e instanceof ApiError ? e.cause : undefined);
         }
       } finally {
         if (seq === renderSeq.current) setBusy(false);
@@ -833,13 +837,32 @@ export default function FileView(props: Props) {
     : result?.style_saved
       ? `'${info.style_name ?? "the style"}' (saved in the file)`
       : `'${result?.preset || info.style_name || defaultStyle}'`;
-  const notes = [
+  // the plot's notes, each with its cause (the server's: `causes`; the page's own are about your
+  // choices); they float over the figure's top right (plan 30 §3d.1)
+  const causes: Record<string, Cause> = { ...(info.causes ?? {}), ...(result?.causes ?? {}) };
+  const notes: PlotMessage[] = [
     ...(forThatPlot.length ? [forAnotherPlot(forThatPlot)] : []),
     ...(out.complexWas ? [forAnotherComplexMode(pathNames(out.complexPaths), COMPLEX_MODES.find(([m]) => m === out.complexWas)?.[1] ?? out.complexWas)] : []),
     ...(presetNote ? [presetNote] : []),
     ...(info.warnings ?? []),
     ...(!renderError && result ? result.warnings : []),
-  ].map((w) => withoutFileName(inPageWords(w, labels), info.name));
+  ].map((w) => ({ text: withoutFileName(inPageWords(w, labels), info.name), cause: causes[w] }));
+  // a change that can't be drawn while the last figure stays: over the figure, until undone or
+  // closed (it asks you to do something, so it doesn't count down); the server wrote it in the log
+  if (renderError && history.past.length > 0) {
+    notes.unshift({
+      text: `This change can't be drawn: ${inPageWords(renderError, labels)}`,
+      cause: renderCause,
+      level: "error",
+      logged: true,
+      action: (
+        <>
+          <button onClick={() => setHistory(undo)}>Undo it</button>
+          <span className="muted small"> The figure shown is the last one that could be drawn; your next change starts from it.</span>
+        </>
+      ),
+    });
+  }
 
   // the file's panel (item 10c): at the right of a wide page along the window's edge, at the
   // bottom of a narrow one under the figure (its state lives in `panel`, so moving it keeps it)
@@ -1046,20 +1069,15 @@ export default function FileView(props: Props) {
                   onCancel={() => setMemoryAsk(null)}
                 />
               )}
-              {renderError && (
-                <Problem className="figure-problem">
-                  {history.past.length > 0 ? (
-                    <>
-                      This change can't be drawn: {inPageWords(renderError, labels)}{" "}
-                      <button onClick={() => setHistory(undo)}>Undo it</button>
-                      <div className="muted small">The figure shown is the last one that could be drawn; your next change starts from it.</div>
-                    </>
-                  ) : (
-                    <>This figure can't be drawn: {inPageWords(renderError, labels)}</>
-                  )}
-                </Problem>
-              )}
               <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy} ref={setFigEl}>
+                {/* nothing to draw: said in the figure's place (plan 30 §3d.1) */}
+                {renderError && history.past.length === 0 && (
+                  <PlotProblem className="figure-problem">
+                    This figure can't be drawn: {inPageWords(renderError, labels)}
+                    {renderCause === "your file" && <ReportIt path={path} message={renderError} />}
+                  </PlotProblem>
+                )}
+                <PlotMessages items={notes} scope={`figure:${path}`} where={`Figure · ${info.name}`} path={path} className="figure-notes" />
                 {busy && (
                   <span className="drawing-badge" role="status">
                     Drawing…
@@ -1091,8 +1109,6 @@ export default function FileView(props: Props) {
                   />
                 )}
               </div>
-              {/* each note once, foldable; folded it stays so for this file while the notes are the same (item 11) */}
-              <Warning items={notes} title={plotNotesTitle} foldKey={`figure-notes:${path}`} label="Notes about this plot" className="figure-notes" />
             </div>
             {/* at the bottom: under the figure, at the right of the controls (as Explore's) */}
             {place === "bottom" && inspector}

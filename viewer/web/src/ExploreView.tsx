@@ -7,6 +7,7 @@ import {
   ReactNode,
   useCallback,
   useEffect,
+  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -16,6 +17,7 @@ import { kindOf } from "./plotKinds";
 import {
   api,
   ApiError,
+  Cause,
   CursorAsk,
   CursorRead,
   CursorsAnswer,
@@ -45,7 +47,8 @@ import { changesNumbers, notApplied, numberSettings } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { CloseButton } from "./ui/buttons";
-import { plotNotesTitle, Problem, Warning, withoutFileName } from "./ui/messages";
+import { PlotMessages, PlotProblem, ReportIt, withoutFileName } from "./ui/messages";
+import type { PlotMessage } from "./ui/messages";
 import { useToast } from "./toast";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
@@ -348,7 +351,13 @@ export default function ExploreView({
   const shownScale = useRef(1);
   const [opened, setOpened] = useState<ExploreOpen | null>(null);
   const [status, setStatus] = useState("Opening…");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setErrorText] = useState<string | null>(null);
+  // the problem's cause (plan 30 §3d.2): "your file" offers Report it
+  const [errorCause, setErrorCause] = useState<Cause | undefined>(undefined);
+  const setError = (e: unknown) => {
+    setErrorText(e === null ? null : e instanceof Error ? e.message : String(e));
+    setErrorCause(e instanceof ApiError ? e.cause : undefined);
+  };
   const [ask, setAsk] = useState<MemoryAsk | null>(null); // more than the free memory: Try anyway? (20.7, 20.9)
   const [meta, setMeta] = useState<ExploreFrameMeta | null>(null);
   const [timing, setTiming] = useState<string>("");
@@ -360,7 +369,9 @@ export default function ExploreView({
   const [note, setNote] = useState<string | null>(null);
   // notes about what is drawn (a variable sweep against its point number …): a Warning of their own,
   // never mixed with the short messages above ("Saved …"), as on the Figure page (plan 29, item 10h)
-  const [plotNotes, setPlotNotes] = useState<string[]>([]);
+  // (plan 30 §3d.1: they float at the panel's top right, closed by × or by a countdown)
+  const [plotNotes, setPlotNotes] = useState<PlotMessage[]>([]);
+  const notesScope = `explore:${useId()}:${info.path}`;
   const [cutHover, setCutHover] = useState<string | null>(null);
 
   const onErrorRef = useRef(onError);
@@ -830,7 +841,7 @@ export default function ExploreView({
           request();
         });
         if (q) setAsk(q);
-        else setError(e instanceof Error ? e.message : String(e));
+        else setError(e);
         setStatus("");
       })
       .finally(() => {
@@ -1148,7 +1159,7 @@ export default function ExploreView({
           resolvedRef.current = { ...o.spec, kind: o.kind };
           onOpenedRef.current(o);
           // notes about what is drawn (a variable sweep against its point number …): in the panel, not a red toast
-          setPlotNotes(o.warnings.map((w) => withoutFileName(w, info.name)));
+          setPlotNotes(notesOf(o, info.name));
           // the zoom to keep, else all the data as the server finds it (with the view settings applied)
           // (a zoom remembered from before can miss the data as it is drawn now: all of it then)
           // opened again after the server closed it (16.38): the view asked for now, not the first one
@@ -1175,7 +1186,7 @@ export default function ExploreView({
               open();
             });
             if (q) setAsk(q);
-            else setError(msg);
+            else setError(e);
             setStatus("");
             openFailed.current = !q;
             if (!q) onFailedRef.current?.(msg);
@@ -1257,7 +1268,7 @@ export default function ExploreView({
         if (session.current !== sid || sendNewer()) return;
         setOpened(o);
         onOpenedRef.current(o);
-        if (o.warnings.length) onErrorRef.current(o.warnings.join(" "));
+        if (o.warnings.length) setPlotNotes(notesOf(o, info.name)); // over the panel, not a red toast (plan 30 §3d.1)
         const slicesOnly = onlySlicesDiffer(before, specRef.current);
         if (!slicesOnly) heldClim.current = null; // another plot: its own colour range
         // Another plot type or swapped axes always show all of the data; any other change keeps
@@ -1294,7 +1305,7 @@ export default function ExploreView({
           setOpens((k) => k + 1);
         });
         if (q) setAsk(q);
-        else setError(e instanceof Error ? e.message : String(e));
+        else setError(e);
         setStatus("");
       });
   }, [specKey, request, opens, reopenOnce]);
@@ -1619,7 +1630,7 @@ export default function ExploreView({
         onReadingRef.current(a);
         paintOverlay();
       })
-      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+      .catch((e) => setError(e));
   };
 
   // ---- what the Cursors section, the menu and the keys ask for
@@ -2072,23 +2083,6 @@ export default function ExploreView({
           }}
         />
       )}
-      {error && !ask && (
-        <Problem className="explore-error">
-          <strong>This plot can't be shown.</strong>
-          <details>
-            <summary>Details</summary>
-            <span className="small">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
-          </details>
-          {onOpenInFigure && (
-            <div className="error-actions">
-              <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
-                Open in Figure
-              </button>
-            </div>
-          )}
-        </Problem>
-      )}
-      <Warning items={plotNotes} title={plotNotesTitle} foldKey={`explore-notes:${info.path}`} label="Notes about this plot" className="explore-plot-notes" />
       {meta?.hidden && meta.hidden.length > 0 && (
         <div className="explore-hidden" role="status">
           {meta.hidden.map((h) => (
@@ -2097,6 +2091,7 @@ export default function ExploreView({
         </div>
       )}
       <div ref={stage} className={"explore-stage" + (showCuts ? " with-cuts" : "")}>
+        <PlotMessages items={plotNotes} scope={notesScope} where={`Explore · ${info.name}`} path={info.path} className="explore-plot-notes" />
         {showCuts && (
           <div className="explore-cut explore-cut-top">
             <canvas
@@ -2113,6 +2108,23 @@ export default function ExploreView({
         )}
         {showCuts && <div className="explore-cut-corner" />}
       <div className="explore-host" ref={host}>
+        {error && !ask && (
+          <PlotProblem className="explore-error">
+            <strong>This plot can't be shown.</strong>
+            <details>
+              <summary>Details</summary>
+              <span className="small">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
+            </details>
+            {errorCause === "your file" && <ReportIt path={info.path} message={error} />}
+            {onOpenInFigure && (
+              <div className="error-actions">
+                <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+                  Open in Figure
+                </button>
+              </div>
+            )}
+          </PlotProblem>
+        )}
         {tooSmall && !meta && <div className="explore-status muted">Too little room for this plot: make the window larger, or show fewer panels.</div>}
         {status && !tooSmall && <div className="explore-status muted">{status}</div>}
         {status && <SummaryProgress path={info.path} />}
@@ -2454,4 +2466,10 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
   };
   draw(top, r?.cuts?.row, r?.cuts2?.row, "x");
   draw(right, r?.cuts?.column, r?.cuts2?.column, "y");
+}
+
+/** A plot's notes from the server's answer, each with its cause, without the file's own name in
+ * front (the page shows it). */
+function notesOf(o: { warnings: string[]; causes?: Record<string, PlotMessage["cause"]> }, fileName: string): PlotMessage[] {
+  return o.warnings.map((w) => ({ text: withoutFileName(w, fileName), cause: o.causes?.[w] }));
 }

@@ -113,7 +113,7 @@ export default function StyleFileView({ path, previewPath, onImported, onError }
         }
       />
       {info.description && <p>{info.description}</p>}
-      <Warning items={info.warnings} title={(n) => `⚠ ${n} note${n === 1 ? "" : "s"} about this style file`} foldKey={`style-file-notes:${path}`} label="Notes about this style file" />
+      <Warning items={info.warnings} title={(n) => `⚠ ${n} note${n === 1 ? "" : "s"} about this style file`} label="Notes about this style file" />
       <dl className="props">
         <dt>Figure</dt>
         <dd>
