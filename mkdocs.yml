@@ -230,6 +230,7 @@ nav:
           - The manifest: developers/plugins/manifest.md
           - Versions: developers/plugins/versioning.md
           - How they run, and the rules: developers/plugins/rules.md
+          - The log, and debugging: developers/plugins/log-and-debugging.md
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md
