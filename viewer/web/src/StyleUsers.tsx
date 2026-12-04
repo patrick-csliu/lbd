@@ -16,6 +16,7 @@ import { api } from "./api";
 import type { StyleUser, StyleUsersGroup } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import { jobsChanged } from "./JobsButton";
+import { otherSettingsCount } from "./styleUsersCount";
 import { zonedText } from "./libraryColumns";
 import { Warning } from "./ui/messages";
 
@@ -83,7 +84,8 @@ export function StyleUsersWindow({
   const parts = groups
     .map((g) => ({ ...g, files: g.paths.map((p) => byPath.get(p)).filter((f): f is StyleUser => !!f) }))
     .filter((g) => g.files.length > 0);
-  const others = parts.filter((g) => g.group === "other").reduce((n, g) => n + g.files.length, 0);
+  // only files known to have other settings (the not-compared ones say so in their group)
+  const others = otherSettingsCount(parts);
 
   const tick = (paths: string[], on: boolean) =>
     setChosen((c) => {
