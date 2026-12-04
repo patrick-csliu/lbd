@@ -31,6 +31,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   *LBD*, *All*), level, cause and text (`!text` leaves out), with Clear and **Show them again**,
   following new lines, copy, the log's folder and **Report**. It lies over the page's lower part
   and is closed with its **×**; its height is dragged and remembered.
+- Python: `lbd.plugins` finds LBD plugins and checks their manifests (`lbd-plugin.toml`) without
+  running any plugin code; `lbd.plugins.use("<plugin id>")` lets a script ask for an installed
+  plugin's drawing. Install with `pip install "lbd[plugins]"`. The developer docs have a new
+  part, Plugins (overview, the manifest, versions).
 
 ## 3.1.1 (2026-12-03)
 

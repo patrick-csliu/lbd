@@ -12,13 +12,20 @@ jobs, Settings → Plugins with its settings form, a converter, a theme.
   importing the plugin's code.
 - `src/lbd_demo/*.py`: the functions behind each item; each returns fixed, made-up results.
 
-How it is used (once plugin support exists, plan 30):
+How it is used:
 
-- Tests load it from this folder with the development-plugin mode and check every place.
-- To see it in a viewer: `lbd-view --plugin-dev tests/plugins/lbd-demo` (scratch settings, the mock
-  data).
+- `lbd.plugins` finds it without importing it: as a development folder
+  (`lbd.plugins.discover(dev_folders=["tests/plugins/lbd-demo"])`), and the tests also install a
+  copy into a scratch folder to find it by its entry point and in LBD's plugin folder
+  (`languages/python/tests/test_plugins_discovery.py`). Never `pip install` it into an environment
+  you use, and never run `uv` inside this folder (uv would take it for the project and install it).
+- To see it in a viewer (once the viewer loads plugins): `lbd-view --plugin-dev tests/plugins/lbd-demo`
+  (scratch settings, the mock data).
+- The failure paths (crash, hang, printing, writing into a data file) are in the second test plugin,
+  `tests/plugins/lbd-crash`, so this one stays readable.
 
-Until then, the viewer's layout experiment (branch `plugin-design`) uses a stand-in written in the
-page (`viewer/web/src/plugins/demoPlugin.ts`), with the same items.
+Until the viewer's places are real, the layout experiment (branch `plugin-design`) uses a stand-in
+written in the page (`viewer/web/src/plugins/demoPlugin.ts`), with the same items.
 
-When a new place for plugins is added to LBD, add one item for it here.
+**When a new place for plugins is added to LBD, add one item for it here** (its manifest part and
+its function), so every place is checked with this plugin.

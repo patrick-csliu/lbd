@@ -1,0 +1,52 @@
+# The manifest of LBD's test plugin for failures (plan 30). Read by LBD without importing the
+# plugin's code. It declares no internet use on purpose: its `net` command uses it anyway.
+
+lbd_plugin_api = 1
+id = "lbd-crash"
+name = "LBD crash (failures)"
+requires_lbd = ">=3.2"
+
+[declares]
+network = { uses = false }
+files = { reads = "given" }
+extra = { writes = false }
+
+[[contributions.commands]]
+name = "crash"
+title = "Crash"
+help = "Raises an error on purpose."
+function = "lbd_crash.calls:crash"
+
+[[contributions.commands]]
+name = "hang"
+title = "Hang"
+help = "Sleeps for 10 minutes without reporting progress."
+function = "lbd_crash.calls:hang"
+
+[[contributions.commands]]
+name = "slow"
+title = "Slow"
+help = "Reports progress for 60 seconds; Stop ends it."
+function = "lbd_crash.calls:slow"
+
+[[contributions.commands]]
+name = "print"
+title = "Print"
+help = "Prints one line to stdout and one to stderr."
+function = "lbd_crash.calls:print_lines"
+
+[[contributions.commands]]
+name = "write_data"
+title = "Write into a data file"
+help = "Tries to change a measurement file, which a plugin may not."
+function = "lbd_crash.calls:write_data"
+
+  [contributions.commands.parameters.path]
+  x-lbd-kind = "file"
+  title = "The .lbd file"
+
+[[contributions.commands]]
+name = "net"
+title = "Use the internet without declaring it"
+help = "Opens a local socket; the manifest declares no network use."
+function = "lbd_crash.calls:net"

@@ -7,8 +7,9 @@
 The suites (names for --only in brackets):
   1. each language's unit tests ([test] in languages/<id>/language.toml) [python, matlab, julia …],
   2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
-     (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], and the web UI type
-     check [web],
+     (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], the web UI type
+     check [web], and the plugins' tests [plugins] (lbd.plugins and the viewer's plugin host, with
+     the test plugins in tests/plugins/),
   3. the documentation: strict site build [docs], every code example [examples], and the docs
      check (scripts/check_docs.py on a site of its own: what the code has is on a page, Help
      targets, UI names, language tabs, pictures) [docs-check],
@@ -206,8 +207,20 @@ AFFECTS = [
     ("scripts/redirects/", {"tools", "docs", "docs-check"}), ("scripts/mkdocs_hooks.py", {"tools", "docs", "docs-check"}),
     ("scripts/", {"tools"}),
     ("packaging/", {"tools"}), ("tests/file_safety/", {"safety"}), ("tests/oracles/", {"oracles"}),
+    # plugins: the test plugins and the example plugins (the rest of the plugin code: see `affected`)
+    ("tests/plugins/", {"plugins"}), ("examples/plugins/", {"plugins", "tools"}),
     ("tests/", {"tools"}), ("examples/", {"tools", "viewer"}),
 ]
+
+# The plugins suite's tests: lbd.plugins' own (languages/python/tests) and the viewer's plugin host
+# (viewer/tests), found by name so a new test file joins without editing this list.
+PLUGIN_TESTS = ("languages/python/tests/test_plugins_*.py", "viewer/tests/test_plugin_*.py")
+
+
+def is_plugin_code(path: str) -> bool:
+    """lbd.plugins and the viewer's plugin modules (plugin_*.py): their changes run the plugins suite."""
+    return (path.startswith("languages/python/src/lbd/plugins/")
+            or (path.startswith("viewer/src/lbd_viewer/") and path.rsplit("/", 1)[-1].startswith("plugin_")))
 
 
 def changed_files(ref: str) -> List[str]:
@@ -228,6 +241,16 @@ def affected(paths: List[str], every: Set[str], languages: List[str]) -> Dict[st
 
     for p in paths:
         parts = p.split("/")
+        if p.startswith("languages/python/src/lbd/plugins/"):
+            # lbd.plugins: no file reader or writer, so not the cross-language or file-safety suites;
+            # the viewer builds on it, and the docs show and run it
+            add({"plugins", "python", "viewer", "e2e", "docs", "docs-check", "examples"}, p)
+            continue
+        if p.startswith("languages/python/tests/test_plugins_") or p == "languages/python/tests/plugins_helpers.py":
+            add({"plugins", "python"}, p)
+            continue
+        if is_plugin_code(p) or p.startswith("viewer/tests/test_plugin_"):
+            add({"plugins"}, p)
         if parts[0] == "languages" and len(parts) > 2 and parts[1] in languages:
             if parts[2] == "crosslang":
                 add({"crosslang"}, p)
@@ -356,6 +379,12 @@ def main(argv=None) -> int:
             r = run([sys.executable, "scripts/check_docs.py", "--site", site], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
 
+    def plugins_suite():
+        files = sorted({str(f.relative_to(REPO)) for pattern in PLUGIN_TESTS for f in REPO.glob(pattern)})
+        if not files:
+            return ("skipped", "no plugin tests found")
+        return parallel_pytest(files, 1)
+
     def crosslang():
         r = run([sys.executable, "tests/crosslang/run_all.py"], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
@@ -381,6 +410,7 @@ def main(argv=None) -> int:
         ("oracles", "Check-2 oracles (fast)", pytest_suite("tests/oracles", workers=viewer_workers)),
         ("tools", "Script and packaging tests", pytest_suite("tests/scripts", "tests/packaging")),
         ("web", "Web UI type check and tests", web_typecheck),
+        ("plugins", "Plugins (lbd.plugins, the plugin host, the test plugins)", plugins_suite),
         ("docs", "Docs build (strict)", docs_build),
         ("examples", "Doc examples", doc_examples),
         ("docs-check", "Docs check (check_docs.py)", docs_check),
@@ -404,7 +434,7 @@ def main(argv=None) -> int:
     elif args.changed:
         paths = changed_files(args.changed)
         why = affected(paths, names, [n for n, _, _ in suites if n not in
-                                      ("viewer", "oracles", "tools", "web", "docs", "examples", "docs-check", "crosslang",
+                                      ("viewer", "oracles", "tools", "web", "plugins", "docs", "examples", "docs-check", "crosslang",
                                        "safety", "e2e", "random")])
         chosen = set(why)
         print(f"{len(paths)} file(s) changed since {args.changed}; running: "

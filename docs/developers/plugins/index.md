@@ -1,0 +1,178 @@
+---
+search:
+  boost: 0.3
+---
+# Plugins: overview
+
+A plugin adds to LBD without changing LBD: a converter for another file format, an analysis in
+Explore, a plot type, an exporter, a command, a view in a side bar. This page says what a plugin
+is, how LBD finds it and what it may do. The keys of its manifest are in the
+[manifest reference](manifest.md); its versions in [Versions](versioning.md).
+
+!!! note "Being built"
+    Plugin support is being built (plan 30). The package `lbd.plugins` exists: manifests,
+    finding plugins, the names a plugin imports, `lbd.plugins.use` for scripts. The viewer's part
+    (running plugins, their places in the window) comes next.
+
+## What a plugin is
+
+A plugin is an ordinary Python package named `lbd-<name>`, with:
+
+- a **manifest**, `lbd-plugin.toml`, inside the package: its id, name, the LBD it needs, what it
+  declares about itself, its settings and everything it adds;
+- an **entry point** in the group `lbd.plugins` that names the manifest
+  (`lbd-demo = "lbd_demo:lbd-plugin.toml"`);
+- the **functions** the manifest names (`function = "lbd_demo.analysis:peak_fit"`).
+
+```text
+lbd-demo/
+├── pyproject.toml                name, version, licence, dependencies, the entry point
+├── README.md
+└── src/lbd_demo/
+    ├── __init__.py               empty: importing the package does nothing
+    ├── lbd-plugin.toml           the manifest
+    └── analysis.py, commands.py  the functions the manifest names
+```
+
+```toml
+[project.entry-points."lbd.plugins"]
+lbd-demo = "lbd_demo:lbd-plugin.toml"     # the plugin's id = its package : its manifest
+```
+
+The version, description, author and licence come from `pyproject.toml`; the manifest never
+repeats them. LBD's test plugin `tests/plugins/lbd-demo` has one item of each kind built so far.
+
+## Declare first, run later
+
+Everything a plugin adds is read from its manifest, **without running any of its code**: the
+menus, forms and places are known before the plugin is imported. Its code runs on first use (when
+you start its command, add its analysis, pick its plot type) and never while LBD scans folders or
+draws previews.
+
+The same holds for finding plugins. LBD looks in three places, and never in your data folders:
+
+| Where | How it gets there |
+|---|---|
+| The Python environment | `pip install lbd-fit` (environment mode: a script, `pip install lbd-viewer`) |
+| LBD's plugin folder | added in the app: `<local data>/plugins/<id>/<version>/` |
+| A development folder | `lbd-view --plugin-dev <folder>`: a plugin project, loaded from its source |
+
+Each plugin found is checked as far as possible without running it: the manifest (every key known,
+every setting and parameter a valid schema), its id, the plugin API, the LBD and Python it needs.
+One that fails is listed with the reason and never loaded. From Python:
+
+```python
+import lbd.plugins
+
+for found in lbd.plugins.discover():
+    print(found, found.source, found.error or "usable")
+```
+
+`discover()` imports no plugin. Its options: `plugin_folder=` (LBD's plugin folder),
+`dev_folders=[…]` (development folders) and `data_folders=[…]` (never searched, even when on
+`sys.path`; the current folder never is either).
+
+## Where a plugin's code runs
+
+- **Never in the viewer's server**, and never in LBD's own drawing and preview workers: a plugin
+  can't break the built-in figures.
+- **In its own process**, one per plugin, started on first use and ended after 10 minutes without
+  work or when you turn the plugin off. A crash or hang is that plugin's alone; turning it off is
+  ending its process.
+- A figure that uses a plugin's plot type is drawn in a separate drawing process that loads exactly
+  the plugins the figure names.
+
+A plugin is **off until you turn it on**, and a data file can name a plugin but never bring or turn
+one on.
+
+## What a plugin may do
+
+A plugin's code runs with your rights on your computer: Python can't seal it off. LBD says plainly
+which rules it enforces and which are agreements a plugin's author makes.
+
+**LBD enforces:**
+
+- its own process per plugin, and time limits (a call that runs too long is ended);
+- off until turned on; never found in a data folder;
+- **plugins hand results, LBD writes**: a plugin gets no writable handle to a data file, the
+  labels, the Library, views, presets or settings; LBD writes its results (a new `.lbd` file, or
+  the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm);
+- a tripwire in the plugin's process refuses opening a measurement file for writing (with
+  `open` and with `h5py`). A tripwire for mistakes, not a lock: compiled code can get around it;
+- unknown manifest keys and invalid settings are refused, never ignored.
+
+**Agreements (checked where LBD can, not enforced):**
+
+- reading only the files LBD hands it, unless it declares more (`[declares] files`);
+- using the internet only if it declares it (`[declares] network`); undeclared use is logged as a
+  warning;
+- a plugin never calls, imports or reads another plugin: no plugin needs another, for now
+  (`requires_plugins` is refused).
+
+## The names a plugin imports
+
+A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot`):
+
+| Name | What it is |
+|---|---|
+| `Grid`, `Quantity` | data as Explore shows it: traces × points, with labels and units |
+| `Number`, `Curve`, `Mark` | an analysis's results: numbers, curves and marks LBD draws |
+| `Output` | a converter's new file: a dataset LBD saves, with a suggested name |
+| `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings |
+| `PluginError` | a failure for the user to read; any other exception is a fault in the plugin |
+| `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |
+| `log` | the plugin's own lines in its log: `log.info(...)`, Trace to Error |
+
+A plugin's function gets its data and parameters, and a `Context` if it asks for one:
+
+```python
+import numpy as np
+from lbd.plugins import Grid, Number, PluginError, Quantity
+
+
+def mean_level(grid: Grid, *, skip_points: int = 0):
+    """An analysis: the mean of each trace, after its first points."""
+    a = grid.a[:, skip_points:]
+    if a.shape[1] == 0:
+        raise PluginError(f"no points left after skipping {skip_points}; skip fewer")
+    return [Number("mean", float(np.nanmean(row)), unit=grid.value.unit) for row in a]
+
+
+grid = Grid(a=np.array([[1.0, 2.0, 3.0]]), x=np.array([0.0, 1.0, 2.0]),
+            value=Quantity("voltage", "V"), xq=Quantity("time", "s"))
+print(mean_level(grid, skip_points=1))
+```
+
+## In scripts: `lbd.plugins.use`
+
+`import lbd` and `import lbd.plot` load no plugin. A file whose saved view uses a plugin's plot
+type is drawn by `lp.plot` without it, and said once, until the script asks for that plugin:
+
+<!-- no-check -->
+```python
+import lbd.plot as lp
+import lbd.plugins
+
+lbd.plugins.use("lbd-demo")        # the lbd-demo installed in this Python; checked first
+fig = lp.plot("sweep.lbd")
+```
+
+(Not run by the docs check: it needs a plugin installed in the Python that runs it.)
+
+`use` finds the plugin among the packages installed in the Python that runs the script (never in
+LBD's plugin folder: that is the app's), checks it as the viewer does and loads the code of its
+drawing parts (plot types, drawing additions, axis formats, plot options). It raises
+`lbd.plugins.PluginUnavailable` with the reason when it can't. Its other contributions are plain
+functions you may call yourself.
+
+With the environment variable `LBD_NO_PLUGINS=1`, plugins are turned off in LBD's processes and
+scripts: `use` refuses.
+
+## Installing `lbd.plugins`
+
+`lbd.plugins` is part of the `lbd` package; finding plugins and reading manifests needs the extra
+`plugins` (pydantic, and `tomli` on Python 3.9 and 3.10):
+
+```bash
+pip install "lbd[plugins]"
+```

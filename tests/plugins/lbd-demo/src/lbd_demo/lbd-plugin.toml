@@ -1,7 +1,7 @@
 # The manifest of LBD's test plugin (plan 30). Read by LBD without importing the plugin's code.
-# One item in every place a plugin can use. The schema follows the research report
-# planning/research/2026-12-plugins/04-rules-and-protocol.md; it is settled by plan 30 and may
-# change with the user's choices there.
+# One item in every place a plugin can use. Its keys: the manifest reference
+# (docs/developers/plugins/manifest.md, made from lbd/plugins/manifest.py); settings and
+# parameters are JSON Schema with LBD's x-lbd-* keywords.
 
 lbd_plugin_api = 1
 id = "lbd-demo"
@@ -17,14 +17,14 @@ extra = { writes = false }
 [settings.decimals]
 type = "integer"
 title = "Digits shown in results"
-min = 1
-max = 12
+minimum = 1
+maximum = 12
 default = 4
 
 [settings.start_from]
-type = "choice"
+type = "string"
 title = "Start values from"
-options = [{ value = "cursors", title = "Cursors" }, { value = "view", title = "Visible range" }, { value = "all", title = "Whole data" }]
+oneOf = [{ const = "cursors", title = "Cursors" }, { const = "view", title = "Visible range" }, { const = "all", title = "Whole data" }]
 default = "cursors"
 
 [settings.notify]
@@ -106,15 +106,15 @@ results = [
 ]
 
   [contributions.analyses.parameters.fit_range]
-  type = "range"
+  x-lbd-kind = "range"
   title = "Fit range"
-  unit_from = "x"
-  default = "view"
+  x-lbd-unit-from = "x"
+  x-lbd-default = "view"
 
   [contributions.analyses.parameters.background]
-  type = "choice"
+  type = "string"
   title = "Background"
-  options = [{ value = "constant", title = "Constant" }, { value = "linear", title = "Linear" }, { value = "none", title = "None" }]
+  oneOf = [{ const = "constant", title = "Constant" }, { const = "linear", title = "Linear" }, { const = "none", title = "None" }]
   default = "constant"
 
 # ---- Explore: an inspector tab ----
