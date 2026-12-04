@@ -192,6 +192,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   value's `title`.
 - The browser's request for `/favicon.ico` is answered, so it is no longer a refused request in
   LBD's log or a ⚠ in the Output panel.
+- **A plugin is added from its file** too: a wheel (`.whl`) or a folder of wheels is added into
+  LBD's plugin folder, one folder per plugin and version, after it was read (nothing of it runs);
+  it is off until you turn it on. A file with a name that would land outside its folder, or a file
+  that doesn't match its wheel's checksums, is refused whole; a wheel made for another Python or
+  system, or the same or an older version of a plugin already added, is refused with the reason.
 
 ## 3.1.1 (2026-12-03)
 
