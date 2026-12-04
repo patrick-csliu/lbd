@@ -110,6 +110,15 @@ TAB_NAMES = ("title", "file_name")
 DISPLAY_DEFAULTS: Dict[str, Any] = {"screens": {}, "tab_names": "title"}
 SCREEN_KEY = re.compile(r"^\d{1,6}x\d{1,6}$")
 PHYSICAL_PX_PER_MM = (0.5, 100.0)            # from a projector to a dense phone (printScale.ts the same)
+# ---- the settings group `plugins` (plan 30c, 1d) ----
+# `debug`: the plugins whose Write Debug is on (their Debug and Trace lines written into their log,
+# plugin_log.py). Its own group, checked alone: a bad `plugins` group is replaced by its defaults
+# with a one-line note (`Config.problems`), and never makes settings.json refused (decided for
+# plan 30, 2026-12-04: plugin-only settings must not stop LBD from starting).
+PLUGINS_DEFAULTS: Dict[str, Any] = {"debug": []}
+PLUGIN_ID = re.compile(r"^lbd-[a-z][a-z0-9]*(-[a-z0-9]+)*$")   # as lbd.plugins.manifest.ID_PATTERN
+# ---- end of the settings group `plugins`
+
 # The sections of the Settings dialog (SettingsDialog.tsx) and the settings in each, as
 # "key" (top level) or "group.key"; "Reset this section" puts these back to their defaults.
 GENERAL_DEFAULTS: Dict[str, Any] = {"theme": "light", "open_files_in": "viewer", "open_data_in": "explore"}
@@ -271,10 +280,47 @@ class Config:
                 "first_start_done": stored["first_start_done"], "check_updates": stored["check_updates"],
                 "display": stored["display"]}
 
+    # -- the settings group `plugins` (plan 30c, 1d): checked alone, never refusing settings.json
+
+    def _plugins_group(self) -> tuple:
+        """(the group `plugins`, checked; a note when it was set aside for its defaults, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None                       # the whole file is refused elsewhere, and said there
+        value = data.get("plugins") if isinstance(data, dict) else None
+        if value is None:
+            return dict(PLUGINS_DEFAULTS, debug=[]), None
+        try:
+            return _check_plugins(value), None
+        except ConfigError as e:
+            return dict(PLUGINS_DEFAULTS, debug=[]), (f"{self.settings_path}: {e}; the plugin settings' defaults are "
+                                                      "used (Write Debug off for every plugin) until they are saved again")
+
+    def plugin_settings(self) -> Dict[str, Any]:
+        """The settings group `plugins`: {"debug": [plugin ids with Write Debug on]}; its defaults
+        when the group is wrong (said once in `problems`)."""
+        return self._plugins_group()[0]
+
+    def set_plugin_debug(self, plugin_id: str, on: bool) -> List[str]:
+        """Write Debug on or off for a plugin; the plugins with it on."""
+        if not isinstance(plugin_id, str) or not PLUGIN_ID.match(plugin_id):
+            raise ConfigError(f"{plugin_id!r} is no plugin id")
+        if not isinstance(on, bool):
+            raise ConfigError(f"Write Debug must be true or false, not {on!r}")
+        with self._lock:
+            debug = sorted({p for p in self.plugin_settings()["debug"] if p != plugin_id} | ({plugin_id} if on else set()))
+            self._save_settings({"plugins": {"debug": debug}})      # the rest of the file stays as it is
+            return debug
+
     def problems(self) -> List[str]:
         """Things the user should know about the settings (shown as warnings in the viewer)."""
         out = []
         stored = self._stored()
+        note = self._plugins_group()[1]
+        if note:
+            out.append(note)
         if stored["default_style"] and stored["default_style"] not in self.style_names():
             out.append(f"The default style {stored['default_style']!r} no longer exists; 'default' is used.")
         for r in stored["roots"]:
@@ -686,6 +732,17 @@ def _check_display(d: Dict[str, Any]) -> Dict[str, Any]:
     if tab_names not in TAB_NAMES:
         raise ConfigError(f"display setting 'tab_names' must be one of {', '.join(TAB_NAMES)}, not {tab_names!r}")
     return {"screens": out, "tab_names": tab_names}
+
+
+def _check_plugins(p: Any) -> Dict[str, Any]:
+    """The settings group `plugins` (PLUGINS_DEFAULTS), or ConfigError saying what is wrong. Keys
+    this version doesn't know (a newer LBD's) are left out, and kept in the file."""
+    if not isinstance(p, dict):
+        raise ConfigError(f"'plugins' must be an object ({{...}}), not {type(p).__name__ if not isinstance(p, str) else 'text'}")
+    debug = p.get("debug", [])
+    if not isinstance(debug, list) or not all(isinstance(x, str) and PLUGIN_ID.match(x) for x in debug):
+        raise ConfigError(f"plugin setting 'debug' must be a list of plugin ids, not {debug!r}")
+    return {"debug": sorted(set(debug))}
 
 
 def _check_measurements(m: Dict[str, Any]) -> Dict[str, Any]:

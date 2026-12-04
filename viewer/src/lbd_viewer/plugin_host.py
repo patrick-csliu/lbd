@@ -31,9 +31,17 @@ The host learns about plugins through `find(plugin_id) -> lbd.plugins.Found` (th
 are on: LBD's plugin state decides), the data folders through `data_folders()` (the file watcher
 refuses writing into them), a plugin's settings through `settings_of(plugin_id)` (analyses and
 operations never get them, 05-A5), and writes the plugin's log lines through
-`on_log(plugin_id, version, call_id, level, text)` (the plugin logs, 1d). Made with the viewer's
-plugins instead (`PluginHost(plugins)`, plugin_state.Plugins), it takes all of these from them:
-`plugins.get`, their data folders, and their `state.json` for crash counts and mutes (`StateBook`).
+`on_log(plugin_id, version, call_id, level, text)`. Made with the viewer's plugins instead
+(`PluginHost(plugins)`, plugin_state.Plugins), it takes all of these from them: `plugins.get`,
+their data folders, their `state.json` for crash counts and mutes (`StateBook`), and their logs
+(`plugins.logs`, plugin_log.py).
+
+**The plugin's log** (plugin_log.py, 1d): the plugin's own lines (`on_log`) and LBD's lines around
+each call, written by the host so a plugin can't forget them: what was asked (the contribution,
+its parameters by name, its arrays by name, type and shape: never data values), how long it took,
+and how it ended (worked, its warnings, failed with the traceback, a time limit, a crash, Stop).
+A host made without logs (`plugin_log=None`, no viewer plugins) gives its lines to Python's
+`logging` (the logger "lbd_viewer.plugins").
 """
 
 from __future__ import annotations
@@ -377,6 +385,7 @@ class PluginHost:
     def __init__(self, find: Any, *, data_folders: Optional[Callable[[], List[str]]] = None,
                  settings_of: Optional[Callable[[str], Dict[str, Any]]] = None,
                  on_log: Optional[Callable[[str, str, Optional[int], str, str], None]] = None,
+                 plugin_log: Any = None,
                  questions: Optional[CrashQuestions] = None, cache_root: Optional[Path] = None,
                  warm: bool = True, clock: Callable[[], float] = time.monotonic,
                  idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
@@ -387,8 +396,10 @@ class PluginHost:
             find = plugins.get
             data_folders = data_folders or (lambda: [str(f) for f in plugins.data_folders()])
             questions = questions or CrashQuestions(StateBook(plugins))
+            plugin_log = plugin_log if plugin_log is not None else getattr(plugins, "logs", None)
         self.find, self.data_folders, self.settings_of = find, data_folders or (lambda: []), settings_of
-        self.on_log = on_log if on_log is not None else _log_line
+        self.plugin_log = plugin_log                       # plugin_log.PluginLogs, or None
+        self.on_log = on_log if on_log is not None else (plugin_log.plugin_line if plugin_log is not None else _log_line)
         self.questions = questions if questions is not None else CrashQuestions()
         if self.questions.on_turn_off is None:
             self.questions.on_turn_off = self.end
@@ -473,13 +484,15 @@ class PluginHost:
 
     def call(self, plugin_id: str, contribution: str, args: Optional[Dict[str, Any]] = None,
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
-             on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None) -> Result:
+             on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
+             where: Optional[str] = None) -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
         keyword arguments (and `ctx`, if it takes one); `args` may also be `{"parameters": {…},
         "settings": {…}}` (the page's calls, plugin_state.py), the settings then the context's. `limit`: seconds (None: no limit, the
         plugin's second worker; DEFAULT: its kind's, `LIMITS`, or the contribution's `seconds`).
-        `on_progress(Progress)`: each report of the call. Raises PluginFailure (or a subclass)."""
+        `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
+        about, for the plugin's log. Raises PluginFailure (or a subclass)."""
         found = self.find(plugin_id)
         kind, c = self._contribution(found, contribution)
         settings = None
@@ -498,12 +511,40 @@ class PluginHost:
                 raise PluginStopped(f"{title} of {found.name} {found.version} didn't start: the viewer is stopping",
                                     kind="stopped", **named)
             self._calls[call.id] = call
+        self._lbd_line(found, call.id, "Info", f"asked: {kind}/{c.name} ({title}){_asked(args, arrays, where)}")
+        started = time.monotonic()
         try:
-            return self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                             settings)
+            result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
+                               settings)
+        except PluginStopped as e:
+            self._lbd_line(found, call.id, "Info", f"{e.kind} after {time.monotonic() - started:.3g} s: {e}")
+            raise
+        except PluginFailure as e:
+            self._lbd_line(found, call.id, "Warning" if e.kind == "error" else "Error",
+                           f"failed ({e.kind}) after {time.monotonic() - started:.3g} s: {e}", e.traceback)
+            raise
+        except BaseException as e:
+            self._lbd_line(found, call.id, "Error", f"LBD couldn't run it: {type(e).__name__}: {e}")
+            raise
         finally:
             with self._lock:
                 self._calls.pop(call.id, None)
+        for w in result.warnings:
+            self._lbd_line(found, call.id, "Warning", f"warned: {w}")
+        self._lbd_line(found, call.id, "Info", f"worked in {result.seconds:.3g} s"
+                       + (f", {len(result.warnings)} warning{'s' if len(result.warnings) != 1 else ''}"
+                          if result.warnings else ""))
+        return result
+
+    def _lbd_line(self, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
+        """LBD's line about a call in the plugin's log (never data values: see `_asked`)."""
+        try:
+            if self.plugin_log is not None:
+                self.plugin_log.lbd_line(found.id, found.version, call_id, level, text, detail)
+            else:
+                _log.debug("[%s %s] [LBD] [call %s] %s", found.id, found.version, call_id, text)
+        except Exception:                                 # noqa: BLE001 - a log that fails mustn't stop the call
+            _log.exception("writing a plugin's log line")
 
     def _contribution(self, found: Any, contribution: str) -> Tuple[str, Any]:
         kind, _, name = contribution.partition("/")
@@ -732,7 +773,26 @@ class PluginHost:
                              f"the details are in its log.", kind="fault", traceback=trace, **named)
 
 
+def _asked(args: Any, arrays: Optional[Dict[str, Any]], where: Optional[str]) -> str:
+    """What a call was given, for LBD's line in the plugin's log: the parameters by name, the
+    arrays by name, type and shape, and the file it is about. Never their values: a parameter may
+    be a number read from the data."""
+    if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
+        args = args["parameters"]
+    names = sorted(args) if isinstance(args, dict) else []
+    parts = []
+    if names:
+        parts.append("parameters " + ", ".join(names))
+    for name, a in sorted((arrays or {}).items()):
+        shape = getattr(a, "shape", None)
+        parts.append(f"array {name} ({getattr(a, 'dtype', type(a).__name__)}, {tuple(shape) if shape is not None else '?'})")
+    if where:
+        parts.append(f"on {where}")
+    return (" with " + "; ".join(parts)) if parts else ""
+
+
 def _log_line(plugin_id: str, version: str, call_id: Optional[int], level: str, text: str) -> None:
-    """Without the plugin logs (1d): a plugin's line into Python's logging, never lost."""
+    """A host without the plugins' logs (tests, scripts): a plugin's line into Python's logging,
+    never lost."""
     number = {"Trace": 5, "Debug": logging.DEBUG, "Info": logging.INFO, "Warning": logging.WARNING}.get(level, logging.ERROR)
     _log.log(number, "[%s %s] [call %s] %s", plugin_id, version, call_id, text)

@@ -14,6 +14,10 @@ Plan 30 (30c, step 1c). What lives where (per computer, never synced):
   states, turns them on and off, and hands a page's call to the plugin host (`plugin_host.py`, which
   runs plugin code in the plugin's own process; plugin code never runs in the viewer's server).
 
+- `Plugins.logs` (plugin_log.py, 1d): each plugin's `plugin.log`. LBD writes there (and in its own
+  `viewer.log`) when a plugin is added, refused (with the reason), turned on or off, removed, or
+  loaded with `--plugin-dev`; the plugin host writes each call's lines.
+
 With `lbd-view --no-plugins` (or `LBD_NO_PLUGINS=1`) nothing here looks for a plugin: the list is
 empty and every other request is refused. Nothing is looked for before the first request either,
 so a viewer whose page never asks costs nothing.
@@ -444,6 +448,9 @@ class Plugins:
         self._dev_off: set = set()          # --plugin-dev plugins turned off for this run
         self._host: Optional[Host] = None
         self._called: set = set()           # plugins whose code the host may be running
+        self._logs: Any = None
+        self._debug: Optional[set] = None   # plugins whose Write Debug is on (settings group `plugins`)
+        self._said: set = set()             # (id, version, what) already written this run (refused, development)
 
     def use_options(self, *, no_plugins: bool = False, dev_folders: Sequence[Path] = ()) -> None:
         """`lbd-view --no-plugins` and `--plugin-dev <folder>` (cli.py), before the first request."""
@@ -456,6 +463,61 @@ class Plugins:
     def development(self) -> bool:
         """Started with `--plugin-dev`: the plugins' logs also go to the terminal, with Debug."""
         return bool(self.dev_folders)
+
+    # -- the plugins' logs (plugin_log.py, 1d)
+
+    @property
+    def logs(self) -> Any:
+        """The plugins' logs (`plugin_log.PluginLogs`): in each plugin's folder; Debug and Trace
+        written for a plugin whose Write Debug is on, or for all with `--plugin-dev` (which also
+        prints them to the terminal)."""
+        with self._lock:
+            if self._logs is None:
+                from .plugin_log import PluginLogs
+
+                self._logs = PluginLogs(self.folder, development=lambda: self.development, debug=self.debug_on)
+            return self._logs
+
+    def debug_on(self, plugin_id: str) -> bool:
+        """Write Debug is on for the plugin (Debug and Trace lines written into its log)."""
+        with self._lock:
+            if self._debug is None:
+                from .config import Config
+
+                self._debug = set(Config(self.config_dir).plugin_settings()["debug"])
+            return plugin_id in self._debug
+
+    def set_debug(self, plugin_id: str, on: bool) -> List[str]:
+        """Turn Write Debug on or off for the plugin (kept in the settings group `plugins`)."""
+        from .config import Config
+
+        with self._lock:
+            ids = Config(self.config_dir).set_plugin_debug(plugin_id, on)
+            self._debug = set(ids)
+        return ids
+
+    def _log(self, found: Any, level: str, text: str, *, viewer: bool = True) -> None:
+        """A line about a plugin in its own log, and (`viewer`) in LBD's log too."""
+        from . import log
+
+        self.logs.lbd_line(found.id, found.version, None, level, text)
+        if viewer:
+            log.write(level, f"{found.name} {found.version}: {text}",
+                      cause=lbd.io.A_PLUGIN if level != "Info" else None)
+
+    def _log_found(self) -> None:
+        """Once per run: the plugins refused (with the reason) and those loaded with --plugin-dev."""
+        for f in self._found or []:
+            if f.error:
+                key = (f.id, f.version, f.error)
+                if key not in self._said:
+                    self._said.add(key)
+                    self._log(f, "Warning", f"can't be used: {f.error}")
+            elif self.plugin_dev(f):
+                key = (f.id, f.version, "development")
+                if key not in self._said:
+                    self._said.add(key)
+                    self._log(f, "Info", f"loaded for development (--plugin-dev) from {self._dev_folder_of(f) or f.where}")
 
     # -- finding
 
@@ -493,6 +555,7 @@ class Plugins:
                                              "again if the change is yours", cause=lbd.io.A_PLUGIN)
                 if changed:
                     self._changed()
+                self._log_found()
             return list(self._found)
 
     def _discover(self) -> List[Any]:
@@ -588,6 +651,7 @@ class Plugins:
             self._dev_off.discard(plugin_id)
         else:
             self.state.turn_on(found)
+        self._log(found, "Info", f"turned on ({found.source}: {found.where})")
         self._changed()
         return {"on": True, "revision": self.revision}
 
@@ -598,6 +662,7 @@ class Plugins:
         else:
             self.state.turn_off(plugin_id)
         self._end(plugin_id)
+        self._log(found, "Info", "turned off")
         self._changed()
         return {"on": False, "revision": self.revision}
 
@@ -624,6 +689,8 @@ class Plugins:
                 raise PluginRefused(f"{folder} is added already", status=409)
             self.state.add_folder(folder)
             self._found = None
+        for f in results:
+            self._log(f, "Info", f"added from {folder} (development; off until turned on)")
         self._changed()
         return {"added": [f.id for f in results], "revision": self.revision}
 
@@ -637,6 +704,7 @@ class Plugins:
             raise PluginRefused(f"{found.name} is installed in LBD's Python ({found.distribution}); remove it there "
                                 f"(pip uninstall {found.distribution})", status=409)
         self._end(plugin_id)
+        self.logs.close(plugin_id)                 # its log goes with it (and is open no more)
         with self._lock:
             if found.source == "development":
                 folder = self._dev_folder_of(found)
@@ -653,6 +721,10 @@ class Plugins:
                                         cause=lbd.io.THE_COMPUTER) from None
             self.state.forget(plugin_id)
             self._found = None
+        self.logs.remove(plugin_id)
+        from . import log
+
+        log.write("Info", f"{found.name} {found.version}: removed ({found.source}: {found.where})")
         self._changed()
         return {"removed": plugin_id, "revision": self.revision}
 
@@ -751,6 +823,8 @@ class Plugins:
         for pid in ids:
             with contextlib.suppress(Exception):
                 self._end(pid)
+        if self._logs is not None:
+            self._logs.close()
 
 
 def result_json(result: Any) -> Any:
