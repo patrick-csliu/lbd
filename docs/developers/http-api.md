@@ -80,6 +80,23 @@ Errors are returned as `{"detail": "<message>"}` with status:
 An unexpected error (a bug) answers 500 with `{detail}`: what was being done, the error, and
 where the details are (`viewer.log`, next to LBD's database); the session stays usable.
 
+### A plugin's failure
+
+A call of a plugin that fails answers 400 with cause `"a plugin"`, never "a bug in LBD":
+`{detail, cause, plugin, version, failure, call}`. `detail` names the plugin, its version and
+what it was running; `failure` says how it failed (`error`: the plugin's own message; `fault`:
+an exception in the plugin; `crash`: its process ended; `timeout`; `load`: its code couldn't be
+imported; `result`: an answer LBD can't take; `busy`); `call` is the call's number in the
+plugin's log. A stopped call answers 409 with `failure: "stopped"` and cause *your action*.
+
+A crash or a time limit also asks "<plugin> stopped working": the answer then has `question`, and
+every page gets the event `plugin_crashed` (`{question, plugin, name, version, text, what,
+count}`), unless the plugin's crashes are muted (they are still counted).
+
+| Method and path | Body | Response |
+|---|---|---|
+| `POST /api/plugins/{id}/crash` | `{question, keep_on, dont_ask_again}` | The answer to the crash question: keep the plugin on or turn it off (its processes end), and Don't ask again for this plugin (a mute). Every page gets `plugin_crash_answered` (`{question}`). 404 if the question was already answered. |
+
 ## Warnings
 
 Responses of `state`, `file`, `file/plot`, `render`, `styles/{name}` and `stylefile` have a

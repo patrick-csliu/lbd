@@ -60,6 +60,7 @@ from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
+from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -1772,6 +1773,35 @@ def create_app(state: AppState) -> FastAPI:
         if isinstance(exc, lbd.LBDError):      # lbd.LBDFileError: its words say what happened (plan 24)
             return _answer(request, exc, 400, {"detail": str(exc)})
         return _answer(request, exc, 400, {"detail": f"can't read: {exc}"}, cause=lbd.io.THE_COMPUTER)
+
+    # -- plugins: failures and the crash question (plan 30, 1b; plugin_host.py) ---------------------
+    # A plugin's failure is the plugin's (cause "a plugin"), never "a bug in LBD": its words name the
+    # plugin, its version and the contribution; the answer says which plugin and call (Show in Output
+    # filters the plugin's log to it) and the crash question to show. The host is `state.plugin_host`
+    # (made with the plugins' state, its questions sent to the pages with `PluginHost.tell`).
+
+    @app.exception_handler(plugin_host.PluginFailure)
+    async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
+        stopped = isinstance(exc, plugin_host.PluginStopped)
+        level = None if stopped else ("Warning" if exc.kind == "error" else "Error")
+        return _answer(request, exc, 409 if stopped else 400, {"detail": str(exc), **exc.page()}, level=level)
+
+    @app.post("/api/plugins/{plugin_id}/crash")
+    def plugin_crash_answer(plugin_id: str, body: Dict[str, Any]):
+        """The answer to "<plugin> stopped working": `{"question": id, "keep_on": bool,
+        "dont_ask_again": bool}` (Don't ask again for this plugin: a mute, undone in Settings → Plugins)."""
+        question, keep_on, mute = body.get("question"), body.get("keep_on"), body.get("dont_ask_again", False)
+        if not isinstance(question, int) or not isinstance(keep_on, bool) or not isinstance(mute, bool):
+            raise HTTPException(400, 'give {"question": <its number>, "keep_on": true or false, "dont_ask_again": true or false}')
+        host = getattr(state, "plugin_host", None)
+        asked = [q for q in host.questions.pending() if q.id == question] if host is not None else []
+        try:
+            if not asked or asked[0].plugin != plugin_id:
+                raise KeyError(question)
+            host.questions.answer(question, keep_on=keep_on, dont_ask_again=mute)
+        except KeyError:
+            raise HTTPException(404, f"the question {question} about {plugin_id} was already answered") from None
+        return {"plugin": plugin_id, "kept_on": keep_on, "muted": mute}
 
     # -- app state
 

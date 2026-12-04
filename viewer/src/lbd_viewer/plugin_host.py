@@ -373,6 +373,13 @@ class PluginHost:
         self._reaper: Optional[threading.Thread] = None
         self._reap_every = reap_every
 
+    def tell(self, broadcast: Callable[..., None]) -> None:
+        """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's
+        `Pages.broadcast`) gets "plugin_crashed" with `CrashQuestion.page()` when one is asked and
+        "plugin_crash_answered" (`question`) when a page answered it."""
+        self.questions.on_ask = lambda q: broadcast("plugin_crashed", **q.page())
+        self.questions.on_answered = lambda q: broadcast("plugin_crash_answered", question=q.id)
+
     # -- ids, stop, end
 
     def new_call_id(self) -> int:
