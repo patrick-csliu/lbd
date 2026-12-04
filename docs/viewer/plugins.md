@@ -89,6 +89,8 @@ file's metadata. LBD asks first, and writes nothing unless you confirm:
 - **Results:** the dialog names the plugin, the file and what will be kept; **Keep** writes them
   into the file's part for that plugin (replacing its earlier results there). The file's details
   list them under **Plugins' results**, with **Remove**.
+- **Metadata:** each key is shown with its value now and the proposed one, each with a tick box;
+  **Write ticked** writes only the ticked ones.
 
 Your data, labels and saved views are never changed, and a file being measured is never written.
 If the file changed after the plugin looked at it, nothing is written and LBD says so: run the

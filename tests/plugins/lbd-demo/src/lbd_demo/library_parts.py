@@ -39,3 +39,17 @@ def keep_results(path, ctx=None):
     )
 # --8<-- [end:results]
 
+
+# --8<-- [start:proposal]
+def propose_meta(path, ctx=None):
+    """A file action proposing metadata: LBD shows each key old → new and writes the ticked ones."""
+    header = lbd.info(path)
+    return MetaProposal(
+        file=path,
+        changes={
+            "value_count": len(header.values),
+            "demo/checked": "yes",                         # a nested key: /meta/demo, entry checked
+        },
+        why="the number of values, counted by LBD Demo",
+    )
+# --8<-- [end:proposal]

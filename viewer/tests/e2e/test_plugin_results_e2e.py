@@ -50,3 +50,18 @@ def test_results_are_kept_after_keep_and_removed_from_the_details(demo_viewer, n
     with h5py.File(path, "r") as f:
         assert "plugins" not in f
 
+
+def test_a_metadata_proposal_writes_only_the_ticked_keys(demo_viewer, new_page):
+    page = new_page("Library")
+    shows(page, every_file(demo_viewer))
+    path = next(demo_viewer.data.rglob("c.lbd"))
+
+    run(page, "c.lbd", "Propose demo metadata…")
+    dialog = page.get_by_role("dialog", name=f"{DEMO}: change the metadata of c.lbd?")
+    expect(dialog).to_contain_text("the number of values, counted by LBD Demo", timeout=CALL_MS)
+    expect(dialog.get_by_role("checkbox")).to_have_count(2)
+    dialog.get_by_role("checkbox", name="Write demo/checked").uncheck()
+    dialog.get_by_role("button", name="Write ticked").click()
+    expect(toast(page, f"{DEMO}: 1 metadata change written into c.lbd.")).to_be_visible()
+    with h5py.File(path, "r") as f:
+        assert "value_count" in f["meta"].attrs and "demo" not in f["meta"]

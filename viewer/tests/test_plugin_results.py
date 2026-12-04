@@ -230,3 +230,58 @@ def test_what_lbd_doesnt_take_is_said_and_never_written(cfg, folder, tmp_path):
     finally:
         state.close()
 
+
+# ---- metadata proposals (step 11)
+
+def test_only_the_ticked_metadata_is_written(viewer, folder):
+    client, state = viewer
+    path = folder / "a.lbd"
+    before = checksums(path, leave_out=("meta",))
+    with h5py.File(path, "r") as f:
+        meta_before = {k: v for k, v in f["meta"].attrs.items()}
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    assert p["kind"] == "meta" and p["why"] == "the number of values, counted by LBD Demo"
+    assert p["changes"] == [{"key": "value_count", "old_text": None, "new_text": "3"},
+                            {"key": "demo/checked", "old_text": None, "new_text": "yes"}]
+    assert checksums(path, leave_out=("meta",)) == before
+
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["value_count"]})
+    assert r.status_code == 200, r.text and r.json()["written"] == ["/meta/value_count"]
+    assert checksums(path, leave_out=("meta",)) == before          # data, labels, view: untouched
+    with h5py.File(path, "r") as f:
+        assert f["meta"].attrs["value_count"] == 3
+        assert "demo" not in f["meta"]                               # not ticked: not written
+        assert {k: v for k, v in f["meta"].attrs.items() if k != "value_count"} == meta_before
+        assert f["meta/fridge"].attrs["T_mxc"] == 0.012
+    assert lbd.info(path).edited == []                                # no `edited` entry: not measured data
+    assert "value_count: (none) → 3" in log_of(state)
+    # proposing it again: what the file holds already isn't asked
+    (again,) = call(client, "propose_meta", path)["proposals"]
+    assert [c["key"] for c in again["changes"]] == ["demo/checked"]
+    client.post(f"/api/plugins/proposals/{again['id']}", json={"keys": ["demo/checked"]}).raise_for_status()
+    with h5py.File(path, "r") as f:
+        assert f["meta/demo"].attrs["checked"] == "yes"
+
+
+def test_a_metadata_proposal_for_a_changed_file_is_refused(viewer, folder):
+    client, _ = viewer
+    path = folder / "a.lbd"
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    lbd.set_labels(path, comment="changed meanwhile")
+    before_bytes = path.read_bytes()
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["value_count"]})
+    assert r.status_code == 409 and "changed since it was shown" in r.json()["detail"]
+    assert path.read_bytes() == before_bytes
+
+
+def test_nothing_ticked_or_a_key_not_proposed_is_refused(viewer, folder):
+    client, _ = viewer
+    path = folder / "a.lbd"
+    before_bytes = path.read_bytes()
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": []})
+    assert r.status_code == 400 and "no change is ticked" in r.json()["detail"]
+    (p,) = call(client, "propose_meta", path)["proposals"]
+    r = client.post(f"/api/plugins/proposals/{p['id']}", json={"keys": ["sample"]})
+    assert r.status_code == 400 and "isn't one of the proposed keys" in r.json()["detail"]
+    assert path.read_bytes() == before_bytes

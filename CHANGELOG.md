@@ -202,6 +202,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it only after **Keep**; the file's details list each plugin's results with **Remove**. The data,
   metadata, labels and saved views stay as they are; a file changed meanwhile or being measured is
   never written.
+- **Metadata proposals** (plan 30e, 3d): a plugin's file action may propose changes to a file's
+  metadata. LBD shows each key old → new with a tick box and writes only the ticked ones
+  (**Write ticked**), only if the file hasn't changed since; the plugin's log records what changed.
 
 ## 3.1.1 (2026-12-03)
 

@@ -237,6 +237,7 @@ nav:
           # --- lane p30-3d ---
           - Library columns: developers/plugins/kinds/library-columns.md
           - Results in the file: developers/plugins/kinds/results-in-the-file.md
+          - Metadata proposals: developers/plugins/kinds/metadata-proposals.md
           # --- end p30-3d ---
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md

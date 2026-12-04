@@ -222,4 +222,14 @@ function = "lbd_demo.library_parts:keep_results"
   title = "The file"
 # --8<-- [end:file_results]
 
+# --8<-- [start:meta_proposal]
+[[contributions.file_actions]]
+name = "propose_meta"
+title = "Propose demo metadata…"
+function = "lbd_demo.library_parts:propose_meta"
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The file"
+# --8<-- [end:meta_proposal]
 # --- end p30-3d ---
