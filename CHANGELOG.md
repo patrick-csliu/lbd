@@ -201,6 +201,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   have are shown, with their sizes, before anything is added, then installed into that plugin's
   own folder only. LBD's own packages are never installed again nor replaced: a plugin that needs
   another version of one is refused with the names and the versions.
+- **Plugin bundles and packs.** A `.lbdplugin` file holds a plugin's wheel and the wheels of the
+  packages it includes, so it is added without the internet; a bundle of several plugins (a pack)
+  adds each of them on its own, each off until you turn it on, each with its own packages.
 
 ## 3.1.1 (2026-12-03)
 
