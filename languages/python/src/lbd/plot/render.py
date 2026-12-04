@@ -539,11 +539,11 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     if whole:
         out["all"] = whole
 
-    # -- plan 30 (0b2): the view's operations, put there by a plugin (lbd.plot.operations) --------
+    # -- plan 30 (0b2): the view's `steps`: operations a plugin put there (lbd.plot.operations)
     from . import operations as view_operations
-    steps = pick("operations", lambda v: view_operations.check_view(v, kind), [])
+    steps = pick("steps", lambda v: view_operations.check_view(v, kind), [])
     if steps:
-        out["operations"] = steps
+        out["steps"] = steps
     # -- end of plan 30 (0b2) ---------------------------------------------------------------------
 
     if warn_unused:
@@ -1477,7 +1477,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
     else:
         fig = ax.figure
     kind = kinds.KINDS[spec["kind"]]
-    # -- plan 30 (0b2): the view's operations (a plugin's) change the data and the model; curves may
+    # -- plan 30 (0b2): the view's `steps` (a plugin's operations) change the data and the model; curves may
     #    become a map or a map one curve, drawn by that type (lbd.plot.operations.prepared) --------
     from . import operations as view_operations
     kind, d, model = view_operations.prepared(kind, d, spec, style)

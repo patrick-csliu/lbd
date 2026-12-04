@@ -46,7 +46,7 @@ view.
 | `index` | object `{axis: index}` | `0` for each | For every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default *all* points are drawn; an axis listed here is fixed at that index. |
 | `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `stat` (Explore only). |
 | `right` | list of names | the values of a second unit | Curves: the values drawn on a *right-hand axis*, a second matplotlib Axes with its own numbers, unit prefix and scale. Missing (or an empty list): automatic, by unit (the first value's unit on the left, another unit on the right, as in Explore); a third unit is an error (plot it in another figure). Chosen, it also puts values of one unit on two axes (very different ranges). Each side shows one unit; at least one value stays on the left. Its curves are dashed (the style's `kwargs.right_lines`) and, alone, it takes its curve's colour (the style's `lbd.right_axis.match_color`); one legend shows both sides; the grid is the left axis'. In Python, [`lp.right_axis(ax)`][lbd.plot.right_axis] gives that Axes. Explore uses its own rule (by unit) and doesn't read this. |
-| `operations` | list of steps | none | Curves and heat maps: operations on the data, in order, as Explore's **Operations** list them, e.g. `[{"op": "subtract_mean", "along": "x"}]` (each step: `op`, `along` `"x"` or `"traces"`, `on`, and its parameters). LBD's own pages never put any here: **Open in Figure** leaves Explore's operations out, and Explore keeps its list with its own view. A plugin may put some here; a figure and `lp.plot` then draw the view with them. An operation that can't apply is said, and the figure shows the result of the ones before it. |
+| `steps` | list of operations | none | Curves and heat maps: operations on the data, in order, as Explore's **Operations** list them, e.g. `[{"op": "subtract_mean", "along": "x"}]` (each step: `op`, `along` `"x"` or `"traces"`, `on`, and its parameters). LBD's own pages never put any here: **Open in Figure** leaves Explore's operations out, and Explore keeps its list with its own view. A plugin may put some here; a figure and `lp.plot` then draw the view with them. An operation that can't apply is said, and the figure shows the result of the ones before it. |
 
 ## matplotlib's settings for this plot
 
@@ -322,7 +322,7 @@ LBD Viewer shows warnings as notes under the figure. It doesn't report a plot ty
 
 ### Names a program may use
 
-A view has only the names on this page: at the top, LBD's data choices (`kind` … `operations`), the
+A view has only the names on this page: at the top, LBD's data choices (`kind` … `steps`), the
 groups (`axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`, `lbd`) and `lbd_view`
 ([the spec](../format.md) lists them). A view a program sets with another name is refused in
 every language, naming it and the closest name, if one is close. A title, a y label and lines
@@ -334,7 +334,7 @@ d.plot = {"kind": "curve", "title": "Sweep", "y_label": "Signal (V)",
           "annotations": [{"method": "axvline", "args": [7e9]}]}
 ```
 
-are refused with *unknown plot setting(s) 'annotations' (did you mean 'operations'?), 'title' (did you mean 'axes.title'?),
+are refused with *unknown plot setting(s) 'annotations', 'title' (did you mean 'axes.title'?),
 'y_label' (did you mean 'axes.ylabel'?)*. They belong in `axes` and `calls`:
 
 ```python

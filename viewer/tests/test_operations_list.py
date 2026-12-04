@@ -96,7 +96,7 @@ def test_registering_is_checked(monkeypatch):
 
 
 def test_a_figure_draws_the_operations_a_plugin_put_in_its_view(client, data_dir):
-    """Plan 30 (0b2): the Figure page draws a view's `operations` with lbd.plot, as lp.plot does;
+    """Plan 30 (0b2): the Figure page draws a view's `steps` with lbd.plot, as lp.plot does;
     LBD's own pages never put any there."""
     import numpy as np
 
@@ -107,12 +107,12 @@ def test_a_figure_draws_the_operations_a_plugin_put_in_its_view(client, data_dir
     d.add_axis("power", np.array([-30.0, -20.0]), unit="dBm")
     d.add_axis("t", np.arange(20.0), unit="s", label="Time")
     d.add_value("v", 10 * np.arange(2.0)[:, None] + np.arange(20.0)[None, :], axes=["power", "t"], unit="V")
-    d.plot = {"kind": "curve", "x": "t", "series": "power", "operations": [{"op": "subtract_mean"}]}
+    d.plot = {"kind": "curve", "x": "t", "series": "power", "steps": [{"op": "subtract_mean"}]}
     path = d.save(data_dir / "ops_view.lbd")
     r = client.post("/api/render", json={"path": str(path), "spec": {}})
     assert r.status_code == 200, r.text
     answer = r.json()
-    assert answer["spec"]["operations"] == [{"op": "subtract_mean", "along": "x", "on": True}]
+    assert answer["spec"]["steps"] == [{"op": "subtract_mean", "along": "x", "on": True}]
     assert not answer["warnings"]
     fig = lp.plot(path)
     label = fig.axes[0].get_ylabel()

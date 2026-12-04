@@ -4,7 +4,7 @@ traces, FFT, histogram; and the I/Q histogram of complex values.
 
 LBD Viewer's Explore view uses them as a viewing tool (its list is remembered with the Explore view,
 never in the file: docs/viewer/explore.md, "Operations"; the Explore glue is
-`lbd_viewer.operations`). A figure's view may hold a list too, in the view key `operations`: LBD's
+`lbd_viewer.operations`). A figure's view may hold a list too, in the view key `steps`: LBD's
 own pages never put one there (Open in Figure leaves Explore's operations out), but a plugin may,
 and then the Figure page and `lp.plot` draw the view with them (`prepared`).
 
@@ -809,22 +809,22 @@ def iq_grid(d, spec: Dict[str, Any], kind: str, chosen_rows: Optional[set], bins
                 tq=Quantity(f"Im {label} (Q)", v.unit), one_to_one=False, kind="heatmap")
 
 
-# -- a figure's view key `operations` (put there by a plugin) ----------------------------------------
+# -- a figure's view key `steps`: operations a plugin put there ----------------------------------------
 
 FIGURE_KINDS = ("curve", "heatmap")       # the plot types a figure draws operations on
 
 
 def check_view(v: Any, kind: str) -> List[Dict[str, Any]]:
-    """The view key `operations` for a figure of plot type `kind`: the checked steps (RenderError
+    """The view key `steps` for a figure of plot type `kind`: the checked steps (RenderError
     naming what is wrong)."""
     from .view import RenderError
 
     try:
         steps = check(v)
     except BadOps as e:
-        raise RenderError(f"operations: {e}") from None
+        raise RenderError(f"steps: {e}") from None
     if steps and kind not in FIGURE_KINDS:
-        raise RenderError(f"operations: a figure draws them on curves and heat maps, not on a {kind} plot")
+        raise RenderError(f"steps: a figure draws operations on curves and heat maps, not on a {kind} plot")
     return steps
 
 
@@ -837,14 +837,14 @@ def prepared(kind, d, spec: Dict[str, Any], style) -> Tuple[Any, Any, Any]:
     from . import kinds
     from .render import RenderWarning, _warn
 
-    steps = spec.get("operations") or []
+    steps = spec.get("steps") or []
     if not any(s.get("on", True) for s in steps):
         return kind, d, kind.prepare(d, spec, style)
     try:
         data = complex_data(d, spec, steps)
     except BadOps as e:
         from .view import RenderError
-        raise RenderError(f"operations: {e}") from None
+        raise RenderError(f"steps: {e}") from None
     model = kind.prepare(data, spec, style)
     base = grid_of_model(model, data, spec, kind.name)
     iq = next((s for s in steps if s["op"] == "iq_histogram" and s.get("on", True)), None)

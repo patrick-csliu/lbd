@@ -245,7 +245,7 @@ end
     @testset "a view's names: unknown ones refused when set, kept when read (plan 29 item 7)" begin
         # The user's case: the title, the y label and lines set at the top of the view; in view 2
         # they are axes.title, axes.ylabel and calls. The same words as Python's.
-        users = "'annotations' (did you mean 'operations'?), 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)"
+        users = "'annotations', 'title' (did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?)"
         d = make_sweep()
         err = try
             d.plot = Dict("kind" => "curve", "title" => "T", "y_label" => "Y", "annotations" => [Dict("method" => "axvline")])
@@ -263,8 +263,7 @@ end
         @test LBD.view_name_hint("x_label") == "axes.xlabel"
         @test LBD.view_name_hint("xlim") == "axes.xlim"
         @test LBD.view_name_hint("clim") == "mappable.clim"
-        @test LBD.view_name_hint("annotations") == "operations"   # close by the rule (0.67) since plan 30's key
-        @test LBD.view_name_hint("drawing") === nothing
+        @test LBD.view_name_hint("annotations") === nothing
         @test LBD.view_name_hint("legend") === nothing
         @test LBD.view_name_hint("q"^300) === nothing
         d.plot = Dict("kind" => "curve", "axes" => Dict("title" => "T", "ylabel" => "Y"))   # where they belong

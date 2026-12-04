@@ -27,7 +27,7 @@ def plot_attrs(path: Path) -> dict:
 
 
 # What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
-PLOT_KEEP_WORDS = ("fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations' (did you mean 'operations'?), 'title' (did you mean "
+PLOT_KEEP_WORDS = ("fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' (did you mean "
                    "'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but not used. If "
                    "a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD.")
 
@@ -104,7 +104,7 @@ def check(path: Path) -> None:
         return
     # the writer's view and style, with their versions (spec §1.5), read and drawn by lbd.plot
     assert d.plot == {"lbd_view": 2, "kind": "heatmap", "values": ["M"],
-                      "operations": [{"op": "subtract_mean", "along": "x"}]} and not d.plot_older, d.plot
+                      "steps": [{"op": "subtract_mean", "along": "x"}]} and not d.plot_older, d.plot
     assert d.style["lbd_style"] == 4 and d.style["rcparams"]["font.size"] == 9, d.style
     drawn(d)
 

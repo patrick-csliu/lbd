@@ -68,7 +68,7 @@ function check(path)
     end
     # the writer's view and style, with their versions (spec §1.5)
     @test d.plot["lbd_view"] == 2 && d.plot["kind"] == "heatmap" && d.plot["values"] == ["M"]
-    @test d.plot["operations"] == [Dict("op" => "subtract_mean", "along" => "x")]
+    @test d.plot["steps"] == [Dict("op" => "subtract_mean", "along" => "x")]
     @test d.style["lbd_style"] == 4 && d.style["rcparams"]["font.size"] == 9
 end
 
@@ -217,7 +217,7 @@ function check_labels(path)
 end
 
 # What every module says reading plotkeep/'s view (names a view doesn't have: kept, not used)
-const PLOT_KEEP_WORDS = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations' (did you mean 'operations'?), 'title' " *
+const PLOT_KEEP_WORDS = "fixture.lbd: the saved view has setting(s) this LBD doesn't know: 'annotations', 'title' " *
     "(did you mean 'axes.title'?), 'y_label' (did you mean 'axes.ylabel'?), 'zzz'. They are kept in the file but " *
     "not used. If a program wrote them, see Plot settings for the names LBD reads; if a newer LBD wrote them, update LBD."
 

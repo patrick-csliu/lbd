@@ -36,7 +36,7 @@ d.meta = {
     "vna": {"ifbw_Hz": 1000.0, "averages": 4},
 }
 d.plot = {"kind": "heatmap", "values": ["M"],          # set without its version: saved with "lbd_view": 2
-          "operations": [{"op": "subtract_mean", "along": "x"}]}
+          "steps": [{"op": "subtract_mean", "along": "x"}]}
 d.style = {"rcparams": {"font.size": 9}}               # ... and "lbd_style": 4
 d.style_name = "thesis"
 d.save(out / "fixture.lbd")
