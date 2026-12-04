@@ -1031,6 +1031,25 @@ function Shell() {
     setPage(p);
   };
 
+  /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
+   * shown, else on Explore. */
+  const openFiles = () => {
+    const p: Page = page === "figure" ? "figure" : "explore";
+    setLeftPlugin(null);
+    if (drawerMode) {
+      if (p !== page) drawerOnSwitch.current = true;
+      else setDrawerOpen(true);
+    } else if (!foldersShown) {
+      try {
+        sessionStorage.setItem(FOLDERS_SHOWN_KEY, "yes");
+      } catch {
+        /* storage unavailable: not remembered */
+      }
+      setFoldersShown(true);
+    }
+    setPage(p);
+  };
+
   // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
   const narrowBar = useMedia(NARROW_BAR_MEDIA);
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
@@ -1163,7 +1182,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
-        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} docsUrl={docsUrl()} />
+        <AppMenu onPage={(p) => goTo(p)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={openFiles} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">

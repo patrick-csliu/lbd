@@ -105,6 +105,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   folder and lists what it adds and declares before anything is added or run; the plugin is off
   until you turn it on. **Start without plugins…** turns every plugin off until LBD is started
   again, as `lbd-view --no-plugins`; your open files stay open.
+- **☰ → File** opens LBD's own tools: *Add a folder…* (the Library's Add folder), *Open a file…*
+  (the Files view), *Check folders now* and *Rebuild the Library…*. ☰ → Plugins has *Add a
+  plugin…* and *Start without plugins…*; ☰ → Help → *Report a problem* opens the docs' page on
+  reporting a problem.
 
 ## 3.1.1 (2026-12-03)
 

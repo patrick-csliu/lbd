@@ -2,7 +2,7 @@
  * for a file that should be there but isn't listed yet. Nothing silent: it says "Checking…", then
  * how many files are new (or that nothing is new), and names every folder it couldn't read.
  * Also how the folders are watched (WatchingNote), so a slow file can be explained. */
-import { Dispatch, SetStateAction, useCallback, useState } from "react";
+import { Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react";
 import { api, ApiError, AwayFolder, baseName, FolderWatch, formatBytes, LeftBehind, LibraryCheck } from "./api";
 import { clockTime, localTime } from "./libraryColumns";
 import { Warning } from "./ui/messages";
@@ -183,6 +183,34 @@ export function sinceText(seconds: number): string {
 
 /** Asked by the notice's "Remove from the Library…": the folder list asks first, as from its menu. */
 export const REMOVE_ROOT_EVENT = "lbd-library-remove-root";
+
+/** ☰ → File asks the Library for one of its tools (plan 30d, 2b): "add-folder" shows its Add folder
+ * form, "check" runs Check folders now. The page goes to the Library first; the Library is made
+ * again each time it is shown, so the ask waits here until the Library takes it. */
+export type LibraryAsk = "add-folder" | "check";
+let libraryAsked: LibraryAsk | null = null;
+const LIBRARY_ASK_EVENT = "lbd-library-ask";
+
+export function askLibrary(what: LibraryAsk) {
+  libraryAsked = what;
+  window.dispatchEvent(new CustomEvent(LIBRARY_ASK_EVENT));
+}
+
+/** The Library does `act` when asked for `what` (now, or when it is next shown). */
+export function useLibraryAsk(what: LibraryAsk, act: () => void) {
+  const latest = useRef(act);
+  latest.current = act;
+  useEffect(() => {
+    const take = () => {
+      if (libraryAsked !== what) return;
+      libraryAsked = null;
+      latest.current();
+    };
+    take();
+    window.addEventListener(LIBRARY_ASK_EVENT, take);
+    return () => window.removeEventListener(LIBRARY_ASK_EVENT, take);
+  }, [what]);
+}
 
 /**
  * The folders of the Library that can't be reached or listed now (plan 29 item 4, rows 2-4 and
