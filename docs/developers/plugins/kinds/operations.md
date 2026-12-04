@@ -33,8 +33,7 @@ offered_on = ["curve", "heatmap"]
   (`"curve"`, `"heatmap"`).
 - `parameters`: a JSON Schema each ([the manifest](../manifest.md#parameters-and-settings)); the row
   draws its form from them, and LBD checks the values before every call.
-- `input = "complex"` (an operation on the complex numbers as stored) is not offered by this
-  version; such an operation isn't listed.
+- `input = "complex"`: an operation on the complex numbers as stored (below).
 
 ## The function
 
@@ -57,6 +56,36 @@ grid = Grid(a=np.array([[1.0, 2.0, 3.0]]), x=np.array([0.0, 1.0, 2.0]),
             value=Quantity("v", "V"), xq=Quantity("time", "s"))
 shown = add_offset(grid, offset=2.0)
 print(shown.a, shown.value)      # [[3. 4. 5.]] Quantity(label='v + offset', unit='V')
+```
+
+### On the complex values
+
+With `input = "complex"` it works as LBD's own Electrical delay and Rotation do: it is listed with
+them, first in **+ Add operation** (only for a complex value), its rows come before the operations
+on the values as shown, and it changes the complex numbers before the complex form (magnitude, dB,
+phase …) makes numbers of them, so everything the panel shows from them (the plot, the cursors and
+cuts, an analysis of the complex values) sees its numbers. It gets a `Grid` whose traces are the
+lines of the value along the horizontal axis, complex, and returns them changed: as many, with the
+same `x`. Its step has `"input": "complex"`. On a real value its row says it works on complex values
+only; on a file too large to hold in memory (shown by parts) its row says it can't run.
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:turn"
+```
+
+```python
+import numpy as np
+from lbd.plugins import Grid, Quantity
+
+
+def turn(grid: Grid) -> Grid:
+    """Each complex number times i (it gets them as stored, and returns them changed)."""
+    return grid.with_values(grid.a * 1j)
+
+
+grid = Grid(a=np.array([[1 + 2j, 3 + 0j]]), x=np.array([1e9, 2e9]),
+            value=Quantity("S21", ""), xq=Quantity("frequency", "Hz"))
+print(turn(grid).a)          # [[-2.+1.j  0.+3.j]]
 ```
 
 ## What LBD does with it

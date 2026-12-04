@@ -56,8 +56,8 @@ results = [
   form the panel shows in `grid.form`; `accepts` lists the forms it works on (empty: all), and
   **Run** on another form says which to choose. With the default `input = "shown"`, it gets the
   numbers as shown.
-- `along = ["traces"]`: it works across the traces (LBD turns the grid); its curves and marks are
-  then not drawn on the plot, whose horizontal axis is another.
+- `along = ["traces"]`: it works across the traces (LBD turns the grid: `grid.x` is the traces'
+  coordinate, and a row is one point of the horizontal axis).
 
 ## The function
 
@@ -98,6 +98,14 @@ print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1
 (LBD's test plugin's `peak_fit` is this one: a stand-in whose results a test can know.)
 
 ## What LBD does with it
+
+- **Where its curves and marks are drawn** (dashed, in the trace's colour; **Hide on plot** takes
+  them away):
+
+| Plot | Along x | Across the traces |
+|---|---|---|
+| curves | each row's curves and marks over its trace | not drawn (their x is the traces' axis): the card says so |
+| map | each row's marks at its row (a ridge of points), its curves in the cut above the map through cursor 1's row | each row's marks up its column, its curves in the cut beside the map through cursor 1's column |
 
 - Each call has 30 seconds (`seconds` in the manifest, at most 300). The card shows the rows done of
   all, with **Stop**: no new row starts, the call running is stopped, and the rows done stay.

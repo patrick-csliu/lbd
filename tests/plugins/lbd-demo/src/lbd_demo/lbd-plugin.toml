@@ -278,6 +278,16 @@ title = "Demo sunset"
 colors = { accent = "#c2571a", accent-soft = "#fbe9dc" }
 
 # --- lane p30-3a ---
+# ---- Explore: an operation on the complex values as stored (with LBD's complex operations) ----
+# --8<-- [start:turn]
+[[contributions.operations]]
+name = "turn"
+title = "Demo quarter turn"
+help = "Every complex number times i"
+function = "lbd_demo.explore_calls:turn"
+input = "complex"
+# --8<-- [end:turn]
+
 # ---- Explore: an operation (Processing → + Add operation) ----
 [[contributions.operations]]
 name = "add_offset"
@@ -314,6 +324,15 @@ results = [
   { name = "re", title = "Mean, real part", unit_from = "value" },
   { name = "im", title = "Mean, imaginary part", unit_from = "value" },
 ]
+
+[[contributions.analyses]]
+name = "column_max"
+title = "Demo largest in each column"
+function = "lbd_demo.explore_calls:column_max"
+per_trace = true
+offered_on = ["heatmap"]
+along = ["traces"]
+results = [{ name = "at", title = "Largest at", unit_from = "x" }]
 
 [[contributions.analyses]]
 name = "noisy_mean"

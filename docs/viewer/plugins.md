@@ -129,8 +129,11 @@ them back. Use it to see whether a problem comes from a plugin.
 
 A plugin can add to an Explore panel's Processing and Data sections, on curves and maps:
 
-- **Operations**: its operations are in **+ Add operation**, after LBD's own, with its name. A
-  row shows the operation's form; the plugin works out the numbers in its own process. When the
+- **Operations**: its operations are in **+ Add operation**, after LBD's own, with its name; one
+  that works on the complex numbers as stored is listed with Electrical delay and Rotation, and
+  comes before the other operations as they do. A row shows the operation's form; the plugin works
+  out the numbers in its own process. One that uses random numbers shows its seed: the plot shows the
+  same numbers each time. When the
   plugin is off or not installed, its row stays in the list, off, with why, and the plot is drawn
   without it.
 - **Complex values**: its ways to show complex numbers are listed after LBD's own. They are
@@ -139,7 +142,8 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
 - **Analysis**: each analysis it offers has a card under **Processing → Analysis**, with its form.
   **Run** works on what the panel shows (after its operations); the results come in a table, a row
   per trace as each is done, with **Stop** while it runs. A row that failed says why, with **Show
-  in Output**. Its curves and marks are drawn on the plot in the trace's colour (**Hide on plot**
+  in Output**. Its curves and marks are drawn on the plot in the trace's colour (on a map, its
+  curves in the cut through cursor 1; **Hide on plot**
   takes them away). **Copy** puts the table on the clipboard; **Save as .lbd** saves it as a new
   file next to the data, with where it came from: the file, the operations and the analysis with
   its plugin, version and settings. The data file itself is never changed.

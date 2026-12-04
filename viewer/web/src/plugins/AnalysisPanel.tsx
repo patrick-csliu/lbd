@@ -240,6 +240,18 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
 
 const STATES: Record<AnalysisPage["state"], string> = { running: "Running", done: "Done", stopped: "Stopped", failed: "Failed" };
 
+/** Where the plot shows a run's curves and marks, when it isn't plain to see. */
+function DrawnWhere({ run }: { run: AnalysisPage }) {
+  const curves = run.rows.some((r) => r.curves.length > 0);
+  const marks = run.rows.some((r) => r.marks.length > 0);
+  let text: string | null = null;
+  if (run.kind === "heatmap" && curves)
+    text = run.along === "x" ? "Curves: in the cut through cursor 1's row." : "Curves: in the cut through cursor 1's column.";
+  else if (run.kind !== "heatmap" && run.along === "traces" && (curves || marks))
+    text = "Run across the traces: its curves and marks aren't drawn on this plot (their x is the traces' axis); on a map they are.";
+  return text ? <p className="muted small" role="note">{text}</p> : null;
+}
+
 function Results({ run }: { run: AnalysisPage }) {
   const cols = run.columns.map((c) => {
     const nums = run.rows.flatMap((r) => [r.numbers[c.name]?.[0] ?? null]);
@@ -264,6 +276,7 @@ function Results({ run }: { run: AnalysisPage }) {
           {run.error} <ShowInOutput error={{ plugin: { id: run.plugin, call: run.error_call } }} />
         </div>
       )}
+      <DrawnWhere run={run} />
       {run.rows.length > 0 && (
         <table className="plugin-facts plugin-analysis-table">
           <thead>

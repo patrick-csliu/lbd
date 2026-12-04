@@ -7,8 +7,9 @@ import lbd
 import numpy as np
 from pageui import row, toast
 from playwright.sync_api import Page, expect
-from test_explore_e2e import explore, frames, sweep  # noqa: F401  (fixtures)
+from test_explore_e2e import at, explore, frames, sweep  # noqa: F401  (fixtures)
 from test_operations_e2e import add, ops
+from test_reading_e2e import cursor_answer
 
 CALL_MS = 40_000   # a plugin's first call starts its process (seconds on a busy Windows machine)
 
@@ -70,6 +71,79 @@ def test_a_slow_analysis_on_a_map_can_be_stopped(demo_viewer, new_page):
     card.get_by_role("button", name="Stop").click()
     expect(card).to_contain_text("Stopped", timeout=CALL_MS)
     expect(card.get_by_role("button", name="Run")).to_be_visible()
+
+
+def canvas_picture(page: Page, which: str) -> str:
+    """What a canvas of Explore shows now (`.explore-overlay`, the cut above or beside a map)."""
+    return explore(page).locator(which).evaluate("c => c.toDataURL()")
+
+
+def ridge(folder):
+    """A map whose columns' largest values lie on a line, k = x / 2 (and each row's at x = 2k)."""
+    d = lbd.Dataset(title="ridge")
+    d.add_axis("k", np.arange(10.0))
+    d.add_axis("x", np.arange(20.0))
+    d.add_value("v", -(np.arange(10.0)[:, None] - np.arange(20.0)[None, :] / 2) ** 2, axes=["k", "x"])
+    d.plot = {"kind": "heatmap", "x": "x", "y": "k"}
+    d.save(folder / "ridge.lbd")
+
+
+def drawn_and_hidden(page: Page, card, canvases):
+    """Each canvas's picture with the run shown, then hidden: (shown, hidden) per canvas."""
+    shown = [canvas_picture(page, c) for c in canvases]
+    card.get_by_role("button", name="Hide on plot").click()
+    page.wait_for_timeout(200)
+    hidden = [canvas_picture(page, c) for c in canvases]
+    return list(zip(shown, hidden))
+
+
+def test_an_analysis_of_a_map_draws_its_curves_in_cursor_1s_cut(demo_viewer, new_page):
+    """Along x on a map: marks on the map at their rows, each row's curves in the cut above the map
+    through cursor 1's row; across the traces: marks at their columns, curves in the cut beside."""
+    ridge(demo_viewer.data)
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "ridge.lbd").dblclick())
+    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 4)))
+    top, side, plot = ".explore-cut-top canvas", ".explore-cut-right canvas", ".explore-overlay"
+    expect(explore(page).locator(top)).to_be_visible()
+
+    fit = processing(page).get_by_role("group", name="Demo peak fit")
+    fit.get_by_role("button", name="Run").click()
+    expect(fit).to_contain_text("Done: 10 of 10 rows", timeout=CALL_MS)
+    expect(fit).to_contain_text("Curves: in the cut through cursor 1's row.")
+    (t, s, p) = drawn_and_hidden(page, fit, [top, side, plot])
+    assert t[0] != t[1] and p[0] != p[1]            # its curve in the cut above, its marks on the map
+    assert s[0] == s[1]                              # nothing in the cut beside
+
+    across = processing(page).get_by_role("group", name="Demo largest in each column")
+    across.get_by_role("button", name="Run").click()
+    expect(across).to_contain_text("Done: 20 of 20 rows", timeout=CALL_MS)
+    expect(across.locator(".plugin-analysis-table tbody tr").nth(8)).to_contain_text("4")
+    expect(across).to_contain_text("Curves: in the cut through cursor 1's column.")
+    (t, s, p) = drawn_and_hidden(page, across, [top, side, plot])
+    assert s[0] != s[1] and p[0] != p[1]            # its curve in the cut beside, its marks at their columns
+    assert t[0] == t[1]
+
+
+def test_a_plugin_operation_on_complex_values_is_offered_with_lbds(demo_viewer, new_page):
+    d = lbd.Dataset(title="iq")
+    d.add_axis("t", np.linspace(0, 1, 11))
+    d.add_value("z", (1 + 2j) * np.ones(11), axes="t")
+    d.plot = {"kind": "curve", "x": "t"}
+    d.save(demo_viewer.data / "iq_turn.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "iq_turn.lbd").dblclick())
+    ops(page).get_by_role("button", name="+ Add operation ▾").click()
+    menu = page.locator(".context-menu")
+    items = menu.get_by_role("menuitem")
+    names = [items.nth(i).inner_text() for i in range(items.count())]
+    assert names.index("Demo quarter turn (LBD Demo)") < names.index("Smooth"), names   # with the complex ones
+    with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
+        menu.get_by_role("menuitem", name="Demo quarter turn (LBD Demo)").click()
+    li = ops(page).locator(".op-list li.complex").first
+    expect(li).to_contain_text("Demo quarter turn (LBD Demo)")
+    expect(li).to_contain_text("on the complex values")
+    expect(li.locator(".field-error")).to_have_count(0)
 
 
 def test_a_plugin_value_form_is_in_explores_complex_values(demo_viewer, new_page):

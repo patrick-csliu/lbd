@@ -1964,6 +1964,8 @@ export interface OperationInfo {
   plugin?: { id: string; name: string; version: string };
   /** A plugin's operation that makes random numbers (`random = true`): its step keeps a seed. */
   random?: boolean;
+  /** A plugin's: "complex" works on the complex values as stored (group "complex"). */
+  input?: "shown" | "complex";
 }
 export interface Op {
   op: OpName;
@@ -1980,6 +1982,7 @@ export interface Op {
   version?: string;
   params?: Record<string, unknown>; // its parameters (the plugin's JSON Schema)
   seed?: number; // a plugin's step with random numbers: their seed, so the same numbers come back
+  input?: "complex"; // a plugin's step on the complex values as stored (with LBD's complex operations)
   [param: string]: string | number | boolean | undefined | Record<string, unknown>; // another operation's parameters (its `params`)
 }
 export interface OpsInfo {

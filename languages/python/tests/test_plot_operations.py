@@ -147,6 +147,24 @@ def test_a_plugin_step_is_taken_only_where_asked_for():
         plot_ops.check([{**PLUGIN_STEP, "colour": "red"}], plugins=True)
 
 
+TURN = {"op": "lbd-demo:turn", "plugin": "lbd-demo", "version": "0.1.0", "input": "complex"}
+
+
+def test_a_plugin_step_on_complex_values_comes_first_and_keeps_its_seed():
+    steps = plot_ops.check([TURN, {"op": "delay", "tau": 1e-9}, {**PLUGIN_STEP, "seed": 5}], plugins=True)
+    assert steps[0]["input"] == "complex" and steps[2]["seed"] == 5 and "input" not in steps[2]
+    with pytest.raises(plot_ops.BadOps, match="must come before"):
+        plot_ops.check([PLUGIN_STEP, TURN], plugins=True)
+    with pytest.raises(plot_ops.BadOps, match="input is"):
+        plot_ops.check([{**TURN, "input": "both"}], plugins=True)
+    with pytest.raises(plot_ops.BadOps, match="a seed is a whole number"):
+        plot_ops.check([{**PLUGIN_STEP, "seed": 2 ** 53}], plugins=True)
+    # applied before the grid was made: `run` only asks for its outcome (None: applied), never counts it
+    seen = []
+    done = plot_ops.run(grid3(), plot_ops.check([TURN], plugins=True), plugin=lambda g, s: seen.append(s) or None)
+    assert done.notes == [None] and done.applied == 0 and seen[0]["op"] == "lbd-demo:turn"
+
+
 def grid3():
     return plot_ops.Grid(a=np.zeros((2, 3)), x=np.arange(3.0), t=np.arange(2.0), value=plot_ops.Quantity("v", "V"),
                          xq=plot_ops.Quantity("x", "s"), tq=plot_ops.Quantity("n", ""))

@@ -16,6 +16,7 @@ import NumberRange from "./NumberRange";
 import { kindOf } from "./plotKinds";
 import {
   api,
+  AnalysisRow,
   ApiError,
   Cause,
   CursorAsk,
@@ -139,52 +140,67 @@ function toPx(m: Mapping, x: number, y: number): [number, number] {
   return [l + ((fwd(m.xscale, x) - x0) / (x1 - x0)) * w, t + h - ((fwd(m.yscale, y) - y0) / (y1 - y0)) * h];
 }
 
+const ANALYSIS_EDGE = "rgba(255,255,255,0.85)";
+
+/** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: AnalysisRow["curves"][number], color: string, toPx: (x: number, y: number) => [number, number]) {
+  ctx.beginPath();
+  let pen = false;
+  c.x.forEach((x, i) => {
+    const y = c.y[i];
+    if (x === null || y === null) return void (pen = false);
+    const [px, py] = toPx(x, y);
+    if (pen) ctx.lineTo(px, py);
+    else ctx.moveTo(px, py);
+    pen = true;
+  });
+  ctx.lineJoin = "round";
+  ctx.setLineDash([]);
+  ctx.strokeStyle = ANALYSIS_EDGE;
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.setLineDash([6, 3]);
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.75;
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+/** The analysis row at `t` (the nearest row's coordinate), for a map's cut through cursor 1. */
+function analysisRowAt(d: AnalysisDrawn, t: number): AnalysisRow | null {
+  let best: AnalysisRow | null = null;
+  for (const row of d.rows) if (row.t !== null && (best === null || Math.abs(row.t - t) < Math.abs(best.t! - t))) best = row;
+  return best;
+}
+
 /** A plugin's analysis on the plot (plan 30, 3a): each row's curves and marks in its trace's
  *  colour, on a light edge as the cursors are. Curves on a curve plot; on a map, the marks at their
- *  row. Run across the traces, its x is another axis than the plot's: nothing is drawn. */
+ *  row (a ridge of points), and the curves in the cut through cursor 1 (`paintCuts`). Run across
+ *  the traces, a map's rows are its columns: each mark at its column, its x up the map; on a curve
+ *  plot, its x is another axis than the plot's: nothing is drawn (the panel says so). */
 function paintAnalysis(ctx: CanvasRenderingContext2D, m: Mapping, d: AnalysisDrawn | null) {
-  if (!d || d.along !== "x") return;
-  const edge = "rgba(255,255,255,0.85)";
+  if (!d || (d.along !== "x" && d.kind !== "heatmap")) return;
+  const edge = ANALYSIS_EDGE;
+  const across = d.along === "traces";
   for (const row of d.rows) {
     const color = row.color ?? "#333";
-    if (d.kind === "curve") {
-      for (const c of row.curves) {
-        ctx.beginPath();
-        let pen = false;
-        c.x.forEach((x, i) => {
-          const y = c.y[i];
-          if (x === null || y === null) return void (pen = false);
-          const [px, py] = toPx(m, x, y);
-          if (pen) ctx.lineTo(px, py);
-          else ctx.moveTo(px, py);
-          pen = true;
-        });
-        ctx.lineJoin = "round";
-        ctx.setLineDash([]);
-        ctx.strokeStyle = edge;
-        ctx.lineWidth = 4;
-        ctx.stroke();
-        ctx.setLineDash([6, 3]);
-        ctx.strokeStyle = color;
-        ctx.lineWidth = 1.75;
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
+    if (d.kind === "curve") for (const c of row.curves) strokeAnalysisCurve(ctx, c, color, (x, y) => toPx(m, x, y));
     for (const k of row.marks) {
       if (k.x === null) continue;
-      const y = k.y ?? (d.kind === "heatmap" ? row.t : null);
+      if (across && row.t === null) continue;
+      // across the traces on a map: the row is a column (at row.t), the mark's x a place up it
+      const [mx, y] = across ? [row.t!, k.x] : [k.x, k.y ?? (d.kind === "heatmap" ? row.t : null)];
       ctx.beginPath();
       if (y === null || y === undefined) {
         // a mark at x only: a short tick at the bottom and top of the plot
-        const [px] = toPx(m, k.x, m.view.ylim[0]);
+        const [px] = toPx(m, mx, m.view.ylim[0]);
         const [, top, , h] = m.plot;
         ctx.moveTo(px, top);
         ctx.lineTo(px, top + 10);
         ctx.moveTo(px, top + h - 10);
         ctx.lineTo(px, top + h);
       } else {
-        const [px, py] = toPx(m, k.x, y);
+        const [px, py] = toPx(m, mx, y);
         ctx.moveTo(px, py - 6);
         ctx.lineTo(px + 6, py);
         ctx.lineTo(px, py + 6);
@@ -735,7 +751,7 @@ export default function ExploreView({
     }
     const sides = frame.current?.meta.sides;
     if (sides) paintSides(topCut.current, rightCut.current, m, sides, readingRef.current);
-    else paintCuts(topCut.current, rightCut.current, m, readingRef.current);
+    else paintCuts(topCut.current, rightCut.current, m, readingRef.current, analysisDrawn.current);
   }, [current]);
 
   const paint = useCallback(() => {
@@ -2464,7 +2480,7 @@ function paintSides(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nu
   draw(right, sides.y, "y");
 }
 
-function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null) {
+function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null, analysis: AnalysisDrawn | null = null) {
   const dpr = window.devicePixelRatio || 1;
   const draw = (c: HTMLCanvasElement | null, cut: Cut | undefined, cut2: Cut | undefined, along: "x" | "y") => {
     if (!c) return;
@@ -2518,6 +2534,17 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
     };
     curve(cut, cut2 ? CURSOR_COLORS[0] : ink);
     if (cut2) curve(cut2, CURSOR_COLORS[1]);
+    // a plugin's analysis of a map (plan 30, 3a): the curves of the row cursor 1's cut goes through
+    // (along x: the cut along x; across the traces: the cut up the map)
+    const c1 = r.cursors[0];
+    if (analysis && analysis.kind === "heatmap" && c1 && (analysis.along === "x") === (along === "x")) {
+      const row = analysisRowAt(analysis, along === "x" ? c1.y : c1.x);
+      for (const ac of row?.curves ?? [])
+        strokeAnalysisCurve(ctx, ac, row!.color ?? ink, (p, z) => {
+          const u = posPx(p), v = valPx(z);
+          return along === "x" ? [u, h - v] : [v, h - u];
+        });
+    }
     // where the cursors are along this cut
     r.cursors.forEach((cr, i) => {
       if (!cr) return;

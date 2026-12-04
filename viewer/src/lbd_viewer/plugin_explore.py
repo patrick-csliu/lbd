@@ -9,7 +9,11 @@ are on, after LBD's own, for the page. A plugin's step has its own shape (lbd.pl
 `check_plugin_step`): `{"op": "<plugin id>:<name>", "plugin", "version", "on", "along", "params"}`,
 remembered with the Explore view; an operation that makes random numbers (`random = true`) has its
 `seed` in the step too (the page chooses it when the step is added), so the view gives the same
-numbers whenever it is drawn again. `StepRunner` runs such a step on the grid Explore made
+numbers whenever it is drawn again. An operation on the complex values as stored
+(`input = "complex"`, its step has `"input": "complex"`) is listed with LBD's complex operations and
+runs as they do, before the complex form makes numbers of them (`StepRunner.apply_complex`, called
+by the session when its complex operations change): it gets each line of the complex values along
+the horizontal axis and returns them changed (as many, the same x); its outcome is said at its row. `StepRunner` runs such a step on the grid Explore made
 (`operations.grid_of`), in the plugin's process: the plugin always works along x (for "across
 traces" LBD turns the grid before and after the call); its answer must be a Grid with as many
 traces (or one), real numbers, one x per point. A plugin that is off or missing leaves its row off
@@ -36,7 +40,9 @@ traces with its error as a value of its own, the curves, and the record of where
 from __future__ import annotations
 
 import contextvars
+import copy
 import itertools
+import json
 import math
 import re
 import threading
@@ -103,10 +109,10 @@ def operation_descriptors(plugins: Any) -> List[Dict[str, Any]]:
     out = []
     for found in plugins_on(plugins):
         for c in found.manifest.contributions.operations:
-            if c.input != "shown":
-                continue                    # (not listed: see the module's docstring of this lane's hand-back)
-            out.append({"name": f"{found.id}:{c.name}", "title": c.title, "tip": c.help or "", "group": "values",
-                        "along": list(c.along), "params": [], "parameters": c.parameters,
+            on_complex = c.input == "complex"            # with LBD's complex operations, first in the list
+            out.append({"name": f"{found.id}:{c.name}", "title": c.title, "tip": c.help or "",
+                        "group": "complex" if on_complex else "values", "input": c.input,
+                        "along": [] if on_complex else list(c.along), "params": [], "parameters": c.parameters,
                         "kinds": [k for k in c.offered_on if k in EXPLORE_KINDS], "random": c.random,
                         "plugin": {"id": found.id, "name": found.name, "version": found.version}})
     return out
@@ -144,25 +150,47 @@ class StepFailed(plot_ops.OpError):
         self.plugin, self.call = plugin, call
 
 
+def step_key(step: Dict[str, Any]) -> str:
+    """A step as a key (its outcome on the complex values, kept until the steps change)."""
+    return json.dumps(step, sort_keys=True, default=str)
+
+
 class StepRunner:
     """Runs the plugin steps of one Explore session's operations (`lbd.plot.operations.run`'s
-    `plugin`). `failures` collects, by the step's place, the plugin and call of each failed one."""
+    `plugin`). `failures` collects, by the step's place, the plugin and call of each failed one.
+    `complex_outcomes`: the outcome of each step on the complex values (`apply_complex`, by
+    `step_key`: None when applied, else the exception for its row)."""
 
-    def __init__(self, plugins: Callable[[], Any], where: str, on_call: Optional[Callable[[Optional[int]], None]] = None):
+    def __init__(self, plugins: Callable[[], Any], where: str, on_call: Optional[Callable[[Optional[int]], None]] = None,
+                 complex_outcomes: Optional[Dict[str, Optional[Exception]]] = None):
         self.get_plugins = plugins                  # asked for only when a plugin's step runs
         self.where = where
         self.on_call = on_call or (lambda call: None)
         self.failures: Dict[int, Dict[str, Any]] = {}      # id(step) -> {plugin, call}
+        self.complex_outcomes = complex_outcomes if complex_outcomes is not None else {}
 
     def __call__(self, g: Any, step: Dict[str, Any]) -> Any:
         try:
+            if plot_ops.is_complex_plugin_step(step):
+                return self._complex_outcome(step)
             return self._run(g, step)
         except StepFailed as e:
             self.failures[id(step)] = {"plugin": e.plugin, "call": e.call}
             raise
 
-    def _run(self, g: Any, step: Dict[str, Any]) -> Any:
-        hosting = _plugin_failure()
+    def _complex_outcome(self, step: Dict[str, Any]) -> None:
+        """A step on the complex values was applied before the grid was made: its outcome."""
+        key = step_key(step)
+        if key not in self.complex_outcomes:
+            raise plot_ops.OpError("not applied (an operation above can't apply)")
+        e = self.complex_outcomes[key]
+        if e is not None:
+            raise e
+        return None
+
+    def _contribution(self, step: Dict[str, Any]) -> Tuple[Any, Any, Dict[str, Any], Optional[int]]:
+        """(found, its operation, the parameters checked, the seed) of a plugin's step; StepSkipped
+        when its plugin is off or missing, OpError when the step can't be run as it is."""
         self.plugins = self.get_plugins()
         name = step["op"].partition(":")[2]
         try:
@@ -176,31 +204,94 @@ class StepRunner:
         except KeyError:
             raise plot_ops.StepSkipped(f"not run: {_who(found)} has no operation {name!r} (the step was made with "
                                        f"version {step['version']})") from None
+        if (c.input == "complex") != plot_ops.is_complex_plugin_step(step):
+            now = "the complex values as stored" if c.input == "complex" else "the values as shown"
+            raise plot_ops.OpError(f"{c.title} ({found.name}) works on {now} in this version: remove the step and "
+                                   f"add it again")
         try:
             params = self.plugins.parameters(found, c, step.get("params") or {})
         except _refused() as e:
             raise plot_ops.OpError(str(e)) from None
-        along = step.get("along", "x")
-        if along not in c.along:
-            raise plot_ops.OpError(f"{c.title} ({found.name}) runs {' or '.join(c.along)}, not {along}")
         seed = None
         if c.random:                                 # its random numbers: from the step's seed, the same each time
             seed = step.get("seed")
             if seed is None:
                 raise plot_ops.OpError(f"{c.title} ({found.name}) makes random numbers, and this step has no seed to "
                                        f"make the same ones again: remove the step and add it again")
-        grid = to_plugin_grid(g, along)
+        return found, c, params, seed
+
+    def _call(self, found: Any, name: str, args: Dict[str, Any], seed: Optional[int]) -> Any:
+        hosting = _plugin_failure()
         call = self.plugins.host.new_call_id()
         self.on_call(call)
         try:
-            result = self.plugins.host.call(found.id, f"operations/{name}", {"grid": grid, **params}, {},
-                                            call_id=call, where=self.where, seed=seed)
+            return self.plugins.host.call(found.id, f"operations/{name}", args, {}, call_id=call, where=self.where,
+                                          seed=seed)
         except hosting.PluginStopped:
             raise                                    # a newer picture asked for: this one is dropped
         except hosting.PluginFailure as e:
             raise StepFailed(str(e), found.id, e.call_id) from None
         finally:
             self.on_call(None)
+
+    def apply_complex(self, d: Any, spec: Dict[str, Any], step: Dict[str, Any]) -> Any:
+        """A copy of dataset `d` whose plotted complex values have the plugin's step on the complex
+        values applied (as LBD's own complex operations are, `operations.complex_data`): each line
+        along the horizontal axis goes to the plugin as a trace of a Grid; it returns them changed
+        (as many, the same x). StepSkipped for a real value or a plugin that is off; OpError (or
+        StepFailed) for its row otherwise."""
+        from lbd.plugins import api
+
+        found, c, params, seed = self._contribution(step)
+        along = spec.get("along", spec["x"])
+        out = copy.copy(d)
+        out.values = dict(d.values)
+        changed = False
+        for name in spec["values"]:
+            v = d.values[name]
+            if v.data is None or not np.iscomplexobj(v.data):
+                continue
+            if hasattr(v.data, "_source"):           # read by part: the whole value isn't held in memory
+                raise plot_ops.OpError(f"{c.title} ({found.name}) works on all the complex values at once, and this "
+                                       f"file is too large to hold them: it is shown by parts")
+            if along not in v.axes:
+                raise plot_ops.OpError(f"'{name}' doesn't run along '{along}', the horizontal axis")
+            ax = v.axes.index(along)
+            z = np.moveaxis(np.asarray(v.data, dtype=complex), ax, -1)
+            lines = np.ascontiguousarray(z.reshape(-1, z.shape[-1]))
+            axis = d.axes[along]
+            f = np.asarray(axis.data, dtype=float)
+            grid = api.Grid(a=lines, x=f, value=api.Quantity(v.label or name, v.unit or ""),
+                            xq=api.Quantity(axis.label or along, axis.unit or ""), kind=spec.get("kind", "curve"))
+            result = self._call(found, c.name, {"grid": grid, **params}, seed)
+            back = result.value
+            problem = None
+            if not isinstance(back, api.Grid):
+                problem = f"returned {type(back).__name__}, not a Grid"
+            elif back.a.shape != lines.shape or back.a.dtype.kind not in "biufc":
+                problem = (f"returned {back.a.shape} {back.a.dtype} for {lines.shape} complex numbers; an operation on "
+                           f"the complex values returns them changed, as many")
+            elif not np.array_equal(np.asarray(back.x, dtype=float), f):
+                problem = "returned another horizontal axis; an operation on the complex values keeps it"
+            if problem:
+                text = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
+                self._log(found, result.call_id, text)
+                raise StepFailed(text, found.id, result.call_id)
+            new = np.moveaxis(np.asarray(back.a, dtype=complex).reshape(z.shape), -1, ax)
+            out.values[name] = replace(v, data=new)
+            changed = True
+        if not changed:
+            raise plot_ops.StepSkipped("on complex values only: this value is real")
+        return out
+
+    def _run(self, g: Any, step: Dict[str, Any]) -> Any:
+        found, c, params, seed = self._contribution(step)
+        name = c.name
+        along = step.get("along", "x")
+        if along not in c.along:
+            raise plot_ops.OpError(f"{c.title} ({found.name}) runs {' or '.join(c.along)}, not {along}")
+        grid = to_plugin_grid(g, along)
+        result = self._call(found, name, {"grid": grid, **params}, seed)
         out = result.value
         problem = _grid_problem(out, grid, c.title)
         if problem:

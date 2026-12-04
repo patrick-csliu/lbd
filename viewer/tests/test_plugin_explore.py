@@ -189,6 +189,58 @@ def test_wrong_parameters_are_said_at_the_row(viewer, sweep):
     assert meta["ops"]["notes"][0] and "offset" in meta["ops"]["notes"][0]
 
 
+TURN = {"op": "lbd-demo:turn", "plugin": "lbd-demo", "version": "0.1.0", "input": "complex"}
+IQ = {"kind": "curve", "x": "t", "series": "n", "complex": "real"}
+
+
+def test_a_plugin_operation_on_complex_values_is_listed_with_lbds_complex_ones(viewer):
+    client, _ = viewer
+    listed = {o["name"]: o for o in client.get("/api/operations").json()["operations"]}
+    turn = listed["lbd-demo:turn"]
+    assert turn["group"] == "complex" and turn["input"] == "complex" and turn["along"] == []
+    assert listed["lbd-demo:add_offset"]["group"] == "values"
+
+
+def test_a_plugin_operation_on_complex_values_changes_them_before_the_form(viewer, iq):
+    """z = (k + 1) + 2i; turned: -2 + (k + 1)i. Its real part is shown; the cursors, cuts and an
+    analysis of the complex numbers see the turned ones too."""
+    client, state = viewer
+    o = open_view(client, iq, IQ)
+    meta = render(client, o, {"ops": [TURN]})
+    assert meta["ops"]["notes"] == [None], meta["ops"]
+    s = state.explore.get(o["session"])
+    np.testing.assert_allclose(s.grid_shown(None).a, -2.0)
+    assert s.complex_data.values["z"].data[1, 0] == pytest.approx(-2 + 2j)
+    assert s.data.values["z"].data[1, 0] == pytest.approx(2 + 2j)         # the file's numbers are untouched
+    o2 = open_view(client, iq, {**IQ, "complex": "abs"})
+    render(client, o2, {"ops": [TURN]})
+    page = finished(client, o2, start(client, o2, "mean_point"))
+    assert page["rows"][1]["numbers"]["re"][0] == pytest.approx(-2) and page["rows"][1]["numbers"]["im"][0] == pytest.approx(2)
+    # with LBD's own complex operations, in the list's order: turned, then rotated by 90° (times i again)
+    meta = render(client, o, {"ops": [TURN, {"op": "rotation", "phi": 90}]})
+    assert meta["ops"]["notes"] == [None, None]
+    np.testing.assert_allclose(s.grid_shown(None).a, [[-1.0] * 11, [-2.0] * 11], atol=1e-12)
+
+
+def test_a_plugin_operation_on_complex_values_off_or_on_a_real_value_says_why(viewer, iq, sweep):
+    client, state = viewer
+    o = open_view(client, sweep)
+    meta = render(client, o, {"ops": [TURN, OFFSET]})
+    assert meta["ops"]["notes"][0] == "on complex values only: this value is real" and meta["ops"]["notes"][1] is None
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    o = open_view(client, iq, IQ)
+    meta = render(client, o, {"ops": [TURN, {"op": "rotation", "phi": 90}]})
+    assert meta["ops"]["plugin_skipped"] == [0] and meta["ops"]["notes"][1] is None
+    np.testing.assert_allclose(state.explore.get(o["session"]).grid_shown(None).a, -2.0, atol=1e-12)   # only rotated
+
+
+def test_a_step_made_for_the_values_shown_isnt_run_on_complex_ones(viewer, iq):
+    client, _ = viewer
+    o = open_view(client, iq, IQ)
+    meta = render(client, o, {"ops": [{**TURN, "input": "shown"}]})
+    assert "works on the complex values as stored" in meta["ops"]["notes"][0]
+
+
 # ---- value forms -------------------------------------------------------------------------------
 
 def test_a_plugin_value_form_is_listed_and_drawn(viewer, iq):
@@ -280,6 +332,26 @@ def test_a_long_map_can_be_stopped(viewer, data_dir):
     client.post(f"/api/explore/{o['session']}/analyses/{run['run']}/stop").raise_for_status()
     page = finished(client, o, run)
     assert page["state"] == "stopped" and 0 < len([r for r in page["rows"] if r["numbers"]]) < 1000
+
+
+def test_an_analysis_across_a_maps_traces_gives_a_row_per_column(viewer, data_dir):
+    """v = -(k - x/2)²: each even column's largest value is at k = x/2. The rows are the columns
+    (their `t` is the column's x, where the page draws their marks), the marks' x up the map."""
+    client, _ = viewer
+    d = lbd.Dataset(title="ridge")
+    d.add_axis("k", np.arange(10.0), unit="V", label="k")
+    d.add_axis("x", np.arange(20.0), unit="s", label="x")
+    d.add_value("v", -(np.arange(10.0)[:, None] - np.arange(20.0)[None, :] / 2) ** 2, axes=["k", "x"], unit="")
+    path = data_dir / "ridge.lbd"
+    d.save(path, overwrite=True)
+    o = open_view(client, path, {"kind": "heatmap", "x": "x", "y": "k"})
+    render(client, o, {})
+    page = finished(client, o, start(client, o, "column_max"))
+    assert page["state"] == "done" and page["along"] == "traces" and page["kind"] == "heatmap", page
+    assert len(page["rows"]) == 20 and page["columns"] == [{"name": "at", "title": "Largest at", "unit": "V"}]
+    row = page["rows"][4]
+    assert row["t"] == 4.0 and row["numbers"]["at"][0] == 2.0 and row["marks"][0]["x"] == 2.0
+    assert row["curves"][0]["x"] == list(np.arange(10.0)) and row["curves"][0]["y"][2] == 0.0
 
 
 def test_copy_and_save_as_lbd(viewer, sweep, data_dir):
