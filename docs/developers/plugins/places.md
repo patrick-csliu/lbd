@@ -11,6 +11,13 @@ function when it is shown; the function runs in the plugin's own process ([How t
 rules](rules.md)). A failure is said where the part is, named by the plugin, with **Show in
 Output** for that call's lines in the plugin's [log](log-and-debugging.md).
 
+LBD asks a part's function only while the part is on screen (not for a hidden tab), asks once for
+parts that ask the same, and asks again once, a second later, when the plugin was busy with
+another call. What it shows of an answer is bounded: a list or a panel's facts show their first
+200 rows and say how many more there are, a status item at most 80 characters and a message at
+most 300 (the whole text in the tooltip). An answer larger than 256 KB is refused as the plugin's
+failure: return what a person reads, not data.
+
 The examples on this page are LBD's test plugin, `tests/plugins/lbd-demo`, which has one item in
 every place.
 
@@ -32,6 +39,11 @@ form like any other.
 
 ## A section in the Library
 
+![The Library with LBD's test plugin on: its section in the left column, and its box under the selected file](img/plugin-library.png)
+
+1. The plugin's section, after Needs attention (unfolded here).
+2. The plugin's box under the selected file: its file actions (see [A file action](#a-file-action)).
+
 For groups of files the plugin knows about: a fold in the Library's left column, after **Needs
 attention**, drawn like it. It starts folded (out of the way); whether it is open is remembered in
 the browser. Its rows are asked of the plugin when it is unfolded, and again when the plugins
@@ -52,6 +64,10 @@ click takes it out. A row without `search` is shown as text.
 ```
 
 ## A file action
+
+![A file's right-click menu with a plugin's file actions at its end](img/plugin-file-menu.png){ width="560" }
+
+1. The plugin's entries, after LBD's own, behind a line.
 
 For work on one file: an entry at the end of the file's right-click menu (in the Library and in
 the Files view, after LBD's own entries, behind a line, its tooltip naming the plugin) and a
@@ -76,6 +92,11 @@ function: it is listed the same way.
 
 ## An action on several files
 
+![☰ → Tools → LBD Demo: the test plugin's commands, actions and page](img/plugin-tools.png){ width="560" }
+
+1. The plugin's submenu in **☰ → Tools**: its commands, its actions on the selected files, its
+   pages and its settings.
+
 For work on the selected files: with several files selected in the Library, a button in their box
 (one box per plugin) and an entry at the end of their right-click menu; in **☰ → Tools →** *the
 plugin* it works on the files selected in the Library (with none selected it says so, and isn't
@@ -96,6 +117,11 @@ Three selected files → **Count the selected files** shows *LBD Demo: 3 files*.
 
 ## A tab in the file panel
 
+![Explore's file panel with the test plugin's tab](img/plugin-panel-tab.png)
+
+1. The plugin's tab, after LBD's.
+2. What its function returned, drawn by LBD as a table.
+
 For facts about the open file: a tab in the file panel of Explore, Figure or both (`pages`),
 after LBD's tabs. Its content is asked when the tab is shown, and again for another file or when
 the plugins change; the tab shown last is shown again next time, and a plugin turned off takes
@@ -114,6 +140,12 @@ is shown as its text.
 ```
 
 ## Views in the side bars
+
+![Explore with the test plugin's view open in the left bar, and its status item](img/plugin-side-bars.png)
+
+1. The plugin's views in the left bar, below a line under LBD's **Files**.
+2. Its view, open (here beside the page, as it prefers): the list its function returned.
+3. Its [status item](#status-items).
 
 The **work pages** (Library, Explore, Figure, and a plugin's own work page) have a left bar of
 icons, and a right bar when a plugin has a view for the page. A view is a list drawn by LBD from
@@ -167,6 +199,10 @@ plugin's log for that call in the Output panel.
 
 ## Long work in Jobs
 
+![Jobs in the status bar with a plugin's long work running](img/plugin-jobs.png){ width="560" }
+
+1. The plugin's job: its title, the plugin's name, how far it is and **Stop**.
+
 A command, a file action or an action on selected files can run long (it gets its files as above). LBD lists such a call in
 **Jobs** (the status bar) once it has run for a second, or as soon as it reports progress:
 
@@ -183,6 +219,13 @@ The job shows the contribution's title, the plugin's name, the progress and its 
 seconds. A failed job keeps the plugin's words, with **Show in Output**.
 
 ## Pages of its own
+
+![The test plugin's own page with LBD's Files view and a file tab](img/plugin-page.png)
+
+1. The page in the top bar, after LBD's pages.
+2. LBD's **Files** view, listing the kinds of file the page names.
+3. The page's own file tabs.
+4. The page's content (its own comes with a later version of LBD; until then LBD shows its frame).
 
 A plugin can add a page to the top bar's right group (beside Styles and Language modules; in a
 narrow window they fold into the **⋯** menu). Its pages are also in ☰ → Tools → the plugin.
