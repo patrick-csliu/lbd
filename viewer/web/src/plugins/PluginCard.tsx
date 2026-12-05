@@ -16,35 +16,11 @@ import { SchemaForm } from "../SchemaForm";
 import { Switch } from "../settingsUi";
 import { useToast } from "../toast";
 import { Note, Problem, TextDialog } from "../ui/messages";
+import { addsOf } from "./adds";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { PluginAutomations } from "./Automations";
 import { readPlugins, setPluginOn, startWithoutPlugins, usePlugins, valueText } from "./plugins";
-import type { Contribution, Plugin } from "./plugins";
-
-/** What a plugin adds, in words, for its card and the Add dialog (from its manifest). */
-export function addsOf(plugin: Plugin): string[] {
-  const p = plugin.parts;
-  const titles = (xs: Contribution[]) => xs.map((x) => `“${x.title}”`).join(", ");
-  const out: string[] = [];
-  if (p.commands.length || p.actions.length) out.push(`☰ menu → Tools → ${plugin.name}: ${titles([...p.commands, ...p.actions])}`);
-  const left = p.views.filter((v) => v.side === "left");
-  const right = p.views.filter((v) => v.side === "right");
-  if (left.length) out.push(`Left side bar: ${titles(left)}`);
-  if (right.length) out.push(`Right side bar: ${titles(right)}`);
-  if (p.library_sections.length) out.push(`Library: ${titles(p.library_sections)}`);
-  if (p.file_actions.length) out.push(`A file's right-click menu and actions: ${titles(p.file_actions)}`);
-  if (p.actions.length) out.push(`Several selected files: ${titles(p.actions)}`);
-  if (p.inspector_tabs.length) out.push(`The file panel: ${titles(p.inspector_tabs)}`);
-  if (p.analyses.length) out.push(`Explore → Analysis: ${titles(p.analyses)}`);
-  if (p.exporters.length) out.push(`Figure → Export: ${titles(p.exporters)}`);
-  if (p.converters.length) out.push(`Converts: ${titles(p.converters)}`);
-  if (p.status_items.length) out.push(`Status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);
-  if (p.pages.length) out.push(`Pages: ${titles(p.pages)}`);
-  if (p.themes.length) out.push(`Colour themes: ${titles(p.themes)}`);
-  if (p.automations.length) out.push(`Background automation, off until turned on for a folder here: ${titles(p.automations)}`);
-  if (Object.keys(plugin.settings).length) out.push(`Settings here: ${Object.keys(plugin.settings).length}`);
-  return out;
-}
+import type { Plugin } from "./plugins";
 
 /** What a plugin declares about itself, in words (the manifest's `[declares]`). */
 export function declaresOf(plugin: Plugin): string[] {

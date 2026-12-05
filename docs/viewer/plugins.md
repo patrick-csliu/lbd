@@ -89,8 +89,8 @@ type is drawn without it (and says so) until it is on again.
   browser tab, and its process ends. A plugin you add is off until you turn it on.
 - Its name, id and version (*development* for a plugin given with `lbd-view --plugin-dev`), and
   where it comes from: a project folder, LBD's plugin folder or LBD's Python.
-- **What it adds**: each part and where it shows (the ☰ menu's **Tools**, a side bar, the Library,
-  a file's right-click menu, the file panel, the status bar…).
+- **What it adds**: every part and where it shows, in the words of the place (☰ → **Tools**, a side bar,
+  the Library, a file's right-click menu, the Inspector, Explore's Processing, Figure's Plot type…).
 - **What it declares**: whether it uses the internet (and the hosts it says it connects to),
   reads files besides those LBD gives it, and asks LBD to save results into data files. These are
   the author's statements; LBD checks some of them, not all (the hosts it doesn't check).
