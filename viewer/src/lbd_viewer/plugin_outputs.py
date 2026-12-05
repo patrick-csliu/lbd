@@ -19,6 +19,7 @@ import os
 import secrets
 import shutil
 import stat
+import unicodedata
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -91,21 +92,27 @@ def finish_export(temp: Path, target: Path, who: str) -> Path:
     """The plugin's file renamed to the target (replacing the file there, which the Save dialog
     asked about). `who`: the plugin and its exporter, for the message when it wrote nothing. Only
     a plain file the plugin wrote is taken: never a link (to a measurement file, say) or a second
-    name of another file (review #12)."""
+    name of another file (review #12). It is first moved to a name only LBD knows, and checked
+    there, right before the rename: a thread the plugin left running can't put a link in its place
+    after the check (review 2 #11)."""
+    held = temp.with_name(f".{target.name}.{secrets.token_hex(8)}.checked{TEMP_SUFFIX}")
     try:
-        st = os.lstat(temp)
+        os.rename(temp, held)                # a link is moved as the link, never what it points to
+        st = os.lstat(held)
     except FileNotFoundError:
         st = None
-    if st is None or not stat.S_ISREG(st.st_mode):
-        what = "without writing its file" if st is None else "with a link or a folder in place of its file"
-        raise ExportFailed(f"{who} ended {what} (it should write a plain file at the path it is given as "
-                           f"`target`). It is a problem in the plugin; nothing was saved.")
-    if st.st_nlink != 1:
+    if st is None or not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        if st is not None:
+            drop_temp(held, wait=0)
+        if st is None or not stat.S_ISREG(st.st_mode):
+            what = "without writing its file" if st is None else "with a link or a folder in place of its file"
+            raise ExportFailed(f"{who} ended {what} (it should write a plain file at the path it is given as "
+                               f"`target`). It is a problem in the plugin; nothing was saved.")
         raise ExportFailed(f"{who} gave its file a second name (a hard link), so it may be another file; it is a "
                            f"problem in the plugin, and nothing was saved.")
     from lbd import _durable
 
-    _durable.replace(temp, target)
+    _durable.replace(held, target)
     return target
 
 
@@ -246,7 +253,13 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
         k += 1
 
 
-_RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+# Windows' reserved names (also with the superscript digits ¹ ² ³, which Windows reserves too)
+_RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in (*range(1, 10), "¹", "²", "³"))}
+# characters a summary's name may not have (review 2 #12): control and format characters (a
+# right-to-left mark makes "x‮fdp.lbd" look like a PDF), line and paragraph separators
+_HIDDEN = ("Cc", "Cf", "Zl", "Zp")
+SUMMARY_KEYS_MAX = 1000          # values in one summary (its rows' keys besides `file`)
+SUMMARY_ROWS_MAX = 10000         # rows in one summary
 
 
 def check_summary(summary: Any, who: str) -> Tuple[str, List[Dict[str, Any]]]:
@@ -262,12 +275,18 @@ def check_summary(summary: Any, who: str) -> Tuple[str, List[Dict[str, Any]]]:
     name = summary.get("name")
     plain = isinstance(name, str) and name.strip() == name and name not in ("", ".", "..") \
         and not name.endswith(".") and not any(c in name for c in '\\/:*?"<>|') \
-        and not any(ord(c) < 32 for c in name) and name.split(".")[0].lower() not in _RESERVED and len(name) <= 150
+        and not any(unicodedata.category(c) in _HIDDEN for c in name) \
+        and name.split(".")[0].lower() not in _RESERVED and len(name) <= 150
     if not plain:
-        raise SummaryRefused(f"{who} asked for a summary named {name!r}, which isn't a plain file name (no folder, drive "
-                            f"or '..'); nothing was written. It is a problem in the plugin.")
+        raise SummaryRefused(f"{who} asked for a summary named {name!r}, which isn't a plain file name (no folder, drive, "
+                            f"'..' or hidden characters); nothing was written. It is a problem in the plugin.")
     try:
         rows = _summary_rows(summary.get("rows"))
     except ValueError as e:
         raise SummaryRefused(f"{who}'s summary {name!r} wasn't written: {e}. It is a problem in the plugin.") from None
+    keys = {k for row in rows for k in row if k != "file"}
+    if len(rows) > SUMMARY_ROWS_MAX or len(keys) > SUMMARY_KEYS_MAX:
+        raise SummaryRefused(f"{who}'s summary {name!r} has {len(rows)} rows and {len(keys)} values; a summary holds at "
+                            f"most {SUMMARY_ROWS_MAX} rows and {SUMMARY_KEYS_MAX} values, so it wasn't written. It is a "
+                            f"problem in the plugin.")
     return name, rows

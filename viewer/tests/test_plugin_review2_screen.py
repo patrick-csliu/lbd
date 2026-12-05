@@ -334,3 +334,62 @@ def test_what_a_call_may_write_ends_with_the_call(tmp_path):
         assert not temp.exists()
     finally:
         h.close()
+
+
+# ---- #11: the export's file is checked right before the rename -----------------------------------
+
+
+def test_a_link_put_in_place_of_the_export_after_its_check_is_never_taken(tmp_path, monkeypatch):
+    """A thread of the plugin replaced the checked file with a second name of a measurement file
+    between LBD's check and its rename: the target became that measurement file's second name."""
+    from lbd_viewer import plugin_outputs
+
+    target, data = tmp_path / "x.csv", tmp_path / "m.lbd"
+    data.write_bytes(b"measured")
+    temp = plugin_outputs.temp_for(target)
+    temp.write_bytes(b"the plugin's table")
+    real, swapped = os.lstat, []
+
+    def lstat_then_swap(path, *a, **k):                    # the plugin knows only `temp`'s name
+        answer = real(path, *a, **k)
+        if not swapped:
+            swapped.append(path)
+            if os.path.lexists(temp):
+                os.unlink(temp)
+            os.link(data, temp)
+        return answer
+
+    monkeypatch.setattr(plugin_outputs.os, "lstat", lstat_then_swap)
+    plugin_outputs.finish_export(temp, target, "X 1.0 (CSV)")
+    monkeypatch.undo()
+    assert target.read_bytes() == b"the plugin's table" and os.stat(target).st_nlink == 1
+    assert data.read_bytes() == b"measured" and os.stat(data).st_nlink == 2     # the plugin's own link, left at `temp`
+
+
+# ---- #12: a summary's name has no hidden characters; its size is bounded ---------------------------
+
+
+class Found:
+    id, name, version = "lbd-x", "X", "1.0"
+
+
+@pytest.mark.parametrize("name", ["x‮fdp", "a​b", "line two", "COM¹", "lpt³.data", "bell\x07"])
+def test_a_summary_name_with_hidden_characters_or_a_superscript_device_is_refused(tmp_path, name):
+    from lbd_viewer import plugin_outputs
+
+    with pytest.raises(plugin_outputs.SummaryRefused, match="isn't a plain file name"):
+        plugin_outputs.write_summary({"name": name, "rows": [{"file": "a.lbd", "v": 1.0}]}, Found, "actions/a", {},
+                                     ["a.lbd"], tmp_path)
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_summary_has_at_most_1000_values_and_10000_rows(tmp_path):
+    from lbd_viewer import plugin_outputs
+
+    with pytest.raises(plugin_outputs.SummaryRefused, match="at most 10000 rows and 1000 values"):
+        plugin_outputs.write_summary({"name": "wide", "rows": [{"file": "a.lbd", **{f"k{i}": i for i in range(1001)}}]},
+                                     Found, "actions/a", {}, ["a.lbd"], tmp_path)
+    with pytest.raises(plugin_outputs.SummaryRefused, match="has 10001 rows"):
+        plugin_outputs.write_summary({"name": "long", "rows": [{"file": "a.lbd", "v": 1.0}] * 10001},
+                                     Found, "actions/a", {}, ["a.lbd"], tmp_path)
+    assert list(tmp_path.iterdir()) == []
