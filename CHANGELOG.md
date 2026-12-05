@@ -126,6 +126,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   rules, versions. Extending LBD points to it.
 - The developer docs have a reference of `lbd.plugins`, generated from the code: every name a
   plugin imports, and those for scripts and checks.
+- The users' page Plugins is one guide: trust in plain words first, then adding a plugin, turning it
+  on and off, its card in Settings → Plugins, when it stops working (Output, Check, Report, Start
+  without plugins), where its parts show, and what LBD makes sure of, guards against, or leaves to
+  the plugin's author's promise.
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
   it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
