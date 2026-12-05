@@ -6,14 +6,32 @@ the packages in a folder of wheels the test makes (never the internet)."""
 import sys
 from pathlib import Path
 
+import pytest
 from pageui import open_settings, toast
 from playwright.sync_api import expect
 
-from lbd_viewer import server
+from lbd_viewer import plugin_install, server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from plugin_helpers import commands, make_plugin  # noqa: E402
 from plugin_wheels import HELLO, bundle, package_wheel, plugin_wheel, shown_body  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def lbd_lists():
+    """LBD's own packages, their extras and its modules, read once for this file's tests. A new
+    viewer reads them the first time a page reads a plugin file (scanning every installed package:
+    seconds here, longer when other suites run beside), which would otherwise count against the
+    page's step that waits for what the file holds."""
+    return plugin_install.lbd_pins(), plugin_install.lbd_extras(), plugin_install.lbd_modules()
+
+
+@pytest.fixture(autouse=True)
+def lists_read_once(lbd_lists, monkeypatch):
+    pins, extras, modules = lbd_lists
+    monkeypatch.setattr(plugin_install, "lbd_pins", lambda: dict(pins))
+    monkeypatch.setattr(plugin_install, "lbd_extras", lambda: {k: list(v) for k, v in extras.items()})
+    monkeypatch.setattr(plugin_install, "lbd_modules", lambda: modules)
 
 
 def test_a_file_shows_its_packages_first_cancel_installs_nothing_and_add_leaves_it_off(viewer, new_page, tmp_path,
