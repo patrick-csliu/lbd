@@ -266,17 +266,18 @@ def _same_folder(a: Optional[str], b: Path) -> bool:
         return os.path.normcase(a) == os.path.normcase(str(b))
 
 
-def warn_if_viewer_running() -> bool:
-    """Say so when LBD Viewer already runs on these settings (and so on the same Library): the
-    development viewer starts beside it. True when it was said."""
+def viewer_on_same_settings() -> bool:
+    """Say so when LBD Viewer already runs on these settings (and so on the same Library): two
+    viewers on one Library could both write its files' labels and the Library's database, so the
+    development viewer doesn't start beside it. True when it was said."""
     other = running_viewer()
     folder = settings_folder()
     if other is None or not _same_folder(other.get("settings"), folder):
         return False
     print(f"lbd plugin dev: LBD Viewer is already running on the same settings and Library ({folder}; process "
-          f"{other.get('pid')}). The development viewer starts beside it, and two viewers on one Library can get in "
-          f"each other's way: stop that viewer first (`lbd-view --stop`), or give this one scratch settings by "
-          f"setting LBD_CONFIG_DIR to a new folder. Files you open keep going to the viewer that was running.",
+          f"{other.get('pid')}), so the development viewer isn't started: two viewers on one Library could both "
+          f"write its files and its database. Stop that viewer first (`lbd-view --stop`), or give this one scratch "
+          f"settings by setting LBD_CONFIG_DIR to a new folder.",
           file=sys.stderr, flush=True)
     return True
 
@@ -310,7 +311,8 @@ def dev(folder: Path, viewer_args: List[str]) -> int:
                      f"PATH, not where its installer puts it). {GET_THE_VIEWER} Then run `lbd plugin dev {folder}` "
                      f"again, or `lbd-view --plugin-dev {folder}` yourself.")
     command += ["--plugin-dev", str(folder.resolve()), *[a for a in viewer_args if a != "--"]]
-    warn_if_viewer_running()
+    if viewer_on_same_settings():
+        return 1
     print("Starting: " + " ".join(command), flush=True)
     import tempfile
 

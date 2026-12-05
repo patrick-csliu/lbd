@@ -161,9 +161,10 @@ def _wait_for(check, what, timeout=90.0):
     pytest.fail(f"waited {timeout:g} s for {what}")
 
 
-def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record_and_warns(tmp_path):
-    """Real processes: a viewer runs; `lbd plugin dev` warns (same settings), its viewer starts
-    beside it, prints its address, and the first viewer's record stays when it stops."""
+def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record(tmp_path):
+    """Real processes: a viewer runs; `lbd plugin dev` on the same settings refuses; on scratch
+    settings (the same runtime folder) its viewer starts beside it, prints its address, and the
+    first viewer's record stays while it runs and after it stops."""
     runtime, config = tmp_path / "rt", tmp_path / "cfg"
     env = {**os.environ, "LBD_RUNTIME_DIR": str(runtime), "LBD_CONFIG_DIR": str(config), "LBD_NO_UPDATE_CHECK": "1"}
     env.pop("LBD_ADDRESS_FILE", None)
@@ -175,14 +176,18 @@ def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record_and_warns(tmp_p
         _wait_for(lambda: record.is_file() and cli._api(*_port_token(record), "GET", "/api/ping"), "the first viewer")
         theirs = record.read_text(encoding="utf-8")
         assert json.loads(theirs)["settings"] == str(config)
+        dev_command = [sys.executable, "-c", "import sys; from lbd.cli import main; sys.exit(main())",
+                       "plugin", "dev", str(HELLO), "--no-browser", "--idle-exit", "0"]
+        refused = subprocess.run(dev_command, env=env, capture_output=True, text=True, timeout=120)
+        assert refused.returncode == 1, refused
+        assert "already running on the same settings and Library" in refused.stderr and "isn't started" in refused.stderr
+        assert record.read_text(encoding="utf-8") == theirs
         out = tmp_path / "dev.out"
         with open(out, "w", encoding="utf-8") as sink:
-            dev = subprocess.Popen([sys.executable, "-c", "import sys; from lbd.cli import main; sys.exit(main())",
-                                    "plugin", "dev", str(HELLO), "--no-browser", "--idle-exit", "0"],
-                                   env=env, stdout=sink, stderr=subprocess.STDOUT, text=True)
+            dev = subprocess.Popen(dev_command, env={**env, "LBD_CONFIG_DIR": str(tmp_path / "scratch-cfg")},
+                                   stdout=sink, stderr=subprocess.STDOUT, text=True)
             said = _wait_for(lambda: "LBD Viewer, with the plugin from" in out.read_text(encoding="utf-8")
                              and out.read_text(encoding="utf-8"), "lbd plugin dev's address")
-        assert "LBD Viewer is already running on the same settings and Library" in said
         assert "another LBD Viewer is running" in said and "isn't recorded as the running viewer" in said
         address = said.split("LBD Viewer, with the plugin from")[1].split(": ", 1)[1].split()[0]
         port, token = int(address.split(":")[2].split("/")[0]), address.split("token=")[1]

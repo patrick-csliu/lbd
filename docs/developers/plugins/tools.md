@@ -176,9 +176,9 @@ plugin off and on in **Settings → Plugins**. `dev` ends when the viewer ends.
 The viewer uses your own settings, data folders and Library, unless you set `LBD_CONFIG_DIR` (and
 `LBD_RUNTIME_DIR`) to scratch folders ([Your first plugin](first-plugin.md#6-load-it-into-a-viewer)):
 
-- When another LBD Viewer is running on the same settings, `dev` says so before it starts: two
-  viewers on one Library can get in each other's way. Stop that viewer first (`lbd-view --stop`),
-  or give this one scratch settings with `LBD_CONFIG_DIR`.
+- When another LBD Viewer is running on the same settings, `dev` doesn't start one beside it (two
+  viewers on one Library could both write its files and its database) and says so. Stop that
+  viewer first (`lbd-view --stop`), or give this one scratch settings with `LBD_CONFIG_DIR`.
 - When another LBD Viewer is running (on the same `LBD_RUNTIME_DIR`), the development viewer
   runs beside it and leaves it as the viewer files you double-click (and `lbd-view <file>`) go
   to; its first lines say so. With none running, the development viewer is that viewer until it

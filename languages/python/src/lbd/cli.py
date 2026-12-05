@@ -69,7 +69,9 @@ def _plugins(dev_folders: List[Path]) -> List[Any]:
     try:
         from .plugins.discovery import discover
     except ImportError as e:
-        raise SystemExit(f"lbd convert needs lbd's plugin support ({e}); install it with: pip install \"lbd[plugins]\"")
+        raise SystemExit(f"lbd convert needs lbd's plugin support ({e}); install lbd's wheel with its "
+                         f"extras: pip install \"lbd-<version>-py3-none-any.whl[plot,plugins]\" (the wheel is in LBD Viewer's "
+                         f"sdk folder and in each release; from LBD's source: pip install \"./languages/python[plot,plugins]\")")
 
     return [f for f in discover(dev_folders=dev_folders) if f.usable]
 

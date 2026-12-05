@@ -225,20 +225,20 @@ def test_dev_prints_the_viewers_address_with_its_session_code(tmp_path):
     assert plugin_cli.address_of(Running(), address) == "http://127.0.0.1:8765/?token=dev"
 
 
-def test_dev_warns_when_a_viewer_runs_on_the_same_settings(tmp_path, monkeypatch, capsys):
+def test_dev_refuses_when_a_viewer_runs_on_the_same_settings(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "cfg"))
     running = {"port": 1, "token": "t", "pid": 4242, "settings": str(tmp_path / "cfg")}
     monkeypatch.setattr(plugin_cli, "running_viewer", lambda: running)
-    assert plugin_cli.warn_if_viewer_running()
+    assert plugin_cli.viewer_on_same_settings()
     err = capsys.readouterr().err
     assert "already running on the same settings and Library" in err and "process 4242" in err
-    assert "`lbd-view --stop`" in err and "LBD_CONFIG_DIR" in err
+    assert "isn't started" in err and "`lbd-view --stop`" in err and "LBD_CONFIG_DIR" in err
     running["settings"] = str(tmp_path / "other")                         # scratch settings: no word
-    assert not plugin_cli.warn_if_viewer_running() and capsys.readouterr().err == ""
+    assert not plugin_cli.viewer_on_same_settings() and capsys.readouterr().err == ""
     del running["settings"]                                               # a record that doesn't say: maybe
-    assert plugin_cli.warn_if_viewer_running()
+    assert plugin_cli.viewer_on_same_settings()
     monkeypatch.setattr(plugin_cli, "running_viewer", lambda: None)
-    assert not plugin_cli.warn_if_viewer_running()
+    assert not plugin_cli.viewer_on_same_settings()
 
 
 def test_running_viewer_is_one_that_answers(tmp_path, monkeypatch):
