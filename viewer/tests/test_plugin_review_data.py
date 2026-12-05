@@ -431,3 +431,60 @@ def test_refusals_between_calls_past_the_first_50_are_counted_in_the_plugins_log
     assert sent[-1] == ("log", {"call": None, "level": "Warning", "text": (
         "The file watcher refused 10 more changes by Left 0.1.0 between calls (the first 50 are said one by one).")})
     assert worker.refusals_more == 0
+
+
+LEFT = """\
+import threading
+import time
+
+
+def leave(path, done):
+    def go():
+        time.sleep(1)                                    # its call has ended
+        for _ in range(300):                             # far more than a pipe holds unread
+            try:
+                open(path, "w")
+            except PermissionError:
+                pass
+        with open(done, "w") as f:
+            f.write("done")
+
+    threading.Thread(target=go).start()
+    return "left"
+
+
+def nothing():
+    return "nothing"
+"""
+
+
+def test_a_thread_refused_between_calls_never_waits_for_the_next_call(tmp_path):
+    """The host reads a plugin's process between calls too (recheck N8, the main session): a
+    thread the plugin left running is refused 300 times after its call ended and runs to its end
+    without another call; the first 50 refusals are lines of the plugin's log, the rest a count
+    when the next call starts, and none is taken for that call's."""
+    import time
+
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "notes.txt").write_text("notes")
+    plugin = found(make_plugin(tmp_path / "src", "lbd-left", LEFT, commands("leave", "nothing"), name="Left"))
+    logs = Logs()
+    h = ph.PluginHost({"lbd-left": plugin}.__getitem__, data_folders=lambda: [str(data)], on_log=logs, warm=False,
+                      cache_root=tmp_path / "cache", reap_every=None, stop_wait=1.0)
+    try:
+        done = tmp_path / "done"                          # outside the data folders: the plugin's to write
+        assert h.call("lbd-left", "commands/leave", {"path": str(data / "notes.txt"), "done": str(done)}).value == "left"
+        deadline = time.monotonic() + 60
+        while not done.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert done.exists()                              # never blocked on a full pipe
+        r = h.call("lbd-left", "commands/nothing")
+        assert r.value == "nothing" and r.warnings == []  # nothing of the thread's is this call's
+        said = [text for _, _, call, level, text in logs if "the file watcher refused" in text]
+        assert len([t for t in said if t.startswith("the file watcher refused open")]) == 50
+        assert [(c, t) for _, _, c, _, t in logs if "between calls" in t] == [(None,
+            "The file watcher refused 250 more changes by Left 0.1.0 between calls (the first 50 are said one by one).")]
+    finally:
+        h.close()
+    assert (data / "notes.txt").read_text() == "notes"

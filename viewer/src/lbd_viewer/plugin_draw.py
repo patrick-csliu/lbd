@@ -546,8 +546,8 @@ def declare() -> Dict[str, Any]:
                     text = (f"its drawing parts can't be offered and are left out: {e}. It is a problem in the "
                             "plugin (tell its author); its other parts work as before.")
                     say = getattr(plugins, "_log", None)
-                    if say is not None:                # its own log and LBD's
-                        say(f, "Warning", text)
+                    if say is not None:                # its own log, and LBD's as a record (said once)
+                        say(f, "Warning", text, record=True)
                     else:
                         log.write("Warning", f"{f.name} {f.version}: {text}", cause=lbd.io.A_PLUGIN)
                     continue

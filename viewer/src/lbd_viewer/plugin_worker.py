@@ -418,9 +418,9 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
 
     wire = _wire()
     p = request["params"]
+    worker.said_between()                                # what a thread of the plugin did since the last call (no call's)
     worker.call = p["call"]
     worker.cancelled.clear()
-    worker.said_between()                                # what a thread of the plugin did since the last call
     worker.warned, worker.named, worker.refusals_more = {}, set(), 0
     worker.watch.new_call()                              # its addresses, programs and refusals counted afresh
     wire.free(worker.kept)                               # the last result's memory: copied long ago

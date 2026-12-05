@@ -60,8 +60,11 @@ lbd plugin check lbd-fit                     # a plugin installed in this Python
 ```
 
 It checks the plugin as far as LBD can without a viewer and prints one line per check: `ok`,
-`FAILED` with what went wrong, or `skipped` with the reason. The exit status is 0 when no check
-failed and 1 when one did, so it fits a CI job:
+`FAILED` with what went wrong, `skipped` with the reason, or `warning`. The exit status is 0 when
+no check failed and 1 when one did, so it fits a CI job. A `warning` doesn't fail the check: an
+installed copy of the plugin's package (an earlier `pip install .`) that LBD's process would import
+instead of the project's source, because the project's folder comes after the installed packages;
+it names both places and how to remove the copy (`pip uninstall`, or `pip install -e` the project):
 
 ```text
 lbd plugin check: lbd-peak-area
@@ -171,7 +174,9 @@ opens your browser at its own address (not with `--dev` or `--no-browser`), and 
 address with its session code (with `--dev` too), to open it again. The folder comes first;
 everything after it goes to `lbd-view` as it is (a data folder, `--port`, `--dev`,
 `--no-browser`). A change to the plugin's code is used when its process starts again: turn the
-plugin off and on in **Settings → Plugins**. `dev` ends when the viewer ends.
+plugin off and on in **Settings → Plugins**. `dev` ends when the viewer ends. When the plugin's
+package is also installed elsewhere (a stale copy the plugin's process would import instead of the
+source), the viewer says so at the start, as `check` does, in the plugin's log and the terminal.
 
 The viewer uses your own settings, data folders and Library, unless you set `LBD_CONFIG_DIR` (and
 `LBD_RUNTIME_DIR`) to scratch folders ([Your first plugin](first-plugin.md#6-load-it-into-a-viewer)):

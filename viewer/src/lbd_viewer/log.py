@@ -68,7 +68,9 @@ _INDENT = "    "
 # A copy, in LBD's log, of a line that a plugin's own log holds (what the file watcher refused in a
 # call, what LBD wrote into a data file for a plugin; review 30h #6): kept in viewer.log as LBD's
 # record, which a plugin's lines never rotate away, but read in the plugin's log, so the Output
-# panel shows and counts it once (recheck N5). Written after the cause: `[a plugin] [record] …`.
+# panel shows and counts it once (recheck N5; also LBD's own lines a plugin's log holds: results
+# removed as the user asked, a plugin's drawing parts left out). Written after the cause:
+# `[a plugin] [record] …`, `[LBD] [record] …`.
 RECORD = "[record] "
 
 
@@ -305,7 +307,7 @@ def parse(text: str) -> List[Dict[str, Any]]:
             cause = LBD_BUG if level == "Error" else PROGRAM
         line = {"time": m["time"].replace(",", "."), "level": level, "version": m["version"],
                 "cause": cause, "text": text_, "detail": ""}
-        if cause == A_PLUGIN and text_.startswith(RECORD):
+        if text_.startswith(RECORD):
             line["text"], line["record"] = text_[len(RECORD):], True
         out.append(line)
     return out

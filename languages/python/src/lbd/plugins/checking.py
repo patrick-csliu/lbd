@@ -2,8 +2,9 @@
 
     lbd plugin check FOLDER|ID [--sample FILE]... [--timeout SECONDS] [--no-languages]
 
-One line per check, each `ok`, `FAILED` or `skipped`, then a count; the exit status is 1 when a
-check failed (0 otherwise), so a plugin's CI can run it. What is checked, in order:
+One line per check, each `ok`, `FAILED`, `skipped` or `warning` (an installed copy of the
+project's package, `discovery.stale_copy`), then a count; the exit status is 1 when a check failed
+(0 otherwise), so a plugin's CI can run it. What is checked, in order:
 
 1. **The manifest**: read and checked (every key known, the schemas, the references), and how LBD
    found it: a project folder's `pyproject.toml`, or an installed package's file list (`RECORD`)
@@ -60,7 +61,7 @@ from lbd.io import A_PLUGIN
 
 from .calling import DISPLAY_KINDS, DISPLAY_MAX, IMPORT_LIMIT, display_size, limit_of
 
-OK, FAILED, SKIPPED = "ok", "FAILED", "skipped"
+OK, FAILED, SKIPPED, WARNING = "ok", "FAILED", "skipped", "warning"   # a warning doesn't fail the check
 READ_LIMIT = 60.0                # seconds a language's reader may take for one file
 DRAWN_ON = ("curve", "heatmap")  # LBD's plot types a drawing part is tried on
 CALLED_BY_LBD = ("converters", "readers", "operations", "analyses", "value_forms", "exporters", "commands",
@@ -73,7 +74,7 @@ WORKER_NOTE = ("The calls ran in a process of the plugin's own, as LBD Viewer ru
 
 @dataclass
 class Line:
-    """One line of the report: `status` (ok, FAILED or skipped), `what` was checked, `text`."""
+    """One line of the report: `status` (ok, FAILED, skipped or warning), `what` was checked, `text`."""
     status: str
     what: str
     text: str = ""
@@ -225,6 +226,11 @@ class Checker:
             self.add(OK, "manifest", f"{found.where.name} read and checked; found through {how}")
             if not self._usable(found):
                 return self.lines
+            from .discovery import stale_copy
+
+            stale = stale_copy(found)
+            if stale:
+                self.add(WARNING, "installed copy", stale)
             self._packages(found, project)
             self._package_files(found)
             self.samples = _samples(project, self.given_samples)
@@ -852,8 +858,10 @@ def check(where: Union[str, Path], *, samples: Sequence[Path] = (), timeout: Opt
 
 def summary(lines: Iterable[Line]) -> str:
     lines = list(lines)
-    counts = {s: sum(1 for x in lines if x.status == s) for s in (FAILED, OK, SKIPPED)}
-    return f"{counts[FAILED]} failed, {counts[OK]} ok, {counts[SKIPPED]} skipped."
+    counts = {s: sum(1 for x in lines if x.status == s) for s in (FAILED, OK, SKIPPED, WARNING)}
+    warned = counts[WARNING]
+    return (f"{counts[FAILED]} failed, {counts[OK]} ok, {counts[SKIPPED]} skipped"
+            + (f", {warned} warning{'s' if warned != 1 else ''}." if warned else "."))
 
 
 def main_check(where: str, samples: Sequence[str], timeout: Optional[float], languages: bool) -> int:

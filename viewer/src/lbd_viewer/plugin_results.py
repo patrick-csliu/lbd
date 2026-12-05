@@ -661,7 +661,7 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> No
     if found is not None:
         _log(state, found, None, "Info", f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
     _record(None, plugin_id, f"LBD removed the results of the plugin {plugin_id} from {path} (/plugins/{plugin_id}), "
-                             f"as the user asked")
+                             f"as the user asked", record=found is not None)     # its log has it: said once
     _refresh(state, path)
 
 
@@ -703,15 +703,16 @@ def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "",
                 f"{p.plugin_name} {p.version}: {text}{record if isinstance(record, str) else ''}")
 
 
-def _record(cause: Optional[str], plugin_id: str, text: str) -> None:
+def _record(cause: Optional[str], plugin_id: str, text: str, record: Optional[bool] = None) -> None:
     """What LBD wrote into (or removed from) a data file for a plugin, in LBD's own log as well
     (review 30h #6): the plugin's own log is the plugin's to fill, and a flood rotates it away in
     seconds; LBD's log never holds a plugin's lines. `cause`: a plugin's results (A_PLUGIN), or
-    None: LBD's own act, as the user asked."""
+    None: LBD's own act, as the user asked. `record` (default: a plugin's results): a copy of a
+    line the plugin's log holds, written as LBD's record (log.RECORD), said and counted once."""
     from . import log
 
     try:
-        log.write("Info", text, cause=cause, record=cause == lbd.io.A_PLUGIN)   # a plugin's: read in its log (N5)
+        log.write("Info", text, cause=cause, record=cause == lbd.io.A_PLUGIN if record is None else record)
     except Exception:                                  # noqa: BLE001 - the plugin's log has it; the write is done
         import logging
 

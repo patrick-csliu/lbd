@@ -211,13 +211,15 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   or of LBD's own files in one call, so LBD ended the call; nothing was changed. …"
   (`RefusedTooOften`, not an `Exception`, so a loop that catches everything and tries again ends
   too). The first 50 refusals of a call are said one by one and the rest in one line (between
-  calls, refusals of a thread the plugin left running are lines of its log, the first 50 one by
-  one and the rest counted when the next call starts); a warning
+  calls, refusals of a thread the plugin left running are lines of its log, read as they come,
+  the first 50 one by one and the rest counted when the next call starts); a warning
   said more than 10 times in one call is kept 10 times, the last with "(and 17000 more like it)".
   What the file watcher refused in a call, and what LBD wrote into a data file for a plugin (its
   results, metadata you ticked, results you removed), are also written in LBD's own log, which a
-  plugin's lines never fill. There they are LBD's records (`[a plugin] [record]` in `viewer.log`):
-  the Output panel shows them once, from the plugin's log, and counts them once.
+  plugin's lines never fill. There they are LBD's records (`[a plugin] [record]` in `viewer.log`,
+  `[LBD] [record]` for results LBD removed as you asked): the Output panel shows them once, from
+  the plugin's log, and counts them once. So is a plugin's drawing parts left out (they couldn't
+  be offered).
 
 - LBD's own files and connection. The same watcher refuses reading or changing LBD's own files:
   its settings folder, its local data folder (the database, the plugins' folders and logs, other

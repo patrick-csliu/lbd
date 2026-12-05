@@ -692,14 +692,15 @@ class Plugins:
             self._debug = set(ids)
         return ids
 
-    def _log(self, found: Any, level: str, text: str, *, viewer: bool = True) -> None:
-        """A line about a plugin in its own log, and (`viewer`) in LBD's log too."""
+    def _log(self, found: Any, level: str, text: str, *, viewer: bool = True, record: bool = False) -> None:
+        """A line about a plugin in its own log, and (`viewer`) in LBD's log too; `record`: there as
+        LBD's record (log.RECORD), read and counted once, in the plugin's log."""
         from . import log
 
         self.logs.lbd_line(found.id, found.version, None, level, text)
         if viewer:
             log.write(level, f"{found.name} {found.version}: {text}",
-                      cause=lbd.io.A_PLUGIN if level != "Info" else None)
+                      cause=lbd.io.A_PLUGIN if level != "Info" else None, record=record)
 
     def _log_found(self) -> None:
         """Once per run: the plugins refused (with the reason) and those loaded with --plugin-dev."""
@@ -714,6 +715,11 @@ class Plugins:
                 if key not in self._said:
                     self._said.add(key)
                     self._log(f, "Info", f"loaded for development (--plugin-dev) from {self._dev_folder_of(f) or f.where}")
+                    from lbd.plugins.discovery import stale_copy
+
+                    stale = stale_copy(f)
+                    if stale:                       # its process would import that copy, not the source
+                        self._log(f, "Warning", stale)
 
     # -- finding
 

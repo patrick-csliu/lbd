@@ -83,6 +83,7 @@ IDLE_AFTER = 600.0       # a worker without calls for 10 min ends
 REAP_EVERY = 30.0        # seconds between the checks for idle workers
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
 POLL = 0.1               # seconds between the checks of Stop while a call runs
+LISTEN_EVERY = 0.2       # seconds between reads of a plugin's pipe between calls (`_listen`)
 WARNINGS_MAX = 100       # warnings kept of one call; more are counted (review 30h #5)
 SAME_KEPT = 10           # ... the same text at most this often, the rest counted ("and N more like it")
 RECHECK_EVERY = 2.0      # seconds: a plugin's files are checked again before a call at most this often
@@ -459,6 +460,7 @@ class _Worker:
         self.last_used = 0.0
         self.ended = False
         self.told: List[str] = []                   # the plugin's protected paths it was told (`_tell_protect`)
+        self.listening = False                      # `busy` is (about to be) held by the reader between calls
 
     def send(self, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
         with self.send_lock:
@@ -653,6 +655,7 @@ class PluginHost:
         self._ended: Dict[str, int] = {}                  # per plugin: how often `end` ended it
         self._closed = False
         self._reaper: Optional[threading.Thread] = None
+        self._listener: Optional[threading.Thread] = None
         self._reap_every = reap_every
         # per plugin, the files and folders its running calls are given (`protect`): read-only in
         # each of its processes while the call runs (review 2 #10); told to them by `_tell_protect`
@@ -915,6 +918,9 @@ class PluginHost:
             if self._reaper is None and self._reap_every:
                 self._reaper = threading.Thread(target=self._reap, name="plugin-idle", daemon=True)
                 self._reaper.start()
+            if self._listener is None:
+                self._listener = threading.Thread(target=self._listen, name="plugin-between-calls", daemon=True)
+                self._listener.start()
         if old is not None:
             old.end()
         if dead is not None and dead.busy.acquire(blocking=False):     # no call in it: tidied up here
@@ -931,6 +937,49 @@ class PluginHost:
                 self.end_idle()
             except Exception:                             # noqa: BLE001 - the next round tries again
                 _log.exception("ending idle plugin workers")
+
+    def _listen(self) -> None:
+        """Between calls, read what each plugin process sends (a thread the plugin left running:
+        its log lines, the file watcher's refusals): written into its log now, so a process that
+        says a lot never waits for the next call, and nothing it said between calls is taken for
+        that call's (recheck N8; the main session, 2026-12-06). A call takes its process's pipe
+        back at once (`listening`)."""
+        while not self._closed:
+            time.sleep(LISTEN_EVERY)
+            with self._lock:
+                workers = [w for w in self._workers.values() if w.ready and not w.ended]
+            for w in workers:
+                w.listening = True
+                try:
+                    if not w.busy.acquire(blocking=False):
+                        continue                          # a call runs: it reads the pipe itself
+                    try:
+                        self.read_between(w)
+                    finally:
+                        w.busy.release()
+                except Exception:                         # noqa: BLE001 - the next round tries again
+                    _log.exception("reading a plugin's process between calls")
+                finally:
+                    w.listening = False
+
+    def read_between(self, w: "_Worker", most: int = 1000) -> int:
+        """What `w` sent since its last call (its `busy` held): log lines into its log; a late
+        answer or report of an ended call is dropped (its shared memory given back). How many."""
+        n = 0
+        while n < most:
+            try:
+                got = w.receive(0)
+            except _Ended:
+                return n                                  # the next call hears of it
+            if got is None:
+                return n
+            message, _, shared = got
+            n += 1
+            if shared:
+                w.notify("release", names=shared)
+            if message.get("method") == "log":
+                self._logged(w.found, message.get("params") or {})
+        return n
 
     def _check_due(self, plugin_id: str) -> bool:
         """The plugin's files weren't checked for `recheck_every` s (a file changed while its
@@ -983,7 +1032,7 @@ class PluginHost:
             while not got:
                 if call.stop.is_set():
                     raise PluginStopped(f"{what} was {call.why} before it started", kind="stopped", **named)
-                if not w.ended:                          # busy with another call (one being ended: wait)
+                if not w.ended and not w.listening:      # busy with another call (one being ended, or read between calls: wait)
                     if limit is None:
                         raise PluginBusy(f"{what} didn't start: {found.name} is busy with other long work. Wait "
                                          f"for it to end, or stop it, then try again.", kind="busy", **named)

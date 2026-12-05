@@ -88,6 +88,8 @@ def test_a_plugin_whose_parts_cant_be_registered_breaks_nothing(viewer, polar_fi
     lines = [line["text"] for line in plugin_log.read(plugin_log.path_of(state.plugins.folder, "lbd-demo"))]
     said = [t for t in lines if "its drawing parts can't be offered" in t]
     assert len(said) == 1 and "registered twice" in said[0] and "It is a problem in the plugin" in said[0]
+    everything = client.get("/api/output", params={"view": "all"}).json()["lines"]
+    assert len([x for x in everything if "its drawing parts can't be offered" in x["text"]]) == 1   # LBD's copy: a record
     monkeypatch.undo()
     client.post("/api/plugins/lbd-demo/off").raise_for_status()
     client.post("/api/plugins/lbd-demo/on").raise_for_status()

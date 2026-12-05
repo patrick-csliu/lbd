@@ -464,3 +464,30 @@ parameters.paths = { x-lbd-kind = "files", title = "Files" }
     (line,) = checking.check(odd(tmp_path / "b", more=keyed))
     assert line.status == checking.FAILED and "[[contributions.actions]] 1, shortcut: 'Ctrl+K': a plugin can't name a " \
         "key: only the user assigns keys" in line.text
+
+
+def test_an_installed_copy_of_the_projects_package_is_a_warning_naming_both_places(tmp_path, monkeypatch):
+    """The main session (plan 35, after 30e:420): the plugin's process puts the project's folder
+    after the installed packages, so an installed copy of its package (an earlier `pip install .`)
+    would be imported instead of the source. check warns, naming both places and how to remove the
+    stale copy. An editable install of the project itself is no other copy."""
+    from lbd.plugins.discovery import in_development_folder, stale_copy
+
+    hello = REPO / "examples" / "plugins" / "lbd-hello"
+    (found,) = in_development_folder(hello)
+    assert stale_copy(found) is None
+    site = tmp_path / "site-packages"
+    (site / "lbd_hello").mkdir(parents=True)
+    (site / "lbd_hello" / "__init__.py").write_text("")
+    said = stale_copy(found, path=[str(site)])
+    assert said.startswith(f"its package lbd_hello can also be imported from {site / 'lbd_hello'}, an installed copy")
+    assert str(hello / "src") in said and "pip uninstall lbd-hello" in said and "pip install -e" in said
+    assert stale_copy(found, path=[str(hello / "src")]) is None              # the project itself (editable)
+
+    monkeypatch.syspath_prepend(str(site))
+    monkeypatch.setattr(checking, "_language_modules", only_python)
+    lines = lines_of(hello, languages=False)
+    assert lines["installed copy"].status == checking.WARNING and "pip uninstall lbd-hello" in lines["installed copy"].text
+    # the copy is what the plugin's process imported: here an empty package, so its modules fail
+    assert lines["import lbd_hello.commands"].status == checking.FAILED
+    assert checking.summary(lines.values()).endswith(", 1 warning.")
