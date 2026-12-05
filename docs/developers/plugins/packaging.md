@@ -20,7 +20,18 @@ dist/lbd_hello-0.1.0-py3-none-any.whl
 
 Its `pyproject.toml` names the manifest in the entry point `lbd.plugins`, as in
 [Your first plugin](first-plugin.md); the wheel must contain the manifest (`lbd-plugin.toml`) in
-the package next to the code. A plugin with compiled code has one wheel per Python and system
+the package next to the code, with the other files the manifest names (an icon, a page's `ui/`
+files, a style preset). Hatchling, the build backend of LBD's template and examples, includes
+every file in the package folder (`packages = ["src/<package>"]`). Setuptools includes only `.py`
+files unless told otherwise:
+
+```toml
+[tool.setuptools.package-data]
+lbd_hello = ["lbd-plugin.toml", "ui/*", "*.svg"]
+```
+
+`lbd plugin bundle` checks that the wheel holds the manifest ([Tools for plugin authors](tools.md)).
+A plugin with compiled code has one wheel per Python and system
 (its tags, e.g. `cp311-cp311-win_amd64`); LBD refuses a wheel made for another Python or system
 with the reason, naming its tags and this LBD's Python.
 

@@ -25,11 +25,11 @@ of `lbd.plugins` together. A plugin written for another API is listed with the r
 LBD`, or for an older API `… it needs an update for this LBD`) and never loaded. `lbd plugin check`
 and LBD's test plugin keep this promise checked.
 
-- **Additions keep the number:** an optional manifest key, a new contribution kind, a new
+- Additions keep the number: an optional manifest key, a new contribution kind, a new
   `Context` method. A plugin that uses one names the LBD that has it in `requires_lbd`.
-- **A break is a new number:** removing or renaming a key, a function, an argument or a class;
+- A break is a new number: removing or renaming a key, a function, an argument or a class;
   changing a type or a meaning; a stricter check that refuses what the old API allowed.
-- **LBD's promise:** an API keeps working for at least 12 months **and** at least one major LBD
+- LBD's promise: an API keeps working for at least 12 months and at least one major LBD
   release after the next one appears.
 
 ## `requires_lbd`: the LBD it needs
@@ -46,7 +46,7 @@ upper gate.
 | `"~=3.2"` | 3.2.0 or newer, below 4 |
 | `"~=3.2.1"` | 3.2.1 or newer, below 3.3 |
 
-**A development build counts as the release it leads to:** LBD `3.2.0-dev` (between releases)
+A development build counts as the release it leads to: LBD `3.2.0-dev` (between releases)
 meets `>=3.2`, so a plugin written for the coming release loads on its development builds. The
 commit a build names (`3.2.0-dev+abc1234`) is left out.
 

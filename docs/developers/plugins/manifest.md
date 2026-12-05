@@ -10,27 +10,46 @@ The [overview](index.md) says what a plugin is; this page lists every key.
 
 Rules that hold everywhere:
 
-- **Every key is known.** An unknown key is refused with its place in the file, never ignored:
+- Every key is known. An unknown key is refused with its place in the file, never ignored:
   `[[contributions.analyses]] 2: unknown key 'acepts'`. A typo can't silently drop a setting.
-- **No plugin needs another plugin, for now:** `requires_plugins` is refused ("needing other plugins
+- No plugin needs another plugin, for now: `requires_plugins` is refused ("needing other plugins
   isn't supported yet").
 - Version, description, author and licence come from `pyproject.toml`, never from here.
 
+(The examples included on this page, and the table of every key at its end, are shown on the docs
+site, `uv run mkdocs serve`, not in this page's source.)
+
 ## An example
 
-LBD's test plugin has one item of every kind built so far:
+The manifest of `examples/plugins/lbd-hello` ([Your first plugin](first-plugin.md)): one setting
+and one command.
 
 ```toml
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml"
+--8<-- "examples/plugins/lbd-hello/src/lbd_hello/lbd-plugin.toml"
 ```
+
+LBD's test plugin has an item of every kind: its manifest,
+`tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml` in LBD's repository, is shown in full at
+[the end of this page](#the-test-plugins-manifest).
+
+## Ids and names
+
+- The plugin's `id` is its package's name: `lbd-` and then lowercase letters and digits, words
+  joined by `-`, the first character after `lbd-` a letter, 5 to 50 characters in all (`lbd-fit`,
+  `lbd-text-data`). LBD's own names are refused: `lbd-viewer`, `lbd-plot`, `lbd-core` and every
+  id starting with `lbd-plugin`.
+- Its `name` is the name LBD shows, in plain words, at most 40 characters.
+- A contribution's `name`, a setting's and a parameter's: lowercase letters, digits and `_`,
+  starting with a letter, at most 40 characters (`line_fit`). A contribution's name is unique
+  among the plugin's contributions of its kind.
 
 ## Parameters and settings
 
 A setting (`[settings.<name>]`) and a contribution's parameter (`[contributions.<kind>.parameters.<name>]`,
-`options` for drawing parts) is a **JSON Schema** (draft 2020-12), written in TOML. LBD draws its
+`options` for drawing parts) is a JSON Schema (draft 2020-12), written in TOML. LBD draws its
 form from it and hands the plugin only values the schema accepts. Every one has a `title` (at most
 60 characters) and a type; `description` is its tip (at most 200). A setting also needs a
-`default`. Names are lowercase letters, digits and `_`.
+`default`. Names: as above.
 
 | Keywords | For |
 |---|---|
@@ -46,7 +65,7 @@ LBD's own keywords:
 
 | Keyword | Values | Means |
 |---|---|---|
-| `x-lbd-kind` | `"range"`, `"point"`, `"file"`, `"files"` | a range of the data (two numbers, low and high, or nothing for all of it), a point (one number, from a cursor or typed), a file's path, a list of paths. In a file action and a panel tab, `"file"` is the file it is for; in an action on several files (or a command with `on = "selected_files"`), `"files"` is the selected files: LBD fills them, and they are the only way files reach a plugin (one such parameter per contribution). Elsewhere a `"file"` is typed in the form. The JSON type follows from it and may be left out |
+| `x-lbd-kind` | `"range"`, `"point"`, `"file"`, `"files"` | a range of the data (two numbers, low and high, or nothing for all of it), a point (one number, from a cursor or typed), a file's path, a list of paths. In a file action and a panel tab, `"file"` is the file it is for; in an automation, `"file"` is the new file (it needs exactly one); in an action on several files (or a command with `on = "selected_files"`), `"files"` is the selected files. LBD fills them (one such parameter per contribution): for these kinds they are the only way files reach a plugin. Converters, readers and exporters get their files by fixed argument names instead (see their pages). Elsewhere a `"file"` is typed in the form. The JSON type follows from it and may be left out |
 | `x-lbd-unit-from` | `"x"`, `"value"`, `"t"` | the number has the unit of the data's x axis, its value or its traces' coordinate, and is shown with that unit's prefix |
 | `x-lbd-unit` | a unit | a fixed unit (stored units: `"Hz"`, not `"GHz"`) |
 | `x-lbd-default` | a range: `"all"`, `"view"`, `"cursors"`; a point: `"cursor1"` | where the field starts when the form opens |
@@ -111,3 +130,11 @@ except lbd.plugins.ManifestError as e:
 Made from the models in `lbd/plugins/manifest.py`, so it is always the manifest LBD reads.
 
 {{ manifest_reference() }}
+
+## The test plugin's manifest
+
+LBD's test plugin, `tests/plugins/lbd-demo`, has an item of every kind; LBD's own tests use it:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml"
+```

@@ -4,16 +4,19 @@ search:
 ---
 # Kinds: every kind at a glance
 
-A plugin adds to LBD through **contributions**: one `[[contributions.<kind>]]` table per item in
+A plugin adds to LBD through contributions: one `[[contributions.<kind>]]` table per item in
 its [manifest](../manifest.md). Each kind has a place in the window, a function of a fixed shape
 and a time limit. This table lists them all; each kind's page says what LBD does with it.
 
 A function gets its data and parameters by name. It also gets a `Context` (`ctx`: the plugin's
 settings, temporary and cache folders, progress, **Stop**, warnings) when it has an argument named
-`ctx` (or `**kwargs`). Operations and analyses get no settings: anything that changes a result is
-a parameter, so it is recorded with the result. A file reaches a plugin only through a parameter
-its manifest declares with `x-lbd-kind = "file"` or `"files"` (shown below as *file*, *files*);
-the parameter's name is the argument's name.
+`ctx` (or `**kwargs`), except the drawing kinds (plot types, drawing additions, axis formats, plot
+options), which get no context. Operations and analyses get no settings: anything that changes a
+result is a parameter, so it is recorded with the result. For commands, file actions, actions,
+panel tabs and automations, a file reaches the plugin only through a parameter its manifest
+declares with `x-lbd-kind = "file"` or `"files"` (shown below as *file*, *files*); the parameter's
+name is the argument's name. Converters, readers and exporters get theirs by the fixed names
+shown below (`path`, `target`, `source`).
 
 | Kind | Where it shows | The function | Time limit |
 |---|---|---|---|
@@ -23,9 +26,9 @@ the parameter's name is the argument's name.
 | [`analyses`](analyses.md) | Explore → Processing → **Analysis** | `f(grid, **parameters, [ctx])` returns an `Analysis` | 30 s (`seconds`, at most 300) |
 | [`value_forms`](value-forms.md) | Explore's **Complex values** list | `f(z, *, axis)` returns real numbers of `z`'s shape | 10 s |
 | [`plot_types`](plot-types.md) | the **Plot type** menu of Figure; exports; `lp.plot` | `f(ax, data, **options)`, `data` a `PlotData` | the figure's 60 s |
-| [`drawing_additions`](drawing-additions.md) | a figure's view, drawn after its data | `f(ax, data, **options)` | the figure's 60 s |
+| [`drawing_additions`](drawing-additions.md) | a figure's view (set with **View as JSON…** or a script), drawn after its data | `f(ax, data, **options)` | the figure's 60 s |
 | [`axis_formats`](axis-formats.md) | the axis settings' **Labels** | `f(value)` returns the tick's text | the figure's 60 s |
-| [`plot_options`](plot-options.md) | options on LBD's own plot types | `f(ax, data, **options)` | the figure's 60 s |
+| [`plot_options`](plot-options.md) | options on LBD's own plot types, in the view (**View as JSON…** or a script) | `f(ax, data, **options)` | the figure's 60 s |
 | [`exporters`](exporters.md) | Figure → **Export**; Explore's **Other formats** | `f(target, source` or `table` or `figure, **parameters, [ctx])` writes `target` | none (a job) |
 | [`commands`](commands.md) | ☰ → **Tools** → the plugin | `f(**parameters, [ctx])` (with `on = "selected_files"`: *files* too) | none (a job) |
 | [`file_actions`](file-and-batch-actions.md) | a file's right-click menu; the selected file's box in the Library | `f(file, **parameters, [ctx])` | none (a job) |

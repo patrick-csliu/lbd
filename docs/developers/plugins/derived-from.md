@@ -30,8 +30,8 @@ as it reads any metadata. The cross-language checks read one of each shape in ev
 The sources are lists even when there is one, so a reader never needs two cases. An analysis's file
 also has the source's id as its `parent_id`, and the source's metadata as `meta.source_meta`.
 
-**Steps** (analyses): a list, in the order they were applied: the value and its complex form shown
-(`{"value": "S21", "form": "db"}`), each operation that applied (a plugin's with its `plugin`,
+Steps (analyses): a list, in the order they were applied: the value and its complex form shown
+(`{"value": "response", "form": "db"}`), each operation that applied (a plugin's with its `plugin`,
 `version`, `params`, and its `seed` when it declares `random = true`), the equations that applied,
 then the analysis (`analysis`, `plugin`, `version`, `parameters`, `along`, `form`, `rows`,
 `stopped`, and its `seed` when it declares `random = true`). An operation that was on but didn't

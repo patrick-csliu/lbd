@@ -17,10 +17,12 @@ Its `ctx` (`lbd.plugins.Context`) says how far it is and how each file ended:
   `lbd.plugins.Cancelled`; let it pass, and the job ends as stopped.
 - `ctx.check_cancel()`: the same check without a report, for a loop that reports seldom.
 - `ctx.row(path, status, text)`: how one file ended, `"done"`, `"skipped"` or `"failed"`, with a
-  few words. The job has one item per file it was given (named by the file's name); an item the
+  few words. After **Stop** it raises `Cancelled` too (it checks first), so code that catches
+  around `row` should let `Cancelled` pass. The job has one item per file it was given (named by the file's name); an item the
   plugin names that LBD didn't give is added.
 
-The demo's action on several files, one item per file, a file being measured skipped:
+The demo's action on several files, one item per file, a file being measured skipped (included
+from LBD's test plugin: shown on the docs site, `uv run mkdocs serve`, not in this page's source):
 
 ```python
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/long_work.py:check_files"

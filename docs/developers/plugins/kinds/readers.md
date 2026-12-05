@@ -4,7 +4,7 @@ search:
 ---
 # Readers
 
-A reader opens another program's data file in Explore **read-only**, without converting it. The
+A reader opens another program's data file in Explore read-only, without converting it. The
 plugin reads the file and hands LBD one dataset; LBD keeps its own copy of it in its own folder
 and shows that. Nothing is written to the file or next to it, and nothing is saved from it: a cut
 or the numbers are saved from a converted `.lbd` file (see [Converters](converters.md)).

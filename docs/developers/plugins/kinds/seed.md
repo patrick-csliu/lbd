@@ -25,12 +25,12 @@ numbers again.
 
 Where LBD records the seed, so the same numbers come back:
 
-- **An operation** in Explore: its step in the panel's operations keeps a `seed`, chosen when the
+- An operation in Explore: its step in the panel's operations keeps a `seed`, chosen when the
   step is added (the row shows it). The view remembers the step with it, so the plot is drawn with
   the same numbers whenever it is drawn again; an analysis's **Save as .lbd** keeps the step, seed
   included, in `steps` ([Where a file came from](../derived-from.md)). A step without a seed (written
   by hand) isn't run: its row says so.
-- **An analysis**: each run has one seed, shown beside the results' progress. A run row by row
+- An analysis: each run has one seed, shown beside the results' progress. A run row by row
   (`per_trace = true`) gives each row its own seed made from it, so the rows' random numbers are
   independent of each other: the seed of the trace at place `k` of the data analysed is
   `numpy.random.SeedSequence([seed, k])`'s first 64-bit number shifted right by 11 bits (a whole

@@ -25,7 +25,7 @@ LBD's own formats, and in Explore's Save as CSV dialog under **Other formats**.
 
 ## The function
 
-`export(target, <source | table | figure>, **parameters, ctx)`. It writes the file at `target`
+`export(target, <source | table | figure>, **parameters, [ctx])`. It gets `ctx` when it takes one. It writes the file at `target`
 and nothing else:
 
 ```python

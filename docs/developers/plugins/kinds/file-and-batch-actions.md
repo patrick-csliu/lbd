@@ -6,10 +6,18 @@ search:
 
 A file action is in a file's right-click menu and in the selected file's actions box (the
 Library). An action on several files is offered for the Library's selection, and in ☰ →
-**Tools**. Files reach a plugin only through the one parameter LBD fills:
+**Tools**. Files reach these actions only through the one parameter LBD fills:
 `x-lbd-kind = "file"` (a file action: that file) or `x-lbd-kind = "files"` (an action: the
 selected files). Its other parameters are asked in a form first. A file action is offered on `.lbd` files; with
 `suffixes` (`suffixes = [".table.txt"]`), on files with those endings instead.
+
+A file being measured (`.lbd.writing`) can be among the files: a file action without `suffixes`
+is offered on one too, and an action on several files gets whatever is selected. Read it with
+`lbd` as usual (it holds what was measured so far), or skip it with
+`ctx.row(path, "skipped", "being measured")` ([Jobs](jobs.md)).
+
+(The manifest parts and code on this page are included from LBD's test plugin: they are shown on
+the docs site, `uv run mkdocs serve`, not in this page's source.)
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"

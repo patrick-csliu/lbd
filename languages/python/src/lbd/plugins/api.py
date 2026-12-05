@@ -225,7 +225,7 @@ class MetaProposal:
     ticks are written, by LBD. A file changed since the call is refused, with the reason.
 
     - `file`: the path of the file (one the call was given).
-    - `changes`: {key: new value}; a nested key is written with `/` (`"fridge/T_mxc"`). A value is
+    - `changes`: {key: new value}; a nested key is written with `/` (`"run/temperature"`). A value is
       a number, a text, a boolean or a list of numbers or of texts, as metadata holds.
     - `why`: a few words saying why, shown when asking."""
     file: str
