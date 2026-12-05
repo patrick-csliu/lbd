@@ -9,6 +9,9 @@ own presets, with the plugin's name where LBD's say **built-in**, and can be use
 can: the Figure page, exports, and `lp.plot(..., style=...)` in a script after
 `lbd.plugins.use("<plugin id>")`. No code of the plugin runs for it: LBD reads the file.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 ## The manifest part
 
 ```toml

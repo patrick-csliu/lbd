@@ -11,6 +11,9 @@ and a file in cloud storage isn't downloaded. The user shows a column like LBD's
 the column titles, then tick it under **From plugins**. The list sorts by it, and the search finds
 by it.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 ## The manifest part
 
 ```toml

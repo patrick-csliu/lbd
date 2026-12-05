@@ -8,6 +8,9 @@ A file action (or an action on selected files) may propose changes to a file's m
 (`/meta`). The plugin returns `lbd.plugins.MetaProposal`; LBD shows each key with its value now
 and the proposed one, each with a tick box, and writes only the keys the user ticks.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 Only what the user starts can propose: a command, a file action or an action. A display part (a
 side bar view, a status item, a panel tab, an analysis, …) that hands one back fails, with the
 plugin's name and version, and nothing is proposed or written.

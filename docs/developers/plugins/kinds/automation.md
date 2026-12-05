@@ -8,6 +8,9 @@ An automation is work done by itself on each new file in a folder. It is off unt
 turns it on for one folder on the plugin's card in Settings → **Plugins**, choosing the folder its
 results go into. It reads and acts, but never edits a measurement file.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:note_new_file"
 ```

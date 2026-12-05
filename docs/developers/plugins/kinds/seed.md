@@ -9,6 +9,9 @@ and takes them from `ctx.rng`, a `numpy.random.Generator`. LBD chooses its seed,
 asked for, and hands it back with the result, so the same data, parameters and seed give the same
 numbers again.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:add_noise"
 ```
