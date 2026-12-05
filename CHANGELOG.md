@@ -14,6 +14,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A plugin's right bar doesn't move the side panel** (recheck N6): the panel's right-or-bottom rule counts only the left bar, as the layout's other width rules do, so both change at the same widths with a plugin's right view too.
 - **An external link already in a plugin's own HDF5 file can't write a measurement file** (recheck N2): reading through it works (LBD opens the linked file read-only); changing data, attributes or objects through it is refused like any other write.
 - **A plugin's refusals and LBD's writes for it are said once in Output** (recheck N5): LBD's own log keeps them as records (`[record]`), which Output's All and the status bar's count leave out; they are read in the plugin's log. The same for LBD removing a plugin's results as you asked, and for a plugin's drawing parts left out.
+- **A stale installed copy of a plugin is said** (after plan 30e): `lbd plugin check` (a `warning` line) and `lbd-view --plugin-dev` (in the plugin's log and the terminal) warn when the plugin's package can also be imported from somewhere other than its project folder, which its process would use instead of the source, naming both places and how to remove the copy.
 
 **Plugins** (plan 30)
 

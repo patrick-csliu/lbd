@@ -388,3 +388,22 @@ def test_the_output_view_says_development_only_for_plugin_dev_plugins(cfg, data_
     views = {v["id"]: v for v in client.get("/api/output").json()["views"]}
     assert views["lbd-hello"]["development"] is True and views["lbd-crash"]["development"] is False
     state.close()
+
+
+def test_plugin_dev_warns_of_an_installed_copy_of_its_package(cfg, tmp_path, monkeypatch):
+    """The main session (plan 35): `lbd-view --plugin-dev` says, in the plugin's log, LBD's and the
+    terminal, when the plugin's package is also installed elsewhere: its process would import that
+    copy instead of the source."""
+    site = tmp_path / "site-packages"
+    (site / "lbd_hello").mkdir(parents=True)
+    (site / "lbd_hello" / "__init__.py").write_text("")
+    monkeypatch.syspath_prepend(str(site))
+    plugins = Plugins(cfg.dir, environment=False, dev_folders=[HELLO])
+    terminal = io.StringIO()
+    plugins.logs.terminal = terminal
+    plugins.found()
+    hello = plugin_log.read(plugin_log.path_of(plugins.folder, "lbd-hello"))
+    (said,) = [x for x in hello if "an installed copy" in x["text"]]
+    assert said["level"] == "Warning" and str(site / "lbd_hello") in said["text"] and "pip uninstall lbd-hello" in said["text"]
+    assert "an installed copy" in terminal.getvalue()
+    plugins.close()

@@ -715,6 +715,11 @@ class Plugins:
                 if key not in self._said:
                     self._said.add(key)
                     self._log(f, "Info", f"loaded for development (--plugin-dev) from {self._dev_folder_of(f) or f.where}")
+                    from lbd.plugins.discovery import stale_copy
+
+                    stale = stale_copy(f)
+                    if stale:                       # its process would import that copy, not the source
+                        self._log(f, "Warning", stale)
 
     # -- finding
 

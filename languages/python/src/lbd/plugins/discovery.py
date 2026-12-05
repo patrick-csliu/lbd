@@ -342,6 +342,55 @@ def in_development_folder(folder: Union[str, Path]) -> List[Found]:
     return out
 
 
+def stale_copy(found: Found, path: Optional[Sequence[str]] = None) -> Optional[str]:
+    """For a plugin loaded from its project folder (`lbd-view --plugin-dev`, `lbd plugin check`):
+    what to say when its package can also be imported from somewhere else (an installed copy, say
+    an earlier `pip install .`). The plugin's process puts the project's folder after the installed
+    packages on `sys.path` (LBD's own packages first), so it would import that copy, not the source
+    being worked on. None when there is no other copy (an editable install of this project is the
+    project itself). `path`: where to look (default `sys.path`); runs no code of the plugin."""
+    import importlib.machinery
+
+    if found.source != "development" or found.path_entry is None:
+        return None
+    entry = Path(found.path_entry).resolve()
+    project = entry.parent if entry.name == "src" else entry
+    try:
+        top = Path(found.where).resolve().relative_to(entry).parts[0]
+    except (ValueError, IndexError, OSError):
+        return None
+
+    def same(a: Path, b: Path) -> bool:
+        return os.path.normcase(str(a)) == os.path.normcase(str(b))
+
+    look = []
+    for p in (sys.path if path is None else path):
+        if p in ("", "."):
+            continue                                       # the working folder: never the plugin's process's
+        try:
+            if same(Path(p).resolve(), entry):
+                continue
+        except OSError:
+            continue
+        look.append(p)
+    try:
+        spec = importlib.machinery.PathFinder.find_spec(top, look)
+    except (ImportError, ValueError):
+        return None
+    if spec is None:
+        return None
+    places = list(spec.submodule_search_locations or []) or ([os.path.dirname(spec.origin)] if spec.origin else [])
+    if not places:
+        return None
+    other = Path(places[0]).resolve()
+    if other == project or project in other.parents:
+        return None                                        # this project itself
+    return (f"its package {top} can also be imported from {other}, an installed copy that LBD's process imports "
+            f"instead of the source in {entry} (the project's folder comes after the installed packages). Remove "
+            f"it: \"{sys.executable}\" -m pip uninstall {found.distribution} (or uv pip uninstall "
+            f"{found.distribution}), or install the project editable: pip install -e \"{project}\"")
+
+
 def discover(*, environment: bool = True, plugin_folder: Optional[Union[str, Path]] = None,
              dev_folders: Sequence[Union[str, Path]] = (), data_folders: Iterable[Path] = ()) -> List[Found]:
     """Every plugin LBD can see, usable or not, sorted by id. Never imports a plugin.
