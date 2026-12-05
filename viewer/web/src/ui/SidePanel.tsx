@@ -15,17 +15,17 @@ import { useResizable } from "../resizable";
 import "./ui.css";
 
 /** A page area at least this wide (CSS px) has the panel at its right; a narrower one at its bottom.
- *  Measured without the work page's side bars' strips (`barsWidth`): the panel moves at the same
- *  window width as without them (plan 30h, review-today F1). */
+ *  Measured without the left bar's strip (`leftBarWidth`): the panel moves at the same window width
+ *  as without it (plan 30h, review-today F1), and as the CSS width rules (styles.css, `@container ex`
+ *  and `figure`), which count only the left bar too (plan 32 item 1 ties them; recheck N6). */
 export const SIDE_FROM = 1100;
 
-/** The width of the activity bars beside a work page (plugins.css `--left-bar`, `--right-bar`
- *  on .work-frame): 0 outside one. */
-export function barsWidth(el: HTMLElement): number {
+/** The width of the left activity bar beside a work page (plugins.css `--left-bar` on .work-frame):
+ *  0 outside one. A plugin's right bar isn't counted, as in the CSS width rules (recheck N6). */
+export function leftBarWidth(el: HTMLElement): number {
   const frame = el.closest(".work-frame");
   if (!frame) return 0;
-  const css = getComputedStyle(frame);
-  return (parseFloat(css.getPropertyValue("--left-bar")) || 0) + (parseFloat(css.getPropertyValue("--right-bar")) || 0);
+  return parseFloat(getComputedStyle(frame).getPropertyValue("--left-bar")) || 0;
 }
 /** At the bottom, an area shorter than this starts with the panel folded, so the plots keep their
  * room (a laptop at 125 %); the button or a tab opens it all the same. */
@@ -117,7 +117,7 @@ export function usePanelPlace(area: HTMLElement | null): { place: PanelPlace; sh
     const el = area;
     if (!el) return;
     const measure = () => {
-      const w = el.clientWidth + barsWidth(el);            // as wide as without the bars' strips
+      const w = el.clientWidth + leftBarWidth(el);         // as wide as without the left bar's strip
       setBox((b) => (b.w === w && b.h === el.clientHeight ? b : { w, h: el.clientHeight }));
     };
     const ro = new ResizeObserver(measure);
