@@ -46,6 +46,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
+from lbd.io import A_PLUGIN
+
 OK, FAILED, SKIPPED = "ok", "FAILED", "skipped"
 IMPORT_LIMIT = 20.0              # seconds one module may take to import, as in LBD Viewer
 DISPLAY_MAX = 256 * 1024         # the largest answer of a view, a Library section, a tab or a status item
@@ -72,6 +74,7 @@ class Line:
 
 class _Skip(Exception):
     """A call that can't be made here (said in the report as skipped, with the reason)."""
+    cause = A_PLUGIN
 
 
 def _digest(path: Path) -> Optional[str]:
@@ -602,6 +605,7 @@ class Checker:
 
 class _Wrong(Exception):
     """An answer that isn't what its kind returns (a failed check, said in words)."""
+    cause = A_PLUGIN
 
 
 def _indent(text: str) -> str:

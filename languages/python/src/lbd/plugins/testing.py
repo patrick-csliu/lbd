@@ -52,6 +52,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
+from lbd.io import A_PLUGIN
+
 from .api import Context, Grid, PluginError, Quantity
 
 # The time limit of a call by its contribution's kind, in seconds, as LBD Viewer's (None: no limit,
@@ -176,6 +178,7 @@ def context(plugin_id: str = "lbd-test", plugin_version: str = "0.0.0", *, setti
 class Unsendable(TypeError):
     """A value that can't cross between LBD and the plugin's process: only JSON values (numbers,
     text, lists, dicts with text keys), numpy arrays and lbd.plugins' types."""
+    cause = A_PLUGIN
 
 
 def encode(value: Any, arrays: List[Any], where: str = "the value") -> Any:
@@ -571,6 +574,7 @@ def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: Lis
 
 class _BadOutput(Exception):
     """A converter's or reader's answer LBD can't save."""
+    cause = A_PLUGIN
 
 
 def _as_lbd_files(value: Any, temp: str, source: Any, kind: str) -> List[Dict[str, Any]]:
@@ -698,6 +702,7 @@ class CallFailed(Exception):
     how ("fault": an exception in the plugin, with its `traceback`; "load": importing its module
     failed; "timeout"; "crash": its process ended; "bad result": an answer LBD can't take;
     "cancelled"), the message says what happened."""
+    cause = A_PLUGIN
 
     def __init__(self, kind: str, message: str, traceback: str = "", lines: Sequence[str] = ()):
         super().__init__(message)

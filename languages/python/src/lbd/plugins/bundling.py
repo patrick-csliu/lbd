@@ -37,6 +37,8 @@ import zipfile
 from pathlib import Path
 from typing import List, Optional, Sequence, Set
 
+from lbd.io import A_PLUGIN
+
 BUNDLE = ".lbdplugin"
 GROUP = "lbd.plugins"
 LBD_ITSELF = ("lbd", "lbd-viewer")       # LBD's own packages: what they need is never bundled
@@ -44,6 +46,7 @@ LBD_ITSELF = ("lbd", "lbd-viewer")       # LBD's own packages: what they need is
 
 class BundleFailed(Exception):
     """A bundle that couldn't be made: the message says why and what to do."""
+    cause = A_PLUGIN
 
 
 def canonical(name: str) -> str:
