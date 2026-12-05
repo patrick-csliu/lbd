@@ -208,3 +208,43 @@ def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record(tmp_path):
 def _port_token(record):
     info = json.loads(record.read_text(encoding="utf-8"))
     return info["port"], info["token"]
+
+
+def test_plugin_dev_by_hand_refuses_beside_a_viewer_on_the_same_settings(monkeypatch, capsys):
+    """`lbd-view --plugin-dev` started by hand, not through `lbd plugin dev`, refuses as that does
+    (30h): two viewers on one Library could both write its files and its database."""
+    from lbd.plugins import cli as plugin_cli
+
+    monkeypatch.setattr(cli, "start", lambda *a, **k: pytest.fail("started beside the running viewer"))
+    folder = plugin_cli.settings_folder()
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: {"port": 1, "token": "t", "pid": 4242, "settings": str(folder)})
+    assert cli.main(["--plugin-dev", str(HELLO), "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("lbd-view: LBD Viewer is already running on the same settings and Library")
+    assert "process 4242" in err and "`lbd-view --stop`" in err and "LBD_CONFIG_DIR" in err
+
+
+def test_a_viewer_on_another_runtime_folder_is_found_by_its_mark_in_the_settings(monkeypatch, capsys):
+    """A viewer keeping its "running viewer" record elsewhere (another LBD_RUNTIME_DIR, or --dev)
+    holds a mark in the settings folder while it serves; --plugin-dev on those settings refuses."""
+    from lbd.plugins import cli as plugin_cli
+
+    monkeypatch.setattr(cli, "start", lambda *a, **k: pytest.fail("started beside the running viewer"))
+    folder = plugin_cli.settings_folder()
+    seen = []
+
+    class Server:
+        should_exit = False
+
+        def run(self):
+            seen.append(plugin_cli.viewers_on(folder))
+            seen.append(cli.main(["--plugin-dev", str(HELLO), "--no-browser"]))
+
+    from lbd_viewer.config import Config
+    from lbd_viewer.server import AppState
+
+    state = AppState(Config(folder), token="tok")
+    cli.Running(state, Server(), 8127, lock=None).run()
+    assert seen == [[{"pid": os.getpid(), "port": 8127}], 1]
+    assert "lbd-view: LBD Viewer is already running on the same settings and Library" in capsys.readouterr().err
+    assert plugin_cli.viewers_on(folder) == [] and not list((folder / "running").iterdir())   # gone when it stops

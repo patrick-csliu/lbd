@@ -266,15 +266,94 @@ def _same_folder(a: Optional[str], b: Path) -> bool:
         return os.path.normcase(a) == os.path.normcase(str(b))
 
 
-def viewer_on_same_settings() -> bool:
+RUNNING_FOLDER = "running"   # in the settings folder: one locked mark per LBD Viewer running on them
+_LOCK_AT = 1 << 20           # the byte locked (Windows locks a range; past the mark's words, so they can be read)
+
+
+def _lock(f, block: bool = False) -> bool:
+    """Lock the open file `f` (the system ends the lock when its process ends); False when another holds it."""
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            f.seek(_LOCK_AT)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
+class SettingsMark:
+    """LBD Viewer's mark in its settings folder while it runs: `running/<process id>.lock`, which
+    holds its process and port and is locked by it. It finds a viewer on the same settings that
+    keeps its "running viewer" record in another runtime folder (LBD_RUNTIME_DIR), or keeps none
+    (`--dev`). The lock ends with the process, so a viewer that crashed leaves no viewer behind:
+    its file is removed by the next look (`viewers_on`)."""
+
+    def __init__(self, folder: Path):
+        self.path = Path(folder) / RUNNING_FOLDER / f"{os.getpid()}.lock"
+        self._f = None
+
+    def hold(self, port: int) -> None:
+        """Make and lock the mark; OSError when it can't be made (the caller says so)."""
+        import json
+
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self._f = open(self.path, "w+b")                  # noqa: SIM115 - held until release()
+        self._f.write(json.dumps({"pid": os.getpid(), "port": port}).encode())
+        self._f.flush()
+        if not _lock(self._f):
+            raise OSError(f"{self.path} is locked by another process")
+
+    def release(self) -> None:
+        f, self._f = self._f, None
+        if f is None:
+            return
+        f.close()                                        # closing the file ends the lock (both systems)
+        try:
+            self.path.unlink()
+        except OSError:
+            pass                                         # removed by the next look
+
+
+def viewers_on(folder: Path) -> List[dict]:
+    """The marks ({"pid", "port"}) of the LBD Viewers running on the settings in `folder`; marks whose
+    viewer has ended (nothing holds their lock) are removed."""
+    import json
+
+    found = []
+    for mark in sorted((Path(folder) / RUNNING_FOLDER).glob("*.lock")):
+        try:
+            with open(mark, "r+b") as f:
+                if _lock(f):                             # nobody holds it: that viewer has ended
+                    f.close()
+                    mark.unlink()
+                    continue
+                f.seek(0)
+                info = json.loads(f.read(4096).decode() or "{}")
+        except (OSError, ValueError):
+            continue                                     # being made or removed just now
+        found.append(info if isinstance(info, dict) else {})
+    return found
+
+
+def viewer_on_same_settings(program: str = "lbd plugin dev") -> bool:
     """Say so when LBD Viewer already runs on these settings (and so on the same Library): two
     viewers on one Library could both write its files' labels and the Library's database, so the
-    development viewer doesn't start beside it. True when it was said."""
-    other = running_viewer()
+    development viewer doesn't start beside it. Found by the "running viewer" record, or by the
+    viewer's mark in the settings folder (SettingsMark). `program` begins the message. True when it
+    was said."""
     folder = settings_folder()
+    other = running_viewer()
     if other is None or not _same_folder(other.get("settings"), folder):
+        other = next(iter(viewers_on(folder)), None)
+    if other is None:
         return False
-    print(f"lbd plugin dev: LBD Viewer is already running on the same settings and Library ({folder}; process "
+    print(f"{program}: LBD Viewer is already running on the same settings and Library ({folder}; process "
           f"{other.get('pid')}), so the development viewer isn't started: two viewers on one Library could both "
           f"write its files and its database. Stop that viewer first (`lbd-view --stop`), or give this one scratch "
           f"settings by setting LBD_CONFIG_DIR to a new folder.",

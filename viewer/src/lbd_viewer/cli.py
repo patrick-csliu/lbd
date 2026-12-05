@@ -26,6 +26,7 @@ from typing import Callable, List, Optional, Sequence
 import platformdirs
 
 import lbd
+from lbd.plugins import cli as plugin_cli
 
 from . import VERSION, VERSION_SHOWN
 from . import library, plugin_draw, plugin_state, scan, updates, workers
@@ -323,6 +324,11 @@ class Running:
         return self.server.should_exit
 
     def run(self) -> None:
+        mark = plugin_cli.SettingsMark(self.state.config.dir)    # so a --plugin-dev viewer finds this one
+        try:
+            mark.hold(self.port)
+        except OSError as e:
+            print(f"lbd-view: couldn't mark this viewer as running in the settings folder: {e}", file=sys.stderr)
         try:
             self.server.run()
         finally:
@@ -337,6 +343,7 @@ class Running:
                 workers.close_shared()           # the drawing processes (they only read files)
                 plugin_draw.close_shared()       # and those drawing with plugins (plan 30, 3c)
                 library.close_pattern_pool()     # the search's pattern processes (23, F-502)
+            mark.release()
             if self.lock:
                 try:
                     if json.loads(self.lock.read_text(encoding="utf-8")).get("pid") == os.getpid():
@@ -450,6 +457,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if problem:
         print(f"lbd-view: {problem}", file=sys.stderr)
         return 2
+    if args.plugin_dev and plugin_cli.viewer_on_same_settings("lbd-view"):
+        return 1                                 # two viewers on one Library: said, as `lbd plugin dev` says it
 
     # Reuse a running viewer: hand it the files and folders. Files open in the viewer page that is
     # already open (setting "open_files_in": "viewer"), else in new browser tabs. Without files

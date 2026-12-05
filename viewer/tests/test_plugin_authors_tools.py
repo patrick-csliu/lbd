@@ -241,6 +241,30 @@ def test_dev_refuses_when_a_viewer_runs_on_the_same_settings(tmp_path, monkeypat
     assert not plugin_cli.viewer_on_same_settings()
 
 
+def test_a_viewers_mark_in_the_settings_folder_while_it_runs(tmp_path, monkeypatch, capsys):
+    """The mark a viewer holds in its settings folder (`running/<pid>.lock`): found while held, by
+    `lbd plugin dev` too (a viewer whose record is in another runtime folder); one whose viewer
+    ended (its lock gone with its process) is removed by the next look."""
+    monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: None)
+    folder = plugin_cli.settings_folder()
+    assert plugin_cli.viewers_on(folder) == []
+    mark = plugin_cli.SettingsMark(folder)
+    mark.hold(8765)
+    try:
+        assert plugin_cli.viewers_on(folder) == [{"pid": os.getpid(), "port": 8765}]
+        assert plugin_cli.viewer_on_same_settings()
+        err = capsys.readouterr().err
+        assert err.startswith("lbd plugin dev: LBD Viewer is already running on the same settings") and f"process {os.getpid()}" in err
+        assert not plugin_cli.SettingsMark(tmp_path / "other").path.exists()
+    finally:
+        mark.release()
+    assert plugin_cli.viewers_on(folder) == [] and not plugin_cli.viewer_on_same_settings()
+    ended = folder / "running" / "4242.lock"                             # a viewer that crashed: nothing holds it
+    ended.write_text(json.dumps({"pid": 4242, "port": 1}), encoding="utf-8")
+    assert plugin_cli.viewers_on(folder) == [] and not ended.exists()
+
+
 def test_running_viewer_is_one_that_answers(tmp_path, monkeypatch):
     monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path))
     assert plugin_cli.running_viewer() is None                            # no record

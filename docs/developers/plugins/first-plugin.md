@@ -144,8 +144,8 @@ What it checks, and how to test a plugin beyond it: [Testing a plugin](testing.m
 used when its process starts again. Such a plugin is on for that run and marked as a development
 plugin; give `--plugin-dev` again for more folders. It always starts a new viewer, beside one you
 may have running: that one stays the viewer files you double-click go to, and the new one's first
-lines say so. With the same settings it would also share your Library, so `lbd plugin dev`
-doesn't start it then: stop your viewer first, or use scratch settings as below.
+lines say so. With the same settings it would also share your Library, so neither `lbd plugin dev`
+nor `lbd-view --plugin-dev` starts it then: stop your viewer first, or use scratch settings as below.
 
 The simplest way is `lbd plugin dev` ([Tools for plugin authors](tools.md)), which runs
 `lbd-view --plugin-dev <folder>` for you:
