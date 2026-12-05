@@ -311,14 +311,14 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .mini { display: flex; flex-direction: column; font-size: 12px; color: var(--muted); }
 .mini input:not([type=checkbox]):not([type=radio]) { width: 90px; }
 .figure-col { min-width: 0; }
-.figure-toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.figure-toolbar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
 .figure { position: relative; background: var(--figure-surround); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; overflow: auto; min-height: 120px; }
 /* the picture is exactly the figure (its size when exported): an outline and a shadow show its edge */
 .figure img, .styles-preview .sticky-picture img { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.18); }
 /* while a figure is drawn: a badge on it, so nothing around it moves (F-002) */
 .drawing-badge { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
 .figure-size { min-width: 11ch; font-variant-numeric: tabular-nums; }
-.export-group { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.export-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .figure-notes { margin-top: 8px; flex: none; }
 .figure-problem { margin: 0 0 8px; }
 .explore-plot-notes { margin: 4px 0 0; flex: none; }
@@ -1223,8 +1223,10 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .sidebar-handle:focus-visible, .pane-handle:focus-visible, .ex-handle:focus-visible { opacity: 1; outline: 2px solid var(--accent); outline-offset: 0; }
 .ctl-handle { grid-area: ctl; justify-self: end; width: 6px; margin-right: -3px; cursor: col-resize; }
 
-/* sizes: below 900 px the controls are a drawer (Show the controls) */
-@container ex (max-width: 899px) {
+/* sizes: below 900 px the controls are a drawer (Show the controls). Explore and Figure always have
+   the left bar (40 px, its Files icon): the widths here are 40 px less, so they change at the same
+   window width as before the bar (plan 30h, review-today F1) */
+@container ex (max-width: 859px) {
   .explore-body, .explore-body.panel-bottom { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "main" "insp"; }
   .explore-controls { position: absolute; left: 0; top: 0; bottom: 0; width: min(290px, 88%); z-index: 20; transform: translateX(-105%);
     transition: transform 0.18s, visibility 0s 0.18s; box-shadow: 4px 0 18px rgb(0 0 0 / 0.18); visibility: hidden; }
@@ -1234,10 +1236,10 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   .controls-toggle { display: inline-flex !important; }
   .ctl-handle { display: none; }
 }
-@container ex (max-width: 699px) {
+@container ex (max-width: 659px) {
   .panels .panel-sync .toggle-chip { padding: 0 6px; }
 }
-@container ex (min-width: 2400px) {
+@container ex (min-width: 2360px) {
   .explore-body { grid-template-columns: var(--ctl-w, 320px) minmax(0, 1fr) auto; }
 }
 .tab.preview { background: color-mix(in srgb, var(--accent-soft) 55%, transparent); }
@@ -1411,9 +1413,11 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 
 /* The Figure page (FileView.tsx, FigureControls.tsx; plan 20.20): the View line, five folding
    sections beside the figure, the figure staying in view while the controls scroll */
-.view-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 7px 12px;
+.view-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 10px; padding: 7px 12px;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-.view-line .view-look { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* the Look shortens (…) before the line wraps: it takes the room left, up to its own width, the
+   spacer the rest (plan 30h, review-today F3: the left bar takes 40 px of a narrow window) */
+.view-line .view-look { flex: 1000 1 0; max-width: max-content; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-line .spacer { flex: 1; }
 .plot-area.figure-page { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
 /* The Figure page doesn't move (plan 22.12): the tab doesn't scroll; the head line and the View
@@ -1434,9 +1438,10 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .figure-mode .figure-page .figure-col > .figure.fit { flex: 1 1 auto; min-height: 120px; box-sizing: border-box; }
 .figure-controls { gap: 10px; }
 /* narrow: the controls go under the figure when the page's area (the frame under the head, as wide
-   as Explore's area) is below 900 px: the same measure and size as Explore's controls becoming a
-   drawer (@container ex), so both pages change together */
-@container figure (max-width: 899px) {
+   as Explore's area) is below 900 px (860 measured: the left bar's 40 px aren't counted, as in
+   @container ex): the same measure and size as Explore's controls becoming a drawer, so both pages
+   change together */
+@container figure (max-width: 859px) {
   .plot-area.figure-page { grid-template-columns: minmax(0, 1fr); }
   .figure-mode .figure-page .figure-col { overflow: hidden; }
   /* narrow: the figure on top stays in view while the controls under it scroll (F-008) */
@@ -1470,7 +1475,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
    panel one under another, the panel full width. A column, not grid rows: when the room is short
    the figure (45 % of the window at most) and the controls both give some, so the panel still ends
    at the window's bottom (a grid row of the figure's fixed height couldn't shrink). */
-@container figure (max-width: 899px) {
+@container figure (max-width: 859px) {
   .figure-frame.bottom .plot-area.figure-page { display: flex; flex-direction: column; gap: 10px; }
   .figure-frame.bottom .plot-area.figure-page > .figure-col { flex: 0 1 auto; }
   .figure-frame.bottom .plot-area.figure-page > .controls-col { flex: 1 1 120px; }

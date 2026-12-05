@@ -14,8 +14,19 @@ import { usePanelTabs } from "../plugins/PluginParts";
 import { useResizable } from "../resizable";
 import "./ui.css";
 
-/** A page area at least this wide (CSS px) has the panel at its right; a narrower one at its bottom. */
+/** A page area at least this wide (CSS px) has the panel at its right; a narrower one at its bottom.
+ *  Measured without the work page's side bars' strips (`barsWidth`): the panel moves at the same
+ *  window width as without them (plan 30h, review-today F1). */
 export const SIDE_FROM = 1100;
+
+/** The width of the activity bars beside a work page (plugins.css `--left-bar`, `--right-bar`
+ *  on .work-frame): 0 outside one. */
+export function barsWidth(el: HTMLElement): number {
+  const frame = el.closest(".work-frame");
+  if (!frame) return 0;
+  const css = getComputedStyle(frame);
+  return (parseFloat(css.getPropertyValue("--left-bar")) || 0) + (parseFloat(css.getPropertyValue("--right-bar")) || 0);
+}
 /** At the bottom, an area shorter than this starts with the panel folded, so the plots keep their
  * room (a laptop at 125 %); the button or a tab opens it all the same. */
 export const SHORT_BELOW = 480;
@@ -105,13 +116,16 @@ export function usePanelPlace(area: HTMLElement | null): { place: PanelPlace; sh
   useEffect(() => {
     const el = area;
     if (!el) return;
-    const measure = () => setBox((b) => (b.w === el.clientWidth && b.h === el.clientHeight ? b : { w: el.clientWidth, h: el.clientHeight }));
+    const measure = () => {
+      const w = el.clientWidth + barsWidth(el);            // as wide as without the bars' strips
+      setBox((b) => (b.w === w && b.h === el.clientHeight ? b : { w, h: el.clientHeight }));
+    };
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     measure();
     return () => ro.disconnect();
   }, [area]);
-  const place: PanelPlace = box.w === 0 || box.w >= SIDE_FROM ? "side" : "bottom";
+  const place: PanelPlace = box.w === 0 || box.w >= SIDE_FROM ? "side" : "bottom";        // (box.w 0: not measured yet)
   return { place, short: place === "bottom" && box.h > 0 && box.h < SHORT_BELOW };
 }
 
