@@ -14,8 +14,9 @@ def reload_with(monkeypatch, version, commit):
     if commit is None:
         monkeypatch.setitem(sys.modules, "lbd_viewer._build", None)          # import fails
         monkeypatch.setattr("subprocess.run", lambda *a, **k: types.SimpleNamespace(returncode=128, stdout=""))
-    else:
+    else:                                     # a build: its _build.py, not in a git checkout
         monkeypatch.setitem(sys.modules, "lbd_viewer._build", types.SimpleNamespace(COMMIT=commit))
+        monkeypatch.setattr("subprocess.run", lambda *a, **k: types.SimpleNamespace(returncode=128, stdout=""))
     source = importlib.util.find_spec("lbd_viewer").origin
     text = open(source, encoding="utf-8").read()
     text = text.replace(f'__version__ = "{lbd_viewer.__version__}"', f'__version__ = "{version}"')
@@ -71,3 +72,19 @@ def test_a_build_with_uncommitted_changes_says_so(monkeypatch):
     answers["status"] = ""
     exec(compile(text, source, "exec"), module.__dict__)
     assert module.VERSION_SHOWN == "2.1.0-dev+abc1234"
+
+
+def test_a_checkout_names_its_own_commit_not_an_old_stamp(monkeypatch):
+    """Plan 30h, finding 13: a _build.py left in a source checkout by an earlier packaging build
+    names an older commit; a checkout asks git, so its log lines and Report name HEAD."""
+    answers = {"rev-parse": "ce9b233\n", "status": ""}
+    monkeypatch.setitem(sys.modules, "lbd_viewer._build", types.SimpleNamespace(COMMIT="cca00c1"))   # stale
+    monkeypatch.setattr("subprocess.run", lambda args, **kw: types.SimpleNamespace(returncode=0, stdout=answers[args[1]]))
+    source = importlib.util.find_spec("lbd_viewer").origin
+    text = open(source, encoding="utf-8").read().replace(
+        f'__version__ = "{lbd_viewer.__version__}"', '__version__ = "2.1.0.dev0"')
+    module = types.ModuleType("lbd_viewer_test")
+    module.__file__ = source
+    module.__package__ = "lbd_viewer"
+    exec(compile(text, source, "exec"), module.__dict__)
+    assert module.VERSION_SHOWN == "2.1.0-dev+ce9b233"
