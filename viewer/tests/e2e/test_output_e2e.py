@@ -78,6 +78,16 @@ def test_views_levels_causes_and_text_filter_the_lines(viewer, new_page):
     expect(output(page).get_by_role("button", name=re.compile(r"^Levels \(3 hidden\)"))).to_be_visible()
     expect(lines(page).filter(has_text="fv two")).to_have_count(0)
     expect(lines(page).filter(has_text="fv one")).to_have_count(1)
+    # the Levels box closes as other pop-ups do (plan 30h, finding 9): Escape, a click elsewhere
+    levels = output(page).locator(".output-level-menu")
+    expect(levels).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(levels).to_have_count(0)
+    expect(output(page)).to_be_visible()                                # the Escape closed only the box
+    output(page).get_by_role("button", name=re.compile("^Levels")).click()
+    expect(levels).to_be_visible()
+    box.click()
+    expect(levels).to_have_count(0)
 
 
 def test_clear_and_show_them_again_and_follow(viewer, new_page):

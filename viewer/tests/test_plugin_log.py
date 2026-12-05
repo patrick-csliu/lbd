@@ -174,6 +174,8 @@ def test_a_bad_plugins_group_gives_its_defaults_and_a_note_and_the_rest_is_read(
         assert cfg.plugin_settings() == {"debug": []}
         (note,) = [p for p in cfg.problems() if "plugin" in p]
         assert "the plugin settings' defaults are used" in note
+        # not an object: its automations are gone too, and the note says so (plan 30h, finding 10)
+        assert ("no background automation runs" in note) == (not isinstance(bad, dict))
     assert cfg.set_plugin_debug("lbd-a", True) == ["lbd-a"]                 # a bad group replaced when saved
     assert cfg.plugin_settings() == {"debug": ["lbd-a"]} and not [p for p in cfg.problems() if "plugin" in p]
     assert cfg.set_plugin_debug("lbd-b", True) == ["lbd-a", "lbd-b"]
@@ -245,6 +247,17 @@ def test_a_view_per_plugin_with_only_its_lines_and_all_mixes_them_by_time(viewer
     for view in ("files", "lbd"):                                       # never in LBD's views
         assert not [x for x in client.get("/api/output", params={"view": view}).json()["lines"] if x.get("plugin")]
     assert "said hello to world" in capsys.readouterr().err                # --plugin-dev: also the terminal
+
+
+def test_a_plugins_failure_is_one_line_in_all(viewer):
+    """Plan 30h, finding 6: a failed call is said once, in the plugin's log (with its call), not
+    also in LBD's viewer.log: All (and the status bar's count over it) has it once."""
+    client, state = viewer
+    failed = client.post("/api/plugins/lbd-crash/call", json={"kind": "commands", "name": "crash"}).json()
+    everything = client.get("/api/output", params={"view": "all"}).json()["lines"]
+    said = [x for x in everything if "crash on purpose" in x["text"]]
+    assert len(said) == 1 and said[0]["plugin"] == "lbd-crash" and said[0]["call"] == failed["call"]
+    assert said[0]["level"] == "Error"
 
 
 def test_write_debug_through_the_route(viewer):

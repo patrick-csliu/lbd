@@ -7,15 +7,24 @@ VERSION = __version__.replace(".dev0", "-dev")
 
 
 def _commit():
-    """The git commit this development build was made from (plan 19, 19.1): written into
-    _build.py by the build scripts (scripts/stamp_build.py); in a source checkout asked from git;
-    else None. A release doesn't need it: its version names it."""
+    """The git commit this development build was made from (plan 19, 19.1): in a source checkout
+    asked from git, always (a _build.py left there by an earlier packaging build names an older
+    commit: plan 30h, finding 13); in a build, written into _build.py by the build scripts
+    (scripts/stamp_build.py); else None. A release doesn't need it: its version names it."""
+    checkout = _git_commit()
+    if checkout is not None:
+        return checkout
     try:
         from ._build import COMMIT                    # generated, not in git
 
         return COMMIT or None
     except ImportError:
-        pass
+        return None
+
+
+def _git_commit():
+    """The commit of the git checkout this package is in (".modified" with uncommitted changes),
+    or None when it isn't in one (an installed copy, a packaged app) or git can't say."""
     import subprocess
     from pathlib import Path
 

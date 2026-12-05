@@ -5,8 +5,10 @@ of the plugins that are on (plot type menu, places) from their manifests, withou
 plugin turned off: its parts are said and not drawn, its drawing worker ended; previews never load
 a plugin."""
 
+import json
 import re
 import sys
+import time
 import warnings
 
 import numpy as np
@@ -264,3 +266,35 @@ def test_the_styles_page_lists_the_demos_preset_and_previews_its_drawing(viewer)
     assert drawn(plain, "lbd-demo-mean") == 0
     client.post("/api/plugins/lbd-demo/off").raise_for_status()
     assert "lbd-demo.print" not in {s["name"] for s in client.get("/api/styles").json()}
+
+
+def test_a_plugin_plot_type_keeps_the_curves_plot_options(viewer, polar_file):
+    """Plan 30h, finding 4 (Figure's plugin options): a view with a plot option on LBD's curves
+    (lbd.curve.plugins) changed to a plugin plot type drawn as curves is drawn, the curves' own
+    choices kept for when it goes back, not refused as the plot type's."""
+    client, _ = viewer
+    spec = {**POLAR, "lbd": {**POLAR["lbd"], "curve": {"plugins": {"lbd-demo:baseline": {"level": 0.5}}}}}
+    r = client.post("/api/render", json={"path": str(polar_file), "spec": spec, "whole": True})
+    assert r.status_code == 200, r.text
+    picture = r.json()
+    assert picture["spec"]["kind"] == "lbd-demo:polar"
+    assert picture["spec"]["lbd"]["curve"] == {"plugins": {"lbd-demo:baseline": {"level": 0.5}}}
+    assert drawn(picture["svg"], "lbd-demo-polar") == 3 and drawn(picture["svg"], "lbd-demo-baseline") == 0
+
+
+def test_a_preview_without_its_saved_view_says_which_plugin_it_needs(viewer, polar_file, data_dir):
+    """Plan 30h, finding 12: the Library's preview of a file whose saved view uses a plugin is
+    drawn without it, and says so: `needs` in its description, the plugins' ids."""
+    client, state = viewer
+    state.preview_processes = False
+    plain = data_dir / "curve.lbd"
+    for path, needs in ((polar_file, ["lbd-demo"]), (plain, None)):
+        end = time.monotonic() + 30
+        while True:
+            r = client.get("/api/library/preview", params={"path": str(path)})
+            if r.headers["content-type"] == "image/webp" or time.monotonic() > end:
+                break
+            time.sleep(0.05)
+        about = json.loads(r.headers["X-LBD-Preview"])
+        assert about["source"] == "automatic" and about.get("needs") == needs
+    assert no_demo_code()

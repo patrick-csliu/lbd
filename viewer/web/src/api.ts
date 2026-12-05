@@ -601,7 +601,8 @@ export type PreviewMode = "all" | "nearby" | "off";
 
 /** A file's preview (GET /api/library/preview): the picture, or why there is none yet. */
 export type Preview =
-  | { picture: Blob; source: "automatic"; drawn_at: number; changed_since: boolean }
+  /** `needs`: the plugins (ids) the file's saved view uses: drawn without that view (plan 30h) */
+  | { picture: Blob; source: "automatic"; drawn_at: number; changed_since: boolean; needs?: string[] }
   | { picture: Blob; source: "chosen"; chosen_at: number; changed_since: boolean }
   | { picture: null; state: "drawing" | "off" | "error" | "writing"; reason: string | null };
 

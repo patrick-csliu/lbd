@@ -53,7 +53,7 @@ def test_a_file_shows_its_packages_first_cancel_installs_nothing_and_add_leaves_
     packages = hello.get_by_role("group", name="Packages it installs")
     expect(packages).to_contain_text("lbd-test-dep 1.0")
     expect(packages).to_contain_text("downloaded when you add it")
-    expect(hello).to_contain_text("☰ menu → Tools → Hello")             # what it adds, from its manifest
+    expect(hello).to_contain_text("☰ → Tools → Hello")             # what it adds, from its manifest
     expect(hello).to_contain_text("Internet: uses it")                   # what it declares
     expect(add).to_contain_text("it runs with your rights on this computer")
     assert not folder.exists()                                           # shown: nothing installed

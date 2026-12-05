@@ -17,6 +17,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { api } from "../api";
 import type { Cause } from "../api";
+import { ShowInOutput } from "../OutputPanel";
 import { useFocusReturn } from "../overlay";
 import { useToast } from "../toast";
 import { CloseButton } from "./buttons";
@@ -126,6 +127,8 @@ export interface PlotMessage {
   action?: ReactNode;
   /** already in LBD's log (the server wrote it with the refused request) */
   logged?: boolean;
+  /** a plugin's failure: its plugin and call, for **Show in Output** (plan 30 §3b) */
+  plugin?: { id: string; call: number | null };
 }
 
 /** How long a box stays (ms): about 8 s, longer for a long text (1 s more per 25 characters past
@@ -243,6 +246,7 @@ export function PlotMessages({
         {shown.map((m) => (
           <li key={m.text}>
             {m.text}
+            {m.plugin && <> <ShowInOutput error={{ plugin: m.plugin }} /></>}
             {m.action && <span className="plot-message-action"> {m.action}</span>}
             {m.cause === "your file" && path && <ReportIt path={path} message={m.text} onOpen={setReport} />}
           </li>

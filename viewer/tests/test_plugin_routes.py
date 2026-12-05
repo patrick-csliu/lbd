@@ -184,21 +184,20 @@ def test_a_wrong_setting_is_refused_with_its_name(viewer):
         "schema": {"name": {"type": "string", "title": "Name to greet", "minLength": 1, "default": "world"}}}
 
 
-def test_an_analysis_gets_its_parameters_and_no_settings(viewer):
+def test_an_analysis_isnt_called_by_a_page_or_a_screen(viewer):
+    """Plan 30h, finding 5: an analysis needs the data Explore gives it, which the one call route
+    (a page, a screen's lbd.call) can't: refused in LBD's words, with where to run it; nothing runs,
+    and nothing is the plugin's fault."""
     client, state, events, hosts, _ = viewer
     client.post("/api/plugins/add", json={"path": str(DEMO)})
     client.post("/api/plugins/lbd-demo/on")
-    client.put("/api/plugins/lbd-demo/settings", json={"values": {"decimals": 7}})
     r = client.post("/api/plugins/lbd-demo/call", json={"kind": "analyses", "name": "peak_fit",
                                                          "args": {"background": "linear"}})
-    assert r.status_code == 200
-    [(pid, contribution, args, _, limit)] = hosts[0].calls
-    assert (pid, contribution, limit) == ("lbd-demo", "analyses/peak_fit", DEFAULT)
+    assert r.status_code == 400 and r.json()["cause"] == "your action" and "plugin" not in r.json()
+    assert r.json()["detail"] == ("LBD Demo's Demo peak fit (analyses) isn't called this way: LBD runs it from "
+                                  "Explore → Processing → Analysis, with the data shown there; use that instead")
+    assert hosts == [] or hosts[0].calls == []                    # nothing ran
     assert LIMITS["analyses"] == 30 and LIMITS["commands"] is None
-    assert args == {"parameters": {"background": "linear", "fit_range": None}, "settings": {}}
-    r = client.post("/api/plugins/lbd-demo/call", json={"kind": "analyses", "name": "peak_fit",
-                                                         "args": {"background": "cubic", "order": 2}})
-    assert r.status_code == 400 and len(r.json()["problems"]) == 2 and "'order' isn't a parameter" in r.json()["detail"]
     r = client.post("/api/plugins/lbd-demo/call", json={"kind": "analyses", "name": "nothing"})
     assert r.status_code == 404
 

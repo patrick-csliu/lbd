@@ -19,6 +19,7 @@ import { HelpLink } from "./help";
 import { Fold, useFolds } from "./ui/Fold";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
+import { FigurePluginOptions } from "./plugins/FigureOptions";
 import type { StyleLook } from "./plotOwn";
 import { StyleCommon } from "./StyleCommon";
 import { matplotlibLayer, setByLbd } from "./styleFields";
@@ -119,6 +120,8 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
             <KindDisplay info={info} spec={resolved} resolved={resolved} update={update} page="figure" look={look} />
           </div>
         )}
+        {/* what plugins add to this view: a plot type's options, plot options, drawings (plan 30h) */}
+        <FigurePluginOptions kind={kind} spec={view} update={update} />
       </Fold>
 
       <Fold kind="card" name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>

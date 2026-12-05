@@ -97,6 +97,32 @@ export interface Parts {
   readers: FilesPart[];
   /** background automation (plan 30e, lane 3e): off until turned on for a folder */
   automations: AutomationPart[];
+  // read for the card's "What it adds" and Figure's options (the server draws and calls them)
+  operations: OfferedPart[];
+  value_forms: OfferedPart[];
+  plot_types: OptionsPart[];
+  drawing_additions: OptionsPart[];
+  axis_formats: Contribution[];
+  plot_options: PlotOptionPart[];
+  style_presets: Contribution[];
+  extractors: ExtractorPart[];
+}
+/** An operation, a value form: the plot types it is offered on. */
+export interface OfferedPart extends Contribution {
+  offered_on?: string[];
+}
+/** A plot type or a drawing addition: its options (JSON Schema per option), set in a figure's view. */
+export interface OptionsPart extends OfferedPart {
+  options?: Record<string, JsonObject>;
+}
+/** Options on LBD's own plot types (`kinds`), set at `lbd.<kind>.plugins."<id>:<name>"`. */
+export interface PlotOptionPart extends Contribution {
+  kinds: string[];
+  options: Record<string, JsonObject>;
+}
+/** Library columns made from each file's header. */
+export interface ExtractorPart extends Contribution {
+  columns: { name: string; title: string }[];
 }
 export interface AutomationPart extends Contribution {
   /** the files it acts on, by their endings */
@@ -118,6 +144,7 @@ export interface Plugin {
 const KINDS: PartKind[] = [
   "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
   "status_items", "exporters", "analyses", "pages", "themes", "converters", "readers", "automations",
+  "operations", "value_forms", "plot_types", "drawing_additions", "axis_formats", "plot_options", "style_presets", "extractors",
 ];
 
 function partsOf(manifest: JsonObject | null): Parts {

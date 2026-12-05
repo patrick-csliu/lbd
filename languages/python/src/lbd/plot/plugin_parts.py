@@ -207,9 +207,13 @@ def _plot_type(pid: str, plugin_name: str, c: Any) -> kinds.Kind:
             most = f"at most {rules.max}" if rules.max is not None else "any number of"
             raise RenderError(f"{c.title} ({plugin_name}) draws at least {rules.min} and {most} values, not {len(values)}")
         own = rnd.own_choices(out, ref)
-        lbd_own = {k: v for k, v in (out.get("lbd") or {}).items() if k != ref}
+        # drawn as curves are: LBD's curves' own choices (lbd.curve, e.g. a plugin's plot options
+        # there) aren't this type's; kept for when the view goes back to curves, never checked here
+        lbd_own = {k: v for k, v in (out.get("lbd") or {}).items() if k not in (ref, "curve")}
         done = rnd._resolve_curve_or_map(d, {**out, "kind": "curve", "lbd": lbd_own}, values, pick, spec, index_in,
                                          warn_unused, file_spec)
+        if "curve" in (out.get("lbd") or {}):
+            done = {**done, "lbd": {**(done.get("lbd") or {}), "curve": out["lbd"]["curve"]}}
         given = rnd.own_choices(spec, ref)
         try:
             checked = check(dict(own))

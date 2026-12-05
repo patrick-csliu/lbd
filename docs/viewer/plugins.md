@@ -89,8 +89,8 @@ type is drawn without it (and says so) until it is on again.
   browser tab, and its process ends. A plugin you add is off until you turn it on.
 - Its name, id and version (*development* for a plugin given with `lbd-view --plugin-dev`), and
   where it comes from: a project folder, LBD's plugin folder or LBD's Python.
-- **What it adds**: each part and where it shows (the ☰ menu's **Tools**, a side bar, the Library,
-  a file's right-click menu, the file panel, the status bar…).
+- **What it adds**: every part and where it shows, in the words of the place (☰ → **Tools**, a side bar,
+  the Library, a file's right-click menu, the Inspector, Explore's Processing, Figure's Plot type…).
 - **What it declares**: whether it uses the internet (and the hosts it says it connects to),
   reads files besides those LBD gives it, and asks LBD to save results into data files. These are
   the author's statements; LBD checks some of them, not all (the hosts it doesn't check).
@@ -175,20 +175,24 @@ parts a figure draws besides its data: drawing additions (marks, bands, notes), 
 (another way to write an axis's tick numbers, in the axis settings' **Labels**) and options on
 LBD's own plot types.
 
-The Figure page has no form yet for a drawing addition, for options on LBD's plot types or for a
-plugin plot type's own options: you set them in the view, with **View as JSON…** on the Figure
-page (the plugin's documentation says what to write), or in a Python script. **Save view** keeps
-them in the file.
+On the Figure page they are set under **Data**, in a part of its own (only when a plugin that is
+on offers something for the plot type shown): a plugin plot type's own options; a tick for each
+option a plugin adds to LBD's plot type, with its settings once ticked; and the drawing additions,
+added with **+ Add drawing…**, each with its settings and a **×** to remove it. They are the view's
+settings like any other: **View as JSON…** shows them, **Undo** takes them back, and **Save view**
+keeps them in the file. A Python script sets the same ones.
 
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.
 - **Save view** records which plugins the view uses, with their versions. Opened where a plugin
   isn't on (not added, turned off, or another computer), the figure says so once and is drawn
   without that part (without a plugin's plot type: without the saved view). The file is not
-  changed: with the plugin on again, the figure is drawn whole. With another version of the plugin,
+  changed: with the plugin on again, the figure is drawn whole. A figure open on the Figure page is
+  drawn again as soon as a plugin it uses is turned off or on. With another version of the plugin,
   the figure is drawn with it and says so once.
 - Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
-  saved view uses a plugin's drawing is previewed without it.
+  saved view uses a plugin's drawing is previewed without it, and its preview says *needs*
+  and the plugin's name.
 - In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
   installed in that Python); without it, `lp.plot` says what is missing.
 

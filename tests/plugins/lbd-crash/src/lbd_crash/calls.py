@@ -167,3 +167,8 @@ def exit_now(ctx=None):
     import os
 
     os._exit(3)
+
+
+def draw_fails(ax, data, **options):
+    """A drawing addition that fails when drawn: the figure's message names the plugin."""
+    raise ValueError("drawing fails on purpose")

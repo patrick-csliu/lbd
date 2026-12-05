@@ -175,14 +175,17 @@ def given_files(contribution: Any, args: Any) -> List[str]:
 
 # The kinds a page calls through the one call route (POST /api/plugins/{id}/call, and so a screen's
 # `lbd.call`). The others run only from their own place, where LBD adds its part (an exporter's
-# target, an automation's output folder, a converter's new file): review 30e #5.
-PAGE_KINDS = ("commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs", "status_items",
-              "analyses")
+# target, an automation's output folder, a converter's new file, an analysis's data): review 30e #5.
+# An analysis is always given the data Explore shows (a grid LBD makes, per trace, in its range),
+# which a page or a screen can't give: called here it is refused in LBD's words, never run without
+# its data and blamed on the plugin (plan 30h, finding 5).
+PAGE_KINDS = ("commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs", "status_items")
 OWN_PLACES = {"converters": "Convert to .lbd… in the Library (or `lbd convert`)",
               "readers": "opening its kind of file in the Library or Explore",
               "exporters": "Figure → Export or Explore's Save as CSV dialog",
               "automations": "turning the automation on for a folder (Settings → Plugins)",
               "operations": "Explore → Processing → + Add operation", "value_forms": "Explore's complex values list",
+              "analyses": "Explore → Processing → Analysis, with the data shown there",
               "extractors": "the Library's columns"}
 
 

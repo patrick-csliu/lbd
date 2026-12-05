@@ -150,6 +150,9 @@ class PluginFailure(Exception):
     "result" (an answer LBD can't take), "busy", "stopped"."""
 
     cause = lbd.io.A_PLUGIN
+    # said in the plugin's own log already (LBD's line about the call): the server doesn't write it
+    # in viewer.log too, so Output's All has it once (plan 30h, finding 6)
+    in_plugin_log = False
 
     def __init__(self, text: str, *, plugin: str, name: str, version: str, title: str, kind: str = "fault",
                  call_id: Optional[int] = None, traceback: str = "", question: Optional[int] = None,
@@ -732,8 +735,9 @@ class PluginHost:
             self._lbd_line(found, call.id, "Info", f"{e.kind} after {time.monotonic() - started:.3g} s: {e}")
             raise
         except PluginFailure as e:
-            self._lbd_line(found, call.id, "Warning" if e.kind == "error" else "Error",
-                           f"failed ({e.kind}) after {time.monotonic() - started:.3g} s: {e}", e.traceback)
+            e.in_plugin_log = self._lbd_line(found, call.id, "Warning" if e.kind == "error" else "Error",
+                                             f"failed ({e.kind}) after {time.monotonic() - started:.3g} s: {e}",
+                                             e.traceback)
             raise
         except BaseException as e:
             if getattr(e, "status", None) is not None:        # refused by the viewer's plugins (turned off: files changed)
@@ -767,15 +771,17 @@ class PluginHost:
                     self.call(plugin_id, f"{kind}/{c.name}", {}, limit=self.import_limit, run="load")
         return len(seen)
 
-    def _lbd_line(self, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
-        """LBD's line about a call in the plugin's log (never data values: see `_asked`)."""
+    def _lbd_line(self, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> bool:
+        """LBD's line about a call in the plugin's log (never data values: see `_asked`); True if
+        it is in the plugin's log."""
         try:
             if self.plugin_log is not None:
                 self.plugin_log.lbd_line(found.id, found.version, call_id, level, text, detail)
-            else:
-                _log.debug("[%s %s] [LBD] [call %s] %s", found.id, found.version, call_id, text)
+                return True
+            _log.debug("[%s %s] [LBD] [call %s] %s", found.id, found.version, call_id, text)
         except Exception:                                 # noqa: BLE001 - a log that fails mustn't stop the call
             _log.exception("writing a plugin's log line")
+        return False
 
     def _contribution(self, found: Any, contribution: str) -> Tuple[str, Any]:
         kind, _, name = contribution.partition("/")

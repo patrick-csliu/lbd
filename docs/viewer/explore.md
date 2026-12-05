@@ -323,6 +323,8 @@ each scroll on their own, so changing a setting never moves the plot.
 | 900–1100 px | a column | the middle | a strip under the panels |
 | below 900 px | a drawer: ◧› (**Show the controls**) above the panels | the whole width | a strip under the panels |
 
+Explore's width is the page's area beside the Files sidebar, the left bar (its icons) included.
+
 - The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
 - Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
   side").

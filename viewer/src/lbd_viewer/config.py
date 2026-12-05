@@ -310,8 +310,11 @@ class Config:
         try:
             return _check_plugins(value), None
         except ConfigError as e:
+            # a group that isn't an object has no automations either (_plugin_automations): said too (30h, finding 10)
+            off = "Write Debug off for every plugin" + ("" if isinstance(value, dict) else
+                                                         ", and no background automation runs")
             return dict(PLUGINS_DEFAULTS, debug=[]), (f"{self.settings_path}: {e}; the plugin settings' defaults are "
-                                                      "used (Write Debug off for every plugin) until they are saved again")
+                                                      f"used ({off}) until they are saved again")
 
     def plugin_settings(self) -> Dict[str, Any]:
         """The settings group `plugins`: {"debug": [plugin ids with Write Debug on]}; its defaults

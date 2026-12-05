@@ -52,4 +52,4 @@ def test_a_plugins_lines_in_its_own_view_and_a_calls_lines_alone(viewer, new_pag
 
     view.select_option(label="All")                                            # all mixes them
     expect(lines.filter(has_text="said hello to world")).to_have_count(1)
-    expect(lines.filter(has_text="crash on purpose")).to_have_count(2)        # its log and LBD's answer
+    expect(lines.filter(has_text="crash on purpose")).to_have_count(1)        # once: in its log, not also LBD's (30h F6)

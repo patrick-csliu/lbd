@@ -28,7 +28,7 @@ def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new
     page = new_page("Explore")
     demo = card(page, "LBD Demo")
     expect(demo).to_contain_text("lbd-demo development")                # --plugin-dev: "development"
-    expect(demo).to_contain_text("☰ menu → Tools → LBD Demo")          # what it adds, from its manifest
+    expect(demo).to_contain_text("☰ → Tools → LBD Demo")          # what it adds, from its manifest
     on = demo.get_by_role("switch", name="On")
     expect(on).to_be_checked()
     on.click()                                                          # it follows the viewer's answer
@@ -96,7 +96,7 @@ def test_adding_a_plugin_lists_what_it_adds_first_and_it_is_off(viewer, new_page
     monkeypatch.setattr(server, "native_folder_dialog", lambda title="": str(HELLO))
     add.get_by_role("button", name="Choose folder…").click()
     hello = add.get_by_role("group", name="Hello")
-    expect(hello).to_contain_text("☰ menu → Tools → Hello")             # read from its manifest
+    expect(hello).to_contain_text("☰ → Tools → Hello")             # read from its manifest
     expect(hello).to_contain_text("Internet: uses it")
     assert viewer.state.plugins.listing()["plugins"] == []             # nothing added (nor run) yet
     add.get_by_role("button", name="Add", exact=True).click()

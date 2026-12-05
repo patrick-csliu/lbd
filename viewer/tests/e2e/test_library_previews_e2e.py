@@ -265,3 +265,20 @@ def test_a_file_without_a_preview_says_why(viewer, new_page):
     page = new_page("Library")
     row(page, "numbers.lbd").click()
     expect(preview(page)).to_contain_text("only single numbers", timeout=30_000)
+
+
+def test_a_preview_drawn_without_a_plugins_saved_view_says_needs(demo_viewer, new_page):
+    """Plan 30h, finding 12: a file whose saved view uses a plugin is previewed without it (previews
+    never run plugins), and its preview says "needs <plugin>"; a plain file's doesn't."""
+    d = lbd.Dataset(title="polar")
+    d.add_axis("f", np.linspace(1.0, 2.0, 5), unit="Hz")
+    d.add_value("z", np.arange(5.0) + 1j, axes=["f"], unit="V")
+    d.plot = {"kind": "lbd-demo:polar", "values": ["z"], "plugins": {"lbd-demo": "0.1.0"}}
+    d.save(demo_viewer.data / "polar.lbd")
+    page = new_page("Library")
+    row(page, "polar.lbd").click()
+    about = preview(page).locator(".preview-about")
+    expect(about).to_contain_text("needs LBD Demo", timeout=30_000)
+    row(page, "a.lbd").click()
+    expect(preview(page).locator(".preview-about")).to_contain_text("Drawn ", timeout=30_000)
+    expect(preview(page).locator(".preview-about")).not_to_contain_text("needs")

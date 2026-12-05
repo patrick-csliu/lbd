@@ -14,6 +14,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 
 import { api, ViewerUnreachable } from "./api";
 import type { ApiError, Cause, LogLevel, LogLine, OutputAnswer, OutputView } from "./api";
+import { Popover } from "./menu";
 import { useResizable } from "./resizable";
 import { useToast } from "./toast";
 import { CloseButton } from "./ui/buttons";
@@ -180,6 +181,7 @@ export function OutputPanel() {
   const [view, setView] = useState("files");
   const [shown, setShown] = useState<Set<LogLevel>>(() => new Set<LogLevel>(["Info", "Warning", "Error"]));
   const [levelMenu, setLevelMenu] = useState(false);
+  const levelButton = useRef<HTMLButtonElement>(null);
   const [cause, setCause] = useState<string>("");
   const [filter, setFilter] = useState("");
   const [follow, setFollow] = useState(true);
@@ -285,11 +287,12 @@ export function OutputPanel() {
         </select>
         <FilterBox value={filter} onChange={setFilter} placeholder="Find in the lines (!text leaves out)…" label="Find in the lines" className="output-filter" />
         <div className="output-levels">
-          <button aria-expanded={levelMenu} onClick={() => setLevelMenu(!levelMenu)} title="Which levels to show">
+          <button ref={levelButton} aria-expanded={levelMenu} onClick={() => setLevelMenu(!levelMenu)} title="Which levels to show">
             Levels{hidden.length ? ` (${hidden.length} hidden)` : ""} ▾
           </button>
           {levelMenu && (
-            <div className="output-level-menu" role="menu" onMouseLeave={() => setLevelMenu(false)}>
+            // closes as LBD's other pop-ups do: Escape, a click elsewhere (plan 30h, finding 9)
+            <Popover className="output-level-menu" label="Levels" opener={levelButton} onClose={() => setLevelMenu(false)}>
               {LEVELS.map((l) => (
                 <label key={l} className={"level-" + l.toLowerCase()}>
                   <input type="checkbox" checked={shown.has(l)} onChange={() => toggleLevel(l)} /> {l}
@@ -307,7 +310,7 @@ export function OutputPanel() {
                   </label>
                 </>
               )}
-            </div>
+            </Popover>
           )}
         </div>
         <select value={cause} onChange={(e) => setCause(e.target.value)} aria-label="Cause">

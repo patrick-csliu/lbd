@@ -116,6 +116,30 @@ def uses_saved_view(header: "lbd.Dataset") -> bool:
     return isinstance(header.plot, dict) and bool(header.plot) and not parts_of(header.plot)
 
 
+# the plugins each file's saved view needs, by (path, version): read once per version of a file
+_NEEDS: Dict[Tuple[str, Optional[str]], List[str]] = {}
+_NEEDS_KEPT = 2000
+
+
+def needs_plugins(path: str) -> List[str]:
+    """The plugins (ids) whose parts a file's saved view uses: its automatic preview is drawn
+    without that view (previews never load plugins), so the Library marks it "needs <plugin>"
+    (plan 30h, finding 12). None when it can't be read (the preview says why)."""
+    from lbd.plot.plugin_parts import parts_of
+
+    key = (path, file_version(path))
+    if key not in _NEEDS:
+        try:
+            with hearing.leave_out(lbd.LBDWarning):
+                plot = lbd.info(path).plot
+        except Exception:                               # noqa: BLE001 - the preview itself says why
+            return []
+        if len(_NEEDS) >= _NEEDS_KEPT:
+            _NEEDS.clear()
+        _NEEDS[key] = list(parts_of(plot)) if isinstance(plot, dict) else []
+    return _NEEDS[key]
+
+
 def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Style,
          saved_view: bool = False) -> bytes:
     """The picture of these panels (WebP). `saved_view` False: the file's saved figure view
