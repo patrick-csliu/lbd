@@ -309,6 +309,25 @@ def make_example_files() -> None:
     ensure_examples(REPO / "examples" / "data")
 
 
+
+def failed_test_ids(output: str) -> List[str]:
+    """The ids of the tests pytest's summary names as failed (its `-rf` lines, `FAILED <id> - <why>`,
+    or `FAILED <id>` alone), each whole: a parameter in `[...]` may hold spaces (`test_x[a b]`), so
+    the id is what comes before pytest's separator " - ", not the first word; one in a parameter
+    (`test_x[a - b]`) stays in it, as the id ends at its closing "]" (plan 35 §20, P-7)."""
+    ids = []
+    for ln in output.splitlines():
+        if not ln.startswith("FAILED "):
+            continue
+        rest = ln[len("FAILED "):].rstrip()
+        head = rest.split(" - ", 1)[0]
+        if "[" in head and not head.endswith("]"):          # the separator was inside the parameter
+            end = rest.find("] - ")
+            head = rest[:end + 1] if end >= 0 else rest
+        ids.append(head.strip())
+    return ids
+
+
 def main(argv=None) -> int:
     global SUITE_LIMIT
     # Child programs print any character (e.g. Julia's ✓); never crash on a narrow console encoding.
@@ -505,7 +524,7 @@ def main(argv=None) -> int:
         for title, where in rerun.items():
             if title not in results or results[title][0] != "FAILED":
                 continue
-            failed_tests = [ln.split()[1] for ln in results[title][2].splitlines() if ln.startswith("FAILED ")]
+            failed_tests = failed_test_ids(results[title][2])
             if not failed_tests:
                 continue
             print(f"... {title}: {len(failed_tests)} failed side by side; running them again alone", flush=True)
