@@ -34,13 +34,15 @@ It makes the folder `lbd-peak-area` with a plugin that works as it is:
 | `pyproject.toml` | the package (`lbd-peak-area`, version 0.1.0) and the `lbd.plugins` entry point that names the manifest |
 | `src/lbd_peak_area/lbd-plugin.toml` | the manifest: one analysis, its parameter, what the plugin declares |
 | `src/lbd_peak_area/analysis.py` | the analysis: the mean and spread of a trace |
-| `tests/test_lbd_peak_area.py` | three tests with `lbd.plugins.testing` |
+| `tests/test_lbd_peak_area.py` | three tests: two of the function itself, one through `lbd.plugins.testing.Plugin` |
 | `README.md`, `.gitignore` | what to try next; what git leaves out |
 
 The id is the package's name: `lbd-` and then lowercase words joined by `-`; the Python package is
 the id with `_` (`lbd_peak_area`). The name LBD shows is made from the id unless `--name` gives
-it. The project needs the LBD it was made with or a newer one (`requires_lbd`). A folder that
-exists and holds files is never written into.
+it; a name with `\`, `"` or a line break is refused (it is written into the project's files as it
+is). The project needs the LBD it was made with or a newer one (`requires_lbd`), and the Pythons
+LBD Viewer runs on (`requires-python`): a plugin runs in LBD Viewer's Python. A folder that exists
+and holds files, or a file of that name, is never written into.
 
 The made project passes `lbd plugin check` and its own tests (`python -m pytest tests` in the
 project). From there, change the analysis or add contributions to the manifest
@@ -64,10 +66,11 @@ lbd plugin check: lbd-peak-area
   ok      manifest: lbd-plugin.toml read and checked; found through its project folder's pyproject.toml (as lbd-view --plugin-dev loads it)
   ok      requires_lbd: needs LBD >=3.2; this is LBD 3.2.0
   ok      package: lbd-peak-area 0.1.0, plugin API 1
+  ok      packages: it lists none
   ok      import lbd_peak_area.analysis: 0.00 s, no side effects
   ok      analyses/mean: an Analysis with mean, spread (0.00 s)
-The calls ran in a process of the plugin's own, as LBD Viewer runs them; LBD Viewer's worker itself wasn't started (its file watcher isn't here: the files given were compared afterwards).
-0 failed, 5 ok, 0 skipped. (2 s)
+The calls ran in a process of the plugin's own, as LBD Viewer runs them, with LBD's file watcher; LBD Viewer itself wasn't started.
+0 failed, 6 ok, 0 skipped. (2 s)
 ```
 
 In order, it checks:
@@ -77,11 +80,18 @@ In order, it checks:
    installed plugin through the package's file list (`RECORD`) or its folder.
 2. **`requires_lbd`** against this LBD, and the package's plugin API. A plugin this LBD wouldn't
    load isn't called.
-3. **The files the manifest names** (an icon, a page): each in the package.
-4. **Importing each module** the manifest names: at most 20 s, and with no side effects. An
+3. **The files the manifest names** (an icon, a page): each in the package. A project folder needs
+   its version written in `pyproject.toml` (`version = "0.1.0"`): one made at build time
+   (`dynamic = ["version"]`) is read only from a built wheel, so `check`, `dev` and `bundle` say
+   to write it there.
+4. **The packages it lists** (`dependencies`), by LBD Viewer's own rules for adding a plugin: one
+   LBD itself has in a version the plugin doesn't accept, or one given by its address
+   (`pkg @ https://…`), fails, as LBD Viewer wouldn't add the plugin. LBD's versions are those of
+   the installed LBD Viewer app when it is on this computer, otherwise this Python's.
+5. **Importing each module** the manifest names: at most 20 s, and with no side effects. An
    import that prints, writes or opens a file, connects to another computer, starts a program or
    a thread fails: importing should only define the module's names.
-5. **Each contribution, called** in the plugin's own process as LBD Viewer calls it, on LBD's
+6. **Each contribution, called** in the plugin's own process as LBD Viewer calls it, on LBD's
    sample data: an operation or analysis gets a grid, a file action or exporter a sample `.lbd`
    file, a drawing part draws that file with `lbd.plot`, and so on. Its parameters get their
    defaults (or what LBD fills in: a file, a range). What it answers is checked as LBD checks it
@@ -89,13 +99,24 @@ In order, it checks:
    `Grid`, ...). A call also fails when:
     - it raises anything but a `PluginError`, or takes longer than its kind's time limit
       ([How they run](rules.md)), or its process ends;
-    - it changes or removes the file it was given;
+    - LBD's file watcher refuses what it does: a write into a file it was given or that file's
+      folder, as in LBD Viewer;
     - it connects to another computer and the manifest declares no internet use;
     - it is an operation or analysis and it looks at the plugin's settings (anything that
       changes a result is a parameter).
-6. **A converter's or reader's files, read in every programming language** whose LBD module is
-   there (with its program, for MATLAB or Julia) in an LBD source checkout. A language that isn't
-   installed is skipped, never failed. `--no-languages` leaves this out.
+7. **A converter's or reader's files, read in every programming language** whose LBD module is
+   there (with its program, for a language that needs one) in an LBD source checkout. Each
+   language's reader first reads LBD's own sample file; one that can't (its program isn't
+   installed, or doesn't start) is `skipped` with the reason, never failed. Each reading may take
+   60 s. `--no-languages` leaves this out.
+
+`check` really runs each part, once, with its parameters' defaults and copies of sample files in a
+scratch folder: a command, action or automation that sends, deletes or starts something does so.
+A parameter without a default can't be filled in, so its part is `skipped`: give such a parameter
+no default. As in LBD Viewer, long work (a command, action, converter, exporter, file action or
+automation) has no time limit and runs as long as it takes. `--timeout SECONDS` caps every call,
+long work too; a call it ends fails with "stopped by --timeout", the limit LBD itself would give
+it, and what to do.
 
 A converter or reader needs a file of its own format: `check` takes every file in the project's
 `tests/` folder (test data, say `tests/data/run1.csv`), and `--sample FILE` adds more. Without one,
@@ -103,8 +124,8 @@ its line is `skipped`, saying where to put one. A part that answers a `PluginErr
 file is called again with the plugin's own `.lbd` files (those in `tests/`, and a converter's
 output), so an exporter for one kind of file is checked on that kind.
 
-What a call does in LBD Viewer that `check` can't see: its file watcher, the Output log and the
-Jobs list. `check` compares the files it gave instead, and the report says so in its last lines.
+What a call does in LBD Viewer that `check` can't see: the Output log and the Jobs list. The
+report's last lines say how the calls ran.
 
 The same checks from Python, for a test of your own (`check` returns the report's lines):
 
@@ -131,18 +152,26 @@ run.
 ## `lbd plugin dev`
 
 ```bash
-lbd plugin dev lbd-peak-area                 # the same as: lbd-view --plugin-dev lbd-peak-area
+lbd plugin dev lbd-peak-area                 # runs: lbd-view --plugin-dev lbd-peak-area
 lbd plugin dev lbd-peak-area --port 8790 data
+lbd plugin dev lbd-peak-area --dev           # port 8765, session code "dev"
 ```
 
-It starts a separate LBD Viewer with the plugin loaded from its project folder: no installing, the
-plugin on for that run and marked development, its Debug lines printed in the terminal
-([The log, and debugging](log-and-debugging.md)). Options after the folder go to `lbd-view` (a
-data folder, a port). A change to the plugin's code is used when its process starts again: turn
-the plugin off and on in **Settings → Plugins**.
+It runs `lbd-view --plugin-dev <folder>`: a separate LBD Viewer with the plugin loaded from its
+project folder. No installing; the plugin is on for that run and marked development, and its Debug
+lines are printed in the terminal ([The log, and debugging](log-and-debugging.md)). The viewer
+opens your browser at its own address (not with `--dev` or `--no-browser`), and `dev` prints that
+address with its session code, to open it again. The folder comes first; everything after it goes to `lbd-view` as it is (a data
+folder, `--port`, `--dev`, `--no-browser`). The viewer uses your own settings, data folders and
+Library; set `LBD_CONFIG_DIR` and `LBD_RUNTIME_DIR` to scratch folders to keep them apart
+([Your first plugin](first-plugin.md#6-load-it-into-a-viewer)). A change to the plugin's code is
+used when its process starts again: turn the plugin off and on in **Settings → Plugins**. `dev`
+ends when the viewer ends.
 
-Without LBD Viewer in this Python, nor `lbd-view` on the PATH, `dev` says so and how to get it
-(LBD's installer, or `pip install lbd-viewer` in that Python).
+`dev` uses LBD Viewer from this Python, else `lbd-view` on the PATH, else the app LBD's installer
+put on this computer. Without any of them, it says so and how to get it: LBD's installer, or LBD's
+two wheels installed with `uv tool install`
+([Without the app: Python packages](../../getting-started/install.md#without-the-app-python-packages)).
 
 ## `lbd plugin bundle`
 
@@ -160,16 +189,25 @@ yours to pass on.
    (`lbd plugin check` says more).
 2. The plugin's wheel is built with `uv build` (or `python -m build` without uv) and checked: it
    holds the manifest its entry point names, with the project's version.
-3. With `--include-deps`, the packages it lists in `pyproject.toml` (`dependencies`) are
-   downloaded as wheels for this computer's system and Python version, and put in the bundle too,
-   so it adds without the internet. Packages LBD itself has (numpy, matplotlib, h5py, ...) are
-   left out: LBD never replaces its own. Downloading needs the internet and pip (this Python's,
-   or run by uv).
-4. The bundle is written as `dist/<id>-<version>.lbdplugin` in the project, or `--out`.
+3. With `--include-deps`, the packages it lists in `pyproject.toml` (`dependencies`) are put in
+   the bundle too, so it adds without the internet:
+    - packages LBD itself has (numpy, matplotlib, h5py, ...) are left out first: LBD never
+      replaces its own. One the plugin needs in a version LBD doesn't have stops the bundle, as
+      LBD Viewer wouldn't add it;
+    - the versions of the rest, and of what they need, are chosen to fit LBD's own: the installed
+      LBD Viewer app's when it is on this computer, otherwise this Python's;
+    - they are downloaded as wheels for LBD Viewer's Python (3.12) on this computer's system.
+      `--platform TAG` (repeatable, a pip platform tag such as `win_amd64`,
+      `macosx_11_0_arm64` or `manylinux2014_x86_64`) adds wheels for other systems.
+
+   It says which packages it left out and for which systems it downloaded. Downloading needs the
+   internet and pip (this Python's, or run by uv).
+4. The bundle is written as `dist/<id>-<version>.lbdplugin` in the project, or `--out` (a name
+   ending in `.lbdplugin`).
 
 Without `--include-deps`, a plugin that lists packages is still added: LBD Viewer downloads those
-it doesn't have when it adds the plugin. A bundle with `--include-deps` is for this computer's
-kind of system and Python; for another kind, make the bundle there.
+it doesn't have when it adds the plugin. A package with no wheel for a system the bundle was made
+for is downloaded there instead.
 
 ## `lbd.plugins.testing`
 
@@ -186,27 +224,41 @@ makes the same calls in a plugin's own tests, with the data LBD hands a plugin.
 | `heatmap()` | 21 traces along a field in T, as a heatmap |
 | `complex_traces(n=3, form="abs")` | complex values, with the complex form chosen in Explore |
 | `sample_file(folder, name="sample.lbd")` | an `.lbd` file with a value of each shape (1-D, 2-D, complex, a map, a single number) |
-| `context(plugin_id, plugin_version, *, settings, seed, temp_dir, cache_dir)` | a `Context` made as LBD makes one; outside LBD, progress does nothing and warnings are Python warnings |
+| `context(plugin_id, plugin_version, *, settings, seed, temp_dir, cache_dir, on_summary)` | a `Context` made as LBD makes one; outside LBD, progress does nothing and warnings are Python warnings; `on_summary(rows, name)` gets each `ctx.save_summary` (without it, `save_summary` is refused) |
 
-**`Plugin(folder)`** (a project folder, or the id of a plugin installed in this Python) starts the
-plugin's own process at its first call, and again after a crash or a time limit. `with Plugin(...)
-as plugin:` ends it afterwards. `plugin.call("<kind>/<name>", **arguments)` calls one
-contribution as LBD's worker does:
+**`Plugin(folder)`** (a project folder with one plugin, or the id of a plugin installed in this
+Python) starts the plugin's own process at its first call, and again after a crash or a time
+limit. `with Plugin(...) as plugin:` ends it afterwards. `plugin.call("<kind>/<name>",
+**arguments)` calls one contribution as LBD Viewer's worker does, with the same code:
 
 - its parameters checked against the manifest (a wrong value raises `ValueError`; one not given
-  gets the manifest's default);
+  gets the manifest's default); an analysis's grid cut to its `x-lbd-crop` ranges, and too few or
+  too many points refused (`ValueError`), as Explore does;
+- arrays arrive read-only, and a file given as a `Path` or as text arrives as text (a converter's
+  or reader's `path` as a `Path`), as in LBD;
+- the plugin's folder is last on `sys.path`, and LBD's file watcher runs: a write into a file the
+  call was given, or into that file's folder, is refused (`Called.refused`);
 - the plugin's settings in `ctx.settings`: its manifest's defaults, or `settings={...}`;
   operations and analyses get none;
 - `seed=` for a contribution that declares `random = true` (default 1);
-- the kind's time limit (`limit=` seconds to change it);
-- a converter's or reader's datasets written as `.lbd` files by LBD's writer and read back.
+- importing its module may take 20 s (`IMPORT_LIMIT`), then the kind's time limit starts
+  (`limit=` seconds to change it). Long work (a command, action, converter, exporter, file action
+  or automation) has no limit, as in LBD Viewer;
+- a converter's or reader's datasets written as `.lbd` files by LBD's writer and read back. They
+  are removed when the `Plugin` ends; `Plugin(folder, out=folder)` keeps them there.
 
 It returns a `Called`: `value` (the answer, after the trip between the processes), `files`,
-`warnings`, `lines` (its log lines and what it printed), `progress`, `rows`, `seconds`, and what LBD
-looks at (`settings_read`, `hosts`, `programs`, `written`). A `PluginError` the plugin raises is
-raised again with its words; any other failure raises `CallFailed`, whose `kind` says how
-(`"fault"` with the plugin's `traceback`, `"load"`, `"timeout"`, `"crash"`, `"bad result"`: an
-answer LBD can't take, such as a set or a masked array).
+`warnings`, `lines` (its log lines and what it printed), `progress`, `rows`, `summaries` (what
+`ctx.save_summary` asked for, not written: the way to test a summary file), `seconds`, and what
+LBD looks at (`refused`, `settings_read`, `settings_file`, `hosts`, `programs`, `written`). A
+`PluginError` the plugin raises is raised again with its words; any other failure raises
+`CallFailed`, whose `kind` says how (`"fault"` with the plugin's `traceback`, `"load"`,
+`"timeout"`, `"crash"`, `"cancelled"`, `"bad result"`: an answer LBD can't take, such as a set or a
+masked array).
+
+The plugin's process is started as a new Python, which imports the script that made the `Plugin`.
+In a script (not a test), put the calls under `if __name__ == "__main__":`, or every process starts
+them again.
 
 ```python
 import tempfile
@@ -216,7 +268,6 @@ import numpy as np
 import pytest
 
 from lbd.cli import main
-from lbd.plugins import PluginError
 from lbd.plugins.testing import Plugin, curve
 
 parent = Path(tempfile.mkdtemp())
@@ -226,7 +277,7 @@ project = parent / "lbd-peak-area"
 grid = curve()
 with Plugin(project) as plugin:
     called = plugin.call("analyses/mean", grid=grid)
-    with pytest.raises(PluginError, match="choose a wider range"):
+    with pytest.raises(ValueError, match="needs at least 2"):    # as Explore: too few points, not called
         plugin.call("analyses/mean", grid=curve().with_values(np.full((1, 201), np.nan)))
 
 mean, spread = called.value.numbers

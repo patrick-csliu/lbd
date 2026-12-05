@@ -95,6 +95,32 @@ except Cancelled:
     print("Stop ends it")                    # ctx.progress raised Cancelled
 ```
 
+A part that saves a summary file (`ctx.save_summary`, for commands, file actions, actions and
+automations) needs a context that takes it: `Context(..., on_summary=...)` is given the rows and
+the name, as LBD writes them after the call (`lbd.plugins.testing.context` takes `on_summary`
+too). Without it, `save_summary` is refused, as for the kinds that can't save one:
+
+```python
+import lbd
+from lbd.plugins import Context
+
+
+def widths(files, ctx):
+    """A file action that saves one row per file in a summary file."""
+    ctx.save_summary([{"file": f, "width": 0.5} for f in files], "widths")
+
+
+saved = []
+ctx = Context(plugin_id="lbd-mini", plugin_version="0.1.0", lbd_version=lbd.__version__,
+              on_summary=lambda rows, name: saved.append((name, rows)))
+widths(["run1.lbd", "run2.lbd"], ctx)
+[(name, rows)] = saved
+assert name == "widths" and [r["file"] for r in rows] == ["run1.lbd", "run2.lbd"]
+```
+
+Through `lbd.plugins.testing.Plugin`, the summaries a call saved are in `Called.summaries`
+([Tools for plugin authors](tools.md#lbdpluginstesting)).
+
 Import the plugin's code from its `src` folder in your tests (with `pip install -e .` in the
 plugin's project, or `sys.path`), never from an installed copy that might be older.
 
@@ -152,13 +178,18 @@ used.
 per check, with exit status 0 when every check passed and 1 when one failed, so it fits a CI job:
 
 - the manifest, and which way it was found;
+- `requires_lbd` against this LBD, and the packages it lists against LBD's own;
 - that importing the plugin's modules has no side effects;
-- each contribution called on LBD's own test data, the way LBD's viewer calls it;
+- each contribution called on LBD's own test data, the way LBD's viewer calls it, with LBD's file
+  watcher;
 - a converter's output read back by every installed language module (a language that isn't
   installed is reported as skipped, never as a failure);
 - that analyses and operations don't read the plugin's settings (anything that changes a result
-  is a parameter);
-- `requires_lbd` against this LBD.
+  is a parameter).
+
+It really runs each part once, on copies of sample files: a command that sends or deletes
+something does so (give such a parameter no default, and the part is skipped). As in LBD Viewer,
+long work has no time limit; `--timeout SECONDS` caps every call.
 
 LBD's own tests run it on LBD's test plugin and on every example plugin, in every run. Its options
 and its report: [Tools for plugin authors](tools.md).
@@ -173,8 +204,10 @@ a plugin's tests what LBD uses:
 
 - a `Context` made as LBD makes it;
 - grids of fixed made-up numbers (the same in every run, so a test can compare exact results);
-- a call helper that runs a contribution the way the viewer's worker does: its parameters checked
-  against the manifest, the JSON and arrays across a pipe, the result checked as LBD checks it.
+- a call helper that runs a contribution the way the viewer's worker does, with the same code: its
+  parameters checked against the manifest, an analysis's grid cut as Explore cuts it, the JSON and
+  arrays across a pipe (arrays arrive read-only), LBD's file watcher, the same time limits (long
+  work has none), the result checked as LBD checks it.
 
 So a plugin's tests match what LBD does. Its names and examples:
 [Tools for plugin authors](tools.md).
