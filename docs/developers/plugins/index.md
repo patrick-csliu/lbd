@@ -176,6 +176,7 @@ A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot
 | `Analysis`, `Number`, `Curve`, `Mark` | an analysis's results: numbers, curves and marks LBD draws, and notes |
 | `Output` | a converter's new file: a dataset LBD saves, with a suggested name |
 | `FileResults`, `MetaProposal` | results to keep in a file, changes to its metadata: LBD writes them after the user confirms |
+| `Count` | a counting rule a status item's function hands back: a title and a Library search, counted by LBD |
 | `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings, the seed |
 | `PluginError` | a failure for the user to read; any other exception is a fault in the plugin |
 | `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |

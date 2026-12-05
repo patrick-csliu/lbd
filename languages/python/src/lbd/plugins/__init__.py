@@ -3,7 +3,7 @@
 For a plugin's code (the plugin API, `lbd_plugin_api = 1`):
 
     from lbd.plugins import Grid, Quantity, Context, Number, Curve, Mark, Analysis, Output, PlotData
-    from lbd.plugins import FileResults, MetaProposal
+    from lbd.plugins import FileResults, MetaProposal, Count
     from lbd.plugins import PluginError, PluginWarning, Cancelled, log
 
 For scripts: `lbd.plugins.use("lbd-demo")` loads an installed plugin's drawing so `lp.plot` draws
@@ -20,6 +20,7 @@ from .api import (
     Analysis,
     Cancelled,
     Context,
+    Count,
     Curve,
     FileResults,
     Grid,
@@ -39,6 +40,7 @@ __all__ = [
     "Analysis",
     "Cancelled",
     "Context",
+    "Count",
     "Curve",
     "FileResults",
     "Grid",

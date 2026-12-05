@@ -8,7 +8,8 @@ months and one major LBD release after a new API number appears.
 - What a plugin hands back: `Analysis` (an analysis's results: `Number`s, `Curve`s, `Mark`s and
   notes), a `Grid` (an operation's), `Output` (a converter's new file), `FileResults` (results to
   keep in a file) and `MetaProposal` (changes to a file's metadata). LBD draws and writes them, the
-  last two after the user confirms; a plugin never writes a measurement file.
+  last two after the user confirms; a plugin never writes a measurement file. `Count`: a counting
+  rule a status item's function hands back (a title and a Library search LBD counts).
 - `Context`: what a call gets besides its data: the plugin's settings (read-only), a temporary
   and a cache folder, progress and Stop, warnings.
 - `PluginError`: a failure the user should read ("fewer than 3 points in the fit range"); any
@@ -231,6 +232,30 @@ class MetaProposal:
     file: str
     changes: Mapping[str, Any]
     why: str = ""
+
+
+@dataclass(frozen=True)
+class Count:
+    """A counting rule, in the answer of a status item's function (beside its text rows, plain
+    `(name, value)` pairs): a `title` and a Library `search`, written as in the Library's search
+    box. LBD runs the search over the whole Library, shows the number of files it finds beside
+    the title in the item's box, and keeps it current as files change; a click opens the Library
+    with that search. The plugin never sees the files. For rules that depend on the plugin's
+    settings; fixed rules are written in the manifest (`[[contributions.status_items.counts]]`).
+    A plugin has at most 20 rules in all.
+
+        def checking(ctx):
+            limit = ctx.settings.get("limit", 10)
+            return [Count(f"More than {limit} points", f"points:>{limit}"), ("Limit", limit)]
+    """
+    title: str
+    search: str
+
+    def __post_init__(self):
+        if not isinstance(self.title, str) or not self.title.strip() or len(self.title) > 60:
+            raise ValueError(f"Count: the title should be a few words (1 to 60 characters), not {self.title!r}")
+        if not isinstance(self.search, str) or not self.search.strip() or len(self.search) > 200:
+            raise ValueError(f"Count: the search should be a Library search (1 to 200 characters), not {self.search!r}")
 
 
 class Context:
