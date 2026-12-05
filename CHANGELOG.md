@@ -349,6 +349,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its arguments
   and answer crossing as JSON values and arrays, with the kind's time limit; a `PluginError` comes
   back with its words, any other failure as `CallFailed` saying what went wrong.
+- **`lbd plugin new lbd-<name>`** (plan 30g) makes a plugin project from LBD's template: its
+  `pyproject.toml` (with the `lbd.plugins` entry point), its manifest, one analysis, tests with
+  `lbd.plugins.testing` and a README saying what to try next. It passes `lbd plugin check` and its
+  own tests as it is.
 - **`lbd plugin check FOLDER`** (plan 30g) checks a plugin as LBD will use it and prints one line
   per check (`ok`, `FAILED`, `skipped`), exit status 1 when one failed, for a plugin's CI: its
   manifest and how LBD found it, `requires_lbd`, the files the manifest names, each module imported

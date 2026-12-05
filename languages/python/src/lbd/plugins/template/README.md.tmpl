@@ -1,0 +1,21 @@
+# $id
+
+$name: an LBD plugin, made with `lbd plugin new`.
+
+- `pyproject.toml`: the package (`$id`), its version and the entry point that names the manifest.
+- `src/$package/lbd-plugin.toml`: the manifest: what the plugin adds and declares, read by LBD
+  without running the plugin.
+- `src/$package/analysis.py`: the analysis `mean`, run in the plugin's own process.
+- `tests/`: its tests, with `lbd.plugins.testing`.
+
+Try it:
+
+```bash
+lbd plugin check .        # LBD's checks: the manifest, imports, each contribution called
+python -m pytest tests    # its own tests
+lbd plugin dev .          # LBD Viewer with the plugin loaded from this folder
+lbd plugin bundle .       # dist/$id-0.1.0.lbdplugin, to add in LBD Viewer (Settings → Plugins)
+```
+
+Change the analysis, add contributions to the manifest (the manifest reference in LBD's developer
+docs lists every key), and run `lbd plugin check .` after each change.

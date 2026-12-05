@@ -1,0 +1,40 @@
+"""$name's tests. Run them with: python -m pytest tests
+
+They use lbd.plugins.testing: the data LBD hands a plugin (`curve()`: one trace with a known
+mean), and `Plugin`, which calls the plugin as LBD does (in its own process, the arguments and
+the answer crossing as LBD sends them)."""
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from lbd.plugins import Grid, PluginError, Quantity
+from lbd.plugins.testing import Plugin, curve
+
+PROJECT = Path(__file__).resolve().parents[1]
+
+
+def test_the_mean_of_a_trace():
+    from $package.analysis import mean       # the function called directly (the project's src on the path)
+
+    trace = curve()
+    result = mean(trace)
+    numbers = {n.name: n for n in result.numbers}
+    assert numbers["mean"].value == pytest.approx(np.mean(trace.a[0]))
+    assert numbers["spread"].unit == "V"
+
+
+def test_too_few_points_are_said_in_words():
+    from $package.analysis import mean
+
+    one = Grid(a=np.array([[1.0, np.nan]]), x=np.array([0.0, 1.0]), value=Quantity("Signal", "V"),
+               xq=Quantity("Time", "s"))
+    with pytest.raises(PluginError, match="choose a wider range"):
+        mean(one)
+
+
+def test_lbd_calls_it_in_its_own_process():
+    with Plugin(PROJECT) as plugin:
+        called = plugin.call("analyses/mean", grid=curve())
+    assert [n.name for n in called.value.numbers] == ["mean", "spread"]

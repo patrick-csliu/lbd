@@ -1,0 +1,19 @@
+"""$name's analysis. LBD calls `mean` in the plugin's own process with the data of one trace, as
+an `lbd.plugins.Grid`, and its parameters (`within`: the range LBD has already cut the data to)."""
+
+import numpy as np
+
+from lbd.plugins import Analysis, Grid, Number, PluginError, log
+
+
+def mean(grid: Grid, within=None) -> Analysis:
+    """The mean of the trace's points and their standard deviation, in the value's unit."""
+    values = grid.a[0]
+    values = values[np.isfinite(values)]          # a missing point (NaN) isn't counted
+    if values.size < 2:
+        # a PluginError is shown to the user as it is: say what happened and what to do
+        raise PluginError(f"{values.size} point(s) with a value in the range; choose a wider range")
+    log.debug("mean of %d points", values.size)   # a line in the plugin's log (Debug)
+    unit = grid.value.unit
+    return Analysis(numbers=[Number("mean", float(values.mean()), unit=unit),
+                             Number("spread", float(values.std(ddof=1)), unit=unit)])
