@@ -13,7 +13,9 @@ with --release (an app that will be shipped), also:
   - the documentation (Help) is the real site, not the "not built" page;
   - the language modules are complete: LICENSE everywhere, and each language that has a build
     step contains its built file (the [[install]] "if_exists" pattern, e.g. lbd-*.whl, LBD.mltbx).
-Prints one line per check and exits 1 if any fails. The viewer is stopped at the end.
+At the end the viewer is stopped as the installers stop it (`lbd-view --stop`), and about 3 s
+later no process it started (its drawing workers, a plugin's process) may be left.
+Prints one line per check and exits 1 if any fails.
 """
 
 import argparse
@@ -97,6 +99,7 @@ class App:
         env = {**os.environ, "LBD_CONFIG_DIR": str(config), "LBD_RUNTIME_DIR": str(config / "runtime"),
                "LBD_NO_UPDATE_CHECK": "1", "UV_OFFLINE": "1", "UV_NO_INDEX": "1"}
         self.config = config
+        self.command, self.env = command, env
         self.process = subprocess.Popen(
             [*command, "--new", "--no-browser", "--port", str(self.port), "--idle-exit", "120", str(data)],
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
@@ -132,13 +135,59 @@ class App:
     def get(self, path: str) -> bytes:
         return self.request("GET", path)
 
+    def stop_as_installers_do(self) -> str:
+        """`lbd-view --stop`, then: the viewer ended, and ~3 s later none of the processes it had
+        started is left (they end with it). What it found; raises if something is left."""
+        started = descendants(self.process.pid)
+        done = subprocess.run([*self.command, "--stop"], env=self.env, capture_output=True, text=True,
+                              errors="replace", timeout=60)
+        try:
+            self.process.wait(timeout=30)
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"the viewer still runs 30 s after `--stop` ({done.stdout.strip()} "
+                               f"{done.stderr.strip()})") from None
+        assert done.returncode == 0, f"--stop ended with {done.returncode}: {done.stdout} {done.stderr}"
+        time.sleep(3)
+        left = sorted(set(started) & set(processes()))
+        assert not left, f"processes it started are still running 3 s after it stopped: {left}"
+        return f"stopped; none of its {len(started)} processes left"
+
     def stop(self) -> None:
+        """Whatever happened before: the viewer ended (by force if it still runs)."""
         if self.process.poll() is None:
             self.process.terminate()
             try:
                 self.process.wait(timeout=15)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+
+
+def processes() -> dict:
+    """{process id: parent's id} of every process on this computer (without psutil: the smoke
+    test runs outside LBD's Python)."""
+    if sys.platform == "win32":
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process | ForEach-Object { \"$($_.ProcessId) $($_.ParentProcessId)\" }"],
+                             capture_output=True, text=True, timeout=60).stdout
+    else:
+        out = subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid="], capture_output=True, text=True, timeout=60).stdout
+    table = {}
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+            table[int(parts[0])] = int(parts[1])
+    return table
+
+
+def descendants(pid: int) -> list:
+    """The processes `pid` started, and theirs."""
+    table, found, todo = processes(), [], [pid]
+    while todo:
+        parent = todo.pop()
+        children = [p for p, pp in table.items() if pp == parent and p != parent and p not in found]
+        found += children
+        todo += children
+    return found
 
 
 def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[], str]]:
@@ -193,10 +242,11 @@ def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[
 
     def plugin():
         file = smoke_bundle(app.config / "bundle")
-        [shown] = json.loads(app.request("POST", "/api/plugins/preview", {"path": str(file)}))["plugins"]
+        preview = json.loads(app.request("POST", "/api/plugins/preview", {"path": str(file)}))
+        [shown] = preview["plugins"]
         assert shown["usable"], shown["error"]
         assert [(p["name"], p["source"]) for p in shown["packages"]] == [("lbd-test-dep", "included")], shown["packages"]
-        added = json.loads(app.request("POST", "/api/plugins/add", {"path": str(file),
+        added = json.loads(app.request("POST", "/api/plugins/add", {"path": str(file), "sha256": preview["sha256"],
                                                                      "packages": {"lbd-smoke": ["lbd-test-dep==1.0"]}}))
         assert added["added"] == ["lbd-smoke"], added
         folder = app.config / "plugins" / "lbd-smoke" / "0.1.0"
@@ -240,8 +290,8 @@ def run(command: List[str], data: Path, release: bool) -> int:
         app = App(command, data, Path(config))
         try:
             app.wait()
-            for check in checks(app, data, version, release):
-                name = check.__name__.replace("_", " ")
+            for check in checks(app, data, version, release) + [app.stop_as_installers_do]:
+                name = "stop" if check == app.stop_as_installers_do else check.__name__.replace("_", " ")
                 try:
                     print(f"  ok    {name:12s} {check()}")
                 except Exception as e:  # report every check, then fail

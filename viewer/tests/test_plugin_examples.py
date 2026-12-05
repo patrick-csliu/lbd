@@ -14,7 +14,7 @@ from lbd_viewer import plugin_install
 from lbd_viewer.pages import Pages
 from lbd_viewer.plugin_state import Plugins
 from lbd_viewer.server import AppState, create_app
-from plugin_wheels import REPO, bundle, installed_wheel, plugin_wheel
+from plugin_wheels import REPO, bundle, installed_wheel, plugin_wheel, shown_body
 
 PEAKS = REPO / "examples" / "plugins" / "lbd-peaks"
 TEXTDATA = REPO / "examples" / "plugins" / "lbd-textdata"
@@ -36,6 +36,8 @@ def viewer(cfg, monkeypatch):
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
     pins = {k: v for k, v in plugin_install.lbd_pins().items() if k != "scipy"}
     monkeypatch.setattr(plugin_install, "lbd_pins", lambda: dict(pins))
+    modules = plugin_install.lbd_modules() - {"scipy"}
+    monkeypatch.setattr(plugin_install, "lbd_modules", lambda: modules)
     state = AppState(cfg, token="t", pages=Pages(offline_grace=600))
     state.plugins = Plugins(cfg.dir, environment=False, on_change=lambda r: None)
     client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
@@ -50,8 +52,7 @@ def add(client, file):
     assert shown.status_code == 200, shown.text
     plugins = shown.json()["plugins"]
     assert all(p["usable"] for p in plugins), [p["error"] for p in plugins]
-    packages = {p["id"]: [f"{x['name']}=={x['version']}" for x in p["packages"]] for p in plugins}
-    r = client.post("/api/plugins/add", json={"path": str(file), "packages": packages})
+    r = client.post("/api/plugins/add", json=shown_body(shown.json(), file))
     assert r.status_code == 200, r.text
     return plugins, r.json()
 
@@ -111,7 +112,8 @@ UNTITLED = "# text-table 1\n# columns: x y\n1 2\n3 4\n"
 
 def test_lbd_textdata_updates_to_its_second_version(viewer, tmp_path):
     """Version 0.2.0 changes a fixed result (the title of a table without one); the update is
-    off until turned on again, the first version's folder is removed, the settings kept."""
+    off until turned on again, the first version's folder is removed once the second has started,
+    the settings kept."""
     client, state = viewer
     wheels = tmp_path / "wheels"
     add(client, bundle(tmp_path / "lbd-textdata-0.1.0.lbdplugin", [plugin_wheel(TEXTDATA, wheels)]))
@@ -131,9 +133,11 @@ def test_lbd_textdata_updates_to_its_second_version(viewer, tmp_path):
                    [plugin_wheel(TEXTDATA, wheels, version="0.2.0", change={"table.py": second})])
     plugins, _ = add(client, newer)
     assert plugins[0]["update_from"] == "0.1.0"
-    assert sorted(p.name for p in (state.plugins.folder / "lbd-textdata").iterdir() if p.is_dir()) == ["0.2.0"]
+    versions = lambda: sorted(p.name for p in (state.plugins.folder / "lbd-textdata").iterdir() if p.is_dir())  # noqa: E731
+    assert versions() == ["0.1.0", "0.2.0"]
     listed = {p["id"]: p for p in client.get("/api/plugins").json()["plugins"]}
     assert listed["lbd-textdata"]["version"] == "0.2.0" and listed["lbd-textdata"]["on"] is False
     client.post("/api/plugins/lbd-textdata/on").raise_for_status()
+    assert versions() == ["0.2.0"]
     again = call(client, "lbd-textdata", "file_actions", "describe", path=str(table))["result"]["value"]
     assert again == "Untitled text table: 2 rows; columns x, y"

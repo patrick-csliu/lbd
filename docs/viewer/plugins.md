@@ -51,8 +51,9 @@ you:
 **Choose file…** or **Choose folder…**, or paste its path and **Read it**. Before anything is
 added, the dialog lists for each plugin what it adds, what it declares and the packages it
 installs: each with its version and size, and whether it comes in the plugin's file or is
-downloaded when you add it. Nothing of the plugin runs. **Add** adds it; **Cancel** adds and
-installs nothing.
+downloaded when you add it. Nothing of the plugin runs. Packages to download are looked up
+online first, which can take a while; **Stop** stops that and adds nothing. **Add** adds what was
+shown (if the file changed since, nothing is added); **Cancel** adds and installs nothing.
 
 - A plugin is off until you turn it on in its card.
 - Its packages go into its own folder only, in LBD's plugin folder. LBD's own packages are
@@ -63,8 +64,9 @@ installs nothing.
   and is turned on on its own. One that can't be added says why; the others are added.
 - Updates come only from you: LBD never updates a plugin by itself. Adding a newer version of
   a plugin replaces the older one (the dialog says *Updates … to …*): its settings are kept, and
-  it is off until you turn it on again. The older version stays until the newer one is in place,
-  so a newer version that can't be used leaves the older one working. The same or an older
+  it is off until you turn it on again. A newer version that can't be used leaves the older one
+  working. When you turn the newer one on, LBD starts it; if it fails, the older version comes
+  back, as it was, and LBD says why. The same or an older
   version is refused; to go back to an older one, remove the plugin first.
 - A project folder inside one of your data folders is never added: data can't bring code with
   it. A plugin file can be added from anywhere: it is copied into LBD's plugin folder.

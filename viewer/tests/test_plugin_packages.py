@@ -12,7 +12,7 @@ import importlib.util
 import pytest
 
 from lbd_viewer import plugin_install
-from plugin_wheels import HELLO, package_wheel, plugin_wheel
+from plugin_wheels import HELLO, add_shown, package_wheel, plugin_wheel, shown_body
 
 from test_plugin_routes import _plugin, viewer  # noqa: F401  (the fixture)
 
@@ -48,7 +48,7 @@ def test_the_missing_packages_are_shown_first_then_installed_into_the_plugins_fo
     folder = state.plugins.folder / "lbd-hello" / "0.1.0"
     assert not folder.exists()                                            # shown, nothing installed
 
-    r = client.post("/api/plugins/add", json={"path": str(wheel), "packages": {"lbd-hello": ["lbd-test-dep==1.2"]}})
+    r = client.post("/api/plugins/add", json=shown_body(client.post("/api/plugins/preview", json={"path": str(wheel)}).json(), wheel))
     assert r.status_code == 200, r.text
     assert (folder / "lbd_test_dep" / "__init__.py").read_text() == "VALUE = 1\n"
     assert (folder / "lbd_test_dep-1.2.dist-info").is_dir()
@@ -65,7 +65,7 @@ def test_a_clash_with_lbds_own_packages_is_refused_with_the_names_and_versions(v
     assert not shown["usable"]
     assert f"lbd-hello needs numpy<1, and LBD has numpy {NUMPY}" in shown["error"]
     assert "LBD's own packages are never replaced" in shown["error"]
-    r = client.post("/api/plugins/add", json={"path": str(wheel)})
+    r = add_shown(client, wheel)
     assert r.status_code == 409 and f"numpy {NUMPY}" in r.json()["detail"] and r.json()["cause"] == "a plugin"
     assert not (state.plugins.folder / "lbd-hello").exists()
 
@@ -92,10 +92,11 @@ def test_packages_that_changed_since_they_were_shown_are_refused(viewer, tmp_pat
     client, state, *_ = viewer
     package_wheel(index, "lbd-test-dep", "1.0")
     wheel = _needs(tmp_path, "lbd-test-dep")
-    [shown] = client.post("/api/plugins/preview", json={"path": str(wheel)}).json()["plugins"]
+    answer = client.post("/api/plugins/preview", json={"path": str(wheel)}).json()
+    [shown] = answer["plugins"]
     assert [p["version"] for p in shown["packages"]] == ["1.0"]
     package_wheel(index, "lbd-test-dep", "1.1")                      # a new release meanwhile
-    r = client.post("/api/plugins/add", json={"path": str(wheel), "packages": {"lbd-hello": ["lbd-test-dep==1.0"]}})
+    r = client.post("/api/plugins/add", json=shown_body(answer, wheel))
     assert r.status_code == 409 and "changed since they were shown" in r.json()["detail"]
     assert "lbd-test-dep==1.1" in r.json()["detail"] and not (state.plugins.folder / "lbd-hello").exists()
 
@@ -103,7 +104,7 @@ def test_packages_that_changed_since_they_were_shown_are_refused(viewer, tmp_pat
 def test_a_plugin_without_uv_can_still_be_added_when_it_needs_nothing(viewer, tmp_path, monkeypatch):
     client, state, *_ = viewer
     state.plugins.adding.uv.program = None
-    r = client.post("/api/plugins/add", json={"path": str(_needs(tmp_path))})
+    r = add_shown(client, _needs(tmp_path))
     assert r.status_code == 200, r.text
     [shown] = client.post("/api/plugins/preview", json={"path": str(_needs(tmp_path, "lbd-test-dep", version="0.2.0"))}).json()["plugins"]
     assert not shown["usable"] and "(uv) wasn't found" in shown["error"]

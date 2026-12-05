@@ -34,3 +34,10 @@ def lbd_error():
     import lbd
 
     raise lbd.LBDError("an LBD error, not a plugin's", cause=lbd.io.YOUR_ACTION)
+
+
+def slow(seconds):
+    import time
+
+    time.sleep(seconds)
+    return seconds

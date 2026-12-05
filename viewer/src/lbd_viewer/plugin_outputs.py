@@ -238,13 +238,12 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
     # name without replacing a file, even one made meanwhile (review #15): `<name> (2).lbd` …
     if (out_folder / f"{name}.lbd").parent != out_folder:      # the name was checked: a last guard (review #3)
         raise SummaryRefused(f"{who}'s summary {name!r} would leave its folder; nothing was written")
-    tmp = converting._temporary(out_folder, name)
-    try:
-        d.save(tmp)
-        return converting.place(tmp, out_folder, name)
-    finally:
-        if tmp.exists():
-            tmp.unlink()
+    k = 1
+    while True:                          # converting.save_new: a temporary name, renamed without replacing
+        target = out_folder / (f"{name}.lbd" if k == 1 else f"{name} ({k}).lbd")
+        if not target.exists() and converting.save_new(d, target):
+            return target
+        k += 1
 
 
 _RESERVED = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}

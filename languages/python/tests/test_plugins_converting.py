@@ -229,3 +229,18 @@ def test_lbd_convert_reads_each_folder_once(tmp_path, monkeypatch):
     monkeypatch.setattr(cv, "note_of", lambda p: reads.append(Path(p).name) or real(p))
     assert cli.main(["convert", *map(str, sources), "--plugin-dev", str(DEMO)]) == 0
     assert reads.count("other.lbd") == 1 and sorted(p.name for p in tmp_path.glob("r*.lbd")) == ["r0.lbd", "r1.lbd", "r2.lbd"]
+
+
+def test_a_plugins_folder_goes_after_lbds_own_packages_on_the_path(tmp_path, monkeypatch):
+    """Review 30e-install #16: as in the plugin's own process, its folder never comes first, so a
+    module it holds can't take the place of one of LBD's."""
+    (tmp_path / "lbd_path_probe.py").write_text("def f():\n    return 1\n", encoding="utf-8")
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.delitem(sys.modules, "lbd_path_probe", raising=False)
+
+    class Found:
+        path_entry = tmp_path
+
+    assert cv._import(Found(), "lbd_path_probe:f")() == 1
+    assert sys.path[-1] == str(tmp_path) and sys.path.index(str(tmp_path)) > 0
+    sys.modules.pop("lbd_path_probe", None)

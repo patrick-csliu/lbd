@@ -54,6 +54,29 @@ class FakeHost:
                       settings=args["settings"])
         return {"value": fn(ctx=ctx, **args["parameters"])}
 
+    def load(self, plugin_id):
+        """LBD's check call: the modules of the plugin's functions imported afresh, none called."""
+        self.loaded = getattr(self, "loaded", []) + [plugin_id]
+        found = self.plugins.get_on(plugin_id)
+        contributions = found.manifest.contributions
+        modules = {c.function.partition(":")[0] for kind in type(contributions).model_fields
+                   for c in getattr(contributions, kind) if isinstance(getattr(c, "function", None), str)}
+        tops = {m.split(".")[0] for m in modules}
+
+        def forget():                                   # this process isn't the plugin's: nothing of it stays
+            for name in [m for m in sys.modules if m.split(".")[0] in tops]:
+                sys.modules.pop(name)
+
+        forget()
+        sys.path.insert(0, str(found.path_entry))
+        try:
+            for module in sorted(modules):
+                importlib.import_module(module)
+        finally:
+            sys.path.remove(str(found.path_entry))
+            forget()
+        return len(modules)
+
     def stop(self, call_id):
         pass
 
