@@ -64,7 +64,7 @@ OK, FAILED, SKIPPED = "ok", "FAILED", "skipped"
 READ_LIMIT = 60.0                # seconds a language's reader may take for one file
 DRAWN_ON = ("curve", "heatmap")  # LBD's plot types a drawing part is tried on
 CALLED_BY_LBD = ("converters", "readers", "operations", "analyses", "value_forms", "exporters", "commands",
-                 "file_actions", "actions", "automations", "views", "library_sections", "inspector_tabs",
+                 "file_actions", "actions", "automations", "views", "inspector_tabs",
                  "status_items", "extractors")
 DRAWING = ("plot_types", "drawing_additions", "axis_formats", "plot_options")
 WORKER_NOTE = ("The calls ran in a process of the plugin's own, as LBD Viewer runs them, with LBD's file watcher; "
@@ -462,7 +462,7 @@ class Checker:
             self._lbd_used = True
         elif kind == "exporters":
             args = self._export_args(c)
-        if kind not in ("value_forms", "extractors", "readers", "views", "library_sections", "status_items"):
+        if kind not in ("value_forms", "extractors", "readers", "views", "status_items"):
             args.update(_parameters(c, fill))
         before = {p: _digest(p) for p in given}
         seed = 1 if getattr(c, "random", False) else None

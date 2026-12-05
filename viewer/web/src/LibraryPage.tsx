@@ -1,6 +1,5 @@
 import { ConvertibleNote } from "./plugins/ConvertDialog";
-import { LibraryPluginSections, PluginActionsBox } from "./plugins/PluginParts";
-import type { SectionSearch } from "./plugins/PluginParts";
+import { PluginActionsBox } from "./plugins/PluginParts";
 import { setLibrarySelection, usePlugins } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
@@ -388,16 +387,6 @@ export default function LibraryPage(props: Props) {
       if (on) return own ? text : withPart(text, `is:${word}`);
       return own ? withoutPart(text, own) : text;
     });
-  };
-  /** A plugin's Library section (plan 30d): a row's part of the search, chosen while the search has
-   *  it; a click adds it or takes it out. */
-  const pluginSearch: SectionSearch = {
-    has: (part) => (shownParse?.parts ?? []).some((p) => p.text === part),
-    toggle: (part) =>
-      editSearch((text, parts) => {
-        const same = parts.parts.find((p) => p.text === part);
-        return same ? withoutPart(text, same) : withPart(text, part);
-      }),
   };
   /** A chip's ×: its part out of the search (the box that showed it unticks). */
   const removePart = (part: SearchPart) =>
@@ -1048,7 +1037,6 @@ export default function LibraryPage(props: Props) {
           onMissing={() => setShowMissing(true)}
           manage={manage}
           filtered={!!q}
-          after={<LibraryPluginSections search={pluginSearch} />}
         />
       </aside>
 
@@ -2640,8 +2628,6 @@ function LabelFilters(props: {
   manage: LabelManagement;
   /** a search is on: an empty box says "None in these results", not "No tags yet" */
   filtered: boolean;
-  /** after Needs attention: the plugins' sections (plan 30d) */
-  after?: ReactNode;
 }) {
   const { facets, boxes, manage, filtered } = props;
   const { starred } = props;
@@ -2693,7 +2679,6 @@ function LabelFilters(props: {
       <LabelTree kind="users" title="Users" empty={filtered ? "" : "No users yet"} nodes={facets?.users ?? []} box={boxes.user} onLabels={(l) => props.onLabels("user", l)} onUncross={(l) => props.onUncross("user", l)} manage={manage} {...foldProps("users")} />
       <LabelTree kind="tags" title="Tags" empty={filtered ? "" : "No tags yet"} nodes={facets?.tags ?? []} box={boxes.tag} onLabels={(l) => props.onLabels("tag", l)} onUncross={(l) => props.onUncross("tag", l)} manage={manage} {...foldProps("tags")} />
       <NeedsAttention counts={facets?.attention ?? null} box={boxes.attention} onChoose={props.onAttention} onUncross={props.onUncrossAttention} folded={folded.includes("attention")} onFold={() => fold("attention")} />
-      {props.after}
     </div>
   );
 }

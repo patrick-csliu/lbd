@@ -179,7 +179,7 @@ def given_files(contribution: Any, args: Any) -> List[str]:
 # An analysis is always given the data Explore shows (a grid LBD makes, per trace, in its range),
 # which a page or a screen can't give: called here it is refused in LBD's words, never run without
 # its data and blamed on the plugin (plan 30h, finding 5).
-PAGE_KINDS = ("commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs", "status_items")
+PAGE_KINDS = ("commands", "file_actions", "actions", "views", "inspector_tabs", "status_items")
 OWN_PLACES = {"converters": "Convert to .lbd… in the Library (or `lbd convert`)",
               "readers": "opening its kind of file in the Library or Explore",
               "exporters": "Figure → Export or Explore's Save as CSV dialog",

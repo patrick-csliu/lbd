@@ -108,7 +108,6 @@ export interface Parts {
   file_actions: FileActionPart[];
   actions: Contribution[];
   views: ViewPart[];
-  library_sections: Contribution[];
   inspector_tabs: InspectorTabPart[];
   status_items: StatusItemPart[];
   exporters: ExporterPart[];
@@ -168,7 +167,7 @@ export interface Plugin {
 }
 
 const KINDS: PartKind[] = [
-  "commands", "file_actions", "actions", "views", "library_sections", "inspector_tabs",
+  "commands", "file_actions", "actions", "views", "inspector_tabs",
   "status_items", "exporters", "analyses", "pages", "themes", "converters", "readers", "automations",
   "operations", "value_forms", "plot_types", "drawing_additions", "axis_formats", "plot_options", "style_presets", "extractors",
 ];

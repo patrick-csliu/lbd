@@ -13,8 +13,7 @@ jobs"), so a test knows exactly what to expect, and which place called it.
 | file actions (`file_actions`) | `convert` (runs the converter), `fit_file`; `keep_results` (results in the file, `/plugins/lbd-demo/`), `propose_meta` (a metadata proposal) | a file's right-click menu, the selected file's actions | `commands.py`, `library_parts.py` |
 | actions on several files (`actions`) | `count_files`; `check_files` (a job, one item per file); `summarize` (a summary file, `ctx.save_summary`) | the Library's selection, ☰ → Tools | `commands.py`, `long_work.py` |
 | side bar views (`views`) | `runs` (left), `results` (right, on Figure) | the side bars | `views.py` |
-| Library sections (`library_sections`) | `groups` | the Library's left column | `views.py` |
-| file panel tabs (`inspector_tabs`) | `demo` | Explore's and Figure's file panel | `views.py` |
+| Inspector tabs (`inspector_tabs`) | `demo` | Explore's and Figure's Inspector | `views.py` |
 | status bar items (`status_items`) | `status` | the status bar | `views.py` |
 | pages (`pages`) | `demo_page` (a work page with Files), `demo_window` (a floating window): its own screen, `ui/` | the top bar, ☰ → Tools | `ui/` |
 | converters | `demo_table`: a made-up text table (`# demo-table 1`, then rows of time and signal, `*.demo.txt`) | Convert to .lbd…, `lbd convert` | `converter.py` |

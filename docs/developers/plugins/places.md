@@ -41,32 +41,6 @@ is asked in a form before the call (drawn from its JSON Schema, each field showi
 **Run** or **Cancel**); a field left alone gets its default. Elsewhere a `"file"` parameter is typed in that
 form like any other.
 
-## A section in the Library
-
-![The Library with LBD's test plugin on: its section in the left column, and its box under the selected file](img/plugin-library.png)
-
-1. The plugin's section, after Needs attention (unfolded here).
-2. The plugin's box under the selected file: its file actions (see [A file action](#a-file-action)).
-
-For groups of files the plugin knows about: a fold in the Library's left column, after **Needs
-attention**, drawn like it. It starts folded (out of the way); whether it is open is remembered in
-the browser. Its rows are asked of the plugin when it is unfolded, and again when the plugins
-change.
-
-```toml
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:library_section"
-```
-
-The function takes no files and returns a list of rows, each `{"label": …, "count": …, "detail":
-…, "search": …}` (only `label` is needed; a plain value is a label). A row with `search` (one part
-of the [Library's search](../../viewer/search.md), such as `tag:fitted`) filters the list as the
-rows of Needs attention do: a click adds that part to the search and marks the row ✓, a second
-click takes it out. A row without `search` is shown as text.
-
-```python
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/views.py:groups"
-```
-
 ## A file action
 
 ![A file's right-click menu with a plugin's file actions at its end](img/plugin-file-menu.png){ width="560" }
@@ -77,6 +51,10 @@ For work on one file: an entry at the end of the file's right-click menu (in the
 the Files view, after LBD's own entries, behind a line, its tooltip naming the plugin) and a
 button in the selected file's box in the Library (one box per plugin, under the file's labels).
 `suffixes` says which files it is offered on (none: `.lbd` files).
+
+![The Library with LBD's test plugin on: its box under the selected file](img/plugin-library.png)
+
+1. The plugin's box under the selected file, with its file actions.
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"

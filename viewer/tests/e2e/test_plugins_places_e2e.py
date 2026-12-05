@@ -1,9 +1,9 @@
-"""Plan 30d step 2d: the Library's and the file panel's places for plugins, with LBD's test plugin
+"""Plan 30d step 2d: the Library's and the Inspector's places for plugins, with LBD's test plugin
 (tests/plugins/lbd-demo, loaded as with `--plugin-dev`). Files reach a plugin only through the
 parameter its manifest declares (`x-lbd-kind = "file"` / `"files"`): a file action on a
 right-clicked or selected file gets that file's path, an action on several selected files gets
-every path; any other parameter is asked in a form first. A Library section sits after Needs
-attention and starts folded; a panel tab shows on the pages the manifest names. Off means gone."""
+every path; any other parameter is asked in a form first. A plugin adds no section to the Library
+(plan 35 §18); an Inspector tab shows on the pages the manifest names. Off means gone."""
 
 import re
 
@@ -14,10 +14,6 @@ from test_library_e2e import every_file, lib_row, shows
 
 DEMO = "LBD Demo"
 CALL_MS = 40_000   # a plugin's first call starts its process (seconds on a busy Windows machine)
-
-
-def section(page: Page):
-    return page.get_by_role("group", name="Demo groups")
 
 
 def search_box(page: Page):
@@ -41,36 +37,14 @@ def turn(viewer, on: bool):
     r.raise_for_status()
 
 
-def test_the_library_section_comes_after_needs_attention_folded_and_its_rows_search(demo_viewer, new_page):
+def test_a_plugin_adds_no_section_to_the_librarys_left_column(demo_viewer, new_page):
+    """Plan 35 §18.1: plugins' Library sections are gone (counts are in a status item's box);
+    the left column is LBD's own, with the demo on as without plugins."""
     page = new_page("Library")
     shows(page, every_file(demo_viewer))
-    labels = page.locator(".library-labels")
-    expect(labels.locator(":scope > .library-label-tree").last).to_have_attribute("aria-label", "Demo groups")  # the last fold
-    head = section(page).get_by_role("button", name="Demo groups")
-    expect(head).to_have_attribute("aria-expanded", "false")             # out of the way: folded
-    expect(section(page).get_by_role("tree")).to_have_count(0)            # and not asked yet
-    head.click()
-    tree = section(page).get_by_role("tree", name="Demo groups")
-    expect(tree).to_contain_text("Library section: fitted", timeout=CALL_MS)           # the plugin's answer, drawn by LBD
-    expect(tree.get_by_role("treeitem").first.locator(".count")).to_have_text("59")
-    tree.get_by_role("button", name="Library section: fitted").click()  # a row with a search: into the search
-    expect(search_box(page)).to_have_value("tag:fitted")
-    expect(tree.get_by_role("treeitem").first).to_have_attribute("aria-selected", "true")
-    tree.get_by_role("button", name="Library section: fitted").click()  # again: out of it
-    expect(search_box(page)).to_have_value("")
-    tree.get_by_role("button", name="Not fitted yet").click()          # a search "without" works the same
-    expect(search_box(page)).to_have_value("-tag:fitted")
-    expect(tree.get_by_role("treeitem").nth(1)).to_have_attribute("aria-selected", "true")
-    tree.get_by_role("button", name="Not fitted yet").click()
-    expect(search_box(page)).to_have_value("")
-    expect(tree.get_by_role("button", name="Fit failed")).to_have_count(0)  # a row without a search is text
-
-    page.reload()                                                         # the fold is remembered
-    expect(section(page).get_by_role("button", name="Demo groups")).to_have_attribute("aria-expanded", "true")
-    expect(section(page).get_by_role("tree")).to_contain_text("Not fitted yet")
-
-    turn(demo_viewer, False)                                              # off means gone
-    expect(section(page)).to_have_count(0)
+    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs", timeout=CALL_MS)  # the demo is on
+    expect(page.locator(".library-labels .library-plugin-section")).to_have_count(0)
+    expect(page.get_by_role("group", name="Demo groups")).to_have_count(0)
 
 
 def test_a_file_action_gets_the_right_clicked_file_and_asks_its_other_parameters(demo_viewer, new_page):

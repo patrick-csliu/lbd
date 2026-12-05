@@ -8,7 +8,7 @@
 // - `lbd.call(contribution, args)`: one of the same plugin's contributions ("kind/name"), as the
 //   page calls it (a failure is also said with Show in Output), but saving no files (review 2 #8);
 //   only the kinds a page calls
-//   (commands, file actions, actions, views, Library sections, inspector tabs, status items,
+//   (commands, file actions, actions, views, inspector tabs, status items,
 //   analyses: the server refuses the others). What it hands back to write into a file (results,
 //   proposed metadata) is asked in LBD's own dialog, as from a menu (proposals.ts), never in the
 //   screen: the screen's answer is the call's, before anything is written;

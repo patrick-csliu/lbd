@@ -114,8 +114,8 @@ function when the part is shown, and again when the plugins change, and draws wh
 
 | Place (manifest kind) | The function returns | LBD shows |
 |---|---|---|
-| a side bar's view (`views`), a Library section (`library_sections`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label); a Library section's item may also have `"search"`, the Library search its row starts ([Places](places.md)) | one row per item |
-| a tab of the file panel (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
+| a side bar's view (`views`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label) | one row per item |
+| a tab of the Inspector (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
 | the status bar (`status_items`) | a short text | the text, with the item's `title` as its tip |
 | ☰ → Tools (`commands`, `actions`), a file's actions (`file_actions`) | a text (or nothing) | a message named by the plugin |
 

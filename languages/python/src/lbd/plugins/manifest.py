@@ -408,10 +408,6 @@ class View(Called):
     icon: Optional[PackagePath] = Field(None, description="An SVG or PNG in the package.")
 
 
-class LibrarySection(Called):
-    """A fold in the Library's left column, after Needs attention."""
-
-
 class InspectorTab(Called):
     """A tab in Explore's or Figure's file panel."""
     pages: List[Literal["explore", "figure"]] = Field(default_factory=lambda: ["explore", "figure"], description="The pages it is on.")
@@ -590,8 +586,7 @@ class Contributions(_Model):
     file_actions: List[FileAction] = Field(default_factory=list, description="A file's right-click menu; the selected file's actions box.")
     actions: List[Action] = Field(default_factory=list, description="Library selection; ☰ → Tools.")
     views: List[View] = Field(default_factory=list, description="The left or right bar of work pages.")
-    library_sections: List[LibrarySection] = Field(default_factory=list, description="The Library's left column.")
-    inspector_tabs: List[InspectorTab] = Field(default_factory=list, description="A tab in Explore's or Figure's file panel.")
+    inspector_tabs: List[InspectorTab] = Field(default_factory=list, description="A tab in Explore's or Figure's Inspector.")
     status_items: List[StatusItem] = Field(default_factory=list, description="The status bar.")
     extractors: List[Extractor] = Field(default_factory=list, description="Library columns, from each file's header.")
     themes: List[Theme] = Field(default_factory=list, description="Settings → General → Colours.")
@@ -602,6 +597,13 @@ class Contributions(_Model):
     axis_formats: List[AxisFormat] = Field(default_factory=list, description="Axis settings.")
     plot_options: List[PlotOption] = Field(default_factory=list, description="Options on LBD's plot types.")
     automations: List[Automation] = Field(default_factory=list, description="Work on new files in a folder.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_library_sections(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "library_sections" in data:
+            raise ValueError(LIBRARY_SECTIONS_GONE)
+        return data
 
     def items(self) -> List[Tuple[str, Any]]:
         """(kind, contribution) for every contribution, in the manifest's kinds order."""

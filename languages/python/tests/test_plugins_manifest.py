@@ -32,7 +32,7 @@ def test_the_demo_manifest_reads():
     assert m.id == "lbd-demo" and m.lbd_plugin_api == mf.PLUGIN_API
     kinds = {kind for kind, _ in m.contributions.items()}
     # one item in every place the demo covers so far
-    assert {"commands", "file_actions", "actions", "views", "library_sections", "converters", "analyses",
+    assert {"commands", "file_actions", "actions", "views", "converters", "analyses",
             "inspector_tabs", "exporters", "status_items", "pages", "themes"} <= kinds
     assert {(v.side, tuple(v.pages), v.prefers) for v in m.contributions.views} == {
         ("left", ("explore", "library", "demo_page"), "push"), ("right", ("figure",), "float")}
@@ -97,6 +97,15 @@ def edit(path, value):
 def test_each_problem_is_refused_with_its_place(path, value, expected):
     found = problems(edit(path, value))
     assert any(p.startswith(expected) for p in found), found
+
+
+def test_library_sections_are_refused_naming_what_replaced_them():
+    """Plan 35 §18.1: the kind is gone; an old manifest with it is told to use a status item's counts."""
+    data = demo_data()
+    data["contributions"]["library_sections"] = [{"name": "groups", "title": "Groups", "function": "a:b"}]
+    assert problems(data) == ["[contributions]: 'library_sections' is no longer a kind (plan 35): a plugin shows counts "
+                              "in its status item's box instead, each a title and a Library search that LBD counts "
+                              "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)"]
 
 
 def test_requires_plugins_is_refused_with_its_sentence():

@@ -158,8 +158,8 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
   settings.
 - [The side bars](side-bars.md): its views, as icons in the left bar (below LBD's Files) or a right
   bar, on the pages it names.
-- [The Library](library.md#a-plugins-sections): a section after Needs attention; a box under the
-  selected file with its actions on that file; its actions on several selected files; its columns.
+- [The Library](library.md): a box under the selected file with its actions on that file; its
+  actions on several selected files; its columns.
 - A file's right-click menu: its file actions, at the end, behind a line.
 - Explore's and Figure's file panel: a tab after LBD's.
 - The status bar: a short text of its own, and its long work in **Jobs**.
