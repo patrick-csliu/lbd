@@ -90,6 +90,30 @@ def test_the_box_counts_down_waits_under_the_pointer_and_is_then_in_output(viewe
     expect(page.locator(NOTES)).to_have_count(0)
 
 
+def test_many_notes_scroll_inside_a_box_of_a_few_lines(viewer, new_page):
+    """The floating box covers the plot: with many notes it stays a few lines tall (ui.css
+    .msg-items max-height) and the rest scrolls inside it."""
+    page = new_page()
+    page.clock.install()                                                       # no countdown meanwhile
+
+    def more_notes(route):
+        answer = route.fetch()
+        body = answer.json()
+        body["warnings"] = [f"Note number {i}: something about the plot to look at." for i in range(14)]
+        route.fulfill(response=answer, json=body)
+
+    page.route("**/api/render", more_notes)
+    open_file(page, "curve.lbd")
+    box = page.locator(NOTES)
+    expect(box.locator(".plot-messages-head")).to_have_text("⚠ 14 notes about this plot")
+    items = box.locator(".msg-items")
+    expect(items.locator("li")).to_have_count(14)
+    height = items.evaluate("e => e.clientHeight")
+    line = items.locator("li").first.evaluate("e => e.getBoundingClientRect().height")
+    assert height <= 7 * line + 12, (height, line)                    # about 6 lines
+    assert items.evaluate("e => e.scrollHeight > e.clientHeight")    # the rest scrolls inside
+
+
 def test_report_it_shows_the_text_before_copying(viewer, new_page):
     with_unknown_names(viewer.data / "flat_top.lbd")
     page = new_page()
