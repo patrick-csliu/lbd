@@ -58,6 +58,8 @@ def test_a_proposal_from_the_screen_is_asked_in_lbds_dialog(demo_viewer, new_pag
     frame.get_by_role("button", name="Propose metadata").click()
     dialog = page.get_by_role("dialog", name="LBD Demo: change the metadata of c.lbd?")
     expect(dialog).to_contain_text("the number of values, counted by LBD Demo", timeout=40_000)
+    # asked by the screen, not by a menu action: the dialog says so (review 30h #10)
+    expect(dialog).to_contain_text("Asked by LBD Demo's own screen, not by an action you chose in LBD's menus.")
     expect(frame.locator("#answer")).to_have_text("LBD asks before writing")
     assert path.read_bytes() == before                                # nothing written before the answer
     dialog.get_by_role("checkbox", name="Write demo/checked").uncheck()

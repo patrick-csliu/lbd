@@ -394,6 +394,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   without the internet. **`lbd plugin dev FOLDER`** starts LBD Viewer (this Python's, or the
   installed app) with the plugin from its folder (`--plugin-dev`) and prints its address. The
   `lbd` command writes on any console, characters it can't show replaced.
+- **The plugin data rules, review 30h**: a plugin's process can't write a data file through the other files HDF5 opens (h5py's split driver, a family's members, a dataset's external storage, a virtual dataset's sources, an external link), can't read or change LBD's own files (its settings, its database, the running viewer's record with its token) and can't connect to LBD Viewer itself, so it can't confirm its own changes; a temporary file asked for in a data folder is refused once instead of tried for ever, a call refused 1000 times ends, and the same warning is counted ("and 17000 more like it"); what LBD wrote into a data file for a plugin is in LBD's own log too; a plugin's text can't make a line of its own in the logs; a metadata key with a hidden character (a NUL wrote over another key) is refused; a converter's output name is never one of Windows' reserved names (`CON`) and has no hidden characters; a proposal from a plugin's own screen says so in the dialog. `lbd` (Python) refuses a metadata key with a NUL character.
 
 **Fixed**
 

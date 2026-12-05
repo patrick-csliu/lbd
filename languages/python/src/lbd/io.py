@@ -3751,8 +3751,8 @@ class Meta(dict):
         self.update(items)
 
     def __setitem__(self, key: Any, value: Any) -> None:
-        if not isinstance(key, str) or not key or "/" in key or key == ".":
-            raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
+        if not isinstance(key, str) or not key or "/" in key or "\x00" in key or key == ".":
+            raise LBDError(f"{self._where}: invalid meta key {key!r} (must be non-empty text without '/' or a NUL character)", cause=YOUR_ACTION)
         where = f"{self._where}/{key}"
         if _as_read(self, key, value):
             pass                                       # the large entry read from the file, as it was
@@ -3905,8 +3905,8 @@ def _storable_meta(meta: Mapping[str, Any], where: str, scratch: h5py.Group, lef
     for key, val in meta.items():
         w = f"{where}/{key}"
         try:
-            if not isinstance(key, str) or not key or "/" in key or key == ".":
-                raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
+            if not isinstance(key, str) or not key or "/" in key or "\x00" in key or key == ".":
+                raise LBDError(f"invalid meta key {key!r} (must be non-empty text without '/' or a NUL character)", cause=YOUR_ACTION)
             if isinstance(val, Mapping):
                 dict.__setitem__(out, key, _storable_meta(val, w, group, left))
             else:
@@ -3984,8 +3984,8 @@ def _write_meta(parent: h5py.Group, meta: Mapping[str, Any], where: str) -> None
     dicts. An entry over 64 KB read from a file (and not changed since) is written as it is."""
     group = _meta_group(parent, where.rpartition("/")[2], meta)
     for key, val in meta.items():
-        if not isinstance(key, str) or not key or "/" in key or key == ".":
-            raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/')", cause=YOUR_ACTION)
+        if not isinstance(key, str) or not key or "/" in key or "\x00" in key or key == ".":
+            raise LBDError(f"{where}: invalid meta key {key!r} (must be non-empty text without '/' or a NUL character)", cause=YOUR_ACTION)
         if isinstance(val, Mapping):
             _write_meta(group, val, f"{where}/{key}")
         else:

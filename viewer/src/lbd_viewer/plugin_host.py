@@ -81,6 +81,8 @@ IDLE_AFTER = 600.0       # a worker without calls for 10 min ends
 REAP_EVERY = 30.0        # seconds between the checks for idle workers
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
 POLL = 0.1               # seconds between the checks of Stop while a call runs
+WARNINGS_MAX = 100       # warnings kept of one call; more are counted (review 30h #5)
+SAME_KEPT = 10           # ... the same text at most this often, the rest counted ("and N more like it")
 RECHECK_EVERY = 2.0      # seconds: a plugin's files are checked again before a call at most this often
 
 # The time limit of a call by its contribution's kind (seconds; None: no limit, but progress at
@@ -428,13 +430,14 @@ class _Job:
 class _Worker:
     """One plugin process, seen from the viewer."""
 
-    def __init__(self, ctx: Any, found: Any, lane: str, warm: bool):
+    def __init__(self, ctx: Any, found: Any, lane: str, warm: bool, places: Optional[Dict[str, Any]] = None):
         self.found, self.lane = found, lane
         self.conn, child = ctx.Pipe()
         setup = {"id": found.id, "name": found.name, "version": found.version,
                  "path_entry": str(found.path_entry) if found.path_entry else None,
                  "lbd_version": VERSION, "warm": warm, "lane": lane,
-                 "network": bool(found.manifest is not None and found.manifest.declares.network.uses)}
+                 "network": bool(found.manifest is not None and found.manifest.declares.network.uses),
+                 **(places or {})}                  # LBD's own files and the viewer's port (`PluginHost.places`)
         self.process = ctx.Process(target=pw.serve, args=(child, os.getpid(), setup),
                                    name=f"lbd-plugin-{found.id}", daemon=True)
         self.process.start()
@@ -513,17 +516,40 @@ class _Call:
     plugin: str
     stop: threading.Event = field(default_factory=threading.Event)
     why: str = "stopped"                            # "stopped" (Stop) or "turned off"
+    refused: int = 0                                # the file watcher's refusals (LBD's log hears of them, 30h #6)
+    refused_texts: set = field(default_factory=set)  # ... their words; the first one said in LBD's log
+    refused_first: str = ""
 
 
-def _said_elsewhere(text: str) -> None:
+def _said_elsewhere(text: str, level: str = "Error", cause: str = lbd.io.THE_COMPUTER) -> None:
     """A problem of LBD's own bookkeeping beside a plugin's failure: into LBD's log, never in
-    place of the failure the user must hear."""
+    place of the failure the user must hear (also: what the file watcher refused in a call)."""
     try:
         from . import log
 
-        log.write("Error", text, cause=lbd.io.THE_COMPUTER)
+        log.write(level, text, cause=cause)
     except Exception:                                   # noqa: BLE001 - no log at all: Python's
         _log.exception(text)
+
+
+def lbd_files(config_dir: Path, data_dir: Path) -> List[Path]:
+    """LBD's own files a plugin's process may neither read nor change (review 30h #2, #7): its
+    settings folder, its local data folder (database, plugins, logs; `catalog_dir`) and the
+    running viewer's record (`viewer_record`)."""
+    return [Path(config_dir), Path(data_dir)] + viewer_record()
+
+
+def viewer_record() -> List[Path]:
+    """The record of the running viewer with its token (`server.json`'s folder, cli.lock_path)
+    and `lbd plugin dev`'s address file (cli.ADDRESS_FILE_ENV), with its part file."""
+    import platformdirs
+    from lbd.plugins.cli import ADDRESS_FILE_ENV
+
+    out = [Path(os.environ.get("LBD_RUNTIME_DIR") or platformdirs.user_runtime_dir("lbd", appauthor=False))]
+    address = os.environ.get(ADDRESS_FILE_ENV)
+    if address:
+        out += [Path(address), Path(address + ".part")]
+    return out
 
 
 def _default_cache_root() -> Path:
@@ -544,8 +570,14 @@ class PluginHost:
                  idle_after: float = IDLE_AFTER, reap_every: Optional[float] = REAP_EVERY,
                  import_limit: float = IMPORT_LIMIT, start_limit: float = START_LIMIT,
                  stop_wait: float = STOP_WAIT, quiet: float = QUIET,
-                 before_start: Optional[Callable[[Any], None]] = None, recheck_every: float = RECHECK_EVERY):
+                 before_start: Optional[Callable[[Any], None]] = None, recheck_every: float = RECHECK_EVERY,
+                 lbd_places: Optional[Sequence[Path]] = None, viewer_port: Optional[int] = None):
         plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
+        if lbd_places is None and plugins is not None and getattr(plugins, "config_dir", None) is not None:
+            lbd_places = lbd_files(plugins.config_dir, Path(plugins.folder).parent)
+        # LBD's own files a plugin's process may neither read nor change, and the viewer's port it
+        # may not connect to (review 30h #2, #7); the plugin's own folders in them stay its own
+        self.lbd_places, self.viewer_port = [str(p) for p in lbd_places or []], viewer_port
         if plugins is not None:
             find = getattr(plugins, "get_on", plugins.get)          # only a plugin that is on
             before_start = before_start or getattr(plugins, "check_before_start", None)
@@ -580,6 +612,16 @@ class PluginHost:
         # each of its processes while the call runs (review 2 #10); told to them by `_tell_protect`
         self._protects: Dict[str, Dict[int, List[str]]] = {}
         self._protect_lock = threading.Lock()
+
+    def places(self, found: Any) -> Dict[str, Any]:
+        """What a plugin's process is told of LBD's own files (`Watch.set_lbd`): them, the plugin's
+        own code folder in them, what lbd.plot reads there (the style presets and the settings file,
+        which names the default preset: a plugin draws with them as before), the viewer's port."""
+        if not self.lbd_places and self.viewer_port is None:
+            return {}
+        readable = [str(Path(p) / n) for p in self.lbd_places[:1] for n in ("styles", "settings.json")]
+        return {"lbd_places": self.lbd_places, "lbd_own": [str(found.path_entry)] if found.path_entry else [],
+                "lbd_readable": readable, "viewer_port": self.viewer_port}
 
     def tell(self, broadcast: Callable[..., None]) -> None:
         """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's
@@ -748,6 +790,10 @@ class PluginHost:
         finally:
             with self._lock:
                 self._calls.pop(call.id, None)
+            if call.refused:                                   # in LBD's own log too, which a plugin can't fill (30h #6)
+                _said_elsewhere(f"{found.name} {found.version}, call {call.id}: the file watcher refused "
+                                f"{call.refused} change{'s' if call.refused != 1 else ''}; the first: "
+                                f"{call.refused_first}", "Warning", lbd.io.A_PLUGIN)
         for w in result.warnings:
             self._lbd_line(found, call.id, "Warning", f"warned: {w}")
         self._lbd_line(found, call.id, "Info", f"worked in {result.seconds:.3g} s"
@@ -816,7 +862,7 @@ class PluginHost:
                 self._workers.pop(key)                    # a call running in it hears the crash
                 dead, w = w, None
             if w is None:
-                w = _Worker(self._ctx, found, lane, self.warm)
+                w = _Worker(self._ctx, found, lane, self.warm, self.places(found))
                 self._workers[key] = w
             if self._reaper is None and self._reap_every:
                 self._reaper = threading.Thread(target=self._reap, name="plugin-idle", daemon=True)
@@ -1004,6 +1050,9 @@ class PluginHost:
 
     def _answer(self, w, found, call, named, what, limit, on_progress, started) -> Result:
         warned: List[str] = []
+        seen: Dict[str, int] = {}                              # a warning's text: how often it is kept
+        again: Dict[str, int] = {}                             # ... and how often more it came (counted)
+        left_out = 0                                           # different warnings past WARNINGS_MAX
         loaded_by = time.monotonic() + self.import_limit     # until "started": the module's import
         deadline: Optional[float] = None                       # after it: the call's limit
         stop_by: Optional[float] = None
@@ -1079,7 +1128,22 @@ class PluginHost:
                             "text": str(p.get("text", ""))}))
                 elif method == "warn":                    # `named`: it names the plugin already (the file watcher's)
                     text = str(p.get("text", ""))
-                    warned.append(text if p.get("named") else f"{found.name}: {text}")
+                    text = text if p.get("named") else f"{found.name}: {text}"
+                    more = p.get("again")                 # the worker counted the rest (review 30h #5)
+                    if p.get("refused") or text in call.refused_texts:     # the file watcher's: counted for LBD's log
+                        call.refused_first = call.refused_first or text
+                        call.refused_texts.add(text)
+                        call.refused += more if isinstance(more, int) and more > 0 else int(p.get("more") or 1)
+                    if isinstance(more, int) and more > 0:
+                        if text in seen:
+                            again[text] = again.get(text, 0) + more
+                    elif seen.get(text, 0) >= SAME_KEPT:
+                        again[text] = again.get(text, 0) + 1
+                    elif len(warned) < WARNINGS_MAX:
+                        warned.append(text)
+                        seen[text] = seen.get(text, 0) + 1
+                    else:
+                        left_out += 1
                 continue
             if message.get("id") != call.id:
                 if shared:
@@ -1092,6 +1156,11 @@ class PluginHost:
                 raise self._failure(message["error"], found, call, named, what, w)
             value = calling.decode(message["result"].get("value"), arrays)
             summaries = calling.decode(message["result"].get("summaries") or [], arrays)
+            last = {t: i for i, t in enumerate(warned)}
+            warned = [t + (f" (and {again[t]} more like it)" if again.get(t) and last[t] == i else "")
+                      for i, t in enumerate(warned)]
+            if left_out:
+                warned.append(f"{found.name}: … and {left_out} more different warnings in this call (its log has them)")
             result = Result(value, warned, call.id, took, found.id, found.version)
             result.summaries = summaries
             return result
@@ -1121,7 +1190,7 @@ class PluginHost:
             return PluginFailure(f"{what} gave an answer LBD can't take: {text}. It is a problem in the plugin.",
                                  kind="result", **named)
         refusal = (error.get("data") or {}).get("type")
-        if refusal in ("WriteRefused", "ProcessRefused"):     # the file watcher's (or worker's) own words
+        if refusal in ("WriteRefused", "ProcessRefused", "RefusedTooOften"):   # the file watcher's (or worker's) own words
             refused = text.split(": ", 1)[1] if text.startswith(f"{refusal}: ") else text
             return PluginFailure(f"{refused} Its call ({named['title']}) ended there; the details are in its log.",
                                  kind="fault", traceback=trace, **named)

@@ -90,10 +90,17 @@ class Formatter(logging.Formatter):
             lines.append(self.formatException(record.exc_info))
         if record.stack_info:
             lines.append(self.formatStack(record.stack_info))
-        head, *rest = "\n".join(lines).split("\n")
+        head, *rest = lines_of("\n".join(lines))
         # every following line indented: a traceback (or a message of several lines) stays with
         # its line, and a reader never takes it for a line of its own
         return "\n".join([head] + [_INDENT + r for r in rest])
+
+
+def lines_of(text: str) -> List[str]:
+    """`text` cut into lines where a reader of the log cuts them (`str.splitlines`: also at \\r,
+    \\x0b, \\x0c, \\x1c-\\x1e, \\x85, U+2028 and U+2029, not only \\n), so words written into a line
+    (a plugin's, a file's) can never start a line of their own (review 30h #4)."""
+    return text.splitlines() or [""]
 
 
 class _Handler(logging.handlers.RotatingFileHandler):

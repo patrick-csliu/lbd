@@ -54,11 +54,14 @@ def path_of(folder: Path, plugin_id: str) -> Path:
 
 def format_line(when: float, level: str, plugin_id: str, version: str, who: str, call_id: Optional[int],
                 text: str, detail: str = "") -> str:
-    """One line (and its detail, indented on the lines below it) in the one format."""
+    """One line (and its detail, indented on the lines below it) in the one format. Text is cut
+    into lines where the reader cuts them (`log.lines_of`), so a plugin's words never start a line
+    of their own: what follows a line break is the indented detail of its line (review 30h #4)."""
     stamp = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(when)) + f".{int((when % 1) * 1000):03d}"
     call = f" [call {call_id}]" if call_id is not None else ""
-    head, *rest = f"{stamp} {level.upper()} [LBD {VERSION_SHOWN}] [{plugin_id} {version}] [{who}]{call} {text}".split("\n")
-    more = rest + (detail.rstrip("\n").split("\n") if detail else [])
+    head, *rest = lbd_log.lines_of(f"{stamp} {level.upper()} [LBD {VERSION_SHOWN}] [{plugin_id} {version}] "
+                                   f"[{who}]{call} {text}")
+    more = rest + (lbd_log.lines_of(detail.rstrip("\n")) if detail else [])
     return "\n".join([head] + ["    " + r for r in more])
 
 

@@ -52,7 +52,7 @@ LBD is honest about what it can and can't stop:
 | | |
 |---|---|
 | Enforced | A plugin's own screen can't fetch or connect (`fetch`, `XMLHttpRequest`, WebSocket), read LBD's page or token, or load another site in its place (the browser refuses it: the screen's and LBD's page's security headers). |
-| Refused for mistakes (a tripwire) | A plugin's process can't change measurement files or anything in your data folders, nor the files a call is given (writing, renaming, deleting are refused, by any spelling of the path). This guards against mistakes; it isn't a lock against a plugin that sets out to get around it (compiled code, `ctypes`, changing LBD's watcher in its own process), as any program on your computer can. |
+| Refused for mistakes (a tripwire) | A plugin's process can't change measurement files or anything in your data folders, nor the files a call is given (writing, renaming, deleting are refused, by any spelling of the path), nor read or change LBD's own files (its settings, its database, the running viewer's token) or connect to LBD Viewer itself. This guards against mistakes; it isn't a lock against a plugin that sets out to get around it (compiled code, `ctypes`, changing LBD's watcher in its own process), as any program on your computer can. |
 | Noticed and logged | Undeclared connections, UDP, name lookups to other computers (Warning); programs started (Info). |
 | An agreement only | The hosts a plugin names (`hosts`): shown, never checked. What a program the plugin starts, or a native library it loads, does (they are beyond Python's audit hooks). That a plugin's own screen sends nothing through WebRTC (the browser lets that through: no security header can refuse it). |
 

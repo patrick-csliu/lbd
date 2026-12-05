@@ -27,7 +27,9 @@ hook that refuses changing a measurement file (`.lbd`, `.lbd.writing`) or anythi
 folder: opening it for writing (or to be deleted when closed), deleting, renaming or moving it,
 cutting it short (truncate), a hard link to it, changing its permissions or times, making a folder
 in a data folder, and deleting a folder that is or holds one; and `h5py.File` wrapped the same way
-(HDF5 opens files in C, which the audit hook doesn't see). The plugin gets a PermissionError; LBD
+(HDF5 opens files in C, which the audit hook doesn't see), with the other files HDF5 opens; and
+reading or changing LBD's own files (`setup["lbd_places"]`) or connecting to the viewer's own port
+(`setup["viewer_port"]`). The plugin gets a PermissionError; LBD
 shows "<plugin> tried to write into <file> …" (or delete, rename or move, cut short, …) and the
 plugin's log gets the details. The same hook notes internet use a plugin didn't declare (a Warning
 in its log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
@@ -58,6 +60,8 @@ NO_METHOD = -32601               # JSON-RPC's "method not found"
 INTERNAL = -32603                # JSON-RPC's "internal error": LBD's own part of the worker failed
 
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
+SAME_SENT = 10                   # the same warning sent at most this often in a call; the rest counted
+REFUSALS_SAID = 50               # the file watcher's refusals said one by one in a call; the rest counted (review 30h #5)
 # A call its plugin's own screen made (lbd.call: no user action; review 2 #8) can't save a summary
 SCREEN_SAVES = "a plugin's screen can't save files; use its action or command"
 
@@ -105,7 +109,9 @@ class _Worker:
         self.kept: List[Any] = []                        # shared memory of the last result
         self.functions: Dict[str, Callable[..., Any]] = {}
         self.watch: Any = None                           # lbd.plugins.watch.Watch, from `serve`
-        self.warned: List[str] = []                      # this call's warnings, in order
+        self.warned: Dict[str, int] = {}                 # this call's warnings: how often each text came
+        self.named: set = set()                          # ... those that name the plugin already
+        self.refusals_more = 0                           # the file watcher's refusals past REFUSALS_SAID, counted
         self.temp_ready = False                          # the temporary folders of an ended worker removed
         self.cleaning = False                            # LBD removes temporary folders: a refusal is logged only
 
@@ -117,8 +123,28 @@ class _Worker:
             self.log("Warning", f"LBD couldn't remove all of {self.name}'s temporary files: the file watcher "
                                 f"refused {how} on {path}")
             return
-        self.warn(message, named=True)
+        if self.watch is not None and self.watch.refusals > REFUSALS_SAID:   # counted, said once at the call's end
+            self.refusals_more += 1
+            return
+        self.warn(message, named=True, refused=True)
         self.log("Warning", f"the file watcher refused {how} on {path}")
+
+    def said_counts(self) -> None:
+        """At a call's end: how often each warning came again, and the refusals not said one by one
+        (review 30h #5: a plugin trying again thousands of times fills neither memory nor logs)."""
+        for text, times in self.warned.items():
+            if times > SAME_SENT:
+                try:
+                    self.notify("warn", call=self.call, text=text, again=times - SAME_SENT,
+                                **({"named": True} if text in self.named else {}))
+                except Exception:
+                    pass
+        if self.refusals_more:
+            more, self.refusals_more = self.refusals_more, 0
+            text = (f"The file watcher refused {more} more change{'s' if more != 1 else ''} by {self.name} in this "
+                    f"call (the first {REFUSALS_SAID} are said one by one).")
+            self.warn(text, named=True, refused=True, more=more)
+            self.log("Warning", text)
 
     def notify(self, method: str, **params: Any) -> None:
         with self.lock:
@@ -150,12 +176,19 @@ class _Worker:
         except Exception:                                # the pipe is gone: the viewer is stopping
             pass
 
-    def warn(self, text: str, named: bool = False) -> None:
+    def warn(self, text: str, named: bool = False, refused: bool = False, more: int = 0) -> None:
         """A warning of the call. `named`: its text names the plugin already (the file watcher's
-        refusals), so LBD doesn't put the plugin's name in front of it once more."""
-        self.warned.append(text)
+        refusals), so LBD doesn't put the plugin's name in front of it once more; `refused`: the
+        file watcher's (LBD writes it in its own log too; `more`: so many refusals). The same text again is counted, not
+        sent past SAME_SENT times (`said_counts`)."""
+        times = self.warned[text] = self.warned.get(text, 0) + 1
+        if named:
+            self.named.add(text)
+        if times > SAME_SENT:
+            return
         try:
-            self.notify("warn", call=self.call, text=text, **({"named": True} if named else {}))
+            self.notify("warn", call=self.call, text=text, **({"named": True} if named else {}),
+                        **({"refused": True} if refused else {}), **({"more": more} if more else {}))
         except Exception:
             pass
 
@@ -377,13 +410,12 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     p = request["params"]
     worker.call = p["call"]
     worker.cancelled.clear()
-    worker.warned = []
-    worker.watch.networked = set()
-    worker.watch.programs = set()
+    worker.warned, worker.named, worker.refusals_more = {}, set(), 0
+    worker.watch.new_call()                              # its addresses, programs and refusals counted afresh
     wire.free(worker.kept)                               # the last result's memory: copied long ago
     cache = p.get("cache_dir")
     folders = p.get("folders") or []
-    own = [cache, os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp")] if cache else []
+    own = [cache, os.path.join(os.path.dirname(os.path.abspath(cache)), ".temp", worker.setup["id"])] if cache else []
     worker.watch.set_folders(folders, own)               # this call's data folders; LBD's folders for it free
     if cache:
         os.makedirs(cache, exist_ok=True)
@@ -451,11 +483,13 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         for stream in (sys.stdout, sys.stderr):
             if isinstance(stream, _Lines):
                 stream.flush()
+        worker.said_counts()
         if error is not None:
             worker.respond(request["id"], error=error)
         else:
             worker.respond(request["id"], result=value, summaries=summaries)
     finally:
+        worker.watch.limit = None                        # LBD's own cleanup is never ended
         worker.cleaning = True                           # a refusal now is LBD's cleanup's, in the log only
         try:
             shutil.rmtree(temp, ignore_errors=True)
@@ -520,6 +554,9 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
                          on_program=lambda program: worker.log(
                              "Info", f"{worker.name} started the program {program} (LBD doesn't watch what other "
                                      f"programs do)"))
+    # LBD's own files (its settings, database, the running viewer's record) and the viewer's port (review 30h #2)
+    worker.watch.set_lbd(setup.get("lbd_places") or [], own=setup.get("lbd_own") or [],
+                         readable=setup.get("lbd_readable") or [], port=setup.get("viewer_port"))
     worker.watch.install()
     _no_python_processes(worker)
     if setup.get("path_entry"):

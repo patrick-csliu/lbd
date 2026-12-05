@@ -252,11 +252,9 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
         k += 1
 
 
-# Windows' reserved names (also with the superscript digits ¹ ² ³, which Windows reserves too)
-_RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in (*range(1, 10), "¹", "²", "³"))}
-# characters a summary's name may not have (review 2 #12): control and format characters (a
-# right-to-left mark makes "x‮fdp.lbd" look like a PDF), line and paragraph separators
-_HIDDEN = ("Cc", "Cf", "Zl", "Zp")
+# Windows' reserved names, and the characters a summary's name may not have (review 2 #12): one
+# rule with converters' names (lbd.plugins.converting, review 30h #11)
+from lbd.plugins.converting import HIDDEN_CATEGORIES as _HIDDEN, RESERVED_NAMES as _RESERVED  # noqa: E402
 SUMMARY_KEYS_MAX = 1000          # values in one summary (its rows' keys besides `file`)
 SUMMARY_ROWS_MAX = 10000         # rows in one summary
 
