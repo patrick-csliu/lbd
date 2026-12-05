@@ -128,7 +128,8 @@ def needs_plugins(path: str) -> List[str]:
     from lbd.plot.plugin_parts import parts_of
 
     key = (path, file_version(path))
-    if key not in _NEEDS:
+    found = _NEEDS.get(key)
+    if found is None:
         try:
             with hearing.leave_out(lbd.LBDWarning):
                 plot = lbd.info(path).plot
@@ -136,8 +137,9 @@ def needs_plugins(path: str) -> List[str]:
             return []
         if len(_NEEDS) >= _NEEDS_KEPT:
             _NEEDS.clear()
-        _NEEDS[key] = list(parts_of(plot)) if isinstance(plot, dict) else []
-    return _NEEDS[key]
+        found = list(parts_of(plot)) if isinstance(plot, dict) else []
+        _NEEDS[key] = found
+    return found                                        # this one: another request may clear the dict meanwhile (recheck N7)
 
 
 def draw(path: Path, panels: Sequence[Panel], grid: Tuple[int, int], style: Style,
