@@ -56,7 +56,6 @@ export function addsOf(plugin: Plugin): string[] {
     const views = p.views.filter((v) => v.side === side);
     add(views.length, () => `The ${side} bar (${[...new Set(views.flatMap((v) => v.pages.map((pg) => pageWords(plugin, pg))))].join(", ")}): ${quoted(views)}`);
   }
-  add(p.library_sections.length, () => line("The Library's left column", p.library_sections));
   add(p.extractors.length, () => `Library columns (right-click the column titles): ${quoted(p.extractors.flatMap((e) => e.columns ?? []))}`);
   add(p.inspector_tabs.length, () => `The Inspector (${[...new Set(p.inspector_tabs.flatMap((t) => t.pages.map((pg) => pageWords(plugin, pg))))].join(", ")}): ${quoted(p.inspector_tabs)}`);
   add(p.status_items.length, () => `The status bar: ${p.status_items.length} item${p.status_items.length === 1 ? "" : "s"}`);

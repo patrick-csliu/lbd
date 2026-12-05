@@ -1,7 +1,7 @@
 """Plan 30 §3b, §3d.3: the status bar's ≣ Output counts new warnings and errors (red for a new
 error) and opens the Output panel (☰ → Help → Output too); the panel's views, level, cause and text
 filters show the right lines; Clear hides them until Show them again; it follows new lines; it lies
-over a file panel at the bottom and closes."""
+over the Inspector at the bottom and closes."""
 
 import re
 
@@ -112,10 +112,10 @@ def test_clear_and_show_them_again_and_follow(viewer, new_page):
     assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 10
 
 
-def test_it_covers_a_bottom_file_panel_and_closes(viewer, new_page):
+def test_it_covers_the_inspector_at_the_bottom_and_closes(viewer, new_page):
     page = new_page()
     open_file(page, "curve.lbd")
-    page.set_viewport_size({"width": 820, "height": 700})                         # narrow: the file panel at the bottom
+    page.set_viewport_size({"width": 820, "height": 700})                         # narrow: the Inspector at the bottom
     panel = page.locator("main:not([hidden]) .tab-body:not([hidden]) .side-panel").first
     expect(panel).to_be_visible()
     button(page).click()

@@ -873,18 +873,13 @@ def set_plugin(url: str, on: bool) -> None:
 def plugin_library(page: Page, url: str, ctx) -> None:
     fresh(page, url, "Library")
     page.locator(".library-row").first.wait_for(timeout=60_000)
-    section = page.get_by_role("group", name="Demo groups")
-    section.get_by_role("button", name="Demo groups").click()
-    section.get_by_role("tree").wait_for(timeout=PLUGIN_CALL_MS)
     page.locator(".library-row", has_text="Voltage sweep").first.click()
     page.locator(".library-detail .plugin-box").wait_for()
     page.locator(".library-detail .library-preview img").wait_for(timeout=60_000)   # drawn by the server
-    page.locator(".library-plugin-section").scroll_into_view_if_needed()
     page.mouse.move(5, 400)
     page.wait_for_timeout(800)
     mark(page, [
-        (1, ".library-plugin-section", 0, "r"),
-        (2, ".library-detail .plugin-box", 0, "L"),
+        (1, ".library-detail .plugin-box", 0, "L"),
     ])
     save(page, PLUGINS_IMG / "plugin-library.png")
 

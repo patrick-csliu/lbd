@@ -145,7 +145,7 @@ export default function FileView(props: Props) {
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
   const [showInfo, setShowInfo] = useState(true);
-  // the file panel (ui/SidePanel, plan 29 items 10c and 8): closed at first (the figure keeps the
+  // the Inspector (ui/SidePanel, plan 29 items 10c and 8): closed at first (the figure keeps the
   // room), on About the very first time; then as left, remembered in this browser (Figure's own)
   const panel = useSidePanel(PANEL_KEY, { openFirst: false, firstTab: "about", tabs: PANEL_TABS, page: "figure" });
   // Zoom: Fit shows the whole figure, its width and height (F-1215): the room in the figure's box
@@ -924,7 +924,7 @@ export default function FileView(props: Props) {
               <Icon name="folder" />
             </button>
             {plotted && (
-              <button className="ib" aria-label="File info" title="About this file: its description and details (the file panel's About tab)" onClick={() => panel.show("about")}>
+              <button className="ib" aria-label="File info" title="About this file: its description and details (the Inspector's About tab)" onClick={() => panel.show("about")}>
                 <Icon name="info" />
               </button>
             )}
@@ -1329,17 +1329,17 @@ export function pointText(p: NonNullable<ValueInfo["point"]>): string {
   return parts.some(Boolean) ? `${what}: ${parts.map((t) => t || "numbered").join(" × ")}` : what;
 }
 
-/** The Figure page's file panel: its key in this browser, and its tabs (Explore's without Cursors). */
+/** The Figure page's Inspector: its key in this browser, and its tabs (Explore's without Cursors). */
 const PANEL_KEY = "lbd-figure-panel";
 const PANEL_TABS = ["about", "file", "meta", "labels"];
 
-/** The folds of a file panel's Values & axes tab (plan 29, item 8): open at first, remembered in
+/** The folds of the Inspector's Values & axes tab (plan 29, item 8): open at first, remembered in
  * this browser once for every file and both pages (Explore, Figure), at the right and the bottom. */
 const PANEL_FOLDS_KEY = "lbd-file-panel-folds";
 
 /**
  * What is in a file. `part`: everything ("all": the Figure page of a file it can't plot), or one
- * tab of the file panel (ui/SidePanel): "about" (the description and the file's details),
+ * tab of the Inspector (ui/SidePanel): "about" (the description and the file's details),
  * "tables" (Values and Axes, each a fold), "meta" (the metadata, with its filter). The Library's
  * preview and Explore's single-numbers page use the "library" layout of "all", without folds.
  */
@@ -1478,7 +1478,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
   );
 }
 
-/** Values or Axes in a file panel: a fold (tree kind) whose count shows while folded; elsewhere a
+/** Values or Axes in the Inspector: a fold (tree kind) whose count shows while folded; elsewhere a
  * plain heading. */
 function TablesFold({ folding, name, title, count, open, onToggle, children }: { folding: boolean; name: string; title: string; count: number; open: boolean; onToggle: (name: string, open: boolean) => void; children: ReactNode }) {
   if (!folding)

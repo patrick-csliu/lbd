@@ -789,11 +789,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
   useFocusReturn(ctlRef, ctlOpen);
-  // the file panel (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
+  // the Inspector (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
   // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
   const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: INSPECTOR_TABS.map(([t]) => t), page: "explore" });
   // The controls column is resized at its inner edge; double-click goes back to the default (the
-  // size the layout gives, from styles.css). The file panel has its own handle (SidePanel).
+  // size the layout gives, from styles.css). The Inspector has its own handle (SidePanel).
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
   const { place: inspPlace, short: inspShort } = usePanelPlace(bodyEl);
@@ -1088,7 +1088,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
               <Icon name="folder" />
             </button>
-            <button className="ib" aria-label="File info" title="About this file: its description and details (the file panel's About tab)" onClick={() => insp.show("about")}>
+            <button className="ib" aria-label="File info" title="About this file: its description and details (the Inspector's About tab)" onClick={() => insp.show("about")}>
               <Icon name="info" />
             </button>
             <button className="ib" aria-label="Labels" title="Labels: star, project, users, tags, comment" onClick={() => insp.show("labels")}>

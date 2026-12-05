@@ -35,8 +35,7 @@ shown below (`path`, `target`, `source`).
 | [`actions`](file-and-batch-actions.md) | the Library's selection; ☰ → **Tools** | `f(files, **parameters, [ctx])` | none (a job) |
 | [`automations`](automation.md) | Settings → Plugins → the plugin's card → **Background automation** | `f(file, **parameters, [ctx])`, once per new file in a folder | none (a job) |
 | [`views`](../places.md#views-in-the-side-bars) | the left or right bar of work pages | `f([ctx])` returns a list of rows | 10 s |
-| [`library_sections`](../places.md#a-section-in-the-library) | the Library's left column | `f([ctx])` returns a list of rows | 10 s |
-| [`inspector_tabs`](../places.md#a-tab-in-the-file-panel) | a tab of Explore's or Figure's file panel | `f([file], [ctx])` returns `[name, value]` pairs | 10 s |
+| [`inspector_tabs`](../places.md#a-tab-in-the-inspector) | a tab of Explore's or Figure's Inspector | `f([file], [ctx])` returns `[name, value]` pairs | 10 s |
 | [`status_items`](../places.md#status-items) | the status bar | `f([ctx])` returns a short text | 10 s |
 | [`extractors`](library-columns.md) | the Library's columns, under **From plugins** | `f(files, [ctx])`, `files` the files' headers, returns one value per file | 10 s per 50 files |
 | [`pages`](own-screen.md) | a page in the top bar, or a floating window | no function: an HTML file shown sandboxed, which calls the plugin's other parts | |

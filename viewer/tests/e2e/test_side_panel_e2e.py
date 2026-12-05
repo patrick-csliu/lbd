@@ -1,4 +1,4 @@
-"""The file panel of Explore and Figure (plan 29, items 10c and 8; ui/SidePanel): one panel on both
+"""The Inspector of Explore and Figure (plan 29, items 10c and 8; ui/SidePanel): one panel on both
 pages, at the right of a wide page area and at the bottom of a narrow one, with tabs (Explore:
 About, Cursors, Values & axes, Metadata, Labels; Figure: the same without Cursors), the same button,
 Escape and resize handle. Explore's is open at first (on Cursors), Figure's closed (on About); each

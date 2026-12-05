@@ -63,6 +63,10 @@ need the extra `plugins`: the `lbd` wheel installed with it ([Installing
     options:
       heading_level: 3
 
+::: lbd.plugins.Count
+    options:
+      heading_level: 3
+
 ## A call's context
 
 ::: lbd.plugins.Context

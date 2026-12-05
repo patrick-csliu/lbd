@@ -39,6 +39,7 @@ converter = "text_table"            # offered on the converter's files (.table.t
 [[contributions.file_actions]]
 name = "describe"
 title = "Describe this table"
+shortcut = true                      # the user may give it a key (Help → Keyboard shortcuts…)
 function = "lbd_textdata.work:describe"
 suffixes = [".table.txt"]
 
@@ -72,6 +73,7 @@ name = "stacked"
 title = "Stacked areas"
 help = "The values stacked on each other as areas, over the first column"
 function = "lbd_textdata.drawing:stacked"
+fallback = "curve"          # drawn as curves where this plugin isn't
 values = { min = 1, swept_axes = 1 }
 
   [contributions.plot_types.options.baseline]

@@ -15,6 +15,7 @@ POLAR = mini_manifest() + """
 name = "polar"
 title = "Polar"
 function = "lbd_mini.plots:draw_polar"
+fallback = "curve"
 projection = "polar"
 
   [contributions.plot_types.options.unit_circle]

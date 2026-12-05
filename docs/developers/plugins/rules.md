@@ -92,7 +92,7 @@ line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
 | An analysis | 30 s (`seconds`, at most 300) | the same |
 | A plot type, a drawing part | 60 s | "Drawing the figure of sweep.lbd with LBD Demo 0.1.0 took longer than 60 s and was stopped. …" |
 | A reader | 60 s | the same as an operation |
-| A view's items, a Library section, a status item, an inspector tab, a value form, a Library column's extractor | 10 s | the same as an operation |
+| A view's items, a status item, an Inspector tab, a value form, a Library column's extractor | 10 s | the same as an operation |
 | A converter, exporter, command, file action, action on several files, automation | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s" and goes on (the same in `lbd.plugins.testing` and `lbd plugin check`). While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
 
 A call over its limit has its process ended: Python can't stop a function in the middle, and

@@ -43,7 +43,7 @@ from lbd.io import A_PLUGIN, YOUR_ACTION
 LIMITS: Dict[str, Optional[float]] = {
     "operations": 10.0, "analyses": 30.0, "plot_types": 60.0, "converters": None, "exporters": None,
     "actions": None, "commands": None, "file_actions": None, "automations": None, "readers": 60.0,
-    "views": 10.0, "library_sections": 10.0, "inspector_tabs": 10.0, "status_items": 10.0,
+    "views": 10.0, "inspector_tabs": 10.0, "status_items": 10.0,
     "extractors": 10.0, "value_forms": 10.0, "drawing_additions": 60.0, "axis_formats": 60.0,
     "plot_options": 60.0,
 }
@@ -55,7 +55,7 @@ SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")     # may
 FILE_KINDS = ("converters", "readers")         # their datasets come back as .lbd files LBD's writer made
 # What the page only shows (a list, a status text, a panel's facts): an answer larger than
 # DISPLAY_MAX bytes as JSON (`display_size`) is refused as the plugin's failure.
-DISPLAY_KINDS = ("views", "library_sections", "inspector_tabs", "status_items")
+DISPLAY_KINDS = ("views", "inspector_tabs", "status_items")
 DISPLAY_MAX = 256 * 1024
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
 TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal")

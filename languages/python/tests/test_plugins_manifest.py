@@ -32,11 +32,18 @@ def test_the_demo_manifest_reads():
     assert m.id == "lbd-demo" and m.lbd_plugin_api == mf.PLUGIN_API
     kinds = {kind for kind, _ in m.contributions.items()}
     # one item in every place the demo covers so far
-    assert {"commands", "file_actions", "actions", "views", "library_sections", "converters", "analyses",
+    assert {"commands", "file_actions", "actions", "views", "converters", "analyses",
             "inspector_tabs", "exporters", "status_items", "pages", "themes"} <= kinds
     assert {(v.side, tuple(v.pages), v.prefers) for v in m.contributions.views} == {
         ("left", ("explore", "library", "demo_page"), "push"), ("right", ("figure",), "float")}
-    assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo"]
+    assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo.txt"]     # plan 35 §13 F
+    # plan 35's keys, each used once by the demo
+    status = m.contribution("status_items", "status")
+    assert [(c.name, c.search) for c in status.counts] == [("starred", "is:starred"), ("untagged", "no:tag")]
+    assert (status.text, status.buttons) == ("Demo: {starred} starred", ["commands/say_hello", "pages/demo_window"])
+    assert m.contribution("pages", "demo_window").copies == 2
+    assert m.contribution("file_actions", "fit_file").shortcut is True
+    assert m.contribution("plot_types", "polar").fallback == "curve"
     assert m.default_settings() == {"decimals": 4, "start_from": "cursors", "notify": True}
     assert m.contribution("analyses", "peak_fit").parameters["fit_range"]["x-lbd-default"] == "view"
     with pytest.raises(KeyError):
@@ -97,6 +104,15 @@ def edit(path, value):
 def test_each_problem_is_refused_with_its_place(path, value, expected):
     found = problems(edit(path, value))
     assert any(p.startswith(expected) for p in found), found
+
+
+def test_library_sections_are_refused_naming_what_replaced_them():
+    """Plan 35 §18.1: the kind is gone; an old manifest with it is told to use a status item's counts."""
+    data = demo_data()
+    data["contributions"]["library_sections"] = [{"name": "groups", "title": "Groups", "function": "a:b"}]
+    assert problems(data) == ["[contributions]: 'library_sections' is no longer a kind (plan 35): a plugin shows counts "
+                              "in its status item's box instead, each a title and a Library search that LBD counts "
+                              "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)"]
 
 
 def test_requires_plugins_is_refused_with_its_sentence():
@@ -319,3 +335,171 @@ def test_an_analysis_result_counted_by_a_parameter_is_a_template():
     assert any("should hold {k} once" in p for p in problems(data))
     peak["results"] = [{"name": "centre_{k}", "title": "Centre"}]
     assert any("'centre_{k}' is not a name" in p for p in problems(data))
+
+
+# ---- plan 35: the keys it adds (their behaviour is built where it is used)
+
+
+def status_item(**keys):
+    """The demo's manifest data with its status item's keys replaced by `keys` (name kept)."""
+    data = demo_data()
+    item = data["contributions"]["status_items"][0]
+    for k in ("counts", "text", "hide_when_zero", "buttons", "refresh"):
+        item.pop(k, None)
+    item.update(keys)
+    return data
+
+
+COUNTS = [{"name": "unchecked", "title": "Not checked yet", "search": "-tag:checked"},
+          {"name": "all_files", "title": "All files", "search": ""}]
+
+
+def test_a_status_items_counts_text_buttons_and_refresh_are_read():
+    counts = [COUNTS[0], {**COUNTS[1], "search": "type:lbd"}]
+    data = status_item(counts=counts, text="Unchecked: {unchecked} of {all_files}", hide_when_zero="unchecked",
+                       buttons=["commands/say_hello", "file_actions/fit_file", "pages/demo_window"], refresh=30)
+    item = mf.parse(data).contributions.status_items[0]
+    assert [(c.name, c.search) for c in item.counts] == [("unchecked", "-tag:checked"), ("all_files", "type:lbd")]
+    assert (item.text, item.hide_when_zero, item.refresh) == ("Unchecked: {unchecked} of {all_files}", "unchecked", 30)
+    assert item.buttons == ["commands/say_hello", "file_actions/fit_file", "pages/demo_window"]
+    # without a function, `text` gives the item its words (counted without running the plugin)
+    del data["contributions"]["status_items"][0]["function"]
+    assert mf.parse(data).contributions.status_items[0].function is None
+
+
+@pytest.mark.parametrize("keys, expected", [
+    ({"counts": [COUNTS[0]], "text": "{unchecked} and {other}"},
+     "[[contributions.status_items]] 1: text '{unchecked} and {other}': {other} isn't one of its counts (unchecked)"),
+    ({"text": "{n} files"}, "[[contributions.status_items]] 1: text '{n} files': {n} isn't one of its counts (it has none"),
+    ({"counts": [COUNTS[0]], "text": "{unchecked:>4}"}, "[[contributions.status_items]] 1: text '{unchecked:>4}': write a count as {unchecked} alone"),
+    ({"counts": [COUNTS[0]], "text": "{unchecked"}, "[[contributions.status_items]] 1: text '{unchecked' isn't understood"),
+    ({"counts": [COUNTS[0]], "hide_when_zero": "others"},
+     "[[contributions.status_items]] 1: hide_when_zero: 'others' isn't one of its counts (unchecked)"),
+    ({"counts": [COUNTS[0], COUNTS[0]]}, "[[contributions.status_items]] 1: counts: the name 'unchecked' is used twice"),
+    ({"counts": [{"name": "a", "title": "A", "search": ""}]}, "[[contributions.status_items]] 1, [[counts]] 1, search:"),
+    ({"counts": [{"name": "a", "title": "A"}]}, "[[contributions.status_items]] 1, [[counts]] 1: missing key 'search'"),
+    ({"buttons": ["views/runs"]}, "[[contributions.status_items]] 1: buttons: 'views/runs' should be \"<kind>/<name>\" with kind one of commands, file_actions, pages"),
+    ({"buttons": ["say_hello"]}, "[[contributions.status_items]] 1: buttons: 'say_hello' should be"),
+    ({"buttons": ["commands/nothing"]},
+     "[[contributions.status_items]] 1, buttons: 'commands/nothing' isn't one of this plugin's commands (say_hello,"),
+    ({"buttons": ["commands/say_hello", "commands/say_hello"]}, "[[contributions.status_items]] 1: buttons: 'commands/say_hello' is listed twice"),
+    ({"refresh": 5}, "[[contributions.status_items]] 1, refresh: Input should be greater than or equal to 10"),
+    ({"refresh": "often"}, "[[contributions.status_items]] 1, refresh:"),
+    ({"opens": "views/runs"}, "[[contributions.status_items]] 1: unknown key 'opens'"),       # §18: buttons instead
+])
+def test_a_status_items_keys_are_checked(keys, expected):
+    found = problems(status_item(**keys))
+    assert any(p.startswith(expected) for p in found), found
+
+
+def test_a_status_item_needs_a_function_or_a_text():
+    data = status_item()
+    del data["contributions"]["status_items"][0]["function"]
+    assert any(p.startswith("[[contributions.status_items]] 1: give 'function' (it gives the text) or 'text'")
+               for p in problems(data))
+
+
+def test_a_plugin_has_at_most_twenty_counting_rules():
+    rules = [{"name": f"r{i}", "title": f"Rule {i}", "search": f"tag:r{i}"} for i in range(mf.MAX_COUNTS)]
+    data = status_item(counts=rules)
+    assert len(mf.parse(data).contributions.status_items[0].counts) == mf.MAX_COUNTS
+    second = {"name": "more", "title": "More", "function": "lbd_demo.views:status",
+              "counts": [{"name": "one", "title": "One", "search": "tag:one"}]}
+    data["contributions"]["status_items"].append(second)
+    assert any(p == "[[contributions.status_items]]: 21 counting rules; a plugin has at most 20 (LBD counts each in the "
+                    "whole Library)" for p in problems(data)), problems(data)
+
+
+def window_page(**keys):
+    data = demo_data()
+    page = next(p for p in data["contributions"]["pages"] if p.get("opens") == "window")
+    page.update(keys)
+    return data, data["contributions"]["pages"].index(page) + 1
+
+
+def test_a_pages_window_and_files_keys_are_read_with_their_defaults():
+    m = mf.read(DEMO_MANIFEST)
+    work = m.contribution("pages", "demo_page")
+    assert (work.files_list, work.empty_folders) == ("library", "show")
+    assert (work.size, work.resizable, work.copies) == ([420, 360], True, "any")
+    data, _ = window_page(size=[600, 400], resizable=False, copies=2)
+    window = mf.parse(data).contribution("pages", "demo_window")
+    assert (window.size, window.resizable, window.copies) == ([600, 400], False, 2)
+    data = demo_data()
+    data["contributions"]["pages"][0].update(files_list="folders", empty_folders="hide")
+    page = mf.parse(data).contribution("pages", "demo_page")
+    assert (page.files_list, page.empty_folders) == ("folders", "hide")
+
+
+@pytest.mark.parametrize("keys, expected", [
+    ({"size": [100, 360]}, "size: [100, 360]: a window is 240 to 4000 pixels wide and 160 to 4000 high"),
+    ({"size": [420]}, "size: [420] should be [width, height] in pixels"),
+    ({"size": "420x360"}, "size:"),
+    ({"resizable": "no"}, "resizable:"),
+    ({"copies": 0}, "copies: 0 should be how many copies may be open at once, a whole number from 1 (e.g. 2), or \"any\""),
+    ({"copies": "many"}, "copies: 'many' should be how many copies"),
+    ({"copies": True}, "copies: True should be how many copies"),
+])
+def test_a_window_pages_keys_are_checked(keys, expected):
+    data, n = window_page(**keys)
+    found = problems(data)
+    assert any(p.startswith(f"[[contributions.pages]] {n}, {expected}") for p in found), found
+
+
+def test_window_keys_need_a_window_and_files_keys_need_files():
+    data = demo_data()
+    data["contributions"]["pages"][0]["copies"] = 2                 # demo_page opens as a page
+    assert "[[contributions.pages]] 1: copies: only for a page with opens = \"window\" (a floating window)" in problems(data)
+    data, n = window_page(files_list="folders")                      # the window has no Files view
+    assert f"[[contributions.pages]] {n}: files_list: only for a page with files = true (it has LBD's Files view)" in problems(data)
+    data = demo_data()
+    data["contributions"]["pages"][0]["empty_folders"] = "none"
+    assert any(p.startswith("[[contributions.pages]] 1, empty_folders:") for p in problems(data))
+
+
+def plot_type(**keys):
+    data = demo_data()
+    data["contributions"]["plot_types"][0].update(keys)
+    return data
+
+
+def test_a_plot_type_names_its_fallback_and_whether_explore_has_cursors():
+    polar = mf.read(DEMO_MANIFEST).contribution("plot_types", "polar")
+    assert (polar.fallback, polar.explore_cursors) == ("curve", False)
+    assert mf.parse(plot_type(fallback="heatmap", explore_cursors=True)).contribution(
+        "plot_types", "polar").explore_cursors is True
+    data = plot_type()
+    del data["contributions"]["plot_types"][0]["fallback"]
+    assert "[[contributions.plot_types]] 1: missing key 'fallback'" in problems(data)
+    assert any(p.startswith("[[contributions.plot_types]] 1, fallback: Input should be 'curve', 'heatmap'")
+               for p in problems(plot_type(fallback="lbd-demo:polar")))
+
+
+def test_lbds_plot_types_as_the_manifest_knows_them_are_lbd_plots():
+    from lbd.plot import render
+
+    assert set(mf.LBD_PLOT_TYPES) == set(render.KINDS) - {"auto"}
+
+
+def test_actions_and_file_actions_may_allow_a_key_but_never_name_one():
+    data = demo_data()
+    c = data["contributions"]
+    c["actions"][0]["shortcut"] = True
+    c["file_actions"][1]["shortcut"] = True
+    m = mf.parse(data)
+    assert m.contributions.actions[0].shortcut and m.contributions.file_actions[1].shortcut
+    assert not m.contributions.file_actions[0].shortcut                       # default: no key
+    c["file_actions"][1]["shortcut"] = "Ctrl+K"
+    c["actions"][0]["shortcut"] = False
+    c["actions"][1]["keys"] = ["Ctrl+J"]
+    found = problems(data)
+    assert any(p.startswith("[[contributions.file_actions]] 2, shortcut: 'Ctrl+K': a plugin can't name a key: only the "
+                            "user assigns keys") for p in found), found
+    assert any(p.startswith("[[contributions.actions]] 2: 'keys': a plugin can't name a key") for p in found), found
+
+
+def test_a_command_cant_have_a_key_yet():
+    data = demo_data()
+    data["contributions"]["commands"][0]["shortcut"] = True
+    assert any(p.startswith("[[contributions.commands]] 1: 'shortcut': a command can't have a key yet: keys belong to "
+                            "a page") for p in problems(data))

@@ -257,6 +257,9 @@ def test_plugin_dev_plugins_are_on_and_marked(viewer):
     make(dev_folders=[HELLO, DEMO])                               # --plugin-dev twice
     plugins = client.get("/api/plugins").json()["plugins"]
     assert [(p["id"], p["on"], p["plugin_dev"]) for p in plugins] == [("lbd-demo", True, True), ("lbd-hello", True, True)]
+    # where to get it, for the words where it is missing (plan 35 §19a): pyproject's [project.urls] Homepage
+    assert plugins[0]["metadata"]["homepage"] == "https://example.org/lbd-demo"
+    assert plugins[0]["manifest"]["contributions"]["plot_types"][0]["fallback"] == "curve"
     assert client.post("/api/plugins/lbd-hello/call", json={"kind": "commands", "name": "hello"}).json()["result"]["value"] == "Hello, world!"
     client.post("/api/plugins/lbd-hello/off")                     # off for this run only
     assert _plugin(client, "lbd-hello")["on"] is False and not state.plugins.state.is_on("lbd-hello")

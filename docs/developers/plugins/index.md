@@ -114,8 +114,8 @@ function when the part is shown, and again when the plugins change, and draws wh
 
 | Place (manifest kind) | The function returns | LBD shows |
 |---|---|---|
-| a side bar's view (`views`), a Library section (`library_sections`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label); a Library section's item may also have `"search"`, the Library search its row starts ([Places](places.md)) | one row per item |
-| a tab of the file panel (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
+| a side bar's view (`views`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label) | one row per item |
+| a tab of the Inspector (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
 | the status bar (`status_items`) | a short text | the text, with the item's `title` as its tip |
 | ☰ → Tools (`commands`, `actions`), a file's actions (`file_actions`) | a text (or nothing) | a message named by the plugin |
 
@@ -176,6 +176,7 @@ A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot
 | `Analysis`, `Number`, `Curve`, `Mark` | an analysis's results: numbers, curves and marks LBD draws, and notes |
 | `Output` | a converter's new file: a dataset LBD saves, with a suggested name |
 | `FileResults`, `MetaProposal` | results to keep in a file, changes to its metadata: LBD writes them after the user confirms |
+| `Count` | a counting rule a status item's function hands back: a title and a Library search, counted by LBD |
 | `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings, the seed |
 | `PluginError` | a failure for the user to read; any other exception is a fault in the plugin |
 | `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |

@@ -81,7 +81,6 @@
   background: transparent; color: var(--text); padding: 4px 6px; }
 .plugin-item-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plugin-item .count { color: var(--muted); font-size: 12px; }
-.library-plugin-section { margin-top: 8px; }
 .plugin-box { margin-top: 10px; border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 8px 10px; background: var(--panel); }
 .plugin-box-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 

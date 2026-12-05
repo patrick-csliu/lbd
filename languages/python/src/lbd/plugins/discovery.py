@@ -31,7 +31,7 @@ import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Dict, Iterable, List, Optional, Sequence, Tuple, Union
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from .manifest import MANIFEST_NAME, Manifest, ManifestError, read
 from .version import is_plugin_version, python_fits, requires_lbd_problem
@@ -97,6 +97,18 @@ def _metadata_of(meta) -> Dict[str, str]:
         label, _, url = line.partition(",")
         if label.strip().lower() in ("homepage", "issues"):
             out[label.strip().lower()] = url.strip()
+    return {k: v for k, v in out.items() if v}
+
+
+def _project_metadata(project: Dict[str, Any]) -> Dict[str, str]:
+    """A development folder's metadata, from its `pyproject.toml` `[project]` table, as an installed
+    package's is read (`_metadata_of`): the summary, Python it needs, and its homepage and issues
+    from `[project.urls]` (a homepage names where to get the plugin, plan 35 §19a)."""
+    out = {"summary": project.get("description") or "", "requires_python": project.get("requires-python") or ""}
+    urls = project.get("urls") if isinstance(project.get("urls"), dict) else {}
+    for label, url in urls.items():
+        if str(label).strip().lower() in ("homepage", "issues") and isinstance(url, str):
+            out[str(label).strip().lower()] = url.strip()
     return {k: v for k, v in out.items() if v}
 
 
@@ -322,8 +334,7 @@ def in_development_folder(folder: Union[str, Path]) -> List[Found]:
         found = Found(id=ep_name, version=str(version or ""), source="development", where=project_file,
                       path_entry=None, distribution=str(project.get("name") or folder.name),
                       found_by="pyproject.toml",
-                      metadata={k: v for k, v in {"summary": project.get("description") or "",
-                                                  "requires_python": project.get("requires-python") or ""}.items() if v})
+                      metadata=_project_metadata(project))
         if not version:
             found.error = f"{ep_name}: write the version in {project_file} ([project] version = \"…\") to use it as a development plugin"
             out.append(found)

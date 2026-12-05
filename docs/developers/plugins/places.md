@@ -41,32 +41,6 @@ is asked in a form before the call (drawn from its JSON Schema, each field showi
 **Run** or **Cancel**); a field left alone gets its default. Elsewhere a `"file"` parameter is typed in that
 form like any other.
 
-## A section in the Library
-
-![The Library with LBD's test plugin on: its section in the left column, and its box under the selected file](img/plugin-library.png)
-
-1. The plugin's section, after Needs attention (unfolded here).
-2. The plugin's box under the selected file: its file actions (see [A file action](#a-file-action)).
-
-For groups of files the plugin knows about: a fold in the Library's left column, after **Needs
-attention**, drawn like it. It starts folded (out of the way); whether it is open is remembered in
-the browser. Its rows are asked of the plugin when it is unfolded, and again when the plugins
-change.
-
-```toml
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:library_section"
-```
-
-The function takes no files and returns a list of rows, each `{"label": …, "count": …, "detail":
-…, "search": …}` (only `label` is needed; a plain value is a label). A row with `search` (one part
-of the [Library's search](../../viewer/search.md), such as `tag:fitted`) filters the list as the
-rows of Needs attention do: a click adds that part to the search and marks the row ✓, a second
-click takes it out. A row without `search` is shown as text.
-
-```python
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/views.py:groups"
-```
-
 ## A file action
 
 ![A file's right-click menu with a plugin's file actions at its end](img/plugin-file-menu.png){ width="560" }
@@ -77,6 +51,10 @@ For work on one file: an entry at the end of the file's right-click menu (in the
 the Files view, after LBD's own entries, behind a line, its tooltip naming the plugin) and a
 button in the selected file's box in the Library (one box per plugin, under the file's labels).
 `suffixes` says which files it is offered on (none: `.lbd` files).
+
+![The Library with LBD's test plugin on: its box under the selected file](img/plugin-library.png)
+
+1. The plugin's box under the selected file, with its file actions.
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"
@@ -120,14 +98,14 @@ said, as a file action does.
 
 Three selected files → **Count the selected files** shows *LBD Demo: 3 files*.
 
-## A tab in the file panel
+## A tab in the Inspector
 
-![Explore's file panel with the test plugin's tab](img/plugin-panel-tab.png)
+![Explore's Inspector with the test plugin's tab](img/plugin-panel-tab.png)
 
 1. The plugin's tab, after LBD's.
 2. What its function returned, drawn by LBD as a table.
 
-For facts about the open file: a tab in the file panel of Explore, Figure or both (`pages`),
+For facts about the open file: a tab in the Inspector of Explore, Figure or both (`pages`),
 after LBD's tabs. Its content is asked when the tab is shown, and again for another file or when
 the plugins change; the tab shown last is shown again next time, and a plugin turned off takes
 its tab away (the panel goes back to its first tab).
@@ -243,14 +221,14 @@ title = "Demo page"
 ui = "ui/index.html"
 kind = "work"
 files = true
-file_kinds = ["lbd", "image", ".demo"]
+file_kinds = ["lbd", "image", ".demo.txt"]
 ```
 
 | Key | Means |
 |---|---|
 | `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
 | `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
-| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
+| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo.txt"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
 | `ui` | the page's own content: an HTML file in the package, shown sandboxed ([A plugin's own screen](kinds/own-screen.md)) |
 | `opens` | `"page"` (default): in the top bar; `"window"`: a floating window, opened from ☰ → Tools → the plugin |
 
@@ -263,6 +241,6 @@ A work page with `files = true` follows LBD's rules for files:
 - Every file list's **Open in …** offers the page for the files it lists.
 - Without `"lbd"` in `file_kinds`, its Files view offers only **Folders** and its own **Recent**:
   the Library and Starred list data files.
-- A file of its own kinds (an ending such as `.demo`) added to a folder shows when the folder is
+- A file of its own kinds (an ending such as `.demo.txt`) added to a folder shows when the folder is
   opened again: LBD watches folders for the kinds of file it knows.
 - When its plugin is turned off, the page closes and its files are given back.

@@ -55,7 +55,7 @@ with the number running. It opens the list of jobs: each one's progress, what it
 **Stop**. A job that ended stays listed for two minutes, saying whether it was done, stopped or
 failed (with the reason).
 
-The panel lies over the lower part of the page, above the status bar (over a file panel placed at
+The panel lies over the lower part of the page, above the status bar (over the Inspector placed at
 the bottom too), without moving the page. Drag its top edge to change its height (it is
 remembered); maximize it or close it with the buttons at the right of its bar.
 

@@ -416,6 +416,26 @@ def test_test_all_summary(load_module, monkeypatch, capsys):
     assert "SUITE(S) FAILED" in out and "::error" not in out
 
 
+def test_test_all_reruns_a_failed_test_by_its_whole_id(load_module, tmp_path):
+    """Plan 35 §20, P-7: a failed test whose parameter holds a space (or " - ") is run again by its
+    whole id, as pytest's `-rf` line gives it; cut at the first space, pytest wouldn't find it."""
+    ta = load_module("scripts/test_all.py")
+    assert ta.failed_test_ids("x\nFAILED a.py::t[one two] - AssertionError: no\nFAILED a.py::u\n"
+                              "FAILED a.py::v[a - b] - assert 1 == 2\nERROR b.py - boom\n") == [
+        "a.py::t[one two]", "a.py::u", "a.py::v[a - b]"]
+    (tmp_path / "test_spaces.py").write_text(
+        "import pytest\n\n"
+        "@pytest.mark.parametrize('v', ['one two', 'a - b'], ids=['one two', 'a - b'])\n"
+        "def test_fails(v):\n    assert v == 'never'\n", encoding="utf-8")
+    first = subprocess.run([__import__("sys").executable, "-m", "pytest", "-q", "-rf", "-p", "no:cacheprovider",
+                            "test_spaces.py"], cwd=tmp_path, capture_output=True, text=True)
+    ids = ta.failed_test_ids(first.stdout)
+    assert ids == ["test_spaces.py::test_fails[one two]", "test_spaces.py::test_fails[a - b]"], first.stdout
+    again = subprocess.run([__import__("sys").executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                            "--collect-only", *ids], cwd=tmp_path, capture_output=True, text=True)
+    assert again.returncode == 0 and "2 tests collected" in again.stdout, again.stdout + again.stderr
+
+
 def test_test_all_checks_the_demo_and_every_example_plugin(load_module, monkeypatch):
     """Plan 30g: the plugins suite runs `lbd plugin check` on the demo and every example, and fails
     when one check fails."""

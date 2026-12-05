@@ -1,6 +1,6 @@
 """Plan 30d step 2c: a plugin's own page (plan 30 §3b 3a.8), with LBD's test plugin
 (tests/plugins/lbd-demo, `demo_viewer`): its "Demo page" is a work page with Files, listing data
-files, images and its own `.demo` files. It is in the top bar after LBD's pages and in ☰ → Tools;
+files, images and its own `.demo.txt` files. It is in the top bar after LBD's pages and in ☰ → Tools;
 switching to it with no file open opens Files; its tabs follow Figure's rule (a file is open in
 one browser tab at a time): a click previews, a double-click keeps, Move takes a tab to another
 browser tab, which shows it on the same page. Without plugins the top bar is as before."""
@@ -25,17 +25,17 @@ def test_without_plugins_the_top_bar_has_no_plugin_page(viewer, new_page):
 
 
 def test_a_plugin_page_lists_its_kinds_and_opens_files_in_its_tabs(demo_viewer, new_page):
-    (demo_viewer.data / "run.demo").write_text("demo", encoding="utf-8")
+    (demo_viewer.data / "run.demo.txt").write_text("demo", encoding="utf-8")
     page = new_page("Library")
     page_button(page).click()
     expect(page_button(page)).to_have_attribute("aria-current", "page")
     sidebar = page.locator("aside.sidebar")
     expect(sidebar).to_be_visible()                                           # no file open: Files opens
     expect(page.locator(".plugin-page-body h2", has_text=PAGE)).to_be_visible()
-    expect(row(page, "run.demo")).to_be_visible()                              # its own kind is listed
+    expect(row(page, "run.demo.txt")).to_be_visible()                          # its own kind is listed
     expect(row(page, "curve.lbd")).to_be_visible()
-    row(page, "run.demo").click()                                              # a preview tab
-    expect(page_tabs(page).locator('.tab.preview[data-file="run.demo"]')).to_be_visible()
+    row(page, "run.demo.txt").click()                                          # a preview tab
+    expect(page_tabs(page).locator('.tab.preview[data-file="run.demo.txt"]')).to_be_visible()
     row(page, "curve.lbd").dblclick()                                          # kept; replaces the preview
     expect(page_tabs(page).locator('.tab[data-file="curve.lbd"]:not(.preview)')).to_be_visible()
     expect(page_tabs(page).locator(".tab")).to_have_count(1)

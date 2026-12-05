@@ -57,6 +57,16 @@ def test_results():
     assert Output(dataset="d", name="run 12").name == "run 12"
 
 
+def test_a_counting_rule_is_a_title_and_a_search():
+    """lbd.plugins.Count (plan 35 §18): the type a status item's function hands back; LBD counts."""
+    rule = lp.Count("Not checked yet", "-tag:checked")
+    assert (rule.title, rule.search) == ("Not checked yet", "-tag:checked") and "Count" in lp.__all__
+    with pytest.raises(ValueError, match="the title should be a few words"):
+        lp.Count("", "-tag:checked")
+    with pytest.raises(ValueError, match="the search should be a Library search"):
+        lp.Count("All", "  ")
+
+
 def test_context_progress_stop_and_warnings():
     seen, warned, stop = [], [], [False]
     ctx = Context(plugin_id="lbd-demo", plugin_version="0.1.0", lbd_version="3.2.0-dev",

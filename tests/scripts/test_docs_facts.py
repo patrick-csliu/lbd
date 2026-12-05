@@ -152,3 +152,13 @@ def test_one_name_for_each_action():
     assert '"heatmap": "Heat map"' in _code("viewer/src/lbd_viewer/operations.py")
     for name in ("Log x", "Log y", "Open in a new browser tab", "Show in folder"):
         assert name in ui, name
+
+
+def test_the_panel_beside_the_plot_is_the_inspector_everywhere():
+    """Plan 35 §5: the panel of Explore and Figure (About, Cursors, Values & axes, Metadata,
+    Labels) is "the Inspector" in the docs and the UI; the old name is gone."""
+    places = list(DOCS.rglob("*.md")) + [p for p in (REPO / "viewer/web/src").rglob("*") if p.suffix in (".ts", ".tsx", ".css")]
+    old = [p.relative_to(REPO).as_posix() for p in places if re.search(r"file[ ]+panel", p.read_text(encoding="utf-8"), re.I)]
+    assert not old, f"still the old name (say 'the Inspector'): {old}"
+    assert "the Inspector's About tab" in _code("viewer/web/src/ExploreTab.tsx")
+    assert "the Inspector's About tab" in _code("viewer/web/src/FileView.tsx")

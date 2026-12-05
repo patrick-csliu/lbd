@@ -40,7 +40,9 @@ def install_copy(project: Path, target: Path, *, version: str = None, manifest_i
     dist_info.mkdir(exist_ok=True)
     (dist_info / "METADATA").write_text(
         f"Metadata-Version: 2.1\nName: {meta['name']}\nVersion: {version}\nSummary: {meta.get('description', '')}\n"
-        f"Requires-Python: {meta.get('requires-python', '>=3.9')}\n", encoding="utf-8")
+        f"Requires-Python: {meta.get('requires-python', '>=3.9')}\n"
+        + "".join(f"Project-URL: {label}, {url}\n" for label, url in (meta.get("urls") or {}).items()),
+        encoding="utf-8")
     (dist_info / "entry_points.txt").write_text(
         "[lbd.plugins]\n" + "".join(f"{k} = {v}\n" for k, v in eps.items()), encoding="utf-8")
     files = sorted(p.relative_to(target).as_posix() for p in (target / package).rglob("*") if p.is_file())

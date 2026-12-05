@@ -1,7 +1,7 @@
 # Plugins
 
 A plugin adds to LBD Viewer: a converter for another program's files, an analysis in Explore, a
-plot type, an export format, a command, a list beside the page, a tab in the file panel, an item
+plot type, an export format, a command, a list beside the page, a tab in the Inspector, an item
 in the status bar, and so on. LBD draws every part of a plugin in its own look, in fixed places,
 after LBD's own items; the plugin only says what goes there. With no plugin on, every page looks as
 it does without plugins.
@@ -158,10 +158,10 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
   settings.
 - [The side bars](side-bars.md): its views, as icons in the left bar (below LBD's Files) or a right
   bar, on the pages it names.
-- [The Library](library.md#a-plugins-sections): a section after Needs attention; a box under the
-  selected file with its actions on that file; its actions on several selected files; its columns.
+- [The Library](library.md): a box under the selected file with its actions on that file; its
+  actions on several selected files; its columns.
 - A file's right-click menu: its file actions, at the end, behind a line.
-- Explore's and Figure's file panel: a tab after LBD's.
+- Explore's and Figure's Inspector: a tab after LBD's.
 - The status bar: a short text of its own, and its long work in **Jobs**.
 - The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
   ☰ → **Tools**).

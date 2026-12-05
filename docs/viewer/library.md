@@ -119,13 +119,6 @@ files being measured follow the measurement: one that finishes leaves **Stopped 
 finishing** by itself. ★ Starred only stays a switch, and **Missing files** stays a link (those
 files aren't in the list).
 
-### A plugin's sections
-
-A [plugin](plugins.md) that is on may add sections after Needs attention, each
-folded until you open it (open or folded is remembered in this browser). Its rows come from the
-plugin; a row that filters the list adds its part to the search when clicked (✓ while it is in
-the search), and takes it out at a second click. Turning the plugin off removes its sections.
-
 ## Find a file by its id
 
 Every `.lbd` file has an id, and a CSV saved from it names that id in its comments

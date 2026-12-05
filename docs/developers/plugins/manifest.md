@@ -14,7 +14,9 @@ Rules that hold everywhere:
   `[[contributions.analyses]] 2: unknown key 'acepts'`. A typo can't silently drop a setting.
 - No plugin needs another plugin, for now: `requires_plugins` is refused ("needing other plugins
   isn't supported yet").
-- Version, description, author and licence come from `pyproject.toml`, never from here.
+- Version, description, author, licence and homepage come from `pyproject.toml`, never from here.
+  The homepage (`[project.urls]` `Homepage`) says where to get the plugin: LBD shows it where a
+  file needs the plugin and it isn't there.
 
 (The examples included on this page, and the table of every key at its end, are shown on the docs
 site, `uv run mkdocs serve`, not in this page's source.)
