@@ -13,8 +13,8 @@ times, making a folder in a data folder, and deleting a folder that is or holds 
 the other files HDF5 opens for it: a split driver's two files, a family's members, a dataset's
 external storage, a virtual dataset's sources and an external link's file (review 30h #1). It
 also refuses reading or changing LBD's own files (its settings, its database, the record of the
-running viewer with its token; `set_lbd`) and connecting to the viewer's own port (review 30h #2,
-#7). The plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into
+running viewer with its token; `set_lbd`) and connecting to the viewer's own port or another
+running viewer's (review 30h #2, #7; recheck N1). The plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into
 <file> ..." (or delete, rename or move, cut short, read, ...). The same hook notes internet use a
 plugin didn't declare. It is a tripwire for mistakes, not a lock: compiled code can get around it.
 
@@ -27,6 +27,8 @@ import os
 import re
 import stat
 import sys
+import threading
+import time
 from typing import Any, Callable, List, Optional, Tuple
 
 from lbd.io import A_PLUGIN
@@ -321,7 +323,10 @@ class Watch:
     own folders in them (`own`: its code; its cache and temporary folder are `writable`) and what
     it may read there (`readable`: the style presets lbd.plot reads); the data folders and the
     files a call is given stay readable wherever they are. `port`: LBD Viewer's own port: a
-    connection to it on this computer is refused (the viewer's API is the user's).
+    connection to it on this computer is refused (the viewer's API is the user's), and so is one
+    to the port of any viewer in `records` (`server.json` files) or `marks` (folders of the marks of
+    running viewers, `lbd.plugins.cli.SettingsMark`), read when the plugin connects (recheck N1:
+    the user's own viewer may run beside a viewer with scratch settings).
 
     `limit`: refusals in one call before it is ended (`RefusedTooOften`; None: never, LBD's own
     cleanup). `new_call()` starts a call's counts."""
@@ -336,6 +341,10 @@ class Watch:
         self.lbd_own: List[str] = []         # the plugin's own folders in them (read and written)
         self.lbd_readable: List[str] = []    # what it may read there
         self.port: Optional[int] = None      # the viewer's own port
+        self.records: List[str] = []         # running viewers' records and marks folders: their ports
+        self.marks: List[str] = []
+        self._ports: Tuple[float, frozenset] = (-1e9, frozenset())   # when read, and the ports read
+        self._inner = threading.local()      # the watcher reading those itself: not judged
         self._real_folders: dict = {}        # a folder's real form, for reading (`_read_forms`)
         self.set_folders(list(folders), list(writable))
         self.network = network
@@ -362,13 +371,50 @@ class Watch:
         self._build()
 
     def set_lbd(self, places: List[str], own: List[str] = (), readable: List[str] = (),
-                port: Optional[int] = None) -> None:
+                port: Optional[int] = None, records: List[str] = (), marks: List[str] = ()) -> None:
         """LBD's own folders and files (`places`), the plugin's own folders in them (`own`), what it
-        may read there (`readable`), and the viewer's port."""
+        may read there (`readable`), the viewer's port, and where the other running viewers' ports
+        are (`records`: their `server.json`; `marks`: folders of their marks)."""
         forms = lambda paths: [f for p in paths if p for f in _forms(str(p))]     # noqa: E731
         self.lbd, self.lbd_own, self.lbd_readable = forms(places), forms(own), forms(readable)
         self.port = int(port) if port else None
+        self.records, self.marks = [str(r) for r in records], [str(m) for m in marks]
+        self._ports = (-1e9, frozenset())
         self._real_folders = {}
+
+    PORTS_FOR = 1.0     # seconds the ports read from the records and marks are used before reading again
+
+    def viewer_ports(self) -> frozenset:
+        """The ports of the running viewers named in `records` and `marks`, read again at most once
+        a second. Read by the watcher itself, so the hook doesn't judge it."""
+        import json
+
+        read_at, ports = self._ports
+        now = time.monotonic()
+        if now - read_at < self.PORTS_FOR or not (self.records or self.marks):
+            return ports
+        found = set()
+        self._inner.on = True
+        try:
+            files = list(self.records)
+            for folder in self.marks:
+                try:
+                    files += [e.path for e in os.scandir(folder) if e.name.endswith(".lock")]
+                except OSError:
+                    pass
+            for name in files:
+                try:
+                    with open(name, "rb") as f:
+                        info = json.loads(f.read(4096).decode() or "{}")
+                    port = info.get("port") if isinstance(info, dict) else None
+                    if isinstance(port, int) and not isinstance(port, bool):
+                        found.add(port)
+                except (OSError, ValueError):
+                    pass                                 # none there, or being written
+        finally:
+            self._inner.on = False
+        self._ports = (now, frozenset(found))
+        return self._ports[1]
 
     def _build(self) -> None:
         folders, writable = self._mine[0] + self._others, self._mine[1]
@@ -550,10 +596,11 @@ class Watch:
                 f"nothing was read. {READ_TO_DO}"))
 
     def _connecting(self, address: Any) -> None:
-        """A connection to `address`: refused when it is LBD Viewer itself (review 30h #2: its API
-        acts as the user), else said when it is the internet and undeclared."""
-        if (self.port is not None and isinstance(address, tuple) and len(address) >= 2
-                and isinstance(address[0], str) and _local(address[0]) and address[1] == self.port):
+        """A connection to `address`: refused when it is LBD Viewer itself or another running viewer
+        (review 30h #2, recheck N1: its API acts as the user), else said when it is the internet and
+        undeclared."""
+        if (isinstance(address, tuple) and len(address) >= 2 and isinstance(address[0], str)
+                and _local(address[0]) and (address[1] == self.port or address[1] in self.viewer_ports())):
             where = f"{address[0]}:{address[1]}"
             raise self.refuse(where, "socket.connect", raw=True, message=(
                 f"{self.name} tried to connect to LBD Viewer itself ({where}). Plugins may not use LBD's own "
@@ -564,6 +611,8 @@ class Watch:
     # the audit hook (sys.addaudithook): called for every audited event of this process. Deleting,
     # renaming or moving judges a link by its own place (follow=False): it changes the link only.
     def audit(self, event: str, args: tuple) -> None:
+        if getattr(self._inner, "on", False):            # the watcher reading the viewers' ports itself
+            return
         if event == "open":
             path, mode, flags = args
             if isinstance(flags, int) and flags & O_TEMPORARY:     # Windows: deleted when it is closed

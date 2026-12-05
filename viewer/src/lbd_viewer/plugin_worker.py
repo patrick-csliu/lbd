@@ -29,7 +29,7 @@ cutting it short (truncate), a hard link to it, changing its permissions or time
 in a data folder, and deleting a folder that is or holds one; and `h5py.File` wrapped the same way
 (HDF5 opens files in C, which the audit hook doesn't see), with the other files HDF5 opens; and
 reading or changing LBD's own files (`setup["lbd_places"]`) or connecting to the viewer's own port
-(`setup["viewer_port"]`). The plugin gets a PermissionError; LBD
+(`setup["viewer_port"]`) or another running viewer's (`setup["viewer_records"]`, `["viewer_marks"]`). The plugin gets a PermissionError; LBD
 shows "<plugin> tried to write into <file> …" (or delete, rename or move, cut short, …) and the
 plugin's log gets the details. The same hook notes internet use a plugin didn't declare (a Warning
 in its log). It is a tripwire for mistakes, not a lock: compiled code can get around it.
@@ -556,7 +556,8 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
                                      f"programs do)"))
     # LBD's own files (its settings, database, the running viewer's record) and the viewer's port (review 30h #2)
     worker.watch.set_lbd(setup.get("lbd_places") or [], own=setup.get("lbd_own") or [],
-                         readable=setup.get("lbd_readable") or [], port=setup.get("viewer_port"))
+                         readable=setup.get("lbd_readable") or [], port=setup.get("viewer_port"),
+                         records=setup.get("viewer_records") or [], marks=setup.get("viewer_marks") or [])
     worker.watch.install()
     _no_python_processes(worker)
     if setup.get("path_entry"):

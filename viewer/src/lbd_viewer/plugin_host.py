@@ -69,6 +69,8 @@ from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tupl
 
 import lbd.io
 from lbd.plugins import calling
+from lbd.plugins import cli as plugin_cli
+from lbd.plugins.cli import ADDRESS_FILE_ENV
 
 from . import VERSION, plugin_worker as pw
 
@@ -534,21 +536,62 @@ def _said_elsewhere(text: str, level: str = "Error", cause: str = lbd.io.THE_COM
 
 def lbd_files(config_dir: Path, data_dir: Path) -> List[Path]:
     """LBD's own files a plugin's process may neither read nor change (review 30h #2, #7): its
-    settings folder, its local data folder (database, plugins, logs; `catalog_dir`) and the
-    running viewer's record (`viewer_record`)."""
-    return [Path(config_dir), Path(data_dir)] + viewer_record()
+    settings folder, its local data folder (database, plugins, logs; `catalog_dir`), the running
+    viewer's record (`viewer_record`), and LBD's default settings, data and runtime folders
+    (`default_places`): a viewer with scratch settings (LBD_CONFIG_DIR, LBD_RUNTIME_DIR) may run
+    beside the user's own viewer, whose token and Library are there (recheck N1)."""
+    return _unique([Path(config_dir), Path(data_dir)] + viewer_record() + default_places())
+
+
+def default_places() -> List[Path]:
+    """LBD's settings, local data and runtime folders as LBD finds them without LBD_CONFIG_DIR and
+    LBD_RUNTIME_DIR (platformdirs): where the user's own viewer keeps its settings, its Library
+    and its record with its token."""
+    import platformdirs
+
+    return [Path(platformdirs.user_config_dir("lbd", appauthor=False, roaming=True)),
+            Path(platformdirs.user_data_dir("lbd", appauthor=False, roaming=False)),
+            Path(platformdirs.user_runtime_dir("lbd", appauthor=False))]
 
 
 def viewer_record() -> List[Path]:
-    """The record of the running viewer with its token (`server.json`'s folder, cli.lock_path)
-    and `lbd plugin dev`'s address file (cli.ADDRESS_FILE_ENV), with its part file."""
-    import platformdirs
-    from lbd.plugins.cli import ADDRESS_FILE_ENV
-
-    out = [Path(os.environ.get("LBD_RUNTIME_DIR") or platformdirs.user_runtime_dir("lbd", appauthor=False))]
+    """The records of running viewers with their tokens (`server.json`'s folder, cli.lock_path: this
+    viewer's, and the default one, recheck N1) and `lbd plugin dev`'s address file
+    (cli.ADDRESS_FILE_ENV), with its part file."""
+    out = _runtime_folders()
     address = os.environ.get(ADDRESS_FILE_ENV)
     if address:
         out += [Path(address), Path(address + ".part")]
+    return out
+
+
+def _runtime_folders() -> List[Path]:
+    """This viewer's runtime folder (LBD_RUNTIME_DIR) and the default one."""
+    import platformdirs
+
+    default = Path(platformdirs.user_runtime_dir("lbd", appauthor=False))
+    return _unique([Path(os.environ.get("LBD_RUNTIME_DIR") or default), default])
+
+
+def viewer_ports(config_dir: Path) -> Dict[str, List[str]]:
+    """Where a plugin's process finds the ports of the viewers it may not connect to (recheck N1),
+    read when it connects (`Watch.set_lbd`): each runtime folder's record (`server.json`) and the
+    marks of the viewers running on these settings and on LBD's default settings
+    (`lbd.plugins.cli.marks_folder`)."""
+    import platformdirs
+
+    default = Path(platformdirs.user_config_dir("lbd", appauthor=False, roaming=True))
+    return {"records": [str(p / "server.json") for p in _runtime_folders()],
+            "marks": [str(m) for m in _unique([plugin_cli.marks_folder(Path(config_dir)), plugin_cli.marks_folder(default)])]}
+
+
+def _unique(paths: List[Path]) -> List[Path]:
+    seen, out = set(), []
+    for p in paths:
+        key = os.path.normcase(os.path.abspath(str(p)))
+        if key not in seen:
+            seen.add(key)
+            out.append(p)
     return out
 
 
@@ -573,8 +616,11 @@ class PluginHost:
                  before_start: Optional[Callable[[Any], None]] = None, recheck_every: float = RECHECK_EVERY,
                  lbd_places: Optional[Sequence[Path]] = None, viewer_port: Optional[int] = None):
         plugins = None if callable(find) else find     # the viewer's plugins (plugin_state.Plugins)
-        if lbd_places is None and plugins is not None and getattr(plugins, "config_dir", None) is not None:
-            lbd_places = lbd_files(plugins.config_dir, Path(plugins.folder).parent)
+        config_dir = getattr(plugins, "config_dir", None) if plugins is not None else None
+        if lbd_places is None and config_dir is not None:
+            lbd_places = lbd_files(config_dir, Path(plugins.folder).parent)
+        # where the ports of running viewers are read when a plugin connects (recheck N1)
+        self.viewer_ports = viewer_ports(config_dir) if config_dir is not None else {}
         # LBD's own files a plugin's process may neither read nor change, and the viewer's port it
         # may not connect to (review 30h #2, #7); the plugin's own folders in them stay its own
         self.lbd_places, self.viewer_port = [str(p) for p in lbd_places or []], viewer_port
@@ -616,12 +662,14 @@ class PluginHost:
     def places(self, found: Any) -> Dict[str, Any]:
         """What a plugin's process is told of LBD's own files (`Watch.set_lbd`): them, the plugin's
         own code folder in them, what lbd.plot reads there (the style presets and the settings file,
-        which names the default preset: a plugin draws with them as before), the viewer's port."""
+        which names the default preset: a plugin draws with them as before), the viewer's port, and
+        where the other running viewers' ports are read (`viewer_ports`)."""
         if not self.lbd_places and self.viewer_port is None:
             return {}
         readable = [str(Path(p) / n) for p in self.lbd_places[:1] for n in ("styles", "settings.json")]
         return {"lbd_places": self.lbd_places, "lbd_own": [str(found.path_entry)] if found.path_entry else [],
-                "lbd_readable": readable, "viewer_port": self.viewer_port}
+                "lbd_readable": readable, "viewer_port": self.viewer_port,
+                "viewer_records": self.viewer_ports.get("records", []), "viewer_marks": self.viewer_ports.get("marks", [])}
 
     def tell(self, broadcast: Callable[..., None]) -> None:
         """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's

@@ -118,18 +118,76 @@ def test_the_running_viewers_record_and_lbds_settings_are_refused(place):
     assert host.call("lbd-review", "commands/read", {"path": str(place["data"] / "notes.txt")}).value == "notes"
 
 
+def _defaults(monkeypatch, root):
+    """LBD's default settings, local data and runtime folders (platformdirs) in `root`."""
+    import platformdirs
+
+    monkeypatch.setattr(platformdirs, "user_config_dir", lambda *a, **k: str(root / "roaming"))
+    monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(root / "localdata"))
+    monkeypatch.setattr(platformdirs, "user_runtime_dir", lambda *a, **k: str(root / "temp"))
+    return root / "roaming", root / "localdata", root / "temp"
+
+
 def test_lbds_own_files_are_the_settings_data_runtime_folders_and_the_address_file(tmp_path, monkeypatch):
+    """This viewer's folders, and LBD's default ones too (recheck N1): with scratch settings the
+    user's own viewer may run beside it, its token and Library there."""
+    roaming, localdata, temp = _defaults(monkeypatch, tmp_path)
     monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path / "run"))
     monkeypatch.setenv("LBD_ADDRESS_FILE", str(tmp_path / "address.json"))
     assert ph.lbd_files(tmp_path / "cfg", tmp_path / "local") == [
-        tmp_path / "cfg", tmp_path / "local", tmp_path / "run", tmp_path / "address.json",
-        tmp_path / "address.json.part"]
+        tmp_path / "cfg", tmp_path / "local", tmp_path / "run", temp, tmp_path / "address.json",
+        tmp_path / "address.json.part", roaming, localdata]
+    monkeypatch.delenv("LBD_RUNTIME_DIR")                       # the default folders: each once
+    monkeypatch.delenv("LBD_ADDRESS_FILE")
+    assert ph.lbd_files(roaming, localdata) == [roaming, localdata, temp]
 
 
 def test_a_connection_to_the_viewers_own_port_is_refused(place):
     with pytest.raises(ph.PluginFailure, match=r"tried to connect to LBD Viewer itself \(127\.0\.0\.1:\d+\)\. Plugins "
                                                r"may not use LBD's own connection"):
         place["host"].call("lbd-review", "commands/connect", {"port": place["port"]})
+
+
+def test_the_users_own_viewer_beside_a_scratch_viewer_is_refused_too(tmp_path, monkeypatch):
+    """Recheck N1: a viewer with scratch LBD_CONFIG_DIR and LBD_RUNTIME_DIR runs beside the user's
+    own viewer. Its plugin can't read that viewer's record (with its token), settings or Library,
+    nor connect to its port, found by its record or by its mark; other local ports stay open."""
+    from lbd.plugins import cli as plugin_cli
+
+    roaming, localdata, temp = _defaults(monkeypatch, tmp_path / "default")
+    scratch = tmp_path / "scratch"
+    monkeypatch.setenv("LBD_RUNTIME_DIR", str(scratch / "run"))
+    listening = []
+    for _ in range(3):
+        s = socket.socket()
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        listening.append(s)
+    by_record, by_mark, other = (s.getsockname()[1] for s in listening)
+    for folder in (roaming, localdata, temp, scratch / "settings", scratch / "local" / "plugin-cache"):
+        folder.mkdir(parents=True)
+    (temp / "server.json").write_text(json.dumps({"port": by_record, "token": "the user's"}))
+    (roaming / "settings.json").write_text("{}")
+    (localdata / "catalog.sqlite").write_text("the user's Library")
+    plugin = found(make_plugin(tmp_path / "src", "lbd-review", CODE, commands("read", "connect"), name="Review"))
+    h = ph.PluginHost({"lbd-review": plugin}.__getitem__, warm=False, cache_root=scratch / "local" / "plugin-cache",
+                      reap_every=None, stop_wait=1.0, lbd_places=ph.lbd_files(scratch / "settings", scratch / "local"))
+    h.viewer_ports = ph.viewer_ports(scratch / "settings")
+    mark = plugin_cli.SettingsMark(roaming)                     # a viewer on the user's settings, its record elsewhere
+    mark.hold(by_mark, "another")
+    try:
+        for path in (temp / "server.json", roaming / "settings.json", localdata / "catalog.sqlite"):
+            with pytest.raises(ph.PluginFailure, match=rf"tried to read {path.name}\. Plugins may not read"):
+                h.call("lbd-review", "commands/read", {"path": str(path)})
+        for port in (by_record, by_mark):
+            with pytest.raises(ph.PluginFailure, match=rf"tried to connect to LBD Viewer itself \(127\.0\.0\.1:{port}\)"):
+                h.call("lbd-review", "commands/connect", {"port": port})
+        assert h.call("lbd-review", "commands/connect", {"port": other}).value == "connected"
+    finally:
+        mark.release()
+        h.close()
+        for s in listening:
+            s.close()
 
 
 def test_a_temporary_file_in_a_data_folder_is_refused_once(place):

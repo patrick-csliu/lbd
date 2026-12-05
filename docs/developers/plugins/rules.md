@@ -218,19 +218,24 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
 - LBD's own files and connection. The same watcher refuses reading or changing LBD's own files:
   its settings folder, its local data folder (the database, the plugins' folders and logs, other
   plugins' caches), the record of the running viewer (`server.json`, with the token that lets a
-  program act as you in LBD Viewer) and `lbd plugin dev`'s address file:
+  program act as you in LBD Viewer) and `lbd plugin dev`'s address file. A viewer with scratch
+  settings (`LBD_CONFIG_DIR`, `LBD_RUNTIME_DIR`) may run beside your own viewer, so LBD's default
+  settings, local data and runtime folders are refused too, wherever this viewer's are:
   "LBD Demo 0.1.0 tried to read server.json. Plugins may not read or change LBD's own files (its
   settings, its database, the plugins' folders and the record of the running viewer); nothing was
   read. For the plugin's author: a plugin gets its settings as ctx.settings; keep its own files in
   ctx.cache_dir." The plugin's own code folder, cache and temporary folder stay its own, and what
   `lbd.plot` reads there can be read: the style presets (`styles`) and the settings file, which
-  names your default preset. A connection from the plugin's process to LBD Viewer's own port is
-  refused: "… tried to connect to LBD Viewer itself (127.0.0.1:8765). Plugins may not use LBD's
-  own connection, which acts as you; nothing was sent. …". So the plugin's process can't confirm
+  names your default preset. A connection from the plugin's process to LBD Viewer's own port, or
+  to the port of any other LBD Viewer running on this computer (found, when the plugin connects, by
+  its record in this viewer's or the default runtime folder, or by its mark for these settings or
+  for LBD's default settings), is refused: "… tried to connect to LBD Viewer itself
+  (127.0.0.1:8765). Plugins may not use LBD's own connection, which acts as you; nothing was
+  sent. …". So the plugin's process can't confirm
   its own results or metadata changes, nor change labels, saved views, settings or another
   plugin's part, through LBD's connection. A plugin's drawing parts run in LBD's own drawing
-  processes, where LBD reads its settings to draw: there only the running viewer's record is
-  refused.
+  processes, where LBD reads its settings to draw: there the running viewers' records and ports
+  are refused, and with scratch settings LBD's default settings and local data folders too.
 
   Both are a tripwire for mistakes, not a lock. What they don't see:
 

@@ -10,6 +10,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Plugins** (plan 35)
 
 - **One viewer per Library, whatever its runtime folder** (plan 30g): `lbd-view` finds a viewer running on the same settings by its mark, also when that viewer keeps its record in another `LBD_RUNTIME_DIR` (or none, `--dev`), and hands it the files instead of starting a second viewer on the same Library; `lbd-view --stop` stops it too. The marks are this computer's own: in LBD's local data folder (with `LBD_CONFIG_DIR`, in a folder named after the computer), never carried to another computer by a roaming or synced settings folder.
+- **A plugin can't reach your own viewer from a viewer with scratch settings** (recheck N1): besides the viewer's own files, a plugin's process may neither read nor change LBD's default settings, local data (the Library) and runtime folders (the running viewer's record with its token), and it can't connect to any LBD Viewer running on this computer, found by its record or its mark.
 
 **Plugins** (plan 30)
 

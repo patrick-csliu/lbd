@@ -31,6 +31,7 @@ import os
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import plugin_host as ph
@@ -61,6 +62,21 @@ _folders: Dict[str, List[str]] = {}      # plugin id -> the folders of its code 
 _watch: Any = None
 
 
+def _config_dir() -> Path:
+    from lbd.plot.presets import config_dir
+
+    return config_dir()
+
+
+def _others_places() -> List[Path]:
+    """LBD's default settings and local data folders when this viewer has scratch settings
+    (LBD_CONFIG_DIR): the user's own viewer's, which this one doesn't draw with (recheck N1)."""
+    from lbd.plugins.cli import _same_folder
+
+    defaults = ph.default_places()
+    return [] if _same_folder(str(_config_dir()), defaults[0]) else defaults[:2]
+
+
 def _names(plugins: Sequence[Any]) -> str:
     return ", ".join(f"{f.name} {f.version}" for f in plugins)
 
@@ -83,9 +99,12 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
                        on_network=lambda address: warnings.warn(
                            f"a plugin of this figure ({_names(plugins)}) connected to {address} without "
                            f"declaring internet use", PluginWarning))
-        # the record of the running viewer, with its token, isn't read here either (review 30h #2);
-        # LBD draws in this process with its settings, so only that record is refused
-        _watch.set_lbd([str(p) for p in ph.viewer_record()])
+        # the records of running viewers, with their tokens, aren't read here either (review 30h #2),
+        # nor connected to; LBD draws in this process with its settings, so only the records and,
+        # with scratch settings, LBD's default settings and data (the user's own viewer, recheck N1)
+        _watch.set_lbd([str(p) for p in ph.viewer_record() + _others_places()],
+                       records=ph.viewer_ports(_config_dir())["records"],
+                       marks=ph.viewer_ports(_config_dir())["marks"])
         _watch.install()
     else:
         _watch.set_folders(data_folders, [])
