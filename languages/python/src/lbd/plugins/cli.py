@@ -2,8 +2,10 @@
 
     lbd plugin new ID [--in FOLDER] [--name NAME]     a new plugin project from LBD's template
     lbd plugin check FOLDER|ID [--sample FILE]... [--timeout SECONDS] [--no-languages]
-    lbd plugin dev FOLDER [VIEWER OPTIONS...]         LBD Viewer with the plugin loaded from FOLDER
-    lbd plugin bundle FOLDER [--out FILE] [--include-deps]
+    lbd plugin dev [FOLDER] [VIEWER OPTIONS...]       LBD Viewer with the plugin loaded from FOLDER
+    lbd plugin bundle [FOLDER] [--out FILE] [--include-deps]
+
+FOLDER is the plugin's project folder (default: the folder you are in).
 
 `new` writes a project that passes `check` and its own tests; `check` reports, one line per check,
 whether LBD can use the plugin (`lbd.plugins.checking`); `dev` starts `lbd-view --plugin-dev FOLDER`;
@@ -59,16 +61,19 @@ def add_parser(sub: "argparse._SubParsersAction") -> None:
 
     d = tools.add_parser("dev", help="LBD Viewer with the plugin loaded from its project folder",
                          description="Start LBD Viewer with the plugin loaded from its project folder (lbd-view "
-                                     "--plugin-dev FOLDER): its changes are used when the viewer is started again.")
-    d.add_argument("folder", type=Path, help="the plugin's project folder")
+                                     "--plugin-dev FOLDER). A change to its code is used when the plugin's process starts "
+                                     "again: turn the plugin off and on.")
+    d.add_argument("folder", type=Path, nargs="?", default=Path("."),
+                   help="the plugin's project folder (default: here)")
     d.add_argument("viewer_args", nargs=argparse.REMAINDER, metavar="VIEWER OPTIONS",
                    help="more options for lbd-view (e.g. a data folder)")
 
     b = tools.add_parser("bundle", help="the plugin as one .lbdplugin file, to pass around",
                          description="Make the plugin's bundle (.lbdplugin): its wheel, built from the project, and "
                                      "with --include-deps the wheels of the packages it needs, so it adds without "
-                                     "the internet. LBD Viewer adds it in Settings → Plugins → Add from a file.")
-    b.add_argument("folder", type=Path, help="the plugin's project folder")
+                                     "the internet. LBD Viewer adds it with Settings → Plugins → Add a plugin…")
+    b.add_argument("folder", type=Path, nargs="?", default=Path("."),
+                   help="the plugin's project folder (default: here)")
     b.add_argument("--out", type=Path, metavar="FILE",
                    help="the bundle's file (default: dist/<id>-<version>.lbdplugin in the project)")
     b.add_argument("--include-deps", action="store_true",

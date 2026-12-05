@@ -130,6 +130,8 @@ def test_dev_starts_lbd_view_with_the_plugin_folder(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(plugin_cli.subprocess, "call", lambda command, env: started.append(command) or 0)
     assert cli.main(["plugin", "dev", str(HELLO), "--port", "8799"]) == 0
     assert started == [[sys.executable, "-m", "lbd_viewer", "--plugin-dev", str(HELLO.resolve()), "--port", "8799"]]
+    monkeypatch.chdir(HELLO)                                              # the folder you are in
+    assert cli.main(["plugin", "dev"]) == 0 and started[-1][-1] == str(HELLO.resolve())
     assert cli.main(["plugin", "dev", str(tmp_path)]) == 2
     assert "isn't a plugin's project folder (no pyproject.toml there)" in capsys.readouterr().err
 

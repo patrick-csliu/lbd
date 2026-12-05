@@ -29,8 +29,8 @@ the arguments and the answer crossing between the processes as JSON values and a
 LBD can't take fails here too), the plugin's settings (its defaults, or those given) in the
 context, except for operations and analyses, which get none (anything that changes a result is a
 parameter). Its parameters are checked against the manifest as LBD checks them (a wrong value is a
-ValueError; one not given gets the manifest's default). The kind's time limit applies (`LIMITS`; work without a limit must report progress at
-least every 30 s). A `PluginError` the plugin raises is raised again here with its words; any other
+ValueError; one not given gets the manifest's default). The kind's time limit applies (`LIMITS`;
+work without a limit must report progress at least every 30 s). A `PluginError` the plugin raises is raised again here with its words; any other
 failure raises `CallFailed`, saying what went wrong. A converter's or reader's datasets come back
 as `.lbd` files LBD's writer made (`Called.files`) and the datasets read back from them.
 
