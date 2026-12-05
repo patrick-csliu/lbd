@@ -428,7 +428,11 @@ steps = jsondecode(char(df.steps));
 expect(iscell(steps) && numel(steps) == 3 && string(steps{1}.value) == "S21" && isempty(steps{1}.form), "derived steps: the value");
 expect(string(steps{2}.op) == "lbd-demo:add_offset" && steps{2}.params.offset == 2, "derived steps: the operation");
 expect(string(steps{3}.analysis) == "lbd-demo:peak_fit" && string(steps{3}.version) == "0.1.0" && ...
-    numel(fieldnames(steps{3}.failed)) == 1 && steps{3}.stopped == false, "derived steps: the analysis");
+    steps{3}.stopped == false, "derived steps: the analysis");
+rows = steps{3}.rows;               % one entry per row, in order; a failed row has its error's text
+if ~iscell(rows), rows = num2cell(rows); end
+failed = cellfun(@(r) ~isempty(r.error), rows);
+expect(numel(rows) == 2 && isequal(failed(:)', [false true]), "derived steps: the analysis's rows");
 expect(d.Meta.source_meta.sample == "chip – é", "derived source_meta");
 end
 

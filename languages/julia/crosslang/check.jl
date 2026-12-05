@@ -333,7 +333,9 @@ let p = joinpath(root, "derived", "derived.lbd")
         @test length(steps) == 3 && steps[1][:value] == "S21" && steps[1][:form] === nothing
         @test steps[2][:op] == "lbd-demo:add_offset" && steps[2][:params][:offset] == 2
         @test steps[3][:analysis] == "lbd-demo:peak_fit" && steps[3][:version] == "0.1.0"
-        @test length(steps[3][:failed]) == 1 && steps[3][:stopped] == false
+        rows = steps[3][:rows]      # one entry per row, in order; a failed row has its error's text
+        @test length(rows) == 2 && [r[:error] !== nothing for r in rows] == [false, true]
+        @test steps[3][:stopped] == false
         @test d.meta["source_meta"]["sample"] == "chip – é"
     end
 end

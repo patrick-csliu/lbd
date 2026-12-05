@@ -345,7 +345,9 @@ def check_derived(path: Path) -> None:
     assert len(steps) == 3 and steps[0] == {"value": "S21", "form": None}, steps
     assert steps[1]["op"] == "lbd-demo:add_offset" and steps[1]["params"]["offset"] == 2, steps[1]
     assert steps[2]["analysis"] == "lbd-demo:peak_fit" and steps[2]["version"] == "0.1.0", steps[2]
-    assert len(steps[2]["failed"]) == 1 and steps[2]["stopped"] is False and steps[2]["seed"] == 2 ** 53 - 1, steps[2]
+    rows = steps[2]["rows"]   # one entry per row, in order; a failed row has its error's text
+    assert len(rows) == 2 and [r["error"] is not None for r in rows] == [False, True], rows
+    assert steps[2]["stopped"] is False and steps[2]["seed"] == 2 ** 53 - 1, steps[2]
     assert d.meta["source_meta"] == {"sample": "chip – é"}, d.meta
 
 
