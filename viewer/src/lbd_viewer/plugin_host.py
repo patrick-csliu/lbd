@@ -540,9 +540,10 @@ def viewer_record() -> List[Path]:
     """The record of the running viewer with its token (`server.json`'s folder, cli.lock_path)
     and `lbd plugin dev`'s address file (cli.ADDRESS_FILE_ENV), with its part file."""
     import platformdirs
+    from lbd.plugins.cli import ADDRESS_FILE_ENV
 
     out = [Path(os.environ.get("LBD_RUNTIME_DIR") or platformdirs.user_runtime_dir("lbd", appauthor=False))]
-    address = os.environ.get("LBD_ADDRESS_FILE")
+    address = os.environ.get(ADDRESS_FILE_ENV)
     if address:
         out += [Path(address), Path(address + ".part")]
     return out
