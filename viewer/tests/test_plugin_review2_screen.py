@@ -252,6 +252,7 @@ HOLD = """
 
 
     def hold(path, until, ctx=None):
+        open(until + ".started", "w").close()        # the call runs: LBD told the plugin's processes first
         while not os.path.exists(until):
             time.sleep(0.05)
         return "held"
@@ -278,9 +279,13 @@ def test_a_file_given_to_long_work_is_read_only_for_the_plugin_s_other_process_t
         t = threading.Thread(target=lambda: out.setdefault("held", h.call(
             "lbd-hold", "commands/hold", {"path": str(given), "until": str(until)}, limit=None, protect=[str(given)])))
         t.start()
-        deadline = time.monotonic() + 30
-        while not any(p["busy"] and p["lane"] == "long" for p in h.processes()) and time.monotonic() < deadline:
+        # wait until the long call runs, not only until its process is taken: that process may still
+        # be starting (seconds on a busy machine), and the file is protected as the call is sent
+        started = tmp_path / "go.started"
+        deadline = time.monotonic() + 60
+        while not started.exists() and t.is_alive() and time.monotonic() < deadline:
             time.sleep(0.05)
+        assert started.exists(), out
         with pytest.raises(ph.PluginFailure, match="tried to write into given.txt"):
             h.call("lbd-hold", "commands/append", {"path": str(given)}, limit=10)
         assert given.read_text() == "ORIGINAL"
