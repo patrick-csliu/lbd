@@ -1,0 +1,87 @@
+"""What plugins add to a figure's view, set in Figure (plan 30h, findings 3 and 4): under Data, a
+plugin plot type's options, the plot options on LBD's types (a tick each) and the drawing additions
+(+ Add drawing), each a form from the manifest's JSON Schemas; and a plugin's failure on the figure
+with **Show in Output**, which opens the plugin's log at that call. Without plugins none of it shows."""
+
+import json
+from pathlib import Path
+
+from playwright.sync_api import expect
+
+from conftest import DEMO_PLUGIN
+from pageui import open_file, plot_type
+from test_histogram_e2e import rendered
+
+CRASH = Path(__file__).resolve().parents[3] / "tests" / "plugins" / "lbd-crash"
+
+
+def body(page):
+    return page.locator("main:not([hidden]) .tab-body:not([hidden])")
+
+
+def sent(page, action):
+    """The view the figure is asked for after `action` (its /api/render request), once drawn."""
+    with page.expect_request(lambda r: r.url.endswith("/api/render")) as asked:
+        action()
+    response = asked.value.response()
+    assert response is not None and response.ok, response and response.text()
+    return json.loads(asked.value.post_data)["spec"]
+
+
+def test_without_plugins_figure_has_no_plugin_options(viewer, new_page):
+    page = new_page()
+    open_file(page, "a.lbd")
+    fig = body(page)
+    expect(plot_type(page)).to_be_visible()
+    expect(fig.get_by_role("group", name="From plugins")).to_have_count(0)
+
+
+def test_plot_options_drawings_and_a_plot_types_options_are_set_in_figure(demo_viewer, new_page):
+    page = new_page()
+    open_file(page, "a.lbd")
+    fig = body(page)
+    plugins = fig.get_by_role("group", name="From plugins")
+    expect(plugins).to_be_visible()
+
+    # a plot option on LBD's curves: a tick, then its form
+    spec = sent(page, lambda: plugins.get_by_role("checkbox", name="Baseline (demo)").check())
+    assert spec["lbd"]["curve"]["plugins"] == {"lbd-demo:baseline": {}}
+    level = plugins.get_by_role("group", name="Baseline (demo)").get_by_label("Level")
+    level.fill("0.5")
+    spec = sent(page, lambda: level.press("Enter"))
+    assert spec["lbd"]["curve"]["plugins"] == {"lbd-demo:baseline": {"level": 0.5}}
+
+    # a drawing addition: + Add drawing, its options, ×
+    spec = sent(page, lambda: plugins.get_by_label("Add a drawing").select_option(label="Mean line (demo)"))
+    assert spec["drawings"] == [{"type": "lbd-demo:mean_line", "options": {}}]
+    drawing = plugins.get_by_role("group", name="Drawing: Mean line (demo)")
+    label = drawing.get_by_label("Label")
+    label.fill("Average")
+    spec = sent(page, lambda: label.press("Enter"))
+    assert spec["drawings"] == [{"type": "lbd-demo:mean_line", "options": {"label": "Average"}}]
+    expect(fig.locator(".msg-problem")).to_have_count(0)
+    spec = sent(page, lambda: drawing.get_by_role("button", name="Remove the drawing Mean line (demo)").click())
+    assert not spec.get("drawings")
+
+    # the plugin's plot type: its own options
+    plot_type(page).select_option(label="Polar (demo)")
+    circle = plugins.get_by_role("group", name="Polar (demo) options").get_by_label("Show the unit circle")
+    expect(circle).to_be_visible()
+    spec = sent(page, lambda: circle.select_option("true"))
+    assert spec["lbd"]["lbd-demo:polar"]["unit_circle"] is True
+
+
+def test_a_plugins_failure_on_the_figure_has_show_in_output(viewer, new_page):
+    viewer.state.plugins.use_options(dev_folders=[DEMO_PLUGIN, CRASH])
+    page = new_page()
+    open_file(page, "a.lbd")
+    fig = body(page)
+    plugins = fig.get_by_role("group", name="From plugins")
+    rendered(page, lambda: plugins.get_by_label("Add a drawing").select_option(label="Failing drawing"))
+    note = fig.locator(".plot-messages li", has_text="This change can't be drawn")
+    expect(note).to_contain_text("drawing fails on purpose")
+    expect(note.get_by_role("button", name="Undo it")).to_be_visible()
+    note.get_by_role("button", name="Show in Output").click()
+    panel = page.get_by_role("region", name="Output")
+    expect(panel).to_contain_text("Only the lines of call")
+    expect(panel).to_contain_text("LBD crash (failures)")

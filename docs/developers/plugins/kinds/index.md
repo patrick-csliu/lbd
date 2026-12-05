@@ -26,9 +26,9 @@ shown below (`path`, `target`, `source`).
 | [`analyses`](analyses.md) | Explore → Processing → **Analysis** | `f(grid, **parameters, [ctx])` returns an `Analysis` | 30 s (`seconds`, at most 300) |
 | [`value_forms`](value-forms.md) | Explore's **Complex values** list | `f(z, *, axis)` returns real numbers of `z`'s shape | 10 s |
 | [`plot_types`](plot-types.md) | the **Plot type** menu of Figure; exports; `lp.plot` | `f(ax, data, **options)`, `data` a `PlotData` | the figure's 60 s |
-| [`drawing_additions`](drawing-additions.md) | a figure's view (set with **View as JSON…** or a script), drawn after its data | `f(ax, data, **options)` | the figure's 60 s |
+| [`drawing_additions`](drawing-additions.md) | a figure's view (Figure → **Data** → **+ Add drawing…**, **View as JSON…** or a script), drawn after its data | `f(ax, data, **options)` | the figure's 60 s |
 | [`axis_formats`](axis-formats.md) | the axis settings' **Labels** | `f(value)` returns the tick's text | the figure's 60 s |
-| [`plot_options`](plot-options.md) | options on LBD's own plot types, in the view (**View as JSON…** or a script) | `f(ax, data, **options)` | the figure's 60 s |
+| [`plot_options`](plot-options.md) | options on LBD's own plot types, in the view (Figure → **Data**, **View as JSON…** or a script) | `f(ax, data, **options)` | the figure's 60 s |
 | [`exporters`](exporters.md) | Figure → **Export**; Explore's **Other formats** | `f(target, source` or `table` or `figure, **parameters, [ctx])` writes `target` | none (a job) |
 | [`commands`](commands.md) | ☰ → **Tools** → the plugin | `f(**parameters, [ctx])` (with `on = "selected_files"`: *files* too) | none (a job) |
 | [`file_actions`](file-and-batch-actions.md) | a file's right-click menu; the selected file's box in the Library | `f(file, **parameters, [ctx])` | none (a job) |

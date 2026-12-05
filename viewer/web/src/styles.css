@@ -1573,3 +1573,8 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .show-every-part li { display: flex; flex-direction: column; min-width: 0; }
 .show-every-part li .style-field-target { padding-left: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* one line: a family is named once (axes.spines.*) */
 .show-every-part-note { margin: 8px 0 0; }
+
+/* What plugins add to a figure's view (plugins/FigureOptions.tsx): under Data */
+.plugin-view-options { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
+.plugin-view-part { display: flex; flex-direction: column; gap: 2px; }
+.plugin-view-part .row { display: flex; align-items: center; gap: 6px; }

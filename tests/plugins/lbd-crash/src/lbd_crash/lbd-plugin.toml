@@ -76,3 +76,11 @@ name = "exit"
 title = "End its own process"
 help = "Its process ends at once, as a crash does: LBD asks whether to keep it on."
 function = "lbd_crash.calls:exit_now"
+
+# ---- a drawing addition that fails (Figure → Data → + Add drawing): a plugin's failure on a plot ----
+[[contributions.drawing_additions]]
+name = "fails"
+title = "Failing drawing"
+help = "Raises an error when drawn: the figure says so, with Show in Output."
+function = "lbd_crash.calls:draw_fails"
+offered_on = ["curve"]

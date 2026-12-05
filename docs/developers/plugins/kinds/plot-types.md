@@ -28,8 +28,8 @@ on the docs site, `uv run mkdocs serve`, not in this page's source.)
   types have): given, they are refused with the reason.
 - `options`: its options, one JSON Schema each (see
   [Parameters and settings](../manifest.md)). Every option is saved with its value, the default
-  included. The Figure page has no form for a plugin plot type's options yet: a user sets them in
-  the view, with Figure → **View as JSON…** (`"lbd": {"<plugin id>:<name>": {…}}`) or in a script
+  included. A user sets them in Figure → **Data** (a form made from their JSON Schemas, while
+  the plot type is chosen), in the view with **View as JSON…** (`"lbd": {"<plugin id>:<name>": {…}}`), or in a script
   (`lp.plot(path, "<plugin id>:<name>", lbd={"<plugin id>:<name>": {…}})` after `lbd.plugins.use`);
   without that, the defaults are used.
 

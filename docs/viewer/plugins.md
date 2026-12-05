@@ -173,10 +173,12 @@ parts a figure draws besides its data: drawing additions (marks, bands, notes), 
 (another way to write an axis's tick numbers, in the axis settings' **Labels**) and options on
 LBD's own plot types.
 
-The Figure page has no form yet for a drawing addition, for options on LBD's plot types or for a
-plugin plot type's own options: you set them in the view, with **View as JSON…** on the Figure
-page (the plugin's documentation says what to write), or in a Python script. **Save view** keeps
-them in the file.
+On the Figure page they are set under **Data**, in a part of its own (only when a plugin that is
+on offers something for the plot type shown): a plugin plot type's own options; a tick for each
+option a plugin adds to LBD's plot type, with its settings once ticked; and the drawing additions,
+added with **+ Add drawing…**, each with its settings and a **×** to remove it. They are the view's
+settings like any other: **View as JSON…** shows them, **Undo** takes them back, and **Save view**
+keeps them in the file. A Python script sets the same ones.
 
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.

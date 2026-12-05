@@ -67,6 +67,10 @@ A folded section says what it holds.
   stored unit as long both ways, on linear axes only. It starts off; a value it can't show (an
   `aspect` of 2, set in JSON) is shown as *set in JSON* and kept until you tick it.
 
+**From plugins** (only with a plugin on that offers something for this plot type): a plugin plot
+type's own options, the options plugins add to this plot type (a tick each) and the drawing
+additions (**+ Add drawing…**); see [Plugins](plugins.md#plot-types-and-drawing-from-plugins).
+
 ### Choosing a point on an axis that isn't drawn
 
 ![A slider with the box to type the axis value](img/slider.png){ width="340" align=right }

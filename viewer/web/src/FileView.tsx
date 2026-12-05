@@ -31,6 +31,7 @@ import { FilterBox } from "./ui/FilterBox";
 import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
 import { Fold, useFolds } from "./ui/Fold";
+import { ShowInOutput } from "./OutputPanel";
 import { Note, PlotMessages, PlotProblem, Problem, ReportIt, Warning, withoutFileName } from "./ui/messages";
 import type { PlotMessage } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
@@ -137,6 +138,8 @@ export default function FileView(props: Props) {
   const [renderError, setRenderError] = useState<string | null>(null);
   // its cause (plan 30 §3d.2): "your file" offers Report it
   const [renderCause, setRenderCause] = useState<Cause | undefined>(undefined);
+  // a plugin's failure (its plugin and call): Show in Output beside the words (plan 30 §3b)
+  const [renderPlugin, setRenderPlugin] = useState<{ id: string; call: number | null } | undefined>(undefined);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
@@ -353,6 +356,7 @@ export default function FileView(props: Props) {
           setRefusedNow(sent);
           setRenderError((e as Error).message);
           setRenderCause(e instanceof ApiError ? e.cause : undefined);
+          setRenderPlugin(e instanceof ApiError && e.plugin ? { id: e.plugin.id, call: e.plugin.call } : undefined);
         }
       } finally {
         if (seq === renderSeq.current) setBusy(false);
@@ -856,6 +860,7 @@ export default function FileView(props: Props) {
       cause: renderCause,
       level: "error",
       logged: true,
+      plugin: renderPlugin,
       action: (
         <>
           <button onClick={() => setHistory(undo)}>Undo it</button>
@@ -1078,6 +1083,7 @@ export default function FileView(props: Props) {
                   <PlotProblem className="figure-problem">
                     This figure can't be drawn: {inPageWords(renderError, labels)}
                     {renderCause === "your file" && <ReportIt path={path} message={renderError} />}
+                    {renderPlugin && <> <ShowInOutput error={{ plugin: renderPlugin }} /></>}
                   </PlotProblem>
                 )}
                 <PlotMessages items={notes} scope={`figure:${path}`} where={`Figure · ${info.name}`} path={path} className="figure-notes" />

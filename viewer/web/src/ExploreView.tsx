@@ -48,6 +48,7 @@ import { changesNumbers, notApplied, numberSettings } from "./Operations";
 import { OPEN_SECTION_EVENT } from "./ExploreTab";
 import { Icon } from "./icons";
 import { CloseButton } from "./ui/buttons";
+import { ShowInOutput } from "./OutputPanel";
 import { PlotMessages, PlotProblem, ReportIt, withoutFileName } from "./ui/messages";
 import type { PlotMessage } from "./ui/messages";
 import { useToast } from "./toast";
@@ -435,9 +436,12 @@ export default function ExploreView({
   const [error, setErrorText] = useState<string | null>(null);
   // the problem's cause (plan 30 §3d.2): "your file" offers Report it
   const [errorCause, setErrorCause] = useState<Cause | undefined>(undefined);
+  // a plugin's failure (a plugin step of this plot): Show in Output beside it (plan 30 §3b)
+  const [errorPlugin, setErrorPlugin] = useState<{ id: string; call: number | null } | undefined>(undefined);
   const setError = (e: unknown) => {
     setErrorText(e === null ? null : e instanceof Error ? e.message : String(e));
     setErrorCause(e instanceof ApiError ? e.cause : undefined);
+    setErrorPlugin(e instanceof ApiError && e.plugin ? { id: e.plugin.id, call: e.plugin.call } : undefined);
   };
   const [ask, setAsk] = useState<MemoryAsk | null>(null); // more than the free memory: Try anyway? (20.7, 20.9)
   const [meta, setMeta] = useState<ExploreFrameMeta | null>(null);
@@ -2227,6 +2231,7 @@ export default function ExploreView({
               <span className="small">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
             </details>
             {errorCause === "your file" && <ReportIt path={info.path} message={error} />}
+            {errorPlugin && <ShowInOutput error={{ plugin: errorPlugin }} />}
             {onOpenInFigure && (
               <div className="error-actions">
                 <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>

@@ -7,8 +7,9 @@ search:
 Something drawn on a figure after its data (marks, bands, error bars, notes), saved in the view's
 `drawings` list with the plugin and its version. LBD has none of its own: the list is for plugins.
 
-The Figure page has no form for drawing additions yet. A user adds one, with its options, in the
-view: Figure → **View as JSON…**, an entry in `"drawings"` (below), or in a script,
+A user adds one in Figure → **Data** → **+ Add drawing…** (listed where the plot type shown is in
+its `offered_on`), and sets its options in a form made from their JSON Schemas; or in the view
+with **View as JSON…**, an entry in `"drawings"` (below), or in a script,
 `lp.plot(path, drawings=[{"type": "<plugin id>:<name>", "options": {…}}])` after
 `lbd.plugins.use`. **Save view** keeps it in the file.
 

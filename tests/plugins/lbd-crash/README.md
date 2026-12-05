@@ -18,6 +18,8 @@ command (☰ → Tools → LBD crash):
 | `overwrite_data` | tries to replace a given `.lbd` file by copying, linking, `h5py.h5f.open` / `create`, LBD's own save and `lbd.open(..., "r+")` | refuse each, with the watcher's words; the file unchanged |
 | `net` | opens a local socket, without declaring the internet | log a warning |
 
+And one drawing addition, **Failing drawing** (Figure → Data → + Add drawing): it raises `ValueError("drawing fails on purpose")` when drawn; the figure says so with **Show in Output**.
+
 The test plugin that shows every place is `tests/plugins/lbd-demo`; this one keeps the failure
 paths out of it, so the demo stays readable.
 

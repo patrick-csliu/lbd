@@ -7,8 +7,9 @@ search:
 New options on LBD's own plot types: something more a curve or a heat map draws, set by the user
 and saved in the view at `lbd.<plot type>.plugins."<plugin id>:<name>"`.
 
-The Figure page has no form for plot options yet. A user turns them on and sets them in the view:
-Figure → **View as JSON…**, `"lbd": {"curve": {"plugins": {"<plugin id>:<name>": {…}}}}`, or the
+A user turns them on in Figure → **Data** (a tick with its title, on the plot types in `kinds`)
+and sets them in a form made from their JSON Schemas; or in the view with **View as JSON…**,
+`"lbd": {"curve": {"plugins": {"<plugin id>:<name>": {…}}}}`, or the
 same in a script (`lp.plot(path, lbd={"curve": {"plugins": {…}}})` after `lbd.plugins.use`). **Save view** keeps them in the
 file.
 
