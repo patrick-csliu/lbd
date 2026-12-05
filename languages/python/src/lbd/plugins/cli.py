@@ -148,10 +148,14 @@ def new(plugin_id: str, parent: Path, name: Optional[str] = None) -> int:
     print(f"Made the plugin project {target} ({len(written)} files):")
     for rel in written:
         print(f"  {rel}")
+    steps = [(f"lbd plugin check {target}", "LBD's checks: the manifest, imports, each call"),
+             (f"python -m pytest {target / 'tests'}", "its own tests"),
+             (f"lbd plugin dev {target}", "try it in LBD Viewer"),
+             (f"lbd plugin bundle {target}", "one file to pass around, added with Settings → Plugins → Add a plugin…")]
+    width = max(len(command) for command, _ in steps)
     print("Next:")
-    print(f"  lbd plugin check {target}       # LBD's checks: the manifest, imports, each call")
-    print(f"  python -m pytest {target / 'tests'}       # its own tests")
-    print(f"  lbd plugin dev {target}         # try it in LBD Viewer")
+    for command, why in steps:
+        print(f"  {command.ljust(width)}   # {why}")
     return 0
 
 
