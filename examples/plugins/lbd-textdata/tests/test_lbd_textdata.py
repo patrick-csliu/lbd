@@ -18,16 +18,9 @@ import lbd
 
 PLUGIN = Path(__file__).resolve().parents[1]
 
-# The fixed table, and what its .lbd file holds.
-TABLE = """\
-# text-table 1
-# title: Example table
-# created: 2026-01-02T03:04:05+00:00
-# columns: time[s] level[V] count
-0 1.5 3
-0.5 2.5 4
-1 4 nan
-"""
+# The fixed table (also the sample file `lbd plugin check` converts: tests/data/), and what its
+# .lbd file holds.
+TABLE = (PLUGIN / "tests" / "data" / "example.table.txt").read_text(encoding="utf-8")
 TIME, LEVEL, COUNT = [0.0, 0.5, 1.0], [1.5, 2.5, 4.0], [3.0, 4.0, np.nan]
 
 
@@ -71,6 +64,18 @@ def test_the_manifest_is_usable():
     kinds = {kind for kind, _ in found.manifest.contributions.items()}
     assert kinds == {"converters", "readers", "file_actions", "exporters", "extractors", "plot_types", "axis_formats",
                      "themes", "style_presets", "automations", "actions", "pages"}
+
+
+def test_lbd_converts_the_table_in_the_plugins_own_process(tmp_path):
+    """The converter called as LBD calls it (lbd.plugins.testing): in the plugin's own process,
+    its dataset written by LBD's writer and read back."""
+    from lbd.plugins.testing import Plugin
+
+    with Plugin(PLUGIN) as plugin:
+        called = plugin.call("converters/text_table", path=str(write_table(tmp_path)))
+        (d,) = called.value
+        check_converted(d)
+        assert [f.name for f in called.files] == ["run 1.lbd"] and called.progress == [(0.0, 1.0, "reading the table")]
 
 
 def test_the_table_reads_and_writes_the_same_text():

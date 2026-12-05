@@ -14,7 +14,8 @@ import numpy as np
 import pytest
 
 import lbd
-from lbd.plugins import Context, Grid, Quantity
+from lbd.plugins import Grid, Quantity
+from lbd.plugins.testing import Plugin, context
 
 PLUGIN = Path(__file__).resolve().parents[1]
 
@@ -45,7 +46,7 @@ def plugin_code(monkeypatch):
 
 
 def ctx(seed=None):
-    return Context(plugin_id="lbd-peaks", plugin_version="0.1.0", lbd_version=lbd.__version__, seed=seed)
+    return context("lbd-peaks", "0.1.0", seed=seed)          # the Context LBD hands a call
 
 
 def grid(y, x=X):
@@ -88,6 +89,17 @@ def test_the_analysis_gives_the_peak_and_the_same_seed_gives_the_same_numbers():
     same = lambda result: [(n.value, n.error) for n in result.numbers[:3]]      # noqa: E731 (peak 1's)
     assert same(first) == same(again) and same(first) != same(other)
     assert [m.label for m in first.marks] == ["peak 1"] and [c.label for c in first.curves] == ["width 1"]
+
+
+def test_the_analysis_as_lbd_calls_it_gives_the_same_numbers():
+    """In the plugin's own process, as LBD's worker calls it (lbd.plugins.testing.Plugin): the
+    grid and the answer cross between the processes, and the seed gives the same numbers."""
+    from lbd_peaks.explore import find_peaks
+
+    with Plugin(PLUGIN) as plugin:
+        called = plugin.call("analyses/find_peaks", grid=grid(bell()), peaks=1, seed=42)
+    here = find_peaks(grid(bell()), peaks=1, ctx=ctx(seed=42))
+    assert [(n.name, n.value, n.error) for n in called.value.numbers] == [(n.name, n.value, n.error) for n in here.numbers]
 
 
 def test_dips_and_two_peaks_the_most_prominent_first():
