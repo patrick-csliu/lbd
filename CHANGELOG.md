@@ -555,6 +555,23 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   files only (no edits proposed to a file); what they make is never acted on again; a run with
   warnings shows them in the automations card and in Jobs. The automations card says when it
   couldn't read them, instead of showing none.
+- **A plugin's own screen, second review**: each opening of a screen has a key of its own, for
+  that plugin only, and LBD hands its channel only to the page it served for that opening (a page
+  loaded in its place, even before it finished loading, is closed and logged). LBD's page lets a
+  frame show only LBD's addresses. A screen takes at most 5 `lbd.call` and 5 `lbd.toast` in any
+  second and has at most 2 calls waiting for their answers; its calls save no summary files ("a
+  plugin's screen can't save files; use its action or command"); its messages always read
+  "<name> (plugin): …".
+- **The automations card** says how the last file ended: done, done with warnings, skipped or
+  failed, each with why; a list that couldn't be read again turns **Turn on for a folder…** off
+  until it is read.
+- **A plugin's file watcher** refuses another spelling of a data folder or of a file a call is
+  given (a share of this computer such as `\\localhost\C$`, an earlier hard link, a named stream,
+  Windows' own `CreateFile`), in both of the plugin's processes while the call runs. Internet use
+  it notices now includes name lookups by `gethostbyname`, asyncio's connections and programs
+  started with `os.system`; connections to this computer (127.0.0.1, `::1`) are no longer said as
+  internet use. An export's file is checked right before it is renamed; a summary's name may not
+  hold hidden characters, and a summary holds at most 10000 rows and 1000 values.
 - **Jobs** lists the words of items that finished with something to say, and at most 10000 items
   (with how many more).
 - **Exporting**: a name typed without the ending is refused when the file with the ending exists
