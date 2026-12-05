@@ -6,6 +6,7 @@ plugin's script could try is run inside the frame here (Playwright's `frame.eval
 can't read LBD's token, its storage or cookies, or LBD's page, and a fetch to /api/... is refused.
 Its "Demo window" is the same screen in a floating window (☰ → Tools)."""
 
+from pageui import app_menu
 from playwright.sync_api import Page, expect
 
 from conftest import TOKEN
@@ -14,7 +15,7 @@ PAGE = "Demo page"
 
 
 def open_screen(page: Page):
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE).click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name=PAGE).click()
     frame = page.frame_locator("iframe.plugin-screen")
     expect(frame.get_by_text("LBD Demo: its own page.")).to_be_visible()
     return frame
@@ -136,10 +137,7 @@ def test_messages_from_elsewhere_are_not_answered(demo_viewer, new_page):
 
 def test_the_demo_window_floats(demo_viewer, new_page):
     page = new_page("Library")
-    page.get_by_role("button", name="App menu").click()
-    app_menu = page.get_by_role("menu", name="App menu")
-    app_menu.get_by_role("menuitem", name="LBD Demo").first.click()
-    app_menu.get_by_role("menuitem", name="Demo window").click()
+    app_menu(page, "Tools", "LBD Demo").get_by_role("menuitem", name="Demo window").click()
     window = page.get_by_role("dialog", name="Demo window")
     expect(window).to_be_visible()
     frame = window.frame_locator("iframe.plugin-screen")

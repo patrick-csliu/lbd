@@ -1,12 +1,28 @@
 import type React from "react";
 import type { LabelNode } from "./api";
 import { LabelPathInput } from "./labelPath";
-import { FormEvent, KeyboardEvent, MouseEvent, RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { FormEvent, KeyboardEvent, MouseEvent, RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { focusNow, giveFocusBack, overlayRoot, useFocusReturn } from "./overlay";
 
-/** One entry of a right-click menu; "-" is a separator line. */
-export type MenuEntry = { label: string; onClick: () => void; danger?: boolean; disabled?: boolean; title?: string } | "-";
+/** One entry of a menu (right-click menus, the tab menus, ☰): a choice, or with `items` a submenu
+ * that opens beside it (▸); "-" is a separator line. An entry with neither `onClick` nor `items`
+ * is greyed: a note, e.g. "No plugin adds tools". */
+export type MenuEntry =
+  | {
+      label: string;
+      onClick?: () => void;
+      danger?: boolean;
+      disabled?: boolean;
+      title?: string;
+      /** a short greyed word after the label (e.g. "page", "window") */
+      hint?: string;
+      /** a tick entry: ticked or not */
+      check?: boolean;
+      /** a submenu, opened beside this entry on hover, a click or → */
+      items?: MenuEntry[];
+    }
+  | "-";
 
 export interface MenuAt {
   x: number;
@@ -92,36 +108,28 @@ export function Popover({ onClose, opener, className, label, children }: { onClo
   );
 }
 
-/** A right-click menu. Closes on a choice, Escape, a click or mouse-wheel scroll elsewhere, or
- * resizing; a menu taller than the window scrolls (a wheel turn in it scrolls it). */
-export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => void }) {
+/** A menu: the right-click menus, the tab menus and ☰ (one component, so they work the same
+ * everywhere, plan 35 §1). Closes on a choice, Escape, a click or mouse-wheel scroll elsewhere,
+ * or resizing; a menu taller than the window scrolls (a wheel turn in it scrolls it). An entry
+ * with ▸ opens its submenu beside it on hover, on a click, or with → (and Enter or Space); ←
+ * and Esc close that submenu again, ↑ ↓ Home End move in a box. A submenu that doesn't fit on
+ * the right opens on the left, and in a window too narrow for both, over its menu. `opener`: the
+ * button that toggles the menu (a press on it isn't a click elsewhere). */
+export function ContextMenu({ menu, onClose, label, opener }: { menu: MenuAt; onClose: () => void; label?: string; opener?: RefObject<HTMLElement | null> }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState({ left: menu.x, top: menu.y });
   const [root] = useState(overlayRoot);
   useFocusReturn(ref);                     // closed: the focus goes back to what opened it
-
-  // Keep the menu inside the window, and put the focus on its first item.
+  // placed (and its first entry focused) when it opens or moves, not when its entries change
+  const at = useMemo(() => ({ x: menu.x, y: menu.y }), [menu.x, menu.y]);
+  // the focus on its first entry: after useFocusReturn has seen what had it (a child's effect runs first)
   useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    // measured at the window's top left, where it has all the room: near the right edge it
-    // would be measured narrower and its items wrapped (F-1803)
-    el.style.left = "0px";
-    el.style.top = "0px";
-    const { width, height } = el.getBoundingClientRect();
-    const at = {
-      left: Math.max(4, Math.min(menu.x, window.innerWidth - width - 4)),
-      top: Math.max(4, Math.min(menu.y, window.innerHeight - height - 4)),
-    };
-    el.style.left = `${at.left}px`;                // also when the state is already this
-    el.style.top = `${at.top}px`;
-    setPos(at);
-    el.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-  }, [menu]);
+    ref.current?.querySelector<HTMLButtonElement>(":scope > button:not(:disabled)")?.focus();
+  }, [at]);
 
   useEffect(() => {
     const away = (e: Event) => {
-      if (!ref.current?.contains(e.target as Node)) onClose();
+      const t = e.target as Node;
+      if (!ref.current?.contains(t) && !(e.type === "mousedown" && opener?.current?.contains(t))) onClose();
     };
     const close = () => onClose();
     document.addEventListener("mousedown", away, true);
@@ -134,44 +142,168 @@ export function ContextMenu({ menu, onClose }: { menu: MenuAt; onClose: () => vo
       window.removeEventListener("resize", close);
       window.removeEventListener("blur", close);
     };
-  }, [onClose]);
+  }, [onClose, opener]);
+
+  // on the page's body (or in the open modal dialog): above floating windows, whatever opened it
+  return createPortal(<MenuBox boxRef={ref} items={menu.items} at={at} label={label} onDone={onClose} focusFirst={0} />, root);
+}
+
+/** Where a menu box goes: at a point (the first box), or beside an entry of its menu (a submenu). */
+type BoxAt = { x: number; y: number } | { entry: DOMRect; menu: DOMRect };
+
+const EDGE = 4;            // px kept free at the window's edges
+const HOVER_WAIT = 200;    // ms before a hovered entry opens or closes a submenu (time for a diagonal move to it)
+
+/** Place a menu box inside the window: a submenu beside its entry, on the right of its menu, else
+ * on the left, else (a narrow window) over its menu. */
+function placeBox(el: HTMLElement, at: BoxAt) {
+  // measured at the window's top left, where it has all the room: near the right edge it
+  // would be measured narrower and its items wrapped (F-1803)
+  el.style.left = "0px";
+  el.style.top = "0px";
+  const { width, height } = el.getBoundingClientRect();
+  const W = window.innerWidth, H = window.innerHeight;
+  let left: number, top: number;
+  if ("entry" in at) {
+    left = at.menu.right - 2;
+    if (left + width > W - EDGE) left = at.menu.left - width + 2;
+    if (left < EDGE) left = W - width - EDGE;
+    top = at.entry.top - 5;                 // its first entry level with the entry (padding, border)
+  } else {
+    left = Math.min(at.x, W - width - EDGE);
+    top = at.y;
+  }
+  el.style.left = `${Math.max(EDGE, left)}px`;
+  el.style.top = `${Math.max(EDGE, Math.min(top, H - height - EDGE))}px`;
+}
+
+/** One box of a menu, with its open submenu beside it (inside it in the page, so a click in the
+ * submenu isn't a click outside the menu, and the menu's role holds its submenus' entries). */
+function MenuBox({ boxRef, items, at, label, onDone, onBack, onHover, focusFirst }: {
+  boxRef?: RefObject<HTMLDivElement | null>;
+  items: MenuEntry[];
+  at: BoxAt;
+  label?: string;
+  /** close the whole menu (a choice, Esc in the first box, Tab) */
+  onDone: () => void;
+  /** a submenu's ← and Esc: it closes, the focus goes back to its entry */
+  onBack?: () => void;
+  /** the mouse came into this submenu: its menu keeps it open */
+  onHover?: () => void;
+  /** changed: the focus goes to the first entry (opened from the keyboard); 0: it doesn't */
+  focusFirst: number;
+}) {
+  const own = useRef<HTMLDivElement>(null);
+  const ref = boxRef ?? own;
+  const [open, setOpen] = useState<{ index: number; focus: number } | null>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const buttons = useRef<(HTMLButtonElement | null)[]>([]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    placeBox(el, at);
+    if (focusFirst) el.querySelector<HTMLButtonElement>(":scope > button:not(:disabled)")?.focus();
+  }, [at, focusFirst]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const later = (f: () => void) => {
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(f, HOVER_WAIT);
+  };
+  const openSub = (index: number, focus: boolean) => {
+    window.clearTimeout(timer.current);
+    setOpen((o) => ({ index, focus: focus ? (o?.focus ?? 0) + 1 : 0 }));
+  };
+  const back = () => {
+    const i = open?.index;
+    setOpen(null);
+    if (i !== undefined) buttons.current[i]?.focus();
+  };
 
   const onKeyDown = (e: KeyboardEvent) => {
-    const buttons = [...(ref.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
-    const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
-    if (e.key === "Escape") onClose();
-    else if (e.key === "ArrowDown") buttons[(i + 1) % buttons.length]?.focus();
-    else if (e.key === "ArrowUp") buttons[(i - 1 + buttons.length) % buttons.length]?.focus();
-    else if (e.key === "Tab") onClose();
+    // a key in a submenu is that box's (it is inside this one in the page)
+    if ((e.target as HTMLElement).closest("[role=menu]") !== ref.current) return;
+    const list = [...(ref.current?.querySelectorAll<HTMLButtonElement>(":scope > button:not(:disabled)") ?? [])];
+    const i = list.indexOf(document.activeElement as HTMLButtonElement);
+    const at = buttons.current.indexOf(document.activeElement as HTMLButtonElement);
+    const entry = at >= 0 ? items[at] : undefined;
+    if (e.key === "Escape") (onBack ?? onDone)();
+    else if (e.key === "ArrowLeft" && onBack) onBack();
+    else if (e.key === "ArrowRight" && entry && entry !== "-" && entry.items) openSub(at, true);
+    else if (e.key === "ArrowDown") list[(i + 1) % list.length]?.focus();
+    else if (e.key === "ArrowUp") list[(i - 1 + list.length) % list.length]?.focus();
+    else if (e.key === "Home") list[0]?.focus();
+    else if (e.key === "End") list[list.length - 1]?.focus();
+    else if (e.key === "Tab") onDone();
     else return;
     e.preventDefault();
     e.stopPropagation();                   // one Esc closes one thing: not also a drawer under it
   };
 
-  // on the page's body (or in the open modal dialog): above floating windows, whatever opened it
-  return createPortal(
-    <div ref={ref} className="context-menu" role="menu" style={pos} onKeyDown={onKeyDown} onContextMenu={(e) => e.preventDefault()}>
-      {menu.items.map((item, i) =>
-        item === "-" ? (
-          <div key={i} className="menu-separator" role="separator" />
-        ) : (
+  const sub = open !== null ? items[open.index] : undefined;
+  const subButton = open !== null ? buttons.current[open.index] : null;
+  const subAt = useMemo<BoxAt | null>(
+    () => (subButton && ref.current ? { entry: subButton.getBoundingClientRect(), menu: ref.current.getBoundingClientRect() } : null),
+    [open?.index, subButton],   // eslint-disable-line react-hooks/exhaustive-deps
+  );
+
+  return (
+    <div
+      ref={ref}
+      className="context-menu"
+      role="menu"
+      aria-label={label}
+      onKeyDown={onKeyDown}
+      onContextMenu={(e) => e.preventDefault()}
+      onMouseEnter={() => {
+        window.clearTimeout(timer.current);
+        onHover?.();
+      }}
+    >
+      {items.map((item, i) => {
+        if (item === "-") return <div key={i} className="menu-separator" role="separator" />;
+        const hasSub = !!item.items;
+        return (
           <button
             key={i}
-            role="menuitem"
-            className={item.danger ? "danger" : ""}
-            disabled={item.disabled}
+            ref={(b) => {
+              buttons.current[i] = b;
+            }}
+            role={item.check === undefined ? "menuitem" : "menuitemcheckbox"}
+            aria-checked={item.check}
+            aria-haspopup={hasSub ? "menu" : undefined}
+            aria-expanded={hasSub ? open?.index === i : undefined}
+            className={[item.danger ? "danger" : "", hasSub && open?.index === i ? "open" : ""].filter(Boolean).join(" ") || undefined}
+            disabled={item.disabled || (!item.onClick && !hasSub)}
             title={item.title}
-            onClick={() => {
-              onClose();
-              item.onClick();
+            onMouseEnter={() => later(() => (hasSub ? openSub(i, false) : setOpen(null)))}
+            onClick={(e) => {
+              if (hasSub) return openSub(i, e.detail === 0);   // detail 0: Enter or Space, the focus goes in
+              onDone();
+              item.onClick?.();
             }}
           >
-            {item.label}
+            {item.check !== undefined && <span className="menu-check" aria-hidden>{item.check ? "✓" : ""}</span>}
+            <span className="menu-label">{item.label}</span>
+            {item.hint && <span className="menu-hint">{item.hint}</span>}
+            {hasSub && <span className="menu-arrow" aria-hidden>▸</span>}
           </button>
-        ),
+        );
+      })}
+      {sub && sub !== "-" && sub.items && subAt && (
+        <MenuBox
+          key={open!.index}
+          items={sub.items}
+          at={subAt}
+          label={sub.label}
+          onDone={onDone}
+          onBack={back}
+          onHover={() => window.clearTimeout(timer.current)}
+          focusFirst={open!.focus}
+        />
       )}
-    </div>,
-    root,
+    </div>
   );
 }
 

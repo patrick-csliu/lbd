@@ -5,7 +5,7 @@ parts from another at once (off means gone), and turning it on brings them back.
 
 import re
 
-from pageui import open_settings, row
+from pageui import app_menu, open_settings, row
 from playwright.sync_api import Page, expect
 
 
@@ -45,9 +45,7 @@ def test_turning_the_demo_off_and_on_in_one_tab_shows_in_another(demo_viewer, ne
 
 def test_its_command_runs_from_tools_and_its_tab_shows_in_explore(demo_viewer, new_page):
     page = new_page("Explore")
-    page.get_by_role("button", name="App menu").click()
-    menu = page.get_by_role("menu", name="App menu")
-    menu.get_by_role("menuitem", name="LBD Demo").click()            # ☰ → Tools → LBD Demo
+    menu = app_menu(page, "Tools", "LBD Demo")                       # ☰ → Tools → LBD Demo
     menu.get_by_role("menuitem", name="Say hello").click()
     expect(page.get_by_text("LBD Demo: command ran")).to_be_visible()
 
@@ -70,7 +68,7 @@ def test_without_plugins_no_plugin_part_shows(viewer, new_page):
     page = new_page("Explore")
     expect(page.get_by_role("navigation", name="Right side bar views")).to_have_count(0)
     expect(page.locator(".status-bar .plugin-status")).to_have_count(0)
-    page.get_by_role("button", name="App menu").click()
-    expect(page.get_by_role("menu", name="App menu").get_by_role("menuitem", name=re.compile("No plugin adds tools"))).to_be_disabled()
+    expect(app_menu(page, "Tools").get_by_role("menuitem", name=re.compile("No plugin adds tools"))).to_be_disabled()
+    page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     expect(open_settings(page, "Plugins")).to_contain_text("No plugin is added.")

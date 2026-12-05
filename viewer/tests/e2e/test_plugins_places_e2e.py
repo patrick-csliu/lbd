@@ -8,7 +8,7 @@ every path; any other parameter is asked in a form first. A plugin adds no secti
 import re
 
 import httpx
-from pageui import open_settings, row, toast
+from pageui import app_menu, open_settings, row, toast
 from playwright.sync_api import Page, expect
 from test_library_e2e import every_file, lib_row, shows
 
@@ -96,18 +96,14 @@ def test_the_selected_files_actions_box_and_several_files(demo_viewer, new_page)
     expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
     expect(toast(page, "LBD Demo: 3 files")).to_have_count(0)
 
-    page.get_by_role("button", name="App menu").click()                  # ☰ → Tools: the Library's selection
-    menu = page.get_by_role("menu", name="App menu")
-    menu.get_by_role("menuitem", name=DEMO).click()
+    menu = app_menu(page, "Tools", DEMO)                                # ☰ → Tools: the Library's selection
     menu.get_by_role("menuitem", name="Count the selected files").click()
     expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
 
 
 def test_an_action_on_selected_files_with_none_selected_says_so(demo_viewer, new_page):
     page = new_page("Explore")
-    page.get_by_role("button", name="App menu").click()
-    menu = page.get_by_role("menu", name="App menu")
-    menu.get_by_role("menuitem", name=DEMO).click()
+    menu = app_menu(page, "Tools", DEMO)
     menu.get_by_role("menuitem", name="Count the selected files").click()
     expect(toast(page, "works on the selected files: select them in the Library first")).to_be_visible(timeout=CALL_MS)
 

@@ -17,8 +17,10 @@ It has three workspaces, switched at the top left:
 ![LBD Viewer with a data file open: numbered parts](img/overview.png)
 
 1. **Workspaces and pages:** **Library**, **Explore** and **Figure** on the left; **Styles** and
-   **Language modules** on the right. A new browser tab starts on the Library, one opened for a
-   file starts on that file, and a reloaded one stays where it was.
+   **Language modules** on the right. A plugin's pages come after them, behind a thin line: its
+   work pages after Figure, its settings-like pages after Language modules. A new browser tab
+   starts on the Library, one opened for a file starts on that file, and a reloaded one stays
+   where it was.
 2. **Page number:** this browser tab's number. The viewer can be open in several browser tabs,
    each a numbered *page*: see [Tabs and browser tabs](tabs.md).
 3. **⚙ Settings:** see [Settings](settings.md).
@@ -42,8 +44,25 @@ It has three workspaces, switched at the top left:
 12. *The inspector:* the file's description and details, values, axes, metadata and labels, in a
     panel of its own. See [Figure → The inspector](plotting.md#the-inspector).
 
-In a window narrower than 700 px, the pages and **Help** are in the **⋯** menu, so the page never
-scrolls sideways.
+In a window narrower than 700 px, Styles, Language modules, the plugins' pages and **Help** are in
+the **⋯** menu (Library, Explore and Figure stay), so the page never scrolls sideways.
+
+## The ☰ menu
+
+☰ at the top left holds what isn't daily work:
+
+- **Add a folder…**, **Open a file…** ([below](#open-a-file-starting-the-viewer)), **Check folders
+  now**, **Rebuild the Library…**;
+- **Plugins ▸**: **Manage plugins…**, **Add a plugin…**, **Start without plugins…**
+  ([Plugins](plugins.md));
+- **Tools ▸**: one submenu per plugin that is on, with its commands, actions and pages;
+- **Output** ([Output](output.md)), **Documentation**, **Keyboard shortcuts…**
+  ([Keys](#keys)), **Report a problem**;
+- **Check for updates**, **About LBD Viewer**.
+
+An entry with ▸ opens its submenu beside it when you point at it or click it, or with → ; ← or
+Esc closes it again. Every menu of the viewer (☰, the right-click menus, the tab menus) works the
+same way.
 
 ## Open a file: starting the viewer
 
@@ -53,6 +72,11 @@ scrolls sideways.
 - **Start menu / applications menu / desktop shortcut → LBD Viewer** opens the viewer without a
   file, in a new browser tab, also when the viewer already runs. (The viewer can't bring an open
   browser tab to the front: browsers don't allow it.)
+- **☰ → Open a file…** shows your system's Open dialog, with data files (`.lbd`) first and then
+  the kinds of file a plugin that is on reads. The file opens in Explore, as a double-click on it
+  does: one in your folders as from the Library, one outside them as from the file system, and a
+  file only a plugin reads by that plugin. Where the viewer can't show a dialog, it asks for the
+  file's path instead.
 - **Command line:** `lbd-view`, `lbd-view file.lbd` or `lbd-view some/folder`; see
   [Command line](command-line.md).
 
@@ -82,12 +106,16 @@ the focus goes back to what opened it.
 
 ## Keys
 
-On macOS, ⌘ takes the place of Ctrl.
+☰ → **Keyboard shortcuts…** lists every key of the viewer by page, the same list as below. A
+page's keys work only on that page; Ctrl+, and Esc work everywhere. Some plugins let you give a
+key to their functions there ([Plugins](plugins.md#keys-for-a-plugins-functions)). On macOS, ⌘
+takes the place of Ctrl.
 
 | Where | Key | Does |
 |---|---|---|
 | Anywhere | Tab | the next control |
 | | Menu key, Shift+F10 | the menu of the focused row, tab or plot |
+| | ↑ ↓, → ← in a menu | the entry below or above; open or close a submenu (▸) |
 | | Esc | closes what is on top (menu, pop-up, window, dialog, drawer) |
 | | Ctrl+, | opens [Settings](settings.md) |
 | | ← → on a dragged edge | makes a column wider or narrower (↑ ↓ for a strip below); Home: its first size |

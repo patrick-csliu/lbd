@@ -77,8 +77,8 @@ takes) and opens **Convert to .lbd…** ([Converters](kinds/converters.md)).
 
 ![☰ → Tools → LBD Demo: the test plugin's commands, actions and page](img/plugin-tools.png){ width="560" }
 
-1. The plugin's submenu in **☰ → Tools**: its commands, its actions on the selected files, its
-   pages and its settings.
+1. The plugin's submenu in **☰ → Tools ▸** *the plugin* **▸**: its commands, its actions on the
+   selected files, its pages and its settings.
 
 For work on the selected files: with several files selected in the Library, a button in their box
 (one box per plugin) and an entry at the end of their right-click menu; in **☰ → Tools →** *the
@@ -205,14 +205,17 @@ seconds. A failed job keeps the plugin's words, with **Show in Output**.
 
 ![The test plugin's own page with LBD's Files view and a file tab](img/plugin-page.png)
 
-1. The page in the top bar, after LBD's pages.
+1. The page in the top bar, after Figure (a work page).
 2. LBD's **Files** view, listing the kinds of file the page names.
 3. The page's own file tabs.
 4. The page's content: its title, the file open on it, then the plugin's own screen
    ([sandboxed](kinds/own-screen.md)).
 
-A plugin can add a page to the top bar's right group (beside Styles and Language modules; in a
-narrow window they fold into the **⋯** menu). Its pages are also in ☰ → Tools → the plugin.
+A plugin can add a page to the top bar, behind a thin line after LBD's own pages, with the
+tooltip *A page of* the plugin: a work page (`kind = "work"`) in the left group after Figure, a
+settings-like page (`kind = "settings"`) in the right group after Styles and Language modules. In
+a narrow window the plugins' pages fold into the **⋯** menu (Library, Explore and Figure never
+do). Its pages are also in ☰ → Tools ▸ the plugin.
 
 ```toml
 [[contributions.pages]]

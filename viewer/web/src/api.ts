@@ -1777,6 +1777,19 @@ export interface OutputAnswer {
   file: string;
 }
 
+/** A key the user gave to a plugin's function: "file_actions/<name>" or "actions/<name>", the key
+ *  as "Ctrl+Alt+Shift+Meta+<key>" (plugin_keys.py, config.py PLUGIN_KEY). */
+export interface PluginKey {
+  plugin: string;
+  function: string;
+  key: string;
+}
+/** The keys, and those just dropped because their function no longer allows one (said once). */
+export interface PluginKeysAnswer {
+  keys: PluginKey[];
+  dropped: (PluginKey & { text: string })[];
+}
+
 export class ApiError extends Error {
   /** `ask`: reading this needs more than the free memory (server memory.need, 20.7/20.9): the page
    *  asks "Try anyway" (the same request again after permitOnce) or "Cancel" */
@@ -2438,6 +2451,12 @@ export const api = {
   removeRoot: (path: string) => call<{ roots: string[] }>("DELETE", "/api/roots", undefined, { path }),
   rootSummary: (path: string) => call<RootSummary>("GET", "/api/roots/summary", undefined, { path }),
   pickFolder: () => call<{ path: string | null }>("POST", "/api/pick-folder"),
+  /** ☰ → Open a file… (plan 35 §1.1): the system's Open dialog; the path chosen can then be read */
+  pickOpenFile: () => call<{ path: string | null }>("POST", "/api/pick-open-file"),
+  /** the keys the user gave to plugins' functions (plan 35 §1; plugin_keys.py) */
+  pluginKeys: () => call<PluginKeysAnswer>("GET", "/api/plugin-keys"),
+  setPluginKey: (plugin: string, fn: string, key: string | null) =>
+    call<PluginKeysAnswer>("PUT", "/api/plugin-keys", { plugin, function: fn, key }),
   list: (path: string, endings: string[] = []) =>
     call<DirListing>("GET", "/api/list", undefined, endings.length ? { path, also: endings.join(",") } : { path }),
   /** What changed on disk: see watch.ts. Reads only sizes and times; never opens a file. */

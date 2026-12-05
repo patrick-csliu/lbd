@@ -6,7 +6,7 @@ off when added), and Start without plugins. Plugins loaded as with `lbd-view --p
 import re
 from pathlib import Path
 
-from pageui import open_settings, toast
+from pageui import app_menu, open_settings, toast
 from playwright.sync_api import Page, expect
 
 from lbd_viewer import server
@@ -17,11 +17,6 @@ HELLO = REPO / "examples" / "plugins" / "lbd-hello"
 
 def card(page: Page, name: str):
     return open_settings(page, "Plugins").get_by_role("group", name=name)
-
-
-def app_menu(page: Page):
-    page.get_by_role("button", name="App menu").click()
-    return page.get_by_role("menu", name="App menu")
 
 
 def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new_page):
@@ -43,8 +38,7 @@ def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new
     digits.press("Enter")
     expect(demo.locator(".src-chip.changed")).to_be_visible()                # set by you, not the default
     page.keyboard.press("Escape")                                       # the Settings dialog closes
-    menu = app_menu(page)
-    menu.get_by_role("menuitem", name="LBD Demo").click()              # ☰ → Tools → LBD Demo
+    menu = app_menu(page, "Tools", "LBD Demo")                          # ☰ → Tools → LBD Demo
     menu.get_by_role("menuitem", name="Show its settings").click()
     expect(toast(page, "LBD Demo: digits 6, start from cursors")).to_be_visible()
 
@@ -113,7 +107,7 @@ def test_adding_a_plugin_lists_what_it_adds_first_and_it_is_off(viewer, new_page
 
 def test_a_folder_that_isnt_a_plugin_says_why(viewer, new_page, tmp_path):
     page = new_page("Explore")
-    app_menu(page).get_by_role("menuitem", name="Add a plugin…").click()   # ☰ → Plugins → Add a plugin…
+    app_menu(page, "Plugins").get_by_role("menuitem", name="Add a plugin…").click()   # ☰ → Plugins → Add a plugin…
     add = page.get_by_role("dialog", name="Add a plugin")
     add.get_by_label("Plugin file or folder").fill(str(tmp_path))
     add.get_by_role("button", name="Read it").click()
@@ -127,13 +121,13 @@ def test_start_without_plugins(demo_viewer, new_page):
     page = new_page("Explore")
     other = new_page("Explore")
     expect(other.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs")
-    app_menu(page).get_by_role("menuitem", name="Start without plugins…").click()
+    app_menu(page, "Plugins").get_by_role("menuitem", name="Start without plugins…").click()
     page.locator("dialog.confirm-dialog").get_by_role("button", name="Start without plugins").click()
     expect(toast(page, "LBD runs without plugins until it is started again")).to_be_visible()
     expect(other.locator(".status-bar .plugin-status")).to_have_count(0)    # gone in every tab
     expect(open_settings(other, "Plugins")).to_contain_text("LBD runs without plugins")
     other.keyboard.press("Escape")
-    menu = app_menu(other)
+    menu = app_menu(other, "Plugins")
     expect(menu.get_by_role("menuitem", name="LBD runs without plugins until it is started again")).to_be_disabled()
     expect(menu.get_by_role("menuitem", name="LBD Demo")).to_have_count(0)
 

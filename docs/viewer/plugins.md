@@ -72,7 +72,7 @@ Add a plugin only if you trust where it comes from ([Trust](#trust-a-plugin-is-a
 
 ## Turning a plugin on and off
 
-Turn a plugin on with **On** on its card, or by its name in ☰ → **Plugins**. It stays on when LBD
+Turn a plugin on with **On** on its card (Settings → Plugins). It stays on when LBD
 starts again. Nothing of it runs until you first use one of its parts (open its view, run its
 command, pick its plot type); then it runs in a process of its own (and a second one for long
 work, such as a conversion), which ends after 10 minutes without work.
@@ -115,8 +115,21 @@ type is drawn without it (and says so) until it is on again.
 A plugin that can't be used (made for another LBD or Python, a mistake in it) shows why on its
 card, and its **On** can't be switched.
 
-The ☰ menu's **Plugins** group also turns each plugin on or off, and **Tools** has one submenu per
-plugin that is on, with its commands.
+In the ☰ menu, **Plugins ▸** has **Manage plugins…** (this page), **Add a plugin…** and **Start
+without plugins…**, and **Tools ▸** has one submenu per plugin that is on, with its commands, its
+actions on the selected files and its pages.
+
+## Keys for a plugin's functions
+
+A plugin can let you give some of its functions a key; it never chooses the key itself. In
+☰ → **Keyboard shortcuts…**, such functions are listed under the plugin's name on each page where
+they are offered, with **Set key…** (press the keys, with Ctrl or Alt, or ⌘ on macOS) and
+**Remove**. A key LBD uses on that page or on every page, or one another function already has, is
+refused, and LBD says which has it. The key works only on those pages and does what the
+function's menu entry does: a file action on the file open in Explore or Figure or the one file
+selected in the Library, an action on the Library's selected files. Your keys are kept in your
+settings: while a plugin is off or removed they stay (greyed, *plugin off*) and do nothing. If an
+update of a plugin no longer lets a function have a key, its key is removed and LBD says so once.
 
 ## When a plugin stops working
 
@@ -133,7 +146,7 @@ browser tab, the question leaves the others.
 To find out more, or to tell the plugin's author:
 
 - **Show in Output** opens the plugin's log in the [Output panel](output.md#a-plugins-view)
-  (also ☰ → **Help** → **Output**, then the plugin's view): what each call was asked, how long it
+  (also ☰ → **Output**, then the plugin's view): what each call was asked, how long it
   took and how it ended, and what the plugin wrote. LBD writes it, so a plugin can't forget to.
 - **Check** on its card reads the plugin again and says what is wrong, if anything.
 - **Report…** on its card gives a text for the plugin's author (its version, LBD's, your system,

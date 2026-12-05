@@ -1553,10 +1553,12 @@ function LibraryFolders({
   const [typedPath, setTypedPath] = useState("");
   const pathInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
-    if (!addAsked) return;
-    setAdding(true);
-    window.setTimeout(() => pathInput.current?.focus(), 0);
+    if (addAsked) setAdding(true);
   }, [addAsked]);
+  // the path box gets the focus once it is shown (after the menu that asked gave its focus back)
+  useEffect(() => {
+    if (addAsked && adding) window.setTimeout(() => pathInput.current?.focus(), 0);
+  }, [addAsked, adding]);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const trees = facets?.folders ?? roots.map((r) => ({ path: r, name: baseName(r), count: 0, children: [] }));
   const total = facets?.total ?? 0;

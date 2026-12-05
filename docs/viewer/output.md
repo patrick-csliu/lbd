@@ -47,7 +47,7 @@ values or its title. Nothing is sent: **Copy** puts the text on the clipboard, f
 ## The Output panel
 
 ≣ **Output** at the left end of the status bar, at the bottom of every page, opens it (also
-☰ → Help → **Output**). The status bar counts the warnings (⚠) and errors (⊗) that are new since you
+☰ → **Output**). The status bar counts the warnings (⚠) and errors (⊗) that are new since you
 last looked; it is red when an error is new.
 
 Next to it, **Jobs** appears while long work runs in the background (such as Explore's Save as CSV),

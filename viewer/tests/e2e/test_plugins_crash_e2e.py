@@ -6,7 +6,7 @@ in its card, where the question is turned on again. LBD's test plugin for failur
 
 from pathlib import Path
 
-from pageui import open_settings, toast
+from pageui import app_menu, open_settings, toast
 from playwright.sync_api import Page, expect
 
 CRASH = Path(__file__).resolve().parents[3] / "tests" / "plugins" / "lbd-crash"
@@ -15,10 +15,7 @@ NAME = "LBD crash (failures)"
 
 def end_its_process(page: Page):
     """☰ → Tools → LBD crash (failures) → End its own process."""
-    page.get_by_role("button", name="App menu").click()
-    menu = page.get_by_role("menu", name="App menu")
-    menu.get_by_role("menuitem", name=NAME).click()
-    menu.get_by_role("menuitem", name="End its own process").click()
+    app_menu(page, "Tools", NAME).get_by_role("menuitem", name="End its own process").click()
 
 
 def question(page: Page):
@@ -59,9 +56,9 @@ def test_turn_it_off_removes_its_parts(viewer, new_page):
     question(page).get_by_role("button", name="Turn it off").click()
     expect(question(page)).to_have_count(0)
     expect(toast(page, f"{NAME} was turned off.")).to_be_visible()
-    page.get_by_role("button", name="App menu").click()
-    tools = page.get_by_role("menu", name="App menu").get_by_role("group", name="Tools")
+    tools = app_menu(page, "Tools")
     expect(tools.get_by_role("menuitem", name=NAME)).to_have_count(0)  # off means gone
+    page.keyboard.press("Escape")
     page.keyboard.press("Escape")
     card = open_settings(page, "Plugins").get_by_role("group", name=NAME)
     expect(card.get_by_role("switch", name="On")).not_to_be_checked()

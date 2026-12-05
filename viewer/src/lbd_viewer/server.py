@@ -64,6 +64,7 @@ from . import jobs, live, memory, reading, screen, summaries, versions, workers 
 from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
+from . import plugin_keys  # noqa: E402  (plan 35 §1: keys the user gives to plugins' functions)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
 from . import plugin_outputs  # noqa: E402  (plan 30e, 3e: what a plugin's long work makes, written by LBD)
@@ -1756,6 +1757,30 @@ def native_plugin_file_dialog() -> Optional[str]:
         "file", fallback)
 
 
+def native_open_file_dialog(kinds: List[Tuple[str, List[str]]]) -> Optional[str]:
+    """The native "open file" dialog of ☰ → Open a file… (plan 35 §1.1): `kinds` are its file
+    types, [(title, ["*.lbd", ...])], the first one chosen at first. None if cancelled."""
+    fallback = "type or paste the file's path"
+    if _dialog_backend() == "osascript":
+        return _mac_dialog('POSIX path of (choose file with prompt "Open a file in LBD Viewer")', "file", fallback)
+    return _tk_dialog(
+        lambda fd, root: fd.askopenfilename(parent=root, title="Open a file",
+                                            filetypes=[(t, " ".join(p)) for t, p in kinds]),
+        "file", fallback)
+
+
+def open_file_kinds(state: AppState) -> List[Tuple[str, List[str]]]:
+    """The kinds of file ☰ → Open a file… offers: LBD's data files first, then every kind a reader
+    of a plugin that is on opens (its endings)."""
+    kinds: List[Tuple[str, List[str]]] = [("LBD data files", ["*.lbd", "*.lbd.writing"])]
+    if state.plugins.enabled:
+        for p in state.plugins.listing()["plugins"]:
+            if p["on"] and p["usable"] and p["manifest"] is not None:
+                for r in (p["manifest"].get("contributions") or {}).get("readers") or []:
+                    kinds.append((f"{r.get('title') or r['name']} ({p['name']})", [f"*{e}" for e in r.get("suffixes") or []]))
+    return kinds
+
+
 def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     """The plugins: the list (with the revision the long poll's "plugins_changed" carries), on
     and off, settings, the page's generic call, adding a development folder, removing. With
@@ -1977,6 +2002,21 @@ def add_plugin_library_routes(app: FastAPI, state: AppState) -> None:
         except ValueError as e:                 # ConfigError too: what is wrong, in words
             raise HTTPException(400, str(e))
         return plugin_library.answer(state)
+
+
+def add_plugin_keys_routes(app: FastAPI, state: AppState) -> None:
+    """Plan 35 §1: the keys the user gives to plugins' functions (plugin_keys.py). Token-protected
+    as every route."""
+
+    @app.get("/api/plugin-keys")
+    def plugin_keys_get():
+        """The keys given to plugins' functions, and those just dropped (said once)."""
+        return plugin_keys.answer(state)
+
+    @app.put("/api/plugin-keys")
+    def plugin_keys_put(body: Dict[str, Any] = Body(...)):
+        """{"plugin", "function", "key"}: give the function that key; "key": null takes it away."""
+        return plugin_keys.set_key(state, body.get("plugin"), body.get("function"), body.get("key"))
 
 
 class ProposalAnswerBody(_Body):
@@ -2510,6 +2550,7 @@ def create_app(state: AppState) -> FastAPI:
     add_update_routes(app, state)
     add_plugin_routes(app, state)
     add_plugin_library_routes(app, state)          # plan 30e, 3d: Library columns
+    add_plugin_keys_routes(app, state)             # plan 35 §1: keys given to plugins' functions
     add_plugin_results_routes(app, state)          # plan 30e, 3d: results in files, metadata proposals
 
     # -- summaries of maps bigger than memory (summaries.py)
@@ -2575,6 +2616,15 @@ def create_app(state: AppState) -> FastAPI:
     def pick_folder():
         """Show the native folder dialog on this computer. Returns {"path": null} if cancelled."""
         return {"path": native_folder_dialog()}
+
+    @app.post("/api/pick-open-file")
+    def pick_open_file():
+        """☰ → Open a file… (plan 35 §1.1): the native Open dialog, data files first, then the files
+        the plugins that are on read. {"path": null} if cancelled; 501 where there is no dialog (the
+        page then offers a path box, which uses /api/open). The chosen file can then be read, also
+        outside your folders, as a file opened from the file system."""
+        path = native_open_file_dialog(open_file_kinds(state))
+        return {"path": state.open_file(path) if path else None}
 
     @app.get("/api/roots/summary")
     def root_summary(path: str = Query(...)):

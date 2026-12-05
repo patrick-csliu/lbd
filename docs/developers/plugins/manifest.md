@@ -97,6 +97,32 @@ function = "lbd_demo.analysis:peak_fit"
   x-lbd-default = "view"
 ```
 
+## Keys for a plugin's functions
+
+Only the user gives keys. A file action or an action on several files that may have one says
+`shortcut = true`; the user gives it a key in ☰ → **Keyboard shortcuts…**, with Ctrl or Alt (or
+⌘ on macOS), so typing in a field never runs it. `lbd plugin check` refuses a key named in the
+manifest (`shortcut = "Ctrl+K"`, `key`, `keys`) and `shortcut` on a command: ☰ → Tools is
+on every page, and a key belongs to a page.
+
+```toml
+[[contributions.file_actions]]
+name = "describe"
+title = "Describe this table"
+shortcut = true
+function = "lbd_textdata.work:describe"
+suffixes = [".table.txt"]
+```
+
+- The key works only on the pages where the function is offered: a file action's on the Library
+  (its one selected file), Explore and Figure (the file open there); an action's on the Library
+  (its selected files). There it runs the function as its menu entry does: the same form first,
+  the same refusals, the same messages and Output.
+- The keys are the user's settings, by plugin id and function, never the plugin's. While the
+  plugin is off or removed its keys stay and do nothing. An update that takes `shortcut` away (or
+  the function) drops the function's key, and LBD says so once, in Output.
+- A plugin's own screen keeps its own keys inside its window; LBD doesn't list them.
+
 ## Checking a manifest
 
 `lbd.plugins.read_manifest(path)` reads and checks a manifest without importing anything of the
