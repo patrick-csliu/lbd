@@ -81,7 +81,9 @@ def readers_on(plugins: Any, path: Path) -> List[cv.Match]:
 
 
 def _who(found: Any, part: Any) -> str:
-    return f"{found.name} {found.version} ({part.title})"
+    from lbd.plugins.calling import who
+
+    return who(found.name, found.version, part.title)
 
 
 def _settings(plugins: Any, found: Any) -> Dict[str, Any]:
@@ -360,7 +362,7 @@ class ReadCopy:
                 "reader": self.part.name, "title": self.part.title}
 
     def note(self) -> str:
-        said = (f"{self.path.name} is shown read-only, as {self.found.name} {self.found.version} ({self.part.title}) "
+        said = (f"{self.path.name} is shown read-only, as {_who(self.found, self.part)} "
                 f"reads it: nothing is written to it or next to it. To keep it as LBD data, convert it to .lbd.")
         try:
             size = self.copy.stat().st_size

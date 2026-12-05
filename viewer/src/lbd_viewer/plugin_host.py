@@ -68,13 +68,15 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import lbd.io
+from lbd.plugins import calling
 
 from . import VERSION, plugin_worker as pw
 
-IMPORT_LIMIT = 20.0      # seconds the first import of a plugin's module may take
-START_LIMIT = 60.0       # seconds a worker may take to start (warming included) before a call fails
+# The kinds' rules are lbd.plugins.calling's (shared with lbd.plugins.testing and `lbd plugin check`)
+IMPORT_LIMIT = calling.IMPORT_LIMIT      # seconds the first import of a plugin's module may take
+START_LIMIT = calling.START_LIMIT        # seconds a worker may take to start (warming included) before a call fails
 STOP_WAIT = 5.0          # seconds a stopped call may go on before its worker is ended
-QUIET = 30.0             # a call without a limit says how far it is at least this often
+QUIET = calling.QUIET    # a call without a limit says how far it is at least this often
 IDLE_AFTER = 600.0       # a worker without calls for 10 min ends
 REAP_EVERY = 30.0        # seconds between the checks for idle workers
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
@@ -83,18 +85,12 @@ RECHECK_EVERY = 2.0      # seconds: a plugin's files are checked again before a 
 
 # The time limit of a call by its contribution's kind (seconds; None: no limit, but progress at
 # least every QUIET s). Operations and analyses may declare their own (`seconds`, at most 60 / 300).
-LIMITS: Dict[str, Optional[float]] = {
-    "operations": 10.0, "analyses": 30.0, "plot_types": 60.0, "converters": None, "exporters": None,
-    "actions": None, "commands": None, "file_actions": None, "automations": None, "readers": 60.0,
-    "views": 10.0, "library_sections": 10.0, "inspector_tabs": 10.0, "status_items": 10.0,
-    "extractors": 10.0, "value_forms": 10.0, "drawing_additions": 60.0, "axis_formats": 60.0,
-    "plot_options": 60.0, "pages": 10.0,
-}
+LIMITS: Dict[str, Optional[float]] = calling.LIMITS
 # What the page draws from a plugin's answer (a list, a status text, a panel's facts): an answer
 # larger than this, as JSON, is refused as the plugin's failure (the page shows ~200 rows anyway).
-DISPLAY_KINDS = ("views", "library_sections", "inspector_tabs", "status_items")
-DISPLAY_MAX = 256 * 1024
-NO_SETTINGS = ("operations", "analyses")     # anything that changes a result is a parameter (05-A5)
+DISPLAY_KINDS = calling.DISPLAY_KINDS
+DISPLAY_MAX = calling.DISPLAY_MAX
+NO_SETTINGS = calling.NO_SETTINGS            # anything that changes a result is a parameter (05-A5)
 DEFAULT = object()                           # `call(limit=DEFAULT)`: the kind's limit (LIMITS, `seconds`)
 
 _log = logging.getLogger("lbd_viewer.plugins")
@@ -458,7 +454,7 @@ class _Worker:
 
     def send(self, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
         with self.send_lock:
-            pw.send(self.conn, message, arrays, kept)
+            calling.send(self.conn, message, arrays, kept)
 
     def notify(self, method: str, **params: Any) -> None:
         try:
@@ -473,7 +469,7 @@ class _Worker:
                 if self.process.is_alive() or self.conn.poll(0):
                     return None
                 raise _Ended()                      # ended without the pipe saying so (before it began)
-            return pw.receive(self.conn)
+            return calling.receive(self.conn)
         except (EOFError, OSError, BrokenPipeError):
             raise _Ended() from None
 
@@ -705,7 +701,7 @@ class PluginHost:
         if not function:
             raise UnknownContribution(f"{found} {contribution} runs no {run} of its own")
         if limit is DEFAULT:
-            limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
+            limit = calling.limit_of(kind, c)
         title = getattr(c, "title", None) or c.name
         if getattr(c, "random", False):
             seed = new_seed() if seed is None else check_seed(seed)
@@ -867,7 +863,7 @@ class PluginHost:
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
              writable=(), seed=None, protect=(), load_only=False, summaries=True) -> Result:
         lane = "long" if limit is None else "call"
-        what = f"{found.name} {found.version} ({named['title']})"
+        what = calling.who(found.name, found.version, named["title"])
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
         # ended meanwhile (the call before crashed or ran over its limit) is replaced by a new one
         # long work (no limit) never waits: the plugin's long process busy answers at once (a page
@@ -909,11 +905,11 @@ class PluginHost:
                 settings = {}
             elif settings is None:
                 settings = self.settings_of(found.id) if self.settings_of is not None else found.manifest.default_settings()
-            payload = dict(args)
+            payload = calling.paths_as_text(dict(args))   # a file as text (a converter's arrives as a Path)
             for k, v in arrays.items():
                 payload[k] = v
             encoded_arrays: List[Any] = []
-            encoded = pw.encode(payload, encoded_arrays, "the arguments")
+            encoded = calling.encode(payload, encoded_arrays, "the arguments")
             cache = str((self.cache_root or _default_cache_root()) / found.id)
             folders = [str(f) for f in self.data_folders()]
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
@@ -922,7 +918,7 @@ class PluginHost:
                                   "writable": list(writable), "seed": seed, "protect": list(protect),
                                   "load_only": load_only, "summaries": summaries,
                                   # a converter's or reader's datasets come back as .lbd files (plan 30e)
-                                  "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
+                                  "lbd_files": kind in calling.FILE_KINDS and function == getattr(c, "function", None)}}
             self._tell_protect(found.id, call.id, protect)
             try:
                 w.send(request, encoded_arrays, kept)
@@ -935,7 +931,7 @@ class PluginHost:
             return self._answer(w, found, call, named, what, limit, on_progress, started)
         finally:
             self._tell_protect(found.id, call.id, None)
-            pw.free(kept)
+            calling.free(kept)
             w.last_used = self.clock()
             w.busy.release()
 
@@ -1088,8 +1084,8 @@ class PluginHost:
             took = time.monotonic() - started
             if "error" in message:
                 raise self._failure(message["error"], found, call, named, what, w)
-            value = pw.decode(message["result"].get("value"), arrays)
-            summaries = pw.decode(message["result"].get("summaries") or [], arrays)
+            value = calling.decode(message["result"].get("value"), arrays)
+            summaries = calling.decode(message["result"].get("summaries") or [], arrays)
             result = Result(value, warned, call.id, took, found.id, found.version)
             result.summaries = summaries
             return result
@@ -1147,9 +1143,7 @@ def check_seed(seed: Any) -> int:
 def _check_display_size(value: Any, title: str, found: Any, named: Dict[str, Any]) -> None:
     """An answer the page only shows (DISPLAY_KINDS) is at most DISPLAY_MAX as JSON: a larger one
     is the plugin's failure ("result"), said where its part is."""
-    import json
-
-    size = len(json.dumps(value, default=repr).encode("utf-8"))
+    size = calling.display_size(value)
     if size > DISPLAY_MAX:
         raise PluginFailure(f"{title} of {found.name} {found.version} gave an answer LBD can't take: "
                             f"{size / 1024:.0f} KB to show, more than the {DISPLAY_MAX // 1024} KB a part of the "

@@ -1299,30 +1299,15 @@ class Plugins:
 
     def parameters(self, found: Any, contribution: Any, args: Any) -> Dict[str, Any]:
         """The call's parameters checked against the contribution's (JSON Schema): unknown ones and
-        wrong values refused, naming each; a parameter not given gets its default."""
-        from lbd.plugins.schema import validate
+        wrong values refused, naming each; a parameter not given gets its default
+        (`lbd.plugins.calling.check_parameters`: the same rule `lbd.plugins.testing` applies)."""
+        from lbd.plugins.calling import check_parameters, who
 
-        declared = getattr(contribution, "parameters", None) or {}
         if not isinstance(args, dict):
             raise PluginRefused("a call's parameters should be an object {name: value}")
-        problems, out = [], {}
-        for key, value in args.items():
-            if key not in declared:
-                known = ", ".join(sorted(declared)) or "it takes none"
-                problems.append(f"'{key}' isn't a parameter of {contribution.title} ({known})")
-            else:
-                problems += validate(value, declared[key], key)
-                out[key] = value
-        for key, schema in declared.items():
-            if key not in args:
-                if "default" in schema:
-                    out[key] = schema["default"]
-                elif schema.get("x-lbd-kind") == "range":
-                    out[key] = None                        # a range not given: all
-                else:
-                    problems.append(f"'{key}' is needed ({schema.get('title', key)})")
+        out, problems = check_parameters(contribution, args)
         if problems:
-            raise PluginRefused(f"{found.name} {found.version} ({contribution.title}) wasn't called: "
+            raise PluginRefused(f"{who(found.name, found.version, contribution.title)} wasn't called: "
                                 + "; ".join(problems), problems=problems)
         return out
 

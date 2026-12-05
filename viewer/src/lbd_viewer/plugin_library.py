@@ -256,7 +256,8 @@ class Columns:
         value = result.value
         if not isinstance(value, list) or len(value) != len(todo):
             got = f"a list of {len(value)}" if isinstance(value, list) else f"a {type(value).__name__}"
-            why = (f"{found.name} {found.version} ({x.title}) returned {got}, not one value per file "
+            from lbd.plugins.calling import who
+            why = (f"{who(found.name, found.version, x.title)} returned {got}, not one value per file "
                    f"({len(todo)}): its author can fix it")
             self._said(found, result.call_id, why)
             library.put_plugin_values(extractor, version, keys, [(p, v, {}, why) for p, v, _ in todo])
@@ -273,7 +274,8 @@ class Columns:
                     if cell is not None:
                         values[f"{plugin_id}.{column}"] = cell
             except ValueError as e:
-                values, error = {}, f"{found.name} {found.version} ({x.title}) gave {path}: {e}; its author can fix it"
+                from lbd.plugins.calling import who
+                values, error = {}, f"{who(found.name, found.version, x.title)} gave {path}: {e}; its author can fix it"
                 self._said(found, result.call_id, error)
             done.append((path, file_version, values, error))
         library.put_plugin_values(extractor, version, keys, done)

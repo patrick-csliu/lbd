@@ -3815,7 +3815,8 @@ def create_app(state: AppState) -> FastAPI:
                                       call_id=body.call, files=[], title=f"Export as {c.title}: {target.name}",
                                       given=given, writable=[str(temp)], where=str(p),
                                       protect=[str(p)] if c.takes == "file" else [])
-            plugin_outputs.finish_export(temp, target, f"{found.name} {found.version} ({c.title})")
+            from lbd.plugins.calling import who
+            plugin_outputs.finish_export(temp, target, who(found.name, found.version, c.title))
         except Exception as e:                           # a temporary file left behind is said with the failure
             left = plugin_outputs.drop_temp(temp)
             if left is not None:

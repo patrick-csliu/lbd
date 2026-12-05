@@ -1308,3 +1308,15 @@ def test_a_calls_time_leaves_out_its_process_start(plugins, tmp_path, monkeypatc
         assert h.call("lbd-echo", "commands/quiet", limit=10).seconds < 1.5
     finally:
         h.close()
+
+
+def test_the_host_worker_and_authors_tools_share_one_wire_format():
+    """The kinds' rules, the values across the pipe and the file watcher are lbd.plugins' (one copy,
+    used by lbd.plugins.testing and `lbd plugin check` too: review 30g #15)."""
+    from lbd.plugins import calling, testing, watch
+    from lbd_viewer import plugin_host
+
+    assert plugin_host.LIMITS is calling.LIMITS is testing.LIMITS and plugin_host.IMPORT_LIMIT == calling.IMPORT_LIMIT
+    assert pw.encode is calling.encode is testing.encode and pw.decode is calling.decode is testing.decode
+    assert pw.Unsendable is testing.Unsendable and pw.Watch is watch.Watch
+    assert set(calling.LIMITS) == set(plugin_host.LIMITS) and "pages" not in testing.LIMITS     # pages call nothing

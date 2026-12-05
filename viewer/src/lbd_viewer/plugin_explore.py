@@ -596,13 +596,11 @@ def _complex_grid(s: Any, chosen: Optional[set]) -> Any:
 
 
 def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
-    """The grid cut to each range parameter with `x-lbd-crop` (05-A4)."""
-    for key, schema in c.parameters.items():
-        if schema.get("x-lbd-kind") == "range" and schema.get("x-lbd-crop") and params.get(key) is not None:
-            lo, hi = sorted(float(v) for v in params[key])
-            keep = (grid.x >= lo) & (grid.x <= hi)
-            grid = replace(grid, a=grid.a[:, keep], x=grid.x[keep])
-    return grid
+    """The grid cut to each range parameter with `x-lbd-crop` (05-A4): lbd.plugins.calling's rule,
+    which lbd.plugins.testing applies too."""
+    from lbd.plugins.calling import crop
+
+    return crop(grid, c, params)
 
 
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
@@ -712,6 +710,8 @@ def stop(plugins: Any, run: Run) -> None:
 
 
 def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
+    from lbd.plugins.calling import points_problem
+
     hosting = _plugin_failure()
     ats = _at_texts(g)
     where = str(s.user_file())                     # the user's file, never LBD's copy of a foreign one
@@ -729,14 +729,9 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             row = Row(index=k, at=at, t=_t_of(g, k),
                       seed=None if run.seed is None else row_seed(run.seed, k))
             part = _crop(part, c, run.params)
-            points = int(np.isfinite(part.a).sum()) if not c.per_trace else int(np.isfinite(part.a[0]).sum())
-            row.points = points
-            if c.min_points is not None and points < c.min_points:
-                row.error = f"{points} point{'s' if points != 1 else ''} to work on; {c.title} needs at least {c.min_points}"
-                run.rows.append(row)
-                continue
-            if c.max_points is not None and part.a.shape[1] > c.max_points:
-                row.error = f"{part.a.shape[1]} points; {c.title} takes at most {c.max_points}: crop the range"
+            row.points, problem = points_problem(c, part)     # too few or too many: not called
+            if problem:
+                row.error = problem
                 run.rows.append(row)
                 continue
             grid = to_plugin_grid(part, "x", form=run.form)
