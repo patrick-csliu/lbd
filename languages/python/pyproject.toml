@@ -23,6 +23,7 @@ plugins = [
     "tomli>=1.1; python_version < '3.11'",   # Python 3.11+ reads TOML itself (tomllib)
     "pydantic>=2.5",
     "platformdirs>=4.0",
+    "packaging>=23.0",    # a plugin's listed packages, read as LBD Viewer reads them (lbd plugin check, bundle)
 ]
 
 # `lbd convert` (plan 30e): a plugin's converter from the command line (needs the plugins extra)

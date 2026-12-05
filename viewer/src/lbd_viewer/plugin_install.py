@@ -183,9 +183,10 @@ def _long_path_refused(what: str, path: Path) -> PluginRefused:
 
 
 def canonical(name: str) -> str:
-    from packaging.utils import canonicalize_name
+    """A package name as Python compares them (lbd.plugins.packages' rule)."""
+    from lbd.plugins.packages import canonical as canonical_name
 
-    return str(canonicalize_name(name))
+    return canonical_name(name)
 
 
 def size_words(n: Optional[int]) -> str:
@@ -772,16 +773,13 @@ def lbd_pins() -> Dict[str, str]:
     if getattr(sys, "frozen", False):
         path = Path(__file__).with_name(PINS_FILE)
         try:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            text = path.read_text(encoding="utf-8")
         except OSError:
             raise _refused(f"this LBD can't add a plugin that lists packages: the list of its own packages ({path}) "
                            "is missing. Install LBD again.", status=500, cause=lbd.io.THE_COMPUTER) from None
-        out = {}
-        for line in lines:
-            name, sep, version = line.strip().partition("==")
-            if sep:
-                out[canonical(name)] = version.strip()
-        return out
+        from lbd.plugins.packages import read_pins
+
+        return read_pins(text)
     out = {}
     for dist in md.distributions():
         name = dist.metadata["Name"]
@@ -1024,26 +1022,22 @@ class Package:
 
 
 def _requirements(texts: Sequence[str], extras: Sequence[str] = ()):
-    """The requirements of `texts` that apply here (their markers, with each of `extras`)."""
-    from packaging.requirements import InvalidRequirement, Requirement
+    """The requirements of `texts` that apply here (their markers, with each of `extras`): the rule
+    of lbd.plugins.packages, which `lbd plugin check` and `lbd plugin bundle` apply too."""
+    from lbd.plugins.packages import PackageRefused, requirements
 
-    out = []
-    for text in texts:
-        try:
-            req = Requirement(text)
-        except InvalidRequirement as e:
-            raise _refused(f"a listed package {text!r} can't be read ({e})", cause=lbd.io.A_PLUGIN) from None
-        if req.url:
-            raise _refused(f"it lists {text!r}, a package by its address; LBD installs packages by name and version "
-                           "only (from an index, or included in the plugin's file). Ask the plugin's author.",
-                           status=409, cause=lbd.io.A_PLUGIN)
-        if req.marker is None or any(req.marker.evaluate({"extra": x}) for x in (list(extras) or [""])):
-            out.append(req)
-    return out
+    try:
+        return requirements(texts, extras)
+    except PackageRefused as e:
+        if e.kind == "address":
+            raise _refused(f"{e}. Ask the plugin's author.", status=409, cause=lbd.io.A_PLUGIN) from None
+        raise _refused(str(e), cause=lbd.io.A_PLUGIN) from None
 
 
 def _fits(req, version: str) -> bool:
-    return req.specifier.contains(version, prereleases=True)
+    from lbd.plugins.packages import fits
+
+    return fits(req, version)
 
 
 def resolve(plugin: Wheel, included: Sequence[Wheel], pins: Dict[str, str], uv: Uv,
@@ -1052,6 +1046,8 @@ def resolve(plugin: Wheel, included: Sequence[Wheel], pins: Dict[str, str], uv: 
     """The packages to install into the plugin's folder, in name order. Refused with the reason
     for a clash with LBD's own packages, a package that can't be found, or one that only exists
     for another Python or system."""
+    from lbd.plugins.packages import clash
+
     by_name: Dict[str, List[Wheel]] = {}
     for w in included:
         by_name.setdefault(w.name, []).append(w)
@@ -1063,8 +1059,9 @@ def resolve(plugin: Wheel, included: Sequence[Wheel], pins: Dict[str, str], uv: 
         req, who = queue.pop(0)
         name = canonical(req.name)
         if name in pins:
-            if not _fits(req, pins[name]):
-                clashes.append(f"{who} needs {req.name}{req.specifier}, and LBD has {req.name} {pins[name]}")
+            said = clash(req, pins, who)
+            if said:
+                clashes.append(said)
             elif req.extras:
                 missing.append(str(req))               # LBD's own, but its extras' packages may be missing: uv
             continue

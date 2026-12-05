@@ -9,30 +9,39 @@ check failed (0 otherwise), so a plugin's CI can run it. What is checked, in ord
    found it: a project folder's `pyproject.toml`, or an installed package's file list (`RECORD`)
    or its folder (an editable install whose file list doesn't name it).
 2. **`requires_lbd`** against this LBD, and the package's id and version as LBD reads them.
-3. **The package's files** the manifest names (icons, a page's HTML, style presets).
-4. **Importing** each module the manifest's functions are in, in a fresh process of the plugin's,
+3. **The packages it lists** (`[project] dependencies`, or the installed package's), read as LBD
+   Viewer reads them when the plugin is added (`lbd.plugins.packages`): each must be readable and
+   given by name (not by its address), and a package LBD itself has must accept LBD's version
+   (the installed LBD Viewer app's, when it is installed here; else this Python's).
+4. **The package's files** the manifest names (icons, a page's HTML, style presets).
+5. **Importing** each module the manifest's functions are in, in a fresh process of the plugin's,
    one by one: it must import without side effects (no printing, no files written, no
-   connections, no programs or threads started) and within 20 s.
-5. **Each contribution called** on LBD's sample data (`lbd.plugins.testing`: grids, an `.lbd`
+   connections, no programs or threads started) and within LBD's limit for a first import (20 s).
+6. **Each contribution called** on LBD's sample data (`lbd.plugins.testing`: grids, an `.lbd`
    sample file, and for converters and readers a sample file of theirs found in the project's
    `tests/` folder or given with `--sample`), with its parameters' defaults, in the plugin's own
-   process, as LBD's worker calls it (the kind's time limit; `--timeout` makes every limit
-   shorter): the call must work and answer what its kind returns. Drawing parts draw a figure of
-   the sample file with `lbd.plot`. A call LBD can't make with defaults alone (a parameter without
-   a default) is skipped, saying why. Besides the answer:
+   process, as LBD's worker calls it: prepared as LBD prepares a call, with the kind's time limit
+   (long work has none, as in LBD; `--timeout` is a cap of your own, said when it ends a call).
+   The call must work and answer what its kind returns. Drawing parts draw a figure of the
+   sample file with `lbd.plot`. A call LBD can't make with defaults alone (a parameter without a
+   default) is skipped, saying why. Besides the answer:
    - operations and analyses must not read the plugin's settings (they get none: anything that
      changes a result is a parameter);
-   - a file the call was given must be unchanged afterwards (a plugin never changes a measurement
-     file: LBD Viewer refuses it);
+   - LBD's file watcher must not refuse it anything: the files a call is given and their folder
+     are read-only (a plugin never changes a measurement file, nor writes beside it), and the
+     given files must be unchanged afterwards (a converter's probe included);
    - a plugin that doesn't declare internet use must not connect to another computer.
-6. **A converter's files read in every programming language** LBD has a module for: each
+7. **A converter's files read in every programming language** LBD has a module for: each
    language's reader (`[crosslang] read` in `languages/<id>/language.toml`, from an LBD source
-   checkout) reads the `.lbd` files the converter's datasets became. A language whose program
-   isn't installed is skipped, never failed (`--no-languages`: none).
+   checkout) reads the `.lbd` files the converter's datasets became, at most `READ_LIMIT` seconds
+   each. A language whose program isn't installed, or whose reader can't read even LBD's own
+   sample file here (not set up, too slow), is skipped with the reason, never failed
+   (`--no-languages`: none).
 
-The calls run in a Python process of the plugin's own, as in LBD Viewer, with the same trip of
-JSON values and arrays between the processes (`lbd.plugins.testing`); LBD Viewer's worker itself
-isn't started, so its file watcher isn't there (the check looks at the given files afterwards).
+The calls run in a Python process of the plugin's own, as in LBD Viewer, with the same code for the
+trip of JSON values and arrays, LBD's preparation of a call and the file watcher
+(`lbd.plugins.calling`, `lbd.plugins.watch`, used by `lbd.plugins.testing`); LBD Viewer itself
+isn't started.
 """
 
 from __future__ import annotations
@@ -48,17 +57,17 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 from lbd.io import A_PLUGIN
 
+from .calling import DISPLAY_KINDS, DISPLAY_MAX, IMPORT_LIMIT, display_size, limit_of
+
 OK, FAILED, SKIPPED = "ok", "FAILED", "skipped"
-IMPORT_LIMIT = 20.0              # seconds one module may take to import, as in LBD Viewer
-DISPLAY_MAX = 256 * 1024         # the largest answer of a view, a Library section, a tab or a status item
-DISPLAY_KINDS = ("views", "library_sections", "inspector_tabs", "status_items")
+READ_LIMIT = 60.0                # seconds a language's reader may take for one file
 DRAWN_ON = ("curve", "heatmap")  # LBD's plot types a drawing part is tried on
 CALLED_BY_LBD = ("converters", "readers", "operations", "analyses", "value_forms", "exporters", "commands",
                  "file_actions", "actions", "automations", "views", "library_sections", "inspector_tabs",
                  "status_items", "extractors")
 DRAWING = ("plot_types", "drawing_additions", "axis_formats", "plot_options")
-WORKER_NOTE = ("The calls ran in a process of the plugin's own, as LBD Viewer runs them; LBD Viewer's worker "
-               "itself wasn't started (its file watcher isn't here: the files given were compared afterwards).")
+WORKER_NOTE = ("The calls ran in a process of the plugin's own, as LBD Viewer runs them, with LBD's file watcher; "
+               "LBD Viewer itself wasn't started.")
 
 
 @dataclass
@@ -90,8 +99,11 @@ def _find(where: Union[str, Path]) -> Tuple[Any, str, Optional[Path]]:
 
     path = Path(where)
     if path.is_dir():
-        found = in_development_folder(path.resolve())[0]
-        return found, "its project folder's pyproject.toml (as lbd-view --plugin-dev loads it)", path.resolve()
+        found = in_development_folder(path.resolve())
+        if len(found) > 1:
+            raise LookupError(f"{path.resolve()} holds {len(found)} plugins ({', '.join(f.id for f in found)}); check "
+                              f"checks a project with one (as bundle makes a bundle of one)")
+        return found[0], "its project folder's pyproject.toml (as lbd-view --plugin-dev loads it)", path.resolve()
     if not str(where).startswith("lbd-"):
         raise LookupError(f"{where}: not a folder, nor a plugin's id; give a plugin's project folder (with its "
                           f"pyproject.toml) or the id of a plugin installed in this Python")
@@ -126,7 +138,7 @@ def _modules(manifest: Any) -> List[str]:
     """The modules the manifest's functions are in, in the manifest's order."""
     out: List[str] = []
     for _, c in manifest.contributions.items():
-        for key in ("function", "probe", "fits", "projection"):
+        for key in ("function", "probe", "projection"):
             ref = getattr(c, key, None)
             if isinstance(ref, str) and ":" in ref:
                 module = ref.partition(":")[0]
@@ -188,6 +200,7 @@ class Checker:
         self.plugin: Any = None
         self._svg: Optional[str] = None
         self._converted: Optional[Tuple[str, List[Path]]] = None
+        self._readers: Dict[str, Optional[str]] = {}     # language id -> why its reader can't run here
 
     def add(self, status: str, what: str, text: str = "") -> Line:
         line = Line(status, what, text)
@@ -213,6 +226,7 @@ class Checker:
             self.add(OK, "manifest", f"{found.where.name} read and checked; found through {how}")
             if not self._usable(found):
                 return self.lines
+            self._packages(found, project)
             self._package_files(found)
             self.samples = _samples(project, self.given_samples)
             self.sample = sample_file(self.scratch / "lbd")
@@ -242,6 +256,39 @@ class Checker:
         elif found.error is None:
             self.add(OK, "package", f"{found.id} {found.version}, plugin API {m.lbd_plugin_api}")
         return found.error is None
+
+    def _packages(self, found: Any, project: Optional[Path]) -> None:
+        """The packages it lists, by LBD Viewer's rules (lbd.plugins.packages)."""
+        try:
+            from . import packages as pk
+        except ImportError as e:                         # pragma: no cover - packaging is in lbd[plugins]
+            self.add(SKIPPED, "packages", f"reading them needs the packaging module ({e}): pip install packaging")
+            return
+        listed = _listed_packages(found, project)
+        try:
+            reqs = pk.requirements(listed)
+        except ImportError as e:
+            self.add(SKIPPED, "packages", f"reading them needs the packaging module ({e}): pip install packaging")
+            return
+        except pk.PackageRefused as e:
+            self.add(FAILED, "packages", f"{e}; LBD Viewer refuses to add it")
+            return
+        if not reqs:
+            self.add(OK, "packages", "it lists none" if not listed else "none of those it lists applies here")
+            return
+        pins, where = pk.app_pins()
+        whose = f"the installed LBD Viewer's ({where})" if pins is not None else \
+            "this Python's (LBD Viewer's app may hold other versions)"
+        if pins is None:
+            pins = pk.lbd_versions()
+        clashes = [said for r in reqs for said in [pk.clash(r, pins, f"{found.id} {found.version}")] if said]
+        if clashes:
+            self.add(FAILED, "packages", "; ".join(clashes) + f" (LBD's versions: {whose}). LBD's own packages are "
+                     f"never replaced: accept LBD's version")
+            return
+        own = sorted(r.name for r in reqs if pk.canonical(r.name) in pins)
+        self.add(OK, "packages", f"{', '.join(str(r) for r in reqs)}"
+                 + (f"; LBD has {', '.join(own)} (versions: {whose})" if own else ""))
 
     def _package_files(self, found: Any) -> None:
         """The files of the package the manifest names: they must be there."""
@@ -350,12 +397,17 @@ class Checker:
         raise PluginError("with each .lbd file it was given: " + "; ".join(refused))
 
     def _limit(self, kind: str, c: Any) -> Any:
-        from .testing import LIMITS
-
-        limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
-        if self.timeout is not None:
-            return self.timeout if limit is None else min(limit, self.timeout)
+        """The call's time limit: LBD's (`limit_of`: None for long work), or `--timeout` when it is
+        shorter (a cap the author chose)."""
+        limit = limit_of(kind, c)
+        if self.timeout is not None and (limit is None or self.timeout < limit):
+            return self.timeout
         return limit
+
+    def _capped(self, kind: str, c: Any) -> bool:
+        """`--timeout` is the call's limit, not LBD's own."""
+        limit = limit_of(kind, c)
+        return self.timeout is not None and (limit is None or self.timeout < limit)
 
     def _copies(self, *paths: Path) -> List[Path]:
         """Each file copied into a folder of this call's own (a data folder to the plugin)."""
@@ -413,7 +465,22 @@ class Checker:
             args.update(_parameters(c, fill))
         before = {p: _digest(p) for p in given}
         seed = 1 if getattr(c, "random", False) else None
-        called = self.plugin.call(what, seed=seed, limit=self._limit(kind, c), **args)
+        try:
+            called = self.plugin.call(what, seed=seed, limit=self._limit(kind, c), **args)
+        except t.CallFailed as e:
+            if e.kind == "timeout" and self._capped(kind, c):
+                limit = limit_of(kind, c)
+                raise _Wrong(f"stopped by --timeout {self.timeout:g} s (LBD's own limit: "
+                             f"{'none, long work' if limit is None else f'{limit:g} s'}); give a longer --timeout, or "
+                             f"none") from None
+            raise
+        probe = None
+        if kind == "converters" and c.probe is not None:  # on the same file: a probe mustn't change it either
+            probe = self.plugin.call(f"{kind}/{c.name}", run="probe", path=args["path"])
+        refused = called.refused + (probe.refused if probe is not None else [])
+        if refused:
+            raise _Wrong(f"LBD's file watcher refused it: {refused[0]} (a plugin never changes a file it is given, "
+                         f"nor writes beside it; LBD Viewer refuses it the same way)")
         changed = [p.name for p, d in before.items() if _digest(p) != d]
         if changed:
             raise _Wrong(f"it changed or removed the file it was given ({', '.join(changed)}); a plugin never changes a "
@@ -425,7 +492,7 @@ class Checker:
         if called.hosts and not m.declares.network.uses:
             raise _Wrong(f"it connected to {', '.join(called.hosts)}, but the manifest declares no internet use "
                          f"([declares] network = {{ uses = false }})")
-        text = self._answer(kind, c, called, args)
+        text = self._answer(kind, c, called, args, probe)
         if called.warnings:
             text += f"; warned: {'; '.join(called.warnings[:3])}"
         return f"{text} ({called.seconds:.2f} s)"
@@ -462,10 +529,8 @@ class Checker:
             self._svg = buf.getvalue()
         return self._svg
 
-    def _answer(self, kind: str, c: Any, called: Any, args: Dict[str, Any]) -> str:
+    def _answer(self, kind: str, c: Any, called: Any, args: Dict[str, Any], probe: Any = None) -> str:
         """What the answer should be, by kind; raises _Wrong saying what it was instead."""
-        import json
-
         import numpy as np
 
         from .api import Analysis, Grid
@@ -492,10 +557,9 @@ class Checker:
             return f"real numbers of shape {v.shape}"
         if kind in ("converters", "readers"):
             text = f"{len(called.files)} dataset(s), written by LBD as .lbd files"
-            if kind == "converters" and c.probe is not None:
-                probe = self.plugin.call(f"{kind}/{c.name}", run="probe", path=args["path"]).value
-                if probe is not True:
-                    raise _Wrong(f"its probe {c.probe} said {probe!r} for its own sample file; it should say True")
+            if probe is not None:
+                if probe.value is not True:
+                    raise _Wrong(f"its probe {c.probe} said {probe.value!r} for its own sample file; it should say True")
                 text += "; its probe says yes"
             if kind == "converters":
                 self._converted = (f"{kind}/{c.name}", list(called.files))     # read after its own line
@@ -504,7 +568,7 @@ class Checker:
         if kind == "exporters":
             target = Path(args["target"])
             if not target.is_file() or target.stat().st_size == 0:
-                raise _Wrong(f"it didn't write the file LBD gave it as `target` (an exporter writes there)")
+                raise _Wrong("it didn't write the file LBD gave it as `target` (an exporter writes there)")
             return f"wrote {target.stat().st_size} bytes"
         if kind == "extractors":
             if not isinstance(v, list) or len(v) != 1 or not (v[0] is None or isinstance(v[0], dict)):
@@ -515,18 +579,21 @@ class Checker:
                 raise _Wrong(f"it gave columns its manifest doesn't declare: {', '.join(unknown)}")
             return f"columns {', '.join(sorted(v[0] or {})) or 'none'} for the sample file"
         if kind in DISPLAY_KINDS:
-            from .testing import encode
-
-            size = len(json.dumps(encode(v, []), default=str))
+            size = display_size(v)                       # as LBD Viewer measures it
             if size > DISPLAY_MAX:
                 raise _Wrong(f"its answer is {size // 1024} KB as JSON; LBD shows at most {DISPLAY_MAX // 1024} KB")
         return f"answered {_plain(v)}"
 
     def _languages(self, what: str, files: Sequence[Path]) -> None:
-        """A converter's files read by every language's reader (`[crosslang] read`)."""
+        """A converter's files read by every language's reader (`[crosslang] read`), at most
+        READ_LIMIT seconds each. A reader that can't read LBD's own sample file here isn't set up
+        (or too slow) on this computer: skipped, saying why, never the plugin's failure."""
         if not self.languages:
             return
-        langs, why = _language_modules()
+        try:
+            langs, why = _language_modules()
+        except Exception as e:                           # noqa: BLE001 - a checkout's manifests that can't be read
+            langs, why = None, f"LBD's language modules couldn't be listed: {type(e).__name__}: {e}"
         if langs is None:
             self.add(SKIPPED, f"{what}, read in every language", why)
             return
@@ -540,10 +607,14 @@ class Checker:
             if missing:
                 skipped.append(f"{lang.id} ({missing} isn't installed)")
                 continue
+            cant = self._reader_works(lang, cmd)
+            if cant:
+                skipped.append(f"{lang.id} ({cant})")
+                continue
             for f in files:
-                r = lang.run(cmd, file=str(f))
-                if r.returncode != 0:
-                    failed.append(f"{lang.id} couldn't read {f.name}: {(r.stderr or r.stdout).strip()[-400:]}")
+                problem = _read(lang, cmd, f)
+                if problem:
+                    failed.append(f"{lang.id} couldn't read {f.name}: {problem}")
                     break
             else:
                 read.append(lang.id)
@@ -554,6 +625,14 @@ class Checker:
             self.add(OK, f"{what}, read in every language", text)
         else:
             self.add(SKIPPED, f"{what}, read in every language", text)
+
+    def _reader_works(self, lang: Any, cmd: Any) -> Optional[str]:
+        """None when the language's reader reads LBD's own sample file here, else why it can't (said
+        once per check: the answer is kept)."""
+        if lang.id not in self._readers:
+            problem = _read(lang, cmd, self.sample)
+            self._readers[lang.id] = None if problem is None else f"its reader can't read LBD's own sample file here: {problem}"
+        return self._readers[lang.id]
 
     def _drawn(self, kind: str, c: Any, what: str) -> str:
         """A drawing part: the sample file drawn with a view that uses it, with lbd.plot."""
@@ -681,14 +760,59 @@ def _header(path: Path) -> Dict[str, Any]:
         d.close()
 
 
+def _read(lang: Any, cmd: Any, path: Path) -> Optional[str]:
+    """Why the language's reader couldn't read `path` (None: it read it), at most READ_LIMIT s."""
+    try:
+        code, said = run_limited(lang.command(cmd, file=str(path)), lang.dir, lang.env(file=str(path)), READ_LIMIT)
+    except OSError as e:
+        return f"it didn't start ({e})"
+    if code is None:
+        return f"it took longer than {READ_LIMIT:g} s"
+    if code != 0:
+        return (said or f"exit code {code}").strip()[-400:]
+    return None
+
+
+def run_limited(command: Sequence[str], cwd: Any, env: Dict[str, str], seconds: float) -> Tuple[Optional[int], str]:
+    """Run a program for at most `seconds`: (its exit code, or None when it was ended at the limit,
+    what it printed). Its output goes to a file (a program it starts can't hold a pipe open), and
+    at the limit it is ended with every program it started."""
+    import os
+    import signal
+    import subprocess
+
+    with tempfile.TemporaryFile() as out:
+        kw: Dict[str, Any] = {"start_new_session": True} if os.name != "nt" else {
+            "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)}
+        process = subprocess.Popen(list(command), cwd=cwd, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                   stdin=subprocess.DEVNULL, **kw)
+        try:
+            code: Optional[int] = process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            if os.name == "nt":                          # the program and every one it started
+                subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True)
+            else:
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except OSError:
+                    pass
+            process.kill()
+            process.wait()
+            code = None
+        out.seek(0)
+        return code, out.read().decode("utf-8", "replace")
+
+
 def _language_modules() -> Tuple[Optional[List[Any]], str]:
-    """LBD's language modules (their manifests), from the LBD source checkout this `lbd` runs from;
-    (None, why) when there is none."""
+    """LBD's language modules (their manifests), from the LBD source checkout this `lbd` runs from
+    (this file is that checkout's languages/python/src/lbd); (None, why) when there is none."""
     import importlib.util
 
-    repo = Path(__file__).resolve().parents[5]
+    here = Path(__file__).resolve()
+    repo = here.parents[5]
     script = repo / "scripts" / "languages.py"
-    if not script.is_file() or not (repo / "languages").is_dir():
+    in_checkout = [p.name for p in here.parents[1:5]] == ["lbd", "src", "python", "languages"]
+    if not in_checkout or not script.is_file() or not (repo / "languages").is_dir():
         return None, ("the languages' readers come with LBD's source (its languages/ folder), and this lbd isn't "
                       "run from it: only Python read the files (as LBD itself)")
     module = sys.modules.get("lbd_languages")
@@ -698,6 +822,25 @@ def _language_modules() -> Tuple[Optional[List[Any]], str]:
         sys.modules["lbd_languages"] = module            # dataclasses look their module up there
         spec.loader.exec_module(module)
     return module.discover(), ""
+
+
+def _listed_packages(found: Any, project: Optional[Path]) -> List[str]:
+    """The packages the plugin lists: its project's `[project] dependencies`, or the installed
+    package's (`Requires-Dist`)."""
+    if project is not None:
+        try:
+            import tomllib
+        except ImportError:                              # Python before 3.11
+            import tomli as tomllib                      # type: ignore[no-redef]
+
+        data = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+        return list((data.get("project") or {}).get("dependencies") or [])
+    import importlib.metadata as md
+
+    try:
+        return list(md.distribution(found.id).requires or [])
+    except md.PackageNotFoundError:
+        return []
 
 
 def check(where: Union[str, Path], *, samples: Sequence[Path] = (), timeout: Optional[float] = None,
@@ -715,9 +858,6 @@ def summary(lines: Iterable[Line]) -> str:
 def main_check(where: str, samples: Sequence[str], timeout: Optional[float], languages: bool) -> int:
     """`lbd plugin check`: the report printed; 0 when nothing failed, else 1."""
     started = time.monotonic()
-    for stream in (sys.stdout, sys.stderr):              # a plugin's words in any console
-        if hasattr(stream, "reconfigure"):
-            stream.reconfigure(errors="replace")
     print(f"lbd plugin check: {where}", flush=True)
     lines = check(where, samples=[Path(s) for s in samples], timeout=timeout, languages=languages,
                   say=lambda line: print(line, flush=True))

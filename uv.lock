@@ -1335,6 +1335,7 @@ plot = [
     { name = "pydantic" },
 ]
 plugins = [
+    { name = "packaging" },
     { name = "platformdirs" },
     { name = "pydantic" },
 ]
@@ -1344,6 +1345,7 @@ requires-dist = [
     { name = "h5py", specifier = ">=3.6" },
     { name = "matplotlib", marker = "extra == 'plot'", specifier = ">=3.11" },
     { name = "numpy", specifier = ">=1.21" },
+    { name = "packaging", marker = "extra == 'plugins'", specifier = ">=23.0" },
     { name = "platformdirs", marker = "extra == 'plot'", specifier = ">=4.0" },
     { name = "platformdirs", marker = "extra == 'plugins'", specifier = ">=4.0" },
     { name = "pydantic", marker = "extra == 'plot'", specifier = ">=2.5" },
