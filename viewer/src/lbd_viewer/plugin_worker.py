@@ -63,6 +63,8 @@ TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
 # The kinds whose calls may ask LBD for a summary file (ctx.save_summary; plan 30e, 3e)
 SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")
+# ... but not when a plugin's own screen asked for the call (lbd.call: no user action; review 2 #8)
+SCREEN_SAVES = "a plugin's screen can't save files; use its action or command"
 
 
 class Unsendable(TypeError):
@@ -1161,6 +1163,10 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         kind = str(p.get("contribution", "")).partition("/")[0]
         summary = ((lambda rows, name: summaries.append({"name": name, "rows": rows}))
                    if kind in SUMMARY_KINDS else None)
+        if summary is not None and p.get("summaries") is False:     # a call its screen made
+
+            def summary(rows: Any, name: str) -> None:
+                raise api.PluginError(f"{SCREEN_SAVES} (ctx.save_summary, in a call its screen made); nothing was saved")
 
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},

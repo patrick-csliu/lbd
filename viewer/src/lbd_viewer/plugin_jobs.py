@@ -32,6 +32,7 @@ import lbd.io
 from . import jobs as jobs_
 from . import plugin_outputs
 from .plugin_host import PluginStopped, Progress
+from .plugin_worker import SCREEN_SAVES
 
 JOB_KINDS = ("commands", "file_actions", "actions", "exporters", "automations")
 JOB_AFTER = 1.0          # seconds a call runs before it is listed in Jobs (sooner when it reports progress)
@@ -293,6 +294,8 @@ def call(plugins: Any, jobs: jobs_.Jobs, plugin_id: str, kind: str, name: str, a
         schema = getattr(contribution, "parameters", None) or {}
         params = {k: v for k, v in args.items() if (schema.get(k) or {}).get("x-lbd-kind") not in ("file", "files")}
         failed: List[Exception] = []
+        if getattr(result, "summaries", None) and lbd_part.get("summaries") is False:     # past the worker's refusal
+            raise plugin_outputs.OutputRefused(f"{found.name} {found.version}: {SCREEN_SAVES}; nothing was written")
         for summary in getattr(result, "summaries", None) or []:    # each on its own: one failing keeps the others
             try:
                 result.saved.append(str(plugin_outputs.write_summary(summary, found, f"{kind}/{name}", params, given,

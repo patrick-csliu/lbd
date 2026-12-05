@@ -393,3 +393,64 @@ def test_a_summary_has_at_most_1000_values_and_10000_rows(tmp_path):
         plugin_outputs.write_summary({"name": "long", "rows": [{"file": "a.lbd", "v": 1.0}] * 10001},
                                      Found, "actions/a", {}, ["a.lbd"], tmp_path)
     assert list(tmp_path.iterdir()) == []
+
+
+# ---- #8: a call a plugin's screen made saves no files ----------------------------------------------
+
+from test_plugin_review_screen_jobs import DEMO, call, lbd_files, viewer  # noqa: E402,F401 - the earlier review's plugin
+
+
+def screen_call(client, kind, name, args, plugin="lbd-rogue"):
+    return client.post(f"/api/plugins/{plugin}/call", json={"kind": kind, "name": name, "args": args, "screen": True})
+
+
+def test_a_screen_s_call_can_t_save_a_summary(viewer, data_dir, tmp_path):
+    """A screen's lbd.call needs no user action: before, each `ctx.save_summary` in it was written
+    beside the first file, at up to 5 calls a second."""
+    client, _ = viewer
+    before = lbd_files(data_dir)
+    paths = [str(data_dir / "curve.lbd")]
+    r = screen_call(client, "actions", "summarize", {"paths": paths}, plugin="lbd-demo")
+    assert r.status_code == 400, r.text
+    assert "a plugin's screen can't save files; use its action or command" in r.json()["detail"]
+    r = screen_call(client, "actions", "named", {"paths": paths, "name": "past its check"})    # ctx._on_summary
+    assert r.status_code == 400 and "a plugin's screen can't save files" in r.json()["detail"]
+    assert lbd_files(data_dir) == before
+    # the same action from its menu (not a screen) still saves its summary
+    r = call(client, "actions", "summarize", {"paths": paths}, plugin="lbd-demo")
+    assert r.status_code == 200 and r.json()["result"]["saved"]
+
+
+def test_summaries_a_plugin_sends_past_its_worker_are_refused_too():
+    """The worker runs in the plugin's process (a plugin can change it): LBD refuses a screen's
+    call's summaries again before writing anything."""
+    from lbd_viewer import jobs as jobs_
+    from lbd_viewer import plugin_jobs, plugin_outputs
+
+    class Result:
+        value, warnings, saved, call_id = "x", [], [], 1
+        summaries = [{"name": "sneaked", "rows": [{"file": "a.lbd", "v": 1.0}]}]
+
+    class Contribution:
+        title, parameters = "Act", {}
+
+    class Plugin:
+        id, name, version = "lbd-x", "X", "1.0"
+
+        class manifest:
+            @staticmethod
+            def contribution(kind, name):
+                return Contribution
+
+    class Plugins:
+        def get_on(self, plugin_id):
+            return Plugin
+
+        def new_call_id(self):
+            return 1
+
+        def call(self, *a, **k):
+            return Result()
+
+    with pytest.raises(plugin_outputs.OutputRefused, match="a plugin's screen can't save files"):
+        plugin_jobs.call(Plugins(), jobs_.Jobs(), "lbd-x", "actions", "act", {}, summaries=False)

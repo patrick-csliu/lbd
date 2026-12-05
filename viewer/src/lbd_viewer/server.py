@@ -1578,6 +1578,7 @@ class PluginCallBody(_Body):
     name: str = Field(max_length=40)
     args: Dict[str, Any] = Field(default_factory=dict)
     call: Optional[int] = Field(None, ge=1)     # a number from POST /api/plugins/call-id: Stop can name the call
+    screen: bool = False                         # asked by a plugin's own screen (lbd.call): it saves no files
 
 
 class PluginStopBody(_Body):
@@ -1757,7 +1758,9 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         # only the kinds a page calls, on files in your folders (review 30e #4, #5)
         plugin_jobs.check_page_call(state.plugins.get_on(plugin_id), body.kind, body.name, body.args, state.check_allowed)
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
-        result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
+        # a screen's call (lbd.call, no user action) may not save summary files (review 2 #8)
+        result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call,
+                                  **({"summaries": False} if body.screen else {}))
         # plan 30e, 3e: the files LBD wrote for it (a summary), a seed (kept before a value is replaced below)
         extras = result.extras() if hasattr(result, "extras") else {}
         # results to keep in a file and metadata changes are asked first (plan 30e, 3d: proposals)
