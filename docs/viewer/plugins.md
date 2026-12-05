@@ -189,7 +189,8 @@ keeps them in the file. A Python script sets the same ones.
   drawn again as soon as a plugin it uses is turned off or on. With another version of the plugin,
   the figure is drawn with it and says so once.
 - Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
-  saved view uses a plugin's drawing is previewed without it.
+  saved view uses a plugin's drawing is previewed without it, and its preview says *needs*
+  and the plugin's name.
 - In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
   installed in that Python); without it, `lp.plot` says what is missing.
 

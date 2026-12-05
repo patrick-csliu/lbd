@@ -59,7 +59,7 @@ from . import labels, library_labels  # noqa: E402
 from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
 from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
-from .previews import PreviewCache, PreviewError, Previewer  # noqa: E402
+from .previews import PreviewCache, PreviewError, Previewer, needs_plugins  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
@@ -2937,6 +2937,9 @@ def create_app(state: AppState) -> FastAPI:
         answer = state.previews.answer(p, now)
         if answer.get("picture"):
             about = {"source": "automatic", "drawn_at": answer["drawn_at"], "changed_since": answer["changed_since"]}
+            needs = needs_plugins(p)                      # drawn without its saved view: "needs <plugin>"
+            if needs:
+                about["needs"] = needs
             return Response(content=answer["picture"], media_type="image/webp",
                             headers={"X-LBD-Preview": json.dumps(about), "Cache-Control": "no-store"})
         if answer.get("error"):

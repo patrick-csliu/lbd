@@ -1,7 +1,7 @@
 import { ConvertibleNote } from "./plugins/ConvertDialog";
 import { LibraryPluginSections, PluginActionsBox } from "./plugins/PluginParts";
 import type { SectionSearch } from "./plugins/PluginParts";
-import { setLibrarySelection } from "./plugins/plugins";
+import { setLibrarySelection, usePlugins } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
 import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -2415,10 +2415,19 @@ function PreviewNote({ preview, onUpdate, onReset }: { preview: Preview & { pict
         "To show another view here: Explore → ⋯ → Use as Library picture.",
       ];
   const title = tip.filter(Boolean).join(" ");
+  // a saved view that uses a plugin: previews never run plugins, so this one is drawn without it
+  const { all } = usePlugins();
+  const needs = (!chosen && preview.needs) || [];
+  const needsNames = needs.map((id) => all.find((p) => p.id === id)?.name ?? id).join(", ");
   return (
     <div className="preview-about small muted" title={title} data-drawn-at={chosen ? undefined : preview.drawn_at}>
       <span className="preview-about-when">{chosen ? `Chosen in Explore ${shortMoment(preview.chosen_at, false)}` : `Drawn ${shortMoment(preview.drawn_at, true)}`}</span>
       {preview.changed_since && <span className="warn">file changed since</span>}
+      {needs.length > 0 && (
+        <span className="warn" title={`Its saved view uses ${needsNames} (a plugin). Library previews never run plugins, so this picture is drawn without the saved view; Figure draws it whole where the plugin is on.`}>
+          needs {needsNames}
+        </span>
+      )}
       <span aria-hidden="true">·</span>
       {chosen ? (
         <button className="link" onClick={onReset}>
