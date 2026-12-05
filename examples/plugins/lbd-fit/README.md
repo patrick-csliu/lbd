@@ -1,0 +1,120 @@
+# lbd-fit: an example plugin (being built)
+
+Fits models to your data: one curve, every curve of a sweep, or a map as one image, with built-in
+models or your own fit scripts. It is an example of a plugin for LBD and isn't part of LBD or
+installed with it. So far this folder holds the plugin's **fitting core**, plain Python on numpy
+arrays with scipy (`curve_fit`, least squares); what it adds to Explore and the Figure page comes
+next, with its manifest (`lbd-plugin.toml`) and `pyproject.toml`.
+
+| Module | What it does |
+|---|---|
+| `lbd_fit/engine.py` | the fits: `fit_curve`, `fit_sweep`, `fit_image`, `fit` (any number of coordinates), `curve` (a model with given parameters) |
+| `lbd_fit/models.py` | what a model is (`Model`), the built-in models (`MODELS`, `model(name, **options)`), parameters' units (`unit_of`) |
+| `lbd_fit/scripts.py` | your own models from a Python file (`load_script`) |
+
+## Fitting
+
+```python
+import numpy as np
+import lbd_fit
+
+x = np.linspace(0, 10, 400)
+y = 2 * np.exp(-0.5 * ((x - 4) / 0.7) ** 2) + 0.3 + 0.02 * np.random.default_rng(1).standard_normal(400)
+
+r = lbd_fit.fit_curve("gaussian", x, y, units={"x": "s", "value": "V"})
+for row in r.rows():
+    print(row["name"], row["value"], "±", row["error"], row["unit"])
+print(r.r_squared, r.reduced_chi_squared, r.n_points)
+```
+
+- **One curve** (`fit_curve`): the parameters and their errors (one standard deviation, from the
+  fit's covariance), R², the reduced χ², the points fitted, the fitted curve on the data's x and the
+  residuals (data − fit).
+- **A sweep** (`fit_sweep(model, x, values, axis)`): each curve along `axis` is fitted on its own,
+  over every other axis. Each parameter, its error, R², the reduced χ² and the points fitted come
+  back as arrays over the swept axes (one number per curve), and the fitted curves as an array of
+  the values' shape. A curve that can't be fitted is marked (`failed`), and `problems` says why
+  and where (`a = 0.5, b = 0.33 (index (1, 2))`); the others are still fitted. `progress(done,
+  total)` and `check()` (which may raise to stop) are called per curve.
+- **A map as one image** (`fit_image(model, x, y, values)`, rows along y as in a heatmap): all
+  points are fitted together by a model of two coordinates.
+- **More coordinates** (`fit(model, coords, values)`): one array per coordinate; for your own
+  models of three or more coordinates.
+
+Every fit takes, as keywords: `units` (the data's units, for the parameters'), `fixed` (parameters
+held at a value; their error is 0), `bounds` (`(lowest, highest)`, `None` for open; they replace
+the model's own), `start` (starting values instead of the model's guess) and `sigma` (each point's
+error: weights, and a reduced χ² without a unit, near 1 for a good fit). Without `sigma` the
+reduced χ² is the residuals' variance, in the values' unit squared.
+
+Missing (NaN) or infinite points are left out and counted (`left_out`, and a note). What can't be
+fitted raises `FitError` saying why and what to try: no usable points, fewer points than free
+parameters, complex values, a model that doesn't fit the data's coordinates, a fit that didn't
+converge. A result's `settings` hold the model and its settings, enough to make the fit again.
+
+## Built-in models
+
+Each guesses its starting values from the data, and each parameter can be held fixed or bounded.
+A parameter's unit follows from the axis's and the values' units.
+
+| Name | Model | Parameters |
+|---|---|---|
+| `line` | slope·x + intercept | slope, intercept |
+| `polynomial` (`degree` 2–5) | c0 + c1·x + … + cN·x^N | c0 … cN |
+| `exponential_decay` | amplitude·exp(−x/tau) + offset | amplitude, tau (> 0), offset |
+| `gaussian` | amplitude·exp(−(x − centre)²/(2·sigma²)) + offset | amplitude, centre, sigma (> 0), offset |
+| `lorentzian` | amplitude·(fwhm/2)²/((x − centre)² + (fwhm/2)²) + offset | amplitude, centre, fwhm (> 0), offset |
+| `damped_sine` | amplitude·exp(−x/tau)·sin(2π·frequency·x + phase) + offset | amplitude, frequency, phase (rad), tau, offset |
+| `gaussian_sum`, `lorentzian_sum` (`count` 1–20) | `count` peaks on one offset | amplitude_1, centre_1, sigma_1 (fwhm_1), …, offset |
+| `gaussian_2d` (a map) | a 2-D Gaussian whose axes are turned by `angle` | amplitude, x0, y0, sigma_x, sigma_y, angle (rad), offset |
+| `plane` (a map) | slope_x·x + slope_y·y + offset | slope_x, slope_y, offset |
+
+How they guess: a line and a polynomial by linear least squares; a peak from the data's largest
+peak or dip above the level at the edges and its width at half height; a sum from the most
+prominent peaks (`scipy.signal.find_peaks`); a decay from a straight line through the logarithm;
+a damped sine from the strongest line of the spectrum, refined, and the oscillation's size in the
+two halves; a 2-D Gaussian from the image's moments (centre, widths and angle of the points
+standing out of the edge's level); a plane by linear least squares.
+
+## Your own fit scripts
+
+A fit script is a Python file with a function `model` of the coordinates and then the parameters.
+It is not an LBD plugin: the plugin will keep such files in its settings and offer their models
+beside the built-in ones. `lbd_fit.load_script(path)` reads one into a model:
+
+```python
+import numpy as np
+
+title = "Exponential rise"             # optional: the name shown (else the file's name)
+
+def model(x, amplitude, rate):         # the coordinates, then the parameters
+    return amplitude * (1 - np.exp(-rate * x))
+
+def guess(x, values):                  # optional: starting values (a dict or a list)
+    return {"amplitude": values.max(), "rate": 1 / (x.max() - x.min())}
+
+bounds = {"rate": (0, None)}           # optional: name -> (lowest, highest), None for open
+units = {"amplitude": "value", "rate": "1/x"}   # optional
+```
+
+- `dimensions = 2` (a map): `model(x, y, a, ...)` and `guess(x, y, values)`; 3 or more:
+  `model(coords, a, ...)` and `guess(coords, values)`, `coords` of shape (N, points). The guess
+  gets the usable points as flat arrays. Without a guess, the parameters start at 1.
+- **Units:** words joined by `*` and `/`, each with an optional power `^k`: `x`, `y` (`x1`, `x2`, …
+  for more coordinates) and `value` stand for the data's units, `1` for none; any other word is a
+  unit as written (`rad`).
+- **A script that can't be used says what and where** (`ScriptError`, with the file and the line):
+  Python that can't be read, code that fails when the file is read, no `model`, a `model` without
+  parameters or with `*args`, a `guess` that takes more than the coordinates and the values,
+  `bounds` or `units` that name a parameter `model` doesn't take; and, while fitting, a `model` or
+  `guess` that fails (in a sweep, with the curve's position).
+
+Running a script runs its code, with the plugin's rights.
+
+## Tests
+
+`tests/test_lbd_fit.py`: every built-in model recovers known parameters from data with noise (a
+fixed seed) within five times its reported errors; sweeps give the swept axes' shapes and mark a
+curve that can't be fitted with its position; the 2-D Gaussian and the plane are fitted as images;
+users' scripts (a curve, a map, three coordinates; broken, failing, of a wrong signature); held
+parameters and bounds; bad input. Run them with `uv run pytest examples/plugins/lbd-fit/tests`.
