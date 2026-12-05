@@ -53,11 +53,14 @@ def write_data(path, ctx=None):
 
 
 def net(ctx=None):
-    """A connection to this computer, without declaring network use: LBD logs a warning."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
-        server.bind(("127.0.0.1", 0))
-        server.listen(1)
-        with socket.create_connection(server.getsockname(), timeout=5):
+    """A connection begun to another computer, without declaring network use: LBD logs a warning.
+    192.0.2.7 is a documentation address (RFC 5737): nothing answers, and the connection is only
+    begun (not waited for). A connection to this computer (127.0.0.1) isn't internet use."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setblocking(False)
+        try:
+            s.connect(("192.0.2.7", 9))
+        except OSError:
             pass
     return "connected"
 

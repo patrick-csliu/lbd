@@ -449,6 +449,7 @@ class _Worker:
         self.send_lock = threading.Lock()
         self.last_used = 0.0
         self.ended = False
+        self.told: List[str] = []                   # the plugin's protected paths it was told (`_tell_protect`)
 
     def send(self, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
         with self.send_lock:
@@ -571,6 +572,10 @@ class PluginHost:
         self._closed = False
         self._reaper: Optional[threading.Thread] = None
         self._reap_every = reap_every
+        # per plugin, the files and folders its running calls are given (`protect`): read-only in
+        # each of its processes while the call runs (review 2 #10); told to them by `_tell_protect`
+        self._protects: Dict[str, Dict[int, List[str]]] = {}
+        self._protect_lock = threading.Lock()
 
     def tell(self, broadcast: Callable[..., None]) -> None:
         """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's
@@ -912,6 +917,7 @@ class PluginHost:
                                   "load_only": load_only,
                                   # a converter's or reader's datasets come back as .lbd files (plan 30e)
                                   "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
+            self._tell_protect(found.id, call.id, protect)
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:
@@ -922,9 +928,30 @@ class PluginHost:
                                     kind="crash", **named) from None
             return self._answer(w, found, call, named, what, limit, on_progress, started)
         finally:
+            self._tell_protect(found.id, call.id, None)
             pw.free(kept)
             w.last_used = self.clock()
             w.busy.release()
+
+    def _tell_protect(self, plugin_id: str, call_id: int, protect: Optional[Sequence[str]]) -> None:
+        """A call of the plugin starts with `protect` (None: it ended): each of the plugin's
+        processes is told what all its running calls are given, so a file an automation (the long
+        process) is given is read-only for a view called meanwhile (the other process) too, and
+        no longer once the call ended (review 2 #10). Sent as a notification, in order, before the
+        call; a process started later is told before its first call."""
+        with self._protect_lock:
+            running = self._protects.setdefault(plugin_id, {})
+            if protect is None:
+                running.pop(call_id, None)
+            elif protect:
+                running[call_id] = list(protect)
+            union = sorted({p for paths in running.values() for p in paths})
+            with self._lock:
+                workers = [w for (pid, _), w in self._workers.items() if pid == plugin_id]
+            for w in workers:
+                if getattr(w, "told", []) != union:
+                    w.notify("protect", paths=union)
+                    w.told = union
 
     def _wait_ready(self, w: _Worker, call: _Call, what: str, named: Dict[str, Any]) -> None:
         if w.ready:
