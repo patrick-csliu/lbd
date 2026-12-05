@@ -174,6 +174,8 @@ def test_a_bad_plugins_group_gives_its_defaults_and_a_note_and_the_rest_is_read(
         assert cfg.plugin_settings() == {"debug": []}
         (note,) = [p for p in cfg.problems() if "plugin" in p]
         assert "the plugin settings' defaults are used" in note
+        # not an object: its automations are gone too, and the note says so (plan 30h, finding 10)
+        assert ("no background automation runs" in note) == (not isinstance(bad, dict))
     assert cfg.set_plugin_debug("lbd-a", True) == ["lbd-a"]                 # a bad group replaced when saved
     assert cfg.plugin_settings() == {"debug": ["lbd-a"]} and not [p for p in cfg.problems() if "plugin" in p]
     assert cfg.set_plugin_debug("lbd-b", True) == ["lbd-a", "lbd-b"]
