@@ -65,6 +65,11 @@ _TIME = "%Y-%m-%d %H:%M:%S"
 _HEAD = re.compile(r"^(?P<time>\d{4}-\d\d-\d\d \d\d:\d\d:\d\d[.,]\d{3}) (?P<level>[A-Z]+) "
                    r"\[LBD (?P<version>[^\]]*)\] (?:\[(?P<cause>[^\]]+)\] )?(?P<text>.*)$")
 _INDENT = "    "
+# A copy, in LBD's log, of a line that a plugin's own log holds (what the file watcher refused in a
+# call, what LBD wrote into a data file for a plugin; review 30h #6): kept in viewer.log as LBD's
+# record, which a plugin's lines never rotate away, but read in the plugin's log, so the Output
+# panel shows and counts it once (recheck N5). Written after the cause: `[a plugin] [record] …`.
+RECORD = "[record] "
 
 
 # ---- writing ------------------------------------------------------------------------------------
@@ -83,6 +88,8 @@ class Formatter(logging.Formatter):
         text = record.getMessage()
         if where:
             text = f"{where}: {text}"
+        if getattr(record, "record", False):
+            text = RECORD + text
         stamp = time.strftime(_TIME, time.localtime(record.created)) + f".{int(record.msecs):03d}"
         level = _LEVEL_OF.get(record.levelname, record.levelname.title()).upper()
         lines = [f"{stamp} {level} [LBD {VERSION_SHOWN}] [{cause}] {text}"]
@@ -164,12 +171,13 @@ def setup(settings_dir: Path) -> Path:
 
 
 def write(level: str, text: str, *, cause: Optional[str] = None, where: Optional[str] = None,
-          exc: Optional[BaseException] = None) -> None:
+          exc: Optional[BaseException] = None, record: bool = False) -> None:
     """One line in LBD's log: `level` one of `LEVELS`, `cause` one of `CAUSES` (None: LBD's own
-    line), `where` page, file and panel ("Explore · sweep.lbd · S (V)"), `exc` a traceback to add."""
+    line), `where` page, file and panel ("Explore · sweep.lbd · S (V)"), `exc` a traceback to add.
+    `record`: a copy of a line a plugin's own log holds (`RECORD`): in the file, not in Output."""
     if cause is not None and cause not in CAUSES:
         raise ValueError(f"unknown cause {cause!r}; one of {CAUSES}")
-    extra = {"cause": cause, "where": where}
+    extra = {"cause": cause, "where": where, "record": record}
     exc_info = (type(exc), exc, exc.__traceback__) if exc is not None else None
     logging.getLogger(LOGGER).log(LEVEL_NUMBERS[level], "%s", text, extra=extra, exc_info=exc_info)
 
@@ -295,8 +303,11 @@ def parse(text: str) -> List[Dict[str, Any]]:
         level = _LEVEL_OF.get(m["level"], "Info")
         if cause is None:
             cause = LBD_BUG if level == "Error" else PROGRAM
-        out.append({"time": m["time"].replace(",", "."), "level": level, "version": m["version"],
-                    "cause": cause, "text": text_, "detail": ""})
+        line = {"time": m["time"].replace(",", "."), "level": level, "version": m["version"],
+                "cause": cause, "text": text_, "detail": ""}
+        if cause == A_PLUGIN and text_.startswith(RECORD):
+            line["text"], line["record"] = text_[len(RECORD):], True
+        out.append(line)
     return out
 
 
@@ -324,11 +335,12 @@ def read(path: Path, after: Optional[str] = None, view: str = "all",
          plugins: Optional[Dict[str, Path]] = None) -> List[Dict[str, Any]]:
     """The log's lines in time order (the older file's first), with ids; only those after the
     line `after` (an id), only the causes of `view` (`VIEW_IDS`, or a plugin's id). `plugins`:
-    the plugins' logs ({id: path}, plan 30c 1d), mixed in by time."""
+    the plugins' logs ({id: path}, plan 30c 1d), mixed in by time. LBD's records of lines a
+    plugin's log holds (`RECORD`) are left out: they are read there, once (recheck N5)."""
     lines: Iterable[Dict[str, Any]] = (line for p in _files(path) for line in parse(_read_text(p)))
     if plugins:
         lines = _with_plugins(list(lines), plugins)
-    lines = _with_ids(lines)
+    lines = [line for line in _with_ids(lines) if not line.get("record")]
     if after:
         k = _key(after)
         lines = [line for line in lines if _key(line["id"]) > k]

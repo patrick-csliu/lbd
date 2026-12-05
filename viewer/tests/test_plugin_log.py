@@ -260,6 +260,30 @@ def test_a_plugins_failure_is_one_line_in_all(viewer):
     assert said[0]["level"] == "Error"
 
 
+def test_lbds_records_of_a_plugins_lines_are_in_its_file_and_said_once(viewer, tmp_path):
+    """Recheck N5: what the file watcher refused in a call and what LBD wrote into a data file for
+    a plugin are in viewer.log as LBD's records (a plugin's lines never rotate them away), but
+    Output reads them in the plugin's log: All and the status bar's count have each once."""
+    import logging
+
+    client, state = viewer
+    path = log.setup(state.config.dir)
+    log.write("Warning", "Hello 0.1.0, call 3: the file watcher refused 2 changes; the first: …", cause=A_PLUGIN,
+              record=True)
+    log.write("Warning", "a plugin's warning of its own in LBD's log", cause=A_PLUGIN)
+    for h in logging.getLogger(log.LOGGER).handlers:
+        h.flush()
+    text = path.read_text(encoding="utf-8")
+    assert f"[{A_PLUGIN}] [record] Hello 0.1.0, call 3: the file watcher refused" in text      # kept in the file
+    (kept,) = [x for x in log.parse(text) if "refused 2 changes" in x["text"]]
+    assert kept["record"] is True and kept["text"].startswith("Hello 0.1.0, call 3:")
+    for view in ("all", "files", "lbd"):
+        lines = client.get("/api/output", params={"view": view}).json()["lines"]
+        assert not [x for x in lines if "refused 2 changes" in x["text"]], view
+    everything = client.get("/api/output", params={"view": "all"}).json()["lines"]
+    assert [x for x in everything if x["text"] == "a plugin's warning of its own in LBD's log"]   # not a record: as before
+
+
 def test_write_debug_through_the_route(viewer):
     client, state = viewer
     client.get("/api/output")

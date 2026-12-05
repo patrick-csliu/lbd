@@ -711,7 +711,7 @@ def _record(cause: Optional[str], plugin_id: str, text: str) -> None:
     from . import log
 
     try:
-        log.write("Info", text, cause=cause)
+        log.write("Info", text, cause=cause, record=cause == lbd.io.A_PLUGIN)   # a plugin's: read in its log (N5)
     except Exception:                                  # noqa: BLE001 - the plugin's log has it; the write is done
         import logging
 
