@@ -530,9 +530,10 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
                           on_stop=state.pages.close)
 
     lock = None
-    if not args.dev:
+    if not args.dev and not _leave_record_alone(args, port, state.token):
         lock = lock_path()
-        lock.write_text(json.dumps({"port": port, "token": state.token, "pid": os.getpid()}), encoding="utf-8")
+        lock.write_text(json.dumps({"port": port, "token": state.token, "pid": os.getpid(),
+                                    "settings": str(cfg.dir)}), encoding="utf-8")
     running = Running(state, server, port, lock)
     state.on_stop = running.stop                 # POST /api/stop (lbd-view --stop)
     if not args.dev:
@@ -546,6 +547,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             time.sleep(0.05)
         if start_lock is not None:
             start_lock.release()                 # the record names a viewer that answers: others may come
+        _write_address(port, state.token)
         if on_started:
             on_started(running)
         elif args.dev:
@@ -563,6 +565,40 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     threading.Thread(target=after_start, daemon=True).start()
     threading.Thread(target=watchdog, daemon=True).start()
     return running
+
+
+def _leave_record_alone(args: argparse.Namespace, port: int, token: str) -> bool:
+    """A `--plugin-dev` viewer started while another viewer runs on the same runtime folder leaves
+    that viewer's "running viewer" record alone: files you double-click and `lbd-view` keep going
+    to the viewer you had, and its record isn't deleted when this one ends. Said in this viewer's
+    first lines. True when the record is left alone."""
+    if not getattr(args, "plugin_dev", None):
+        return False
+    other = _running_server()
+    if other is None:
+        return False
+    print(f"lbd-view: another LBD Viewer is running (process {other.get('pid')}, port {other['port']}); files you "
+          f"open still go to it. This development viewer runs beside it at {viewer_url(port, token)} and isn't "
+          f"recorded as the running viewer.", flush=True)
+    return True
+
+
+ADDRESS_FILE_ENV = "LBD_ADDRESS_FILE"
+
+
+def _write_address(port: int, token: str) -> None:
+    """When LBD_ADDRESS_FILE names a file (`lbd plugin dev` sets it), the viewer's address is
+    written there once it answers ({"port", "token"}), whether or not it has the "running viewer"
+    record (`--dev`, another viewer running). A file that can't be written is said, not fatal."""
+    target = os.environ.get(ADDRESS_FILE_ENV)
+    if not target:
+        return
+    try:
+        part = Path(target).with_name(Path(target).name + ".part")
+        part.write_text(json.dumps({"port": port, "token": token}), encoding="utf-8")
+        os.replace(part, target)
+    except OSError as e:
+        print(f"lbd-view: couldn't write the viewer's address to {target} ({ADDRESS_FILE_ENV}): {e}", file=sys.stderr)
 
 
 def _alive(pid: int) -> bool:

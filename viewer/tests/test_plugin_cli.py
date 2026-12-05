@@ -1,6 +1,10 @@
 """Plan 30 step 1c: lbd-view --no-plugins and --plugin-dev <folder>."""
 
+import json
 import os
+import subprocess
+import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -110,3 +114,92 @@ def test_plugin_dev_from_a_data_folder_is_refused(tmp_path):
     assert cli._plugin_options(_args("--plugin-dev", str(HELLO)), [str(data)]) is None
     both = cli._plugin_options(_args("--no-plugins", "--plugin-dev", str(HELLO)))
     assert "leave out --no-plugins" in both                       # says what to do
+
+
+# ---- a --plugin-dev viewer beside a running one (review 2 of 30g, N3)
+
+def test_a_plugin_dev_viewer_leaves_a_running_viewers_record_alone(started, tmp_path, monkeypatch, capsys):
+    record = tmp_path / "server.json"
+    theirs = json.dumps({"port": 1, "token": "t", "pid": 4242})
+    record.write_text(theirs, encoding="utf-8")
+    monkeypatch.setattr(cli, "_running_server", lambda: {"port": 1, "token": "t", "pid": 4242})
+    running = started("--plugin-dev", str(HELLO))
+    assert running.lock is None and record.read_text(encoding="utf-8") == theirs
+    out = capsys.readouterr().out
+    assert "another LBD Viewer is running (process 4242, port 1); files you open still go to it" in out
+    assert f"runs beside it at http://127.0.0.1:{running.port}/?token=" in out
+
+
+def test_with_no_viewer_running_a_plugin_dev_viewer_is_recorded_with_its_settings_folder(started, tmp_path,
+                                                                                         monkeypatch, capsys):
+    monkeypatch.setattr(cli, "_running_server", lambda: None)
+    running = started("--plugin-dev", str(HELLO))
+    info = json.loads((tmp_path / "server.json").read_text(encoding="utf-8"))
+    assert running.lock == tmp_path / "server.json"
+    assert info == {"port": running.port, "token": running.state.token, "pid": os.getpid(),
+                    "settings": str(running.state.config.dir)}
+    assert "another LBD Viewer" not in capsys.readouterr().out
+
+
+def test_the_viewers_address_is_written_where_lbd_plugin_dev_asks(tmp_path, monkeypatch, capsys):
+    cli._write_address(8799, "abc")                                       # not asked: nothing
+    monkeypatch.setenv("LBD_ADDRESS_FILE", str(tmp_path / "address.json"))
+    cli._write_address(8799, "abc")
+    assert json.loads((tmp_path / "address.json").read_text(encoding="utf-8")) == {"port": 8799, "token": "abc"}
+    monkeypatch.setenv("LBD_ADDRESS_FILE", str(tmp_path / "none" / "address.json"))
+    cli._write_address(8799, "abc")                                       # can't be written: said
+    assert "couldn't write the viewer's address" in capsys.readouterr().err
+
+
+def _wait_for(check, what, timeout=90.0):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        found = check()
+        if found:
+            return found
+        time.sleep(0.2)
+    pytest.fail(f"waited {timeout:g} s for {what}")
+
+
+def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record_and_warns(tmp_path):
+    """Real processes: a viewer runs; `lbd plugin dev` warns (same settings), its viewer starts
+    beside it, prints its address, and the first viewer's record stays when it stops."""
+    runtime, config = tmp_path / "rt", tmp_path / "cfg"
+    env = {**os.environ, "LBD_RUNTIME_DIR": str(runtime), "LBD_CONFIG_DIR": str(config), "LBD_NO_UPDATE_CHECK": "1"}
+    env.pop("LBD_ADDRESS_FILE", None)
+    record = runtime / "server.json"
+    viewer = [sys.executable, "-m", "lbd_viewer", "--no-browser", "--idle-exit", "0"]
+    first = subprocess.Popen(viewer, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    dev = None
+    try:
+        _wait_for(lambda: record.is_file() and cli._api(*_port_token(record), "GET", "/api/ping"), "the first viewer")
+        theirs = record.read_text(encoding="utf-8")
+        assert json.loads(theirs)["settings"] == str(config)
+        out = tmp_path / "dev.out"
+        with open(out, "w", encoding="utf-8") as sink:
+            dev = subprocess.Popen([sys.executable, "-c", "import sys; from lbd.cli import main; sys.exit(main())",
+                                    "plugin", "dev", str(HELLO), "--no-browser", "--idle-exit", "0"],
+                                   env=env, stdout=sink, stderr=subprocess.STDOUT, text=True)
+            said = _wait_for(lambda: "LBD Viewer, with the plugin from" in out.read_text(encoding="utf-8")
+                             and out.read_text(encoding="utf-8"), "lbd plugin dev's address")
+        assert "LBD Viewer is already running on the same settings and Library" in said
+        assert "another LBD Viewer is running" in said and "isn't recorded as the running viewer" in said
+        address = said.split("LBD Viewer, with the plugin from")[1].split(": ", 1)[1].split()[0]
+        port, token = int(address.split(":")[2].split("/")[0]), address.split("token=")[1]
+        assert cli._api(port, token, "GET", "/api/ping")["app"] == "lbd-viewer"
+        assert record.read_text(encoding="utf-8") == theirs                 # while it runs
+        cli._api(port, token, "POST", "/api/stop", {})
+        dev.wait(timeout=60)
+        assert record.read_text(encoding="utf-8") == theirs                 # and after it ended
+        assert cli._api(*_port_token(record), "GET", "/api/ping")["app"] == "lbd-viewer"
+    finally:
+        subprocess.run([sys.executable, "-m", "lbd_viewer", "--stop"], env=env, capture_output=True, timeout=60)
+        for p in (dev, first):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait(timeout=10)
+
+
+def _port_token(record):
+    info = json.loads(record.read_text(encoding="utf-8"))
+    return info["port"], info["token"]

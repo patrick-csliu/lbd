@@ -216,10 +216,12 @@ GET_THE_VIEWER = ("Install it with LBD's installer for your system (the one comm
                   "`uv tool install --python 3.12 ./lbd_viewer-<version>-py3-none-any.whl --with "
                   "./lbd-<version>-py3-none-any.whl`.")
 ADDRESS_WAIT = 60.0          # seconds `dev` waits for the viewer's address
+ADDRESS_FILE_ENV = "LBD_ADDRESS_FILE"   # where lbd-view writes its address once it answers (its cli.py)
 
 
 def _record() -> Path:
-    """The running viewer's record (`server.json`: port, token, pid), where lbd-view writes it."""
+    """The running viewer's record (`server.json`: port, token, pid, settings folder), where
+    lbd-view writes it."""
     env = os.environ.get("LBD_RUNTIME_DIR")
     if env:
         return Path(env) / "server.json"
@@ -228,18 +230,68 @@ def _record() -> Path:
     return Path(platformdirs.user_runtime_dir("lbd", appauthor=False)) / "server.json"
 
 
-def address_of(process: "subprocess.Popen", since: float, wait: float = ADDRESS_WAIT) -> Optional[str]:
-    """The address (with its session code) of the viewer `process` started: from the record it
-    writes once it answers; None when it ended first or didn't say within `wait` seconds."""
+def settings_folder() -> Path:
+    """LBD's settings folder, as LBD Viewer finds it: `$LBD_CONFIG_DIR`, else the user's own."""
+    env = os.environ.get("LBD_CONFIG_DIR")
+    if env:
+        return Path(env)
+    import platformdirs
+
+    return Path(platformdirs.user_config_dir("lbd", appauthor=False, roaming=True))
+
+
+def running_viewer() -> Optional[dict]:
+    """The record of the LBD Viewer running on this runtime folder, if one answers there; else None."""
+    import json
+    import urllib.request
+
+    try:
+        info = json.loads(_record().read_text(encoding="utf-8"))
+        request = urllib.request.Request(f"http://127.0.0.1:{int(info['port'])}/api/ping",
+                                         headers={"X-LBD-Token": str(info["token"])})
+        with urllib.request.urlopen(request, timeout=1.5) as answer:
+            pong = json.loads(answer.read().decode() or "null")
+    except Exception:                                  # noqa: BLE001 - no record, or nothing (of ours) answers
+        return None
+    return info if isinstance(info, dict) and isinstance(pong, dict) and pong.get("app") == "lbd-viewer" else None
+
+
+def _same_folder(a: Optional[str], b: Path) -> bool:
+    """Whether the folder `a` (a record's; None: not said, so maybe) is `b`."""
+    if not a:
+        return True
+    try:
+        return os.path.normcase(str(Path(a).resolve())) == os.path.normcase(str(b.resolve()))
+    except OSError:
+        return os.path.normcase(a) == os.path.normcase(str(b))
+
+
+def warn_if_viewer_running() -> bool:
+    """Say so when LBD Viewer already runs on these settings (and so on the same Library): the
+    development viewer starts beside it. True when it was said."""
+    other = running_viewer()
+    folder = settings_folder()
+    if other is None or not _same_folder(other.get("settings"), folder):
+        return False
+    print(f"lbd plugin dev: LBD Viewer is already running on the same settings and Library ({folder}; process "
+          f"{other.get('pid')}). The development viewer starts beside it, and two viewers on one Library can get in "
+          f"each other's way: stop that viewer first (`lbd-view --stop`), or give this one scratch settings by "
+          f"setting LBD_CONFIG_DIR to a new folder. Files you open keep going to the viewer that was running.",
+          file=sys.stderr, flush=True)
+    return True
+
+
+def address_of(process: "subprocess.Popen", address_file: Path, wait: float = ADDRESS_WAIT) -> Optional[str]:
+    """The address (with its session code) of the viewer `process` started: from `address_file`,
+    which it writes once it answers (LBD_ADDRESS_FILE); None when it ended first or didn't say
+    within `wait` seconds."""
     import json
 
-    record = _record()
     end = time.monotonic() + wait
     while time.monotonic() < end and process.poll() is None:
         try:
-            if record.stat().st_mtime >= since - 1:
-                info = json.loads(record.read_text(encoding="utf-8"))
-                return f"http://127.0.0.1:{int(info['port'])}/?token={info['token']}"
+            info = json.loads(Path(address_file).read_text(encoding="utf-8"))
+            return f"http://127.0.0.1:{int(info['port'])}/?token={info['token']}"
         except (OSError, ValueError, KeyError, TypeError):
             pass
         time.sleep(0.2)
@@ -258,16 +310,23 @@ def dev(folder: Path, viewer_args: List[str]) -> int:
                      f"PATH, not where its installer puts it). {GET_THE_VIEWER} Then run `lbd plugin dev {folder}` "
                      f"again, or `lbd-view --plugin-dev {folder}` yourself.")
     command += ["--plugin-dev", str(folder.resolve()), *[a for a in viewer_args if a != "--"]]
+    warn_if_viewer_running()
     print("Starting: " + " ".join(command), flush=True)
-    since = time.time()
+    import tempfile
+
+    scratch = Path(tempfile.mkdtemp(prefix="lbd-plugin-dev-"))
+    address_file = scratch / "address.json"
     try:
-        process = subprocess.Popen(command, env=dict(os.environ))
-    except OSError as e:
-        return _fail(f"lbd plugin dev: LBD Viewer didn't start ({command[0]}: {e})")
-    try:
-        url = address_of(process, since)
-        if url is not None:
-            print(f"LBD Viewer, with the plugin from {folder.resolve()}: {url}", flush=True)
-        return process.wait()
-    except KeyboardInterrupt:
-        return 130
+        try:
+            process = subprocess.Popen(command, env={**os.environ, ADDRESS_FILE_ENV: str(address_file)})
+        except OSError as e:
+            return _fail(f"lbd plugin dev: LBD Viewer didn't start ({command[0]}: {e})")
+        try:
+            url = address_of(process, address_file)
+            if url is not None:
+                print(f"LBD Viewer, with the plugin from {folder.resolve()}: {url}", flush=True)
+            return process.wait()
+        except KeyboardInterrupt:
+            return 130
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)
