@@ -1,42 +1,35 @@
 # Plugins
 
-A plugin adds to LBD Viewer: a command, a list beside the page, a tab in the file panel, an item
+A plugin adds to LBD Viewer: a converter for another program's files, an analysis in Explore, a
+plot type, an export format, a command, a list beside the page, a tab in the file panel, an item
 in the status bar, and so on. LBD draws every part of a plugin in its own look, in fixed places,
 after LBD's own items; the plugin only says what goes there. With no plugin on, every page looks as
 it does without plugins.
 
-A plugin is a program: it runs with your rights on this computer. Add plugins only from people
-you trust. Writing one: [Plugins for developers](../developers/plugins/index.md).
+LBD comes with no plugins, and there is no shared list or store of them: a plugin's author gives
+you a file (or a folder), and you add it. Writing one: [Plugins for
+developers](../developers/plugins/index.md).
 
-## Settings → Plugins
+## Trust: a plugin is a program
 
-⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin:
+A plugin is a program, written in Python. It runs with your rights on this computer, as any
+program you install: LBD can't fence it in. Add a plugin only if you trust where it comes from.
 
-- **On**: turns the plugin on or off. Off, all its parts leave every page at once, in every
-  browser tab, and its process ends. A plugin you add is off until you turn it on.
-- Its name, id and version (*development* for a plugin given with `lbd-view --plugin-dev`), and
-  where it comes from: a project folder, LBD's plugin folder or LBD's Python.
-- **What it adds**: each part and where it shows (the ☰ menu's **Tools**, a side bar, the Library,
-  a file's right-click menu, the file panel, the status bar…).
-- **What it declares**: whether it uses the internet, reads files besides those LBD gives it, and
-  asks LBD to save results into data files. These are the author's statements; LBD checks some of
-  them, not all.
-- **Its settings**, when it has some: a form like LBD's own. A value you set is marked; emptied,
-  the setting goes back to the plugin's default. The plugin gets the new value at its next call.
-- **Check** reads the plugin again from disk and says whether this LBD and its Python can use it,
-  or what is wrong.
-- **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
-  version, your system and the last lines of its log. Nothing is sent: copy it into your report.
-- **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
-  plugin folder is deleted from it, with the packages it installed there and its log. **Its
-  settings**: *Keep them* (adding the plugin again brings them back) or *Remove them too*. A
-  plugin given with `--plugin-dev` or installed in LBD's Python is removed where it came from
-  instead.
-- When a plugin was turned off because its files changed since you turned it on, the card lists
-  the files; turn it on again to use it as it is now.
+What LBD does to keep you in charge:
 
-The ☰ menu's **Plugins** group also turns each plugin on or off, and **Tools** has one submenu per
-plugin that is on, with its commands.
+- You add it, and you turn it on: a plugin is off until you turn it on. A data file can name a
+  plugin (a figure saved with a plugin's plot type), but it can never bring a plugin with it or
+  turn one on, and LBD never takes a plugin from one of your data folders.
+- You see what it says it does before you add it: what it adds, and what it declares (whether
+  it uses the internet, reads other files than those LBD gives it, asks to keep results in data
+  files). These are its author's statements; LBD checks some of them, not all.
+- It runs apart from LBD, in a process of its own: a plugin that crashes or hangs doesn't take
+  LBD with it, and LBD asks what to do.
+- It hands its results to LBD, and LBD writes them: new files, never over another file; a
+  change to a data file only after you confirm it, and never to the measured data.
+- A plugin whose files change is turned off until you turn it on again.
+
+What a plugin can and can't do, in detail: [the end of this page](#what-a-plugin-can-and-cant-do).
 
 ## Adding a plugin
 
@@ -74,30 +67,110 @@ changed since, nothing is added); **Cancel** adds and installs nothing.
 - A project folder inside one of your data folders is never added: data can't bring code with
   it. A plugin file can be added from anywhere: it is copied into LBD's plugin folder.
 
-A plugin is a program: it runs with your rights on this computer, and LBD can't fence it
-in. What LBD does: a plugin stays off until you turn it on, runs in its own process, is turned
-off when its files change, and shows what it declares before you add it. Add a plugin only if
-you trust where it comes from.
+Add a plugin only if you trust where it comes from ([Trust](#trust-a-plugin-is-a-program)).
+
+## Turning a plugin on and off
+
+Turn a plugin on with **On** on its card, or by its name in ☰ → **Plugins**. It stays on when LBD
+starts again. Nothing of it runs until you first use one of its parts (open its view, run its
+command, pick its plot type); then it runs in a process of its own, which ends after 10 minutes
+without work.
+
+Turned off, all its parts leave every page at once, in every browser tab, and its process ends.
+What it made stays: files it saved, results you let it keep in a file. A figure saved with its plot
+type is drawn without it (and says so) until it is on again.
+
+## Settings → Plugins
+
+⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin:
+
+- **On**: turns the plugin on or off. Off, all its parts leave every page at once, in every
+  browser tab, and its process ends. A plugin you add is off until you turn it on.
+- Its name, id and version (*development* for a plugin given with `lbd-view --plugin-dev`), and
+  where it comes from: a project folder, LBD's plugin folder or LBD's Python.
+- **What it adds**: each part and where it shows (the ☰ menu's **Tools**, a side bar, the Library,
+  a file's right-click menu, the file panel, the status bar…).
+- **What it declares**: whether it uses the internet, reads files besides those LBD gives it, and
+  asks LBD to save results into data files. These are the author's statements; LBD checks some of
+  them, not all.
+- **Its settings**, when it has some: a form like LBD's own. A value you set is marked; emptied,
+  the setting goes back to the plugin's default. The plugin gets the new value at its next call.
+- **Check** reads the plugin again from disk and says whether this LBD and its Python can use it,
+  or what is wrong.
+- **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
+  version, your system and the last lines of its log. Nothing is sent: copy it into your report.
+- **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
+  plugin folder is deleted from it, with the packages it installed there and its log. **Its
+  settings**: *Keep them* (adding the plugin again brings them back) or *Remove them too*. A
+  plugin given with `--plugin-dev` or installed in LBD's Python is removed where it came from
+  instead.
+- When a plugin was turned off because its files changed since you turned it on, the card lists
+  the files; turn it on again to use it as it is now.
+- How often it stopped working, and **Ask again** when you chose not to be asked
+  ([When a plugin stops working](#when-a-plugin-stops-working)).
+- Its **Background automation**, for a plugin that has one
+  ([below](#long-work-exports-automation-and-a-plugins-own-page)).
+
+A plugin that can't be used (made for another LBD or Python, a mistake in it) shows why on its
+card, and its **On** can't be switched.
+
+The ☰ menu's **Plugins** group also turns each plugin on or off, and **Tools** has one submenu per
+plugin that is on, with its commands.
 
 ## When a plugin stops working
+
+Any failure of a plugin is said as the plugin's, with its name and version, never as a bug in LBD
+or a problem with your file, where its part is (a message, its row in Explore, its view), with
+**Show in Output** for that call's lines. LBD is fine and your data is unchanged.
 
 When a plugin's process ends unexpectedly or a call takes far too long, every open browser tab
 asks: *(the plugin) stopped working*. **Keep it on** (it starts again at its next use), or
 **Turn it off**. **Don't ask again for this plugin** stops the question for that plugin; its card
 still counts how often it stopped, and **Ask again** turns the question back on. Answered in one
-browser tab, the question leaves the others. **Show in Output** opens the plugin's log in the
-[Output panel](output.md#a-plugins-view).
+browser tab, the question leaves the others.
 
-Any failure of a plugin is said as the plugin's, with its name, never as a bug in LBD, and has
-**Show in Output** for that call's lines.
+To find out more, or to tell the plugin's author:
+
+- **Show in Output** opens the plugin's log in the [Output panel](output.md#a-plugins-view)
+  (also ☰ → **Help** → **Output**, then the plugin's view): what each call was asked, how long it
+  took and how it ended, and what the plugin wrote. LBD writes it, so a plugin can't forget to.
+- **Check** on its card reads the plugin again and says what is wrong, if anything.
+- **Report…** on its card gives a text for the plugin's author (its version, LBD's, your system,
+  the last lines of its log), shown before you copy it; nothing is sent.
+- To see whether a problem comes from a plugin at all, **Start without plugins…**
+  ([below](#start-without-plugins)).
+
+## Start without plugins
+
+**Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is
+started again, as `lbd-view --no-plugins` does: their parts leave every page and their processes
+end, while your open files stay open. Which plugins are on is kept, so the next start brings
+them back. Use it to see whether a problem comes from a plugin.
+
+## Where a plugin's parts show
+
+**What it adds** on its card lists each part and where it is. In the window:
+
+- ☰ → **Tools** → the plugin: its commands, its actions on the selected files, its pages and its
+  settings.
+- [The side bars](side-bars.md): its views, as icons in the left bar (below LBD's Files) or a right
+  bar, on the pages it names.
+- [The Library](library.md#a-plugins-sections): a section after Needs attention; a box under the
+  selected file with its actions on that file; its actions on several selected files; its columns.
+- A file's right-click menu: its file actions, at the end, behind a line.
+- Explore's and Figure's file panel: a tab after LBD's.
+- The status bar: a short text of its own, and its long work in **Jobs**.
+- The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
+  ☰ → **Tools**).
+
+The sections below say what the larger parts do.
 
 ## Plot types and drawing from plugins
 
-<!-- lane p30-3c -->
-A plugin can add a **plot type** (in the Figure page's **Plot type** menu, after LBD's own), and
-parts a figure draws besides its data: **drawing additions** (marks, bands, notes), **axis
-formats** (another way to write an axis's tick numbers, in the axis settings' **Labels**) and
-options on LBD's own plot types.
+A plugin can add a plot type (in the Figure page's **Plot type** menu, after LBD's own), and
+parts a figure draws besides its data: drawing additions (marks, bands, notes), axis formats
+(another way to write an axis's tick numbers, in the axis settings' **Labels**) and options on
+LBD's own plot types.
 
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.
@@ -121,14 +194,6 @@ A plugin's style presets are listed on the Styles page with the plugin's name wh
 **built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
 changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed
 (one you changed stays, as a preset of yours).
-<!-- end p30-3c -->
-
-## Start without plugins
-
-**Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is
-started again, as `lbd-view --no-plugins` does: their parts leave every page and their processes
-end, while your open files stay open. Which plugins are on is kept, so the next start brings
-them back. Use it to see whether a problem comes from a plugin.
 
 ## In Explore: operations, value forms, analyses
 
@@ -156,7 +221,6 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
 Which operations, form and analysis a panel used is remembered with the panel, not in the file.
 Without such a plugin, Explore has no Analysis block.
 
-<!-- lane p30-3e -->
 ## Long work, exports, automation and a plugin's own page
 
 - *Long work:* a plugin's command or action that runs long is listed in the status bar's
@@ -187,7 +251,7 @@ Without such a plugin, Explore has no Analysis block.
 - *Internet:* a plugin that uses the internet says so under **What it declares**; one that
   connects without declaring it is let through, and each connection is written in its log as a
   warning.
-<!-- end p30-3e -->
+
 ## Columns from plugins
 
 A plugin may offer columns for the Library's list, made from what the Library knows of each file
@@ -240,11 +304,36 @@ From a terminal: [`lbd convert`](command-line.md#lbd-convert).
 
 ## What a plugin can and can't do
 
+LBD says plainly which of these it makes sure of, and which are promises the plugin's author makes.
+
+### What LBD makes sure of
+
+- A plugin is off until you turn it on, and never comes from a data file or a data folder.
 - It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin
-  that crashes doesn't take LBD with it.
+  that crashes or hangs doesn't take LBD with it; a call that takes too long is ended.
+- It hands results to LBD, and LBD writes them: new files never replace another file, and its
+  results or metadata go into a data file only after you confirm. It gets no way to change your
+  labels, the Library, saved views, presets or settings.
+- A plugin whose files changed since you turned it on is turned off.
+- It shows nothing of its own design, except on a page of its own (which can't connect anywhere
+  or read LBD's page): LBD draws its parts, so they look like LBD's.
+
+### What LBD guards against
+
+LBD guards against mistakes here, but can't promise it against a plugin that sets out to get
+around it:
+
 - It can't change your measured data: it can't open a data file or anything in your data
-  folders for writing, nor delete, move or overwrite them.
-- It can read the files LBD gives it. Reading other files or using the internet is declared in
-  its manifest (**What it declares**); internet use it didn't declare is written in its log.
-- It shows nothing of its own design, except on a page of its own: LBD draws its parts, so they
-  look like LBD's.
+  folders for writing, nor delete, move or overwrite them. LBD stops such an attempt and says
+  which plugin tried. A plugin with compiled code, or a program it starts, could still get around
+  this check, as any program on your computer could.
+
+### What the plugin's author promises
+
+Shown under **What it declares**, and checked where LBD can:
+
+- It reads only the files LBD gives it, unless it declares that it reads more, and why.
+- It uses the internet only if it declares it, and why. A connection it didn't declare isn't
+  stopped, but it is written in its log as a warning.
+
+So the plainest rule stays: add a plugin only from someone you trust, as with any program.

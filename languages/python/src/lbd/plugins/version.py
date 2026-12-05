@@ -81,7 +81,7 @@ def fits(spec: str, version: Optional[str] = None) -> bool:
 
 def requires_lbd_problem(plugin: str, requires_lbd: str, version: Optional[str] = None) -> Optional[str]:
     """None if this LBD (or `version`) is one the plugin needs, else why not, for the user:
-    "lbd-fit 1.2.0 needs LBD >=3.3; this is LBD 3.2.0-dev. Update LBD, or use an older lbd-fit."."""
+    "lbd-fit 1.2.0 needs LBD >=3.3; this is LBD 3.2.0-dev. Use an LBD that fits, or a version of the plugin made for this LBD."."""
     version = version if version is not None else lbd_version()
     try:
         ok = fits(requires_lbd, version)

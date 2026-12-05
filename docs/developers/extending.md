@@ -8,6 +8,14 @@ search:
 For working on LBD itself: the steps for the common extensions (a language, a style setting, a
 plot kind, a change to the file format) and the places each one touches.
 
+!!! tip "Adding to LBD without changing it: a plugin"
+    A converter for another file format, an analysis or operation in Explore, a plot type, an
+    exporter, a command, a Library column, a view in a side bar: each is written as a
+    [plugin](plugins/index.md), a Python package LBD loads, with no change to LBD's code. Start
+    with [Your first plugin](plugins/first-plugin.md). This page is for changes to LBD itself; the
+    registries in [Places a figure can grow by](#places-a-figure-can-grow-by) are where LBD puts
+    plugins' drawing parts.
+
 ## Add a language
 Copy `languages/_template/` to `languages/<id>/`, implement the format, the unit tests, the two
 cross-language scripts and an example, and fill in `language.toml`. Then:

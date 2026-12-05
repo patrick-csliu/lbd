@@ -37,7 +37,9 @@ Where LBD records the seed, so the same numbers come back:
   number below 2^53); a run over all traces at once uses the run's seed. **Save as .lbd** writes
   the run's seed as `derived_from.seed` and in the analysis's step, and each row's in the step's
   `rows` ([Where a file came from](../derived-from.md)).
-- **A summary file** (`ctx.save_summary`) of a call with `random = true`: `derived_from.seed`.
+
+Only operations and analyses declare `random = true`; the other kinds have no `random` key (an
+unknown key is refused) and no `ctx.rng`.
 
 Use only `ctx.rng` for random numbers: `numpy.random` or `random` without a seed give other
 numbers each time, and LBD can't record them.

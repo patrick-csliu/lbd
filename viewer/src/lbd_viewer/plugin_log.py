@@ -16,8 +16,8 @@ the one line format of LBD's log (`log.py`) with the plugin, who wrote the line 
   filters the plugin's view to it). Lines outside a call have none.
 
 Levels are LBD's (Trace, Debug, Info, Warning, Error). Info and up are written; Debug and Trace
-only for a plugin whose **Write Debug** is on (the settings group `plugins`, `config.py`) or in a
-viewer started with `--plugin-dev`, which also prints every plugin line to the terminal.
+only for a plugin whose **Write Debug** is on (the settings group `plugins`, `config.py`) or for a plugin
+loaded with `--plugin-dev`, whose lines are also printed to the terminal.
 
 The Output panel shows each plugin's log as a view of its own, and All mixes them with LBD's log
 by time (`log.read`, `server.py`'s `/api/output`).
