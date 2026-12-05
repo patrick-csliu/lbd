@@ -102,3 +102,22 @@ def test_a_removed_plugin_leaves_every_tab_and_its_settings_go_when_asked(viewer
     expect(toast(page, "Hello and its settings were removed.")).to_be_visible()
     expect(app_menu(other).get_by_role("menuitem", name="Hello")).to_have_count(0)   # gone in the other tab too
     assert not (plugins.folder / "lbd-hello").exists() and not plugins.settings.path("lbd-hello").exists()
+
+
+def test_the_hosts_a_plugin_names_are_shown_before_it_is_added_and_on_its_card(viewer, new_page, tmp_path):
+    folder = make_plugin(tmp_path / "projects", "lbd-online", "def x(ctx):\n    return 1\n", commands("x"),
+                         name="Online", network=True)
+    manifest = folder / "src" / "lbd_online" / "lbd-plugin.toml"
+    manifest.write_text(manifest.read_text(encoding="utf-8").replace(
+        'why = "tests" }', 'why = "tests", hosts = ["example.org", "data.example.org"] }'), encoding="utf-8")
+    page = new_page("Explore")
+    settings = open_settings(page, "Plugins")
+    settings.get_by_role("button", name="Add a plugin…").click()
+    add = page.get_by_role("dialog", name="Add a plugin")
+    add.get_by_label("Plugin file or folder").fill(str(folder))
+    add.get_by_role("button", name="Read it").click()
+    said = "Hosts it says it connects to: example.org, data.example.org (LBD doesn't check these)"
+    expect(add.get_by_role("group", name="Online")).to_contain_text(said)
+    add.get_by_role("button", name="Add", exact=True).click()
+    expect(add).to_have_count(0)
+    expect(settings.get_by_role("group", name="Online")).to_contain_text(said)

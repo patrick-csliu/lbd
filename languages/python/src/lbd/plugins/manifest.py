@@ -140,10 +140,10 @@ class _Model(BaseModel):
 
 
 class Network(_Model):
-    """Whether the plugin uses the internet. Undeclared use is caught and logged as a warning."""
+    """Whether the plugin uses the internet. Use without `uses = true` is noticed and logged as a warning, not stopped."""
     uses: bool = Field(description="True if the plugin connects to other computers.")
     why: Optional[Annotated[str, Field(max_length=120)]] = Field(None, description="What for, in plain words (needed when `uses` is true).")
-    hosts: List[str] = Field(default_factory=list, description="The hosts it connects to.")
+    hosts: List[str] = Field(default_factory=list, description="The hosts it says it connects to (e.g. `[\"example.org\"]`): shown on its card and in the Add dialog. LBD doesn't check them: a connection to another host isn't stopped or noticed.")
 
     @model_validator(mode="after")
     def _why_needed(self):
@@ -167,7 +167,6 @@ class Files(_Model):
 class Extra(_Model):
     """Whether the plugin's results may be kept inside measurement files (in `/plugins/<plugin-id>/`, written by LBD after you confirm)."""
     writes: bool = Field(description="True if it asks LBD to save results into `/plugins/<plugin-id>/` of a file.")
-    layout: Optional[str] = Field(None, description="Where the layout of those results is described (a web address).")
 
 
 class Declares(_Model):
@@ -203,24 +202,21 @@ class Signature(_Model):
 
 
 class Converter(WithParameters):
-    """A foreign file (or folder) into new `.lbd` files: Library → Convert to .lbd…."""
-    suffixes: List[str] = Field(default_factory=list, description='File endings it converts, e.g. `[".csv"]` (case doesn\'t matter).')
-    folders: bool = Field(False, description="True: the source is a folder (with `contains`).")
-    contains: List[str] = Field(default_factory=list, description="For a folder source: names the folder must contain.")
+    """A foreign file into new `.lbd` files: Library → Convert to .lbd…."""
+    suffixes: List[str] = Field(description='File endings it converts, e.g. `[".csv"]` (case doesn\'t matter).')
     signature: Optional[Signature] = Field(None, description="How its files are recognised without running the plugin.")
     probe: Optional[Function] = Field(None, description="A quick check `\"module:function\"` (at most 2 s per file).")
-    outputs: Literal["one", "many"] = Field("one", description="New files per source.")
     max_source_mb: Optional[Annotated[float, Field(gt=0)]] = Field(None, description="The largest source it takes, in MB.")
 
     @model_validator(mode="after")
     def _source(self):
-        if not self.suffixes and not self.folders:
-            raise ValueError("give 'suffixes' (the file endings it converts), or folders = true")
+        if not self.suffixes:
+            raise ValueError("give 'suffixes': the file endings it converts (e.g. [\".csv\"])")
         return self
 
 
 class Reader(Called):
-    """A foreign file opened read-only in Explore, without converting it."""
+    """A foreign file opened read-only in Explore, without converting it (the Library doesn't list such files)."""
     suffixes: List[str] = Field(description="File endings it reads.")
     signature: Optional[Signature] = Field(None, description="How its files are recognised without running the plugin.")
 
@@ -234,9 +230,6 @@ class Operation(WithParameters):
     along: List[Along] = Field(default_factory=lambda: ["x"], description='Along which direction it works: `"x"`, `"traces"`.')
     offered_on: List[PlotKindName] = Field(default_factory=lambda: ["curve", "heatmap"], description="The plot types it is offered on.")
     input: Literal["shown", "complex"] = Field("shown", description='`"shown"`: the numbers as shown; `"complex"`: complex values as stored.')
-    min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs.")
-    max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes.")
-    max_traces: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most traces it takes.")
     seconds: Optional[Annotated[float, Field(gt=0, le=60)]] = Field(None, description="Time limit per call (default 10 s, at most 60).")
     random: bool = Field(False, description="True: it gets a random generator whose seed LBD records.")
 
@@ -271,14 +264,15 @@ class Analysis(WithParameters):
     along: List[Along] = Field(default_factory=lambda: ["x"], description="Along which direction it works.")
     traces: Literal["shown", "cursor1"] = Field("shown", description="Which traces it takes: the ones shown (those chosen in the panel), or the one at cursor 1.")
     results: List[Result] = Field(default_factory=list, description="The numbers it returns, declared so LBD can make the table first.")
-    min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs.")
-    max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes.")
-    max_traces: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most traces it takes.")
+    min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs: a row with fewer isn't sent; it says why.")
+    max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes: a row with more isn't sent; it says why.")
+    max_traces: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most traces one call takes (without `per_trace`): with more shown, the run is refused.")
     seconds: Optional[Annotated[float, Field(gt=0, le=300)]] = Field(None, description="Time limit per call (default 30 s, at most 300).")
     random: bool = Field(False, description="True: it gets a random generator whose seed LBD records.")
 
 
 class PlotValues(_Model):
+    """Which values a plot type draws: LBD offers it only where they fit."""
     min: Annotated[int, Field(ge=1)] = Field(1, description="Fewest values drawn.")
     max: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most values drawn.")
     swept_axes: Optional[Annotated[int, Field(ge=0)]] = Field(None, description="How many swept axes a value has.")
@@ -286,10 +280,9 @@ class PlotValues(_Model):
 
 
 class PlotType(Called):
-    """A new way to draw a file, in the plot type menu of Explore and Figure, exports and `lp.plot`."""
+    """A new way to draw a file: on the Figure page (Explore shows LBD's own plot types only), in exports and with `lp.plot`."""
     projection: Optional[str] = Field(None, description='A matplotlib projection (`"polar"`) or `"module:AxesClass"`.')
     values: PlotValues = Field(default_factory=PlotValues, description="Which values it draws (checked by LBD).")
-    fits: Optional[Function] = Field(None, description="A check for what `values` can't say.")
     set_by_plot_type: Dict[str, str] = Field(default_factory=dict, description="Settings it sets itself, each with why.")
     options: Schemas = Field(default_factory=dict, description="What the user sets: JSON Schemas, as parameters.")
 
@@ -351,18 +344,19 @@ class StatusItem(_Model):
 
 
 class Column(_Model):
+    """One Library column an extractor fills."""
     name: Name = Field(description="Its name.")
     title: Title = Field(description="Its heading.")
     unit: Optional[str] = Field(None, description="Its unit.")
 
 
 class Extractor(Called):
-    """Library columns made from file contents."""
+    """Library columns made from what the Library knows of each file (its header: title, date, metadata, axes and values); nothing is read from the file itself."""
     columns: List[Column] = Field(description="The columns it fills.")
 
 
 class Theme(Contribution):
-    """A colour theme (colours only): Settings → General → Theme."""
+    """A colour theme (colours only): Settings → General → Colours."""
     colors: Dict[str, Color] = Field(description="The light colours, by LBD's colour names.")
     dark_colors: Dict[str, Color] = Field(default_factory=dict, description="The dark colours (optional).")
 
@@ -436,10 +430,10 @@ class Automation(WithParameters):
 class Contributions(_Model):
     """What the plugin adds: `[[contributions.<kind>]]`, one table per item."""
     converters: List[Converter] = Field(default_factory=list, description="Library: Convert to .lbd…; `lbd convert`.")
-    readers: List[Reader] = Field(default_factory=list, description="Library and Explore: open a foreign file read-only.")
+    readers: List[Reader] = Field(default_factory=list, description="A plugin page's Files view → Open in Explore.")
     operations: List[Operation] = Field(default_factory=list, description="Explore → Processing → + Add operation.")
     analyses: List[Analysis] = Field(default_factory=list, description="Explore → Processing → Analysis.")
-    plot_types: List[PlotType] = Field(default_factory=list, description="The plot type menu (Explore, Figure).")
+    plot_types: List[PlotType] = Field(default_factory=list, description="The Figure page's plot type menu.")
     exporters: List[Exporter] = Field(default_factory=list, description="Figure → Export; data export.")
     commands: List[Command] = Field(default_factory=list, description="☰ → Tools → the plugin.")
     file_actions: List[FileAction] = Field(default_factory=list, description="A file's right-click menu; the selected file's actions box.")
@@ -448,8 +442,8 @@ class Contributions(_Model):
     library_sections: List[LibrarySection] = Field(default_factory=list, description="The Library's left column.")
     inspector_tabs: List[InspectorTab] = Field(default_factory=list, description="A tab in Explore's or Figure's file panel.")
     status_items: List[StatusItem] = Field(default_factory=list, description="The status bar.")
-    extractors: List[Extractor] = Field(default_factory=list, description="Library columns.")
-    themes: List[Theme] = Field(default_factory=list, description="Settings → General → Theme.")
+    extractors: List[Extractor] = Field(default_factory=list, description="Library columns, from each file's header.")
+    themes: List[Theme] = Field(default_factory=list, description="Settings → General → Colours.")
     style_presets: List[StylePreset] = Field(default_factory=list, description="The Styles page.")
     pages: List[Page] = Field(default_factory=list, description="A page of its own, or a floating window.")
     value_forms: List[ValueForm] = Field(default_factory=list, description="Explore's complex values list.")

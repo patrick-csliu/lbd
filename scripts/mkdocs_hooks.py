@@ -299,9 +299,29 @@ def _manifest_rows(model, prefix: str = "") -> list:
     return rows
 
 
+def _sub_models(annotation) -> list:
+    """The models inside a field's type (a table, or a list of tables), e.g. Signature, Result."""
+    from pydantic import BaseModel
+
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        return [annotation]
+    return [m for a in typing.get_args(annotation) for m in _sub_models(a)]
+
+
+def _sub_tables(model) -> list:
+    """For each key of `model` that is a table (or a list of tables): its own keys, below."""
+    out = []
+    for name, field in model.model_fields.items():
+        for sub in _sub_models(field.annotation):
+            out += [f"`{name}` ({sub.__name__}): {_cell(sub.__doc__ or '')}", "",
+                    *_manifest_rows(sub, prefix=f"{name}."), ""]
+    return out
+
+
 def manifest_reference() -> str:
     """Every key of `lbd-plugin.toml`, made from the models in lbd.plugins.manifest: the top level,
-    `[declares]`, and one table per contribution kind (`[[contributions.<kind>]]`)."""
+    `[declares]`, and one table per contribution kind (`[[contributions.<kind>]]`), each followed
+    by the keys of its sub-tables (`signature`, `values`, `results`, `columns`)."""
     from lbd.plugins import manifest as mf
 
     out = ["## The top level", "", *_manifest_rows(mf.Manifest), "",
@@ -313,7 +333,7 @@ def manifest_reference() -> str:
     for kind, field in mf.Contributions.model_fields.items():
         model = typing.get_args(field.annotation)[0]
         out += [f"### `[[contributions.{kind}]]`", "", f"{_cell(model.__doc__ or '')} Where: {field.description}", "",
-                *_manifest_rows(model), ""]
+                *_manifest_rows(model), "", *_sub_tables(model)]
     return "\n".join(out)
 
 
