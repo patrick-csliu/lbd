@@ -2389,8 +2389,11 @@ def create_app(state: AppState) -> FastAPI:
     @app.exception_handler(plugin_host.PluginFailure)
     async def _plugin_failure(request: Request, exc: plugin_host.PluginFailure):
         # stopped, or busy (not now: try again): 409 with cause your action, not logged as a failure
+        # said once (plan 30h, finding 6): a failure the plugin's log has (LBD's line about its call)
+        # isn't written in viewer.log too; one raised outside a call (a clash, an answer checked
+        # after it) is written here
         stopped = isinstance(exc, (plugin_host.PluginStopped, plugin_host.PluginBusy))
-        level = None if stopped else ("Warning" if exc.kind == "error" else "Error")
+        level = None if stopped or exc.in_plugin_log else ("Warning" if exc.kind == "error" else "Error")
         left = {"left": exc.left} if getattr(exc, "left", None) else {}     # an export's temporary file (30e #13)
         return _answer(request, exc, 409 if stopped else 400, {"detail": str(exc), **exc.page(), **left}, level=level)
 

@@ -155,6 +155,13 @@ def _said_again(caught: List[Any]) -> None:
         warnings.warn_explicit(text, category, w.filename, w.lineno)
 
 
+def _in_log(logged: bool, e: "ph.PluginFailure") -> "ph.PluginFailure":
+    """`e`, marked as said in its plugins' logs already when it is (the server doesn't write it in
+    viewer.log too)."""
+    e.in_plugin_log = logged
+    return e
+
+
 def run_task(plugins: List[Any], data_folders: List[str], task: Callable[..., Any], args: tuple,
              kwargs: Dict[str, Any]) -> Any:
     """In the drawing worker: load the plugins (once), then run the task. A failure in a plugin's
@@ -313,25 +320,25 @@ class DrawWorkers:
                          limit=limit, what=what, on_progress=on_progress, stop=stop)
         except workers.TaskTimeout as e:
             q = self._ask(plugins, f"drawing {what} took longer than {e.limit:g} s")
-            self._line(plugins, call_id, "Error", f"failed (timeout): stopped after {e.limit:g} s")
-            raise ph.PluginTimeout(f"Drawing {what} with {_names(plugins)} took longer than {e.limit:g} s and was "
-                                   f"stopped. One of these plugins may be the cause; LBD is fine and your data is "
-                                   f"unchanged.", kind="timeout", question=q, **named) from None
+            logged = self._line(plugins, call_id, "Error", f"failed (timeout): stopped after {e.limit:g} s")
+            raise _in_log(logged, ph.PluginTimeout(f"Drawing {what} with {_names(plugins)} took longer than {e.limit:g} s "
+                                           f"and was stopped. One of these plugins may be the cause; LBD is fine and "
+                                           f"your data is unchanged.", kind="timeout", question=q, **named)) from None
         except workers.WorkerCrashed as e:
             if pool.ended_busy:                  # LBD ended it: one of its plugins was turned off or removed
                 raise ph.PluginStopped(f"Drawing {what} with {_names(plugins)} was stopped: a plugin of it was turned "
                                        f"off, updated or removed. Draw it again.", kind="stopped", **named) from None
             q = self._ask(plugins, f"its drawing process ended (exit code {e.exitcode})")
-            self._line(plugins, call_id, "Error", f"failed (crash) after {took()}: its drawing process ended "
-                                                  f"(exit code {e.exitcode})")
-            raise ph.PluginCrashed(f"Drawing {what} with {_names(plugins)} stopped unexpectedly (exit code "
-                                   f"{e.exitcode}). One of these plugins may be the cause; LBD is fine and your data "
-                                   f"is unchanged.", kind="crash", question=q, **named) from None
+            logged = self._line(plugins, call_id, "Error", f"failed (crash) after {took()}: its drawing process "
+                                                           f"ended (exit code {e.exitcode})")
+            raise _in_log(logged, ph.PluginCrashed(f"Drawing {what} with {_names(plugins)} stopped unexpectedly (exit code "
+                                           f"{e.exitcode}). One of these plugins may be the cause; LBD is fine and "
+                                           f"your data is unchanged.", kind="crash", question=q, **named)) from None
         except ph.PluginFailure as e:                  # one plugin's (run_task): in its log, with the call
             e.call_id = call_id
             whose = [f for f in plugins if f.id == e.plugin] or plugins
-            self._line(whose, call_id, "Warning" if e.kind == "error" else "Error",
-                       f"failed ({e.kind}) after {took()}: {e}", e.traceback)
+            e.in_plugin_log = self._line(whose, call_id, "Warning" if e.kind == "error" else "Error",
+                                         f"failed ({e.kind}) after {took()}: {e}", e.traceback)
             raise
         except BaseException as e:                     # LBD's own (a wrong view, memory): not the plugins'
             self._line(plugins, call_id, "Info", f"not drawn after {took()}: {e}")
@@ -358,16 +365,19 @@ class DrawWorkers:
         except Exception:                               # noqa: BLE001 - no number: the lines have none
             return None
 
-    def _line(self, plugins: Sequence[Any], call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
-        """LBD's line about a drawing in each of these plugins' logs (never data values)."""
+    def _line(self, plugins: Sequence[Any], call_id: Optional[int], level: str, text: str, detail: str = "") -> bool:
+        """LBD's line about a drawing in each of these plugins' logs (never data values); True if
+        it is in their logs."""
         try:
             logs = self.logs()
             for f in plugins if logs is not None else ():
                 logs.lbd_line(f.id, f.version, call_id, level, text, detail)
+            return logs is not None and len(plugins) > 0
         except Exception:                               # noqa: BLE001 - a log that fails mustn't stop the figure
             import logging
 
             logging.getLogger(__name__).exception("writing a plugin's log line")
+            return False
 
     def _ask(self, plugins: Sequence[Any], what: str) -> Optional[int]:
         """The crash question, when one plugin was loaded (with several, which one is unknown)."""
