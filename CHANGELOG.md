@@ -362,6 +362,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   every programming language whose module is there (`[crosslang] read` in a language's
   `language.toml`; a language that isn't installed is skipped). A converter's or reader's sample
   file comes from the project's `tests/` folder or `--sample`.
+- **`lbd plugin bundle FOLDER`** (plan 30g) builds the plugin's wheel and writes it as one
+  `.lbdplugin` file (`dist/<id>-<version>.lbdplugin`) to add in LBD Viewer; with `--include-deps`
+  the packages it lists are in it too (LBD's own left out), for adding without the internet.
+  **`lbd plugin dev FOLDER`** starts LBD Viewer with the plugin from its folder (`--plugin-dev`).
 
 ## 3.1.1 (2026-12-03)
 
