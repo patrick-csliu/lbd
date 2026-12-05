@@ -225,14 +225,17 @@ def plugin_projects() -> List[Path]:
         p for p in (REPO / "examples" / "plugins").glob("*") if (p / "pyproject.toml").is_file())
 
 
-def plugin_checks():
-    """`lbd plugin check` on each plugin of plugin_projects(), side by side, with every language."""
+def plugin_checks(languages: bool = True):
+    """`lbd plugin check` on each plugin of plugin_projects(), two side by side; with every
+    language's reader only when `languages` (a full run: they start MATLAB, Julia …; --fast leaves
+    them out)."""
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}             # its report as run() reads it
+    more = [] if languages else ["--no-languages"]
 
     def check(folder: Path):
-        return folder, run([sys.executable, "-m", "lbd.cli", "plugin", "check", str(folder)], REPO, env)
+        return folder, run([sys.executable, "-m", "lbd.cli", "plugin", "check", str(folder), *more], REPO, env)
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=2) as pool:
         done = list(pool.map(check, plugin_projects()))
     ok = all(r.returncode == 0 for _, r in done)
     out = "\n".join(f"lbd plugin check {folder.relative_to(REPO).as_posix()}:\n{r.stdout}{r.stderr}"
@@ -407,7 +410,7 @@ def main(argv=None) -> int:
         if not files:
             return ("skipped", "no plugin tests found")
         status, out = parallel_pytest(files, 1)
-        checked, said = plugin_checks()
+        checked, said = plugin_checks(languages=not args.fast)
         return ("passed" if status == checked == "passed" else "FAILED", out + "\n" + said)
 
     def crosslang():
