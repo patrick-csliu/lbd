@@ -172,7 +172,7 @@ refused there (a set, an object of the plugin's own, a masked array). `lbd.plugi
 a plugin's tests what LBD uses:
 
 - a `Context` made as LBD makes it;
-- grids made from LBD's mock data;
+- grids of fixed made-up numbers (the same in every run, so a test can compare exact results);
 - a call helper that runs a contribution the way the viewer's worker does: its parameters checked
   against the manifest, the JSON and arrays across a pipe, the result checked as LBD checks it.
 
