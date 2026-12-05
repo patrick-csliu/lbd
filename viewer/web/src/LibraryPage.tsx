@@ -1115,7 +1115,7 @@ export default function LibraryPage(props: Props) {
             )}
             <WatchingNote watching={status?.watching} />
             <LeftBehindNote left={status?.left_behind} watching={status?.watching} platform={state.platform} setConfirm={setConfirm} onMoved={refresh} />
-            <ConvertibleNote convertible={status?.convertible} />
+            <ConvertibleNote convertible={status?.convertible} onExplore={(path) => onOpenIn(path, "explore")} />
             {status && status.errors.length > 0 && (
               <span className="warn" title={status.errors.map((e) => `${e.path}: ${e.error}`).join("\n")}>
                 {status.errors.length} folder(s) or file(s) couldn't be read (point here for which)

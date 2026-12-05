@@ -80,6 +80,18 @@ def readers_on(plugins: Any, path: Path) -> List[cv.Match]:
     return cv.matching(plugins_on(plugins), Path(path), "readers")
 
 
+def with_readers(plugins: Any, convertible: Dict[str, Any]) -> Dict[str, Any]:
+    """The Library's convertible files (library.py's `convertible`), each marked `reader`: whether
+    a reader of a plugin that is on takes its ending, so the list of them can open it read-only in
+    Explore (plan 35 §13; by the ending only: no file is read for this)."""
+    if not convertible.get("files"):
+        return convertible
+    on = plugins_on(plugins)
+    files = [{**f, "reader": bool(cv.matching(on, Path(f["path"]), "readers", signature=False))}
+             for f in convertible["files"]]
+    return {**convertible, "files": files}
+
+
 def _who(found: Any, part: Any) -> str:
     from lbd.plugins.calling import who
 

@@ -159,8 +159,11 @@ def test_the_library_lists_the_files_a_converter_takes(viewer, data_dir):
     client.get("/api/plugins").raise_for_status()                # a page asked for the plugins
     client.post("/api/library/check").raise_for_status()
     found = client.get("/api/library/status").json()["convertible"]
-    assert found == {"count": 1, "files": [{"path": str(src), "folder": str(data_dir),
-                                            "converters": ["lbd-demo:demo_table"]}]}
+    # each file names its plugin, and whether a reader takes it (the list of them opens it in
+    # Explore); the plugins are counted for the note's words (plan 35 §13)
+    assert found == {"count": 1, "plugins": [{"id": "lbd-demo", "name": "LBD Demo", "count": 1}],
+                     "files": [{"path": str(src), "folder": str(data_dir), "converters": ["lbd-demo:demo_table"],
+                                "plugins": ["LBD Demo"], "reader": True}]}
     # turned off: none (the Library as without plugins)
     client.post("/api/plugins/lbd-demo/off").raise_for_status()
     assert client.get("/api/library/status").json()["convertible"] == {"count": 0, "files": []}

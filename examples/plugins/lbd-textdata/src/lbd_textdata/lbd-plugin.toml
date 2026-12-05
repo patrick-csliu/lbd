@@ -30,12 +30,7 @@ signature = { starts_with = "# text-table 1" }
 function = "lbd_textdata.formats:read"
 # --8<-- [end:reader]
 
-# ---- a file's right-click menu ----
-[[contributions.file_actions]]
-name = "convert"
-title = "Convert to .lbd…"
-converter = "text_table"            # offered on the converter's files (.table.txt)
-
+# ---- a file's right-click menu (LBD offers Convert to .lbd… there by itself, from the converter) ----
 [[contributions.file_actions]]
 name = "describe"
 title = "Describe this table"

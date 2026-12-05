@@ -158,8 +158,8 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
   settings.
 - [The side bars](side-bars.md): its views, as icons in the left bar (below LBD's Files) or a right
   bar, on the pages it names.
-- [The Library](library.md): a box under the selected file with its actions on that file; its
-  actions on several selected files; its columns.
+- [The Library](library.md): its actions on the selected file (a line in its **Actions**) or on
+  several selected files; its columns.
 - A file's right-click menu: its file actions, at the end, behind a line.
 - Explore's and Figure's Inspector: a tab after LBD's.
 - The status bar: a short text of its own, and its long work in **Jobs**.
@@ -301,9 +301,14 @@ action again. The plugin's log in the Output panel records what was written.
 
 A plugin can bring a converter or a reader for another program's data files:
 
-- **Convert to .lbd…** (a file's right-click menu, or **Convert…** on the Library's status line
-  when it says "N files can be converted to .lbd") makes new `.lbd` files from them, next to each
-  file. The plugin reads; LBD writes, under a temporary name first, and never over another file.
+- **Convert to .lbd…** makes new `.lbd` files from them, next to each file. LBD offers it on every
+  file a converter of a plugin that is on takes: in the file's right-click menu, under the selected
+  file's **Actions**, and in Explore's **Labels** tab of a file opened read-only. When several
+  converters take a file, the dialog asks which. The Library lists `.lbd` files only; when its
+  folders hold files a converter takes, its status line says so with the plugins' names, e.g.
+  "1 file can be converted to .lbd (Text tables). **Show…**": **Show…** lists them, each with its
+  folder and the plugin that takes it, with **Convert to .lbd…** for one or all of them; a
+  double-click opens one read-only in Explore when a plugin's reader takes it. The plugin reads; LBD writes, under a temporary name first, and never over another file.
   The files themselves aren't changed. Each new file notes where it came from (the file's name,
   size and checksum, the converter and its version), in its metadata. A file converted before is
   said, with **Convert it again** to make new files beside the earlier ones (their labels aren't

@@ -151,11 +151,14 @@ A search that leaves the selected file out of the list keeps it selected, and sa
 changed there still reaches every selected file. A selected file renamed or moved outside LBD is
 followed by its id: *Renamed outside LBD: it was …, now …*.
 
-A plugin that is on may add a box under the file's labels with its actions on that file (also at
-the end of the file's right-click menu); with several files selected, its actions on all of them
-(also at the end of their right-click menu, and in ☰ → **Tools** → the plugin). The plugin gets
-only those files. If an action has settings, they are asked first: *Run* or **Cancel**. What it
-answers is said in a message that names the plugin.
+Plugins that are on may add their actions under the file's labels, in one quiet group,
+**Actions**: a line per plugin, its name small and grey, then its buttons side by side (also at
+the end of the file's right-click menu). With several files selected, their actions on all of them
+(also at the end of their right-click menu, and in ☰ → **Tools** → the plugin). The plugins are in
+the order of Settings → **Plugins**; after about 4 lines the rest fold under *+ N more* (a click
+shows them, and this browser remembers it; **Fewer** folds them again). The plugin gets only those
+files. If an action has settings, they are asked first: *Run* or **Cancel**. What it answers is
+said in a message that names the plugin.
 
 ## Rename or delete a file
 

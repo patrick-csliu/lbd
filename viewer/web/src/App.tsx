@@ -31,7 +31,7 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry }
 import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
-import { filePages, openInPageEntries, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
+import { filePages, openInPageEntries, pluginPages, pluginsChanged, readerTakes, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyPluginTheme, applyTheme } from "./theme";
@@ -629,8 +629,9 @@ function Shell() {
    *  files (images, style files) open in Figure, which shows them. */
   const openExplore = useCallback(
     (paths: string[], pinned: boolean) => {
-      const data = paths.filter((p) => fileKind(p) === "lbd");
-      const other = paths.filter((p) => fileKind(p) !== "lbd");
+      // a file a plugin's reader opens goes to Explore too, read-only (it went to Figure as an image)
+      const data = paths.filter((p) => fileKind(p) === "lbd" || readerTakes(p));
+      const other = paths.filter((p) => !data.includes(p));
       for (const p of other) openTab(p, pinned);
       showInExplore(data, pinned);
     },

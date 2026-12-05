@@ -8,8 +8,10 @@ A converter turns another program's data file into new `.lbd` files. The plugin 
 writes: the converter hands LBD datasets; LBD writes each under a temporary name, reads it back,
 and only then gives it its name, never over another file. The source file is never changed.
 
-In LBD Viewer it is **Convert to .lbd…**: on a file's right-click menu when a file action names
-the converter, and on the Library's status line ("1 file can be converted to .lbd. Convert…").
+In LBD Viewer it is **Convert to .lbd…**, which LBD offers by itself on every file a converter
+takes (by its ending): in the file's right-click menu, under the Library's selected file
+(**Actions**), in Explore's note of a file opened read-only, and on the Library's status line
+("1 file can be converted to .lbd (Text tables). **Show…**", a list of those files).
 From a terminal or a script it is [`lbd convert`](#lbd-convert).
 
 ## The manifest part
@@ -35,16 +37,12 @@ A converter returns one new file or several per source as it likes; LBD writes e
 back.
 
 The Library uses `suffixes` and `signature` to list the files a converter takes, without running
-plugin code (the signature only when the Library reads files' details). A file action can run the
-converter instead of a function: `converter = "my_table"`; with no `suffixes` of its own, it is
-offered on the converter's.
+plugin code (the signature only when the Library reads files' details).
 
-```toml
-[[contributions.file_actions]]
-name = "convert"
-title = "Convert to .lbd…"
-converter = "my_table"
-```
+A file action that names the converter instead of a function (`converter = "my_table"`) is no
+longer needed: LBD's own **Convert to .lbd…** is offered on the same files. Such a file action is
+still read, and adds nothing twice (where LBD's is offered, it isn't listed); `lbd plugin check`
+says it can be removed.
 
 ## The function
 

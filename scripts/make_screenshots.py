@@ -874,12 +874,12 @@ def plugin_library(page: Page, url: str, ctx) -> None:
     fresh(page, url, "Library")
     page.locator(".library-row").first.wait_for(timeout=60_000)
     page.locator(".library-row", has_text="Voltage sweep").first.click()
-    page.locator(".library-detail .plugin-box").wait_for()
+    page.locator(".library-detail .plugin-actions").wait_for()
     page.locator(".library-detail .library-preview img").wait_for(timeout=60_000)   # drawn by the server
     page.mouse.move(5, 400)
     page.wait_for_timeout(800)
     mark(page, [
-        (1, ".library-detail .plugin-box", 0, "L"),
+        (1, ".library-detail .plugin-actions", 0, "L"),
     ])
     save(page, PLUGINS_IMG / "plugin-library.png")
 

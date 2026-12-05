@@ -142,7 +142,7 @@ def test_without_plugins_the_library_and_panels_have_no_plugin_part(viewer, new_
     lib_row(page, "a.lbd").click()
     lib_row(page, "b.lbd").click(modifiers=["ControlOrMeta"])
     expect(detail(page).locator("h1")).to_have_text("2 files selected")
-    expect(detail(page).locator(".plugin-box")).to_have_count(0)
+    expect(detail(page).locator(".plugin-actions")).to_have_count(0)
     lib_row(page, "b.lbd").click(button="right")
     expect(context_menu(page).get_by_role("menuitem", name="Count the selected files")).to_have_count(0)
     page.keyboard.press("Escape")

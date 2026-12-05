@@ -28,7 +28,7 @@ writing it: `table.py`.
 
 | Part (kind) | Where you find it | Code |
 |---|---|---|
-| A converter, **Text table** | a table's right-click menu → **Convert to .lbd…**; the Library's status line; `lbd convert` | `formats.py: convert` |
+| A converter, **Text table** | a table's right-click menu → **Convert to .lbd…** (LBD's own, from the converter); the Library's status line → **Show…**; `lbd convert` | `formats.py: convert` |
 | A reader | a table's right-click menu → **Open in Explore** (read-only, nothing written) | `formats.py: read` |
 | An exporter, **Text table** | Figure → **Export**; Explore's Save as CSV dialog → **Other formats** | `formats.py: export` |
 | A Library column, **Rows** | the Library: right-click the column titles → **From plugins** | `library.py: rows` |

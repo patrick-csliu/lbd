@@ -945,11 +945,14 @@ class LibraryIndex:
 
     def convertible(self) -> Dict[str, Any]:
         """The files in the open folders a plugin's converter takes, as the last scans saw them:
-        {count, files: [{path, folder, converters: ["<plugin id>:<name>", ...]}]} (at most
-        `CONVERTIBLE_SHOWN` files listed). A file an indexed `.lbd` beside it was converted from
-        (its note names the file) is left out. Without plugins: none."""
-        if not self._converters_now():
+        {count, plugins: [{id, name, count}], files: [{path, folder, converters: ["<plugin id>:<name>",
+        ...], plugins: [name, ...]}]} (at most `CONVERTIBLE_SHOWN` files listed; `plugins` counts
+        them all, so the note can name them, plan 35 §13). A file an indexed `.lbd` beside it was
+        converted from (its note names the file) is left out. Without plugins: none."""
+        converters = self._converters_now()
+        if not converters:
             return {"count": 0, "files": []}
+        who = {c.ref: (c.plugin.id, c.plugin.name) for c in converters}
         roots = {os.path.normcase(r): r for r in outermost(self.roots())}
         with self._lock:
             # a converted file's note (derived_from with a SHA-256: its source isn't an .lbd file) names one source
@@ -960,8 +963,19 @@ class LibraryIndex:
         found = sorted((p, roots[os.path.normcase(root)], refs) for p, (root, refs) in self._convertible.items()
                        if os.path.normcase(root) in roots and os.path.exists(p)
                        and (os.path.normcase(os.path.dirname(p)), os.path.basename(p)) not in done)
-        return {"count": len(found),
-                "files": [{"path": p, "folder": root, "converters": refs} for p, root, refs in found[:CONVERTIBLE_SHOWN]]}
+        plugins: Dict[str, Dict[str, Any]] = {}
+        for _, _, refs in found:
+            for pid, name in dict.fromkeys(who[r] for r in refs if r in who):
+                plugins.setdefault(pid, {"id": pid, "name": name, "count": 0})["count"] += 1
+
+        def names(refs: List[str]) -> List[str]:
+            return list(dict.fromkeys(who[r][1] for r in refs if r in who))
+
+        if not found:
+            return {"count": 0, "files": []}
+        return {"count": len(found), "plugins": list(plugins.values()),
+                "files": [{"path": p, "folder": root, "converters": refs, "plugins": names(refs)}
+                          for p, root, refs in found[:CONVERTIBLE_SHOWN]]}
 
     def converted_from(self, sha256: str, name: str) -> List[str]:
         """The indexed files whose note says they were converted from a file with this SHA-256 or
