@@ -361,6 +361,38 @@ class Config:
         with self._lock:
             self._save_settings({"plugins": {"automations": _check_automations(rules)}})
 
+    # -- keys the user gives to plugins' functions (plan 35 §1): `plugins.keys`, checked alone too
+
+    def _plugin_keys(self) -> tuple:
+        """(the keys given to plugins' functions, checked; a note when they were set aside, else None)."""
+        with self._lock:
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError:
+                data = None
+        group = data.get("plugins") if isinstance(data, dict) else None
+        value = group.get("keys") if isinstance(group, dict) else None
+        if value is None:
+            return [], None
+        try:
+            return _check_plugin_keys(value), None
+        except ConfigError as e:
+            return [], (f"{self.settings_path}: {e}; no plugin function has a key until one is set again "
+                        "(☰ → Keyboard shortcuts…)")
+
+    def plugin_keys(self) -> List[Dict[str, str]]:
+        """The keys given to plugins' functions: [{"plugin", "function" ("<kind>/<name>"), "key"}];
+        none when the setting is wrong (said once in `problems`)."""
+        return self._plugin_keys()[0]
+
+    def set_plugin_keys(self, keys: List[Dict[str, str]]) -> List[Dict[str, str]]:
+        """Store the keys given to plugins' functions (the whole list; plugin_keys.py checks each
+        change first); returns them."""
+        checked = _check_plugin_keys(keys)
+        with self._lock:
+            self._save_settings({"plugins": {"keys": checked}})     # the rest of the group stays
+        return checked
+
     # -- the Library's columns from plugins (plan 30e, 3d): checked alone, never refusing settings.json
 
     def _plugin_columns(self) -> tuple:
@@ -400,6 +432,9 @@ class Config:
         if note:
             out.append(note)
         note = self._plugin_automations()[1]
+        if note:
+            out.append(note)
+        note = self._plugin_keys()[1]
         if note:
             out.append(note)
         note = self._plugin_columns()[1]
@@ -873,6 +908,49 @@ def _check_automations(value: Any) -> List[Dict[str, Any]]:
                               f"output folder (texts) and parameters (an object)")
         out.append({"plugin": r["plugin"], "name": r["name"], "folder": r["folder"], "output": r["output"],
                     "parameters": dict(r.get("parameters", {}))})
+    return out
+
+
+# A key given to a plugin's function (plan 35 §1), as "Ctrl+Alt+Shift+Meta+<key>" in that order,
+# with Ctrl, Alt or Meta (⌘): typing in a field never runs a plugin. The key's name is the key's
+# place on the keyboard (KeyboardShortcuts.tsx keyName): a letter, a digit, F1–F24, a named key, a
+# sign, or a number-pad key ("Num 5").
+PLUGIN_KEY = re.compile(r"^(?:Ctrl\+)?(?:Alt\+)?(?:Shift\+)?(?:Meta\+)?"
+                        r"(?:[A-Z0-9]|F(?:[1-9]|1[0-9]|2[0-4])|Arrow(?:Up|Down|Left|Right)|Home|End|PageUp|PageDown"
+                        r"|Insert|Delete|Backspace|Enter|Space|Tab|Escape|[,./;'\[\]\\`=-]|Num [0-9*+./-])$")
+PLUGIN_KEY_KINDS = ("actions", "file_actions")       # the kinds that may have a key (`shortcut = true`)
+PLUGIN_FUNCTION = re.compile(r"^(actions|file_actions)/[a-z][a-z0-9_]*$")
+PLUGIN_KEYS_MAX = 500
+
+
+def plugin_key_ok(key: Any) -> bool:
+    """Whether `key` is a key a plugin's function may have: PLUGIN_KEY's form, with Ctrl, Alt or ⌘."""
+    return isinstance(key, str) and bool(PLUGIN_KEY.match(key)) and any(
+        key.startswith(m + "+") or f"+{m}+" in key for m in ("Ctrl", "Alt", "Meta"))
+
+
+def _check_plugin_keys(value: Any) -> List[Dict[str, str]]:
+    """`plugins.keys` checked: [{"plugin", "function": "<kind>/<name>", "key"}], one key per
+    function and each key once; or ConfigError saying what is wrong."""
+    if not isinstance(value, list) or len(value) > PLUGIN_KEYS_MAX:
+        raise ConfigError(f"plugin setting 'keys' must be a list of at most {PLUGIN_KEYS_MAX} keys, not {value!r}")
+    out: List[Dict[str, str]] = []
+    for i, k in enumerate(value):
+        if not isinstance(k, dict) or set(k) - {"plugin", "function", "key"} or not isinstance(k.get("plugin"), str) \
+                or not PLUGIN_ID.match(k["plugin"]) or not isinstance(k.get("function"), str) \
+                or not PLUGIN_FUNCTION.match(k["function"]):
+            raise ConfigError(f"plugin setting 'keys', item {i + 1}, needs a plugin id, a function "
+                              f"(\"actions/<name>\" or \"file_actions/<name>\") and a key, not {k!r}")
+        key = k.get("key")
+        if not plugin_key_ok(key):
+            raise ConfigError(f"plugin setting 'keys', item {i + 1}: {key!r} isn't a key with Ctrl, Alt or ⌘ "
+                              "(as \"Ctrl+Shift+K\")")
+        for o in out:
+            if (o["plugin"], o["function"]) == (k["plugin"], k["function"]):
+                raise ConfigError(f"plugin setting 'keys': {k['plugin']} {k['function']} has two keys")
+            if o["key"] == key:
+                raise ConfigError(f"plugin setting 'keys': {key} is given twice")
+        out.append({"plugin": k["plugin"], "function": k["function"], "key": key})
     return out
 
 

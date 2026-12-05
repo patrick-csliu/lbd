@@ -123,3 +123,14 @@ def open_in_figure(page, where=None, choose=()):
     dialog.get_by_role("button", name="Open in Figure").click()
     expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")
     return text
+
+
+def app_menu(page: Page, *submenus: str):
+    """Open ☰ and in it the submenus named, in turn (plan 35 §1: "Tools", "LBD Demo"); the box
+    open last, whose entries a test then clicks."""
+    page.get_by_role("button", name="App menu").click()
+    box = page.get_by_role("menu", name="App menu")
+    for name in submenus:
+        box.get_by_role("menuitem", name=name, exact=True).click()
+        box = page.get_by_role("menu", name=name, exact=True)
+    return box

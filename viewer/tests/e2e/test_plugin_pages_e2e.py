@@ -5,14 +5,14 @@ switching to it with no file open opens Files; its tabs follow Figure's rule (a 
 one browser tab at a time): a click previews, a double-click keeps, Move takes a tab to another
 browser tab, which shows it on the same page. Without plugins the top bar is as before."""
 
-from pageui import menu, row, tab
+from pageui import app_menu, menu, row, tab
 from playwright.sync_api import Page, expect
 
 PAGE = "Demo page"
 
 
 def page_button(page: Page):
-    return page.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE)
+    return page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name=PAGE)
 
 
 def page_tabs(page: Page):
@@ -22,6 +22,50 @@ def page_tabs(page: Page):
 def test_without_plugins_the_top_bar_has_no_plugin_page(viewer, new_page):
     page = new_page("Library")
     expect(page.get_by_role("navigation", name="Settings pages").get_by_role("button")).to_have_count(2)
+    expect(page.get_by_role("navigation", name="Plugin pages")).to_have_count(0)
+    expect(page.locator(".topbar .pages-sep")).to_have_count(0)                   # no plugin page: no line
+
+
+SETTINGS_LIKE = """
+[[contributions.pages]]
+name = "notes_page"
+title = "Notes page"
+ui = "ui/index.html"
+kind = "settings"
+"""
+
+
+def test_a_work_page_after_figure_a_settings_like_page_after_lbds_behind_a_line(demo_viewer, new_page, tmp_path):
+    """Plan 35 §3.2: the button follows the page's kind; a thin line between LBD's pages and the
+    plugins' in each group; the tooltip says whose page it is; a narrow window folds the plugins'
+    pages into ⋯ and never Library, Explore or Figure."""
+    import shutil
+    from conftest import DEMO_PLUGIN
+    copy = tmp_path / "lbd-demo"
+    shutil.copytree(DEMO_PLUGIN, copy, ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    toml = next(copy.rglob("lbd-plugin.toml"))
+    toml.write_text(toml.read_text(encoding="utf-8") + SETTINGS_LIKE, encoding="utf-8")
+    demo_viewer.state.plugins.use_options(dev_folders=[copy])
+    page = new_page("Library")
+    work = page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name=PAGE)
+    expect(work).to_have_attribute("title", "A page of LBD Demo")
+    settings = page.get_by_role("navigation", name="Settings pages")
+    expect(settings.get_by_role("button")).to_have_text(["Styles", "Language modules", "Notes page"])
+    expect(settings.get_by_role("button", name="Notes page")).to_have_attribute("title", "A page of LBD Demo")
+    expect(page.locator(".topbar .pages-sep")).to_have_count(2)                 # one in each group
+    figure = page.get_by_role("tab", name="Figure", exact=True).bounding_box()
+    line = page.locator(".topbar .pages-sep").first.bounding_box()
+    assert figure["x"] + figure["width"] <= line["x"] <= work.bounding_box()["x"]  # Figure, the line, the work page
+    styles_box = settings.get_by_role("button", name="Language modules").bounding_box()
+    assert styles_box["x"] < page.locator(".topbar .pages-sep").nth(1).bounding_box()["x"] < settings.get_by_role("button", name="Notes page").bounding_box()["x"]
+
+    page.set_viewport_size({"width": 640, "height": 760})                       # narrow: folded into ⋯
+    expect(page.get_by_role("navigation", name="Plugin pages")).to_have_count(0)
+    for name in ("Library", "Explore", "Figure"):
+        expect(page.get_by_role("tab", name=name, exact=True)).to_be_visible()
+    page.get_by_role("button", name="More pages").click()
+    for name in ("Styles", "Language modules", PAGE, "Notes page"):
+        expect(menu(page, name)).to_be_visible()
 
 
 def test_a_plugin_page_lists_its_kinds_and_opens_files_in_its_tabs(demo_viewer, new_page):
@@ -65,15 +109,12 @@ def test_open_in_the_page_and_move_to_another_browser_tab(demo_viewer, new_page)
     menu(page, "Move to Page 2").click()
     expect(page_tabs(page).locator(".tab")).to_have_count(0)
     expect(other.get_by_role("tablist", name=f"Files in {PAGE}").locator('.tab[data-file="curve.lbd"]')).to_be_visible()
-    expect(other.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE)).to_have_attribute("aria-current", "page")
+    expect(other.get_by_role("navigation", name="Plugin pages").get_by_role("button", name=PAGE)).to_have_attribute("aria-current", "page")
 
 
 def test_the_page_is_in_the_app_menu_and_closes_when_its_plugin_is_turned_off(demo_viewer, new_page):
     page = new_page("Library")
-    page.get_by_role("button", name="App menu").click()
-    app_menu = page.get_by_role("menu", name="App menu")
-    app_menu.get_by_role("menuitem", name="LBD Demo").first.click()             # ☰ → Tools → LBD Demo
-    app_menu.get_by_role("menuitem", name=PAGE).click()
+    app_menu(page, "Tools", "LBD Demo").get_by_role("menuitem", name=PAGE).click()   # ☰ → Tools → LBD Demo
     expect(page_button(page)).to_have_attribute("aria-current", "page")
     demo_viewer.state.plugins.turn_off("lbd-demo")
     expect(page_button(page)).to_have_count(0)

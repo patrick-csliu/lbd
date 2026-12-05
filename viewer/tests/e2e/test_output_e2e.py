@@ -7,7 +7,7 @@ import re
 
 from lbd.io import LBD_BUG, YOUR_ACTION, YOUR_FILE
 from lbd_viewer import log
-from pageui import open_file
+from pageui import app_menu, open_file
 from playwright.sync_api import expect
 
 
@@ -42,8 +42,7 @@ def test_the_count_rises_resets_on_looking_and_is_red_for_an_error(viewer, new_p
 
 def test_help_output_in_the_menu_opens_it(viewer, new_page):
     page = new_page()
-    page.get_by_role("button", name="App menu").click()
-    page.get_by_role("group", name="Help").get_by_role("menuitem", name=re.compile("^Output")).click()
+    app_menu(page).get_by_role("menuitem", name=re.compile("^Output")).click()
     expect(output(page)).to_be_visible()
 
 

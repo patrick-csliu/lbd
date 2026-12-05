@@ -125,6 +125,8 @@ textarea { font-family: var(--mono); font-size: 12.5px; width: 100%; resize: ver
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .logo { display: inline-flex; }
 .pages { display: flex; gap: 2px; }
+/* between LBD's pages and the plugins' in each group of the top bar (plan 35 §3.2): a thin line */
+.pages-sep { flex: none; width: 1px; height: 18px; align-self: center; background: var(--border); margin: 0 4px; }
 .pages button { border: none; background: none; padding: 12px 10px; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
 .pages button.active { color: var(--text); border-bottom-color: var(--accent); }
 .page { flex: 1; display: grid; grid-template-columns: var(--sidebar-width, 300px) 1fr; min-height: 0; position: relative; }
@@ -217,8 +219,15 @@ body.resizing { cursor: col-resize; user-select: none; }
   /* taller than the window: it scrolls (F-1812); each item on one line, cut with … only when the
      window is narrower than the item (F-1803) */
   max-height: calc(100vh - 8px); overflow-y: auto; width: max-content; max-width: calc(100vw - 8px); }
-.context-menu button { border: none; border-radius: 0; background: none; text-align: left; padding: 6px 14px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.context-menu button:hover { background: var(--accent-soft); outline: none; }
+.context-menu button { border: none; border-radius: 0; background: none; text-align: left; padding: 6px 14px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  display: flex; align-items: center; gap: 6px; color: var(--text); }
+.context-menu button:hover:not(:disabled), .context-menu button.open { background: var(--accent-soft); outline: none; }
+.context-menu button:disabled { color: var(--muted); cursor: default; }
+/* an entry: its tick, its label, a greyed word, ▸ for a submenu (plan 35 §1: one menu everywhere) */
+.context-menu .menu-label { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.context-menu .menu-hint { color: var(--muted); font-size: 12px; }
+.context-menu .menu-check { width: 1em; color: var(--accent); }
+.context-menu .menu-arrow { color: var(--muted); margin-left: 12px; }
 /* a focused item: the pale background and a clear ring (F-1909: the background alone is 1.2 : 1) */
 .context-menu button:focus-visible { background: var(--accent-soft); outline: 2px solid var(--accent); outline-offset: -2px; }
 .context-menu button.danger { color: var(--danger); background: none; border: none; }
@@ -1604,3 +1613,19 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .plugin-view-options { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
 .plugin-view-part { display: flex; flex-direction: column; gap: 2px; }
 .plugin-view-part .row { display: flex; align-items: center; gap: 6px; }
+
+/* ---- ☰ → Keyboard shortcuts… (KeyboardShortcuts.tsx; plan 35 §1) ---- */
+.keys-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); flex-direction: column; }
+.keys-dialog[open] { display: flex; }
+.keys-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.keys-list { overflow-y: auto; min-height: 0; padding-right: 4px; }
+.keys-list h4 { margin: 14px 0 4px; }
+.keys-table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+.keys-table caption { text-align: left; color: var(--muted); font-size: 12px; padding: 4px 0 2px; }
+.keys-table th, .keys-table td { text-align: left; vertical-align: top; padding: 3px 8px 3px 0; border-top: 1px solid var(--line-soft); font-weight: normal; }
+.keys-table .keys-keys { width: 34%; white-space: normal; font-weight: 600; }
+.keys-plugins .keys-plugin-name { font-weight: 600; padding-top: 8px; }
+.keys-plugin.off td, .keys-plugin.off .keys-plugin-name { color: var(--muted); }
+.keys-fn-buttons { display: inline-flex; gap: 6px; margin-left: 6px; }
+.keys-capture { width: 100%; box-sizing: border-box; }
+.keys-said { display: block; margin-top: 4px; }

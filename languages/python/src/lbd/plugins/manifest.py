@@ -58,7 +58,7 @@ BUTTON_KINDS = ("commands", "file_actions", "pages")     # what a status item's 
 LIBRARY_SECTIONS_GONE = ("'library_sections' is no longer a kind (plan 35): a plugin shows counts in its status item's "
                          "box instead, each a title and a Library search that LBD counts "
                          "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)")
-ONLY_USER_KEYS = ("a plugin can't name a key: only the user assigns keys (☰ → Help → Keyboard shortcuts…); "
+ONLY_USER_KEYS = ("a plugin can't name a key: only the user assigns keys (☰ → Keyboard shortcuts…); "
                   "write shortcut = true to let the user give it one")
 
 
@@ -341,7 +341,7 @@ def _shortcut_flag(v: Any) -> Any:
     return v
 
 
-SHORTCUT_HELP = ("True: the user may give it a key (☰ → Help → Keyboard shortcuts…); the key works on the pages where "
+SHORTCUT_HELP = ("True: the user may give it a key (☰ → Keyboard shortcuts…); the key works on the pages where "
                  "it is offered. A plugin never names the key itself.")
 
 

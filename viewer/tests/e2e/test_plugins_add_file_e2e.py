@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 import pytest
-from pageui import open_settings, toast
+from pageui import app_menu, open_settings, toast
 from playwright.sync_api import expect
 
 from lbd_viewer import plugin_install, server
@@ -93,11 +93,6 @@ def test_a_pack_lists_each_plugin_and_one_that_cant_be_added_says_why(viewer, ne
     expect(settings.get_by_role("group", name="Clash")).to_have_count(0)
 
 
-def app_menu(page):
-    page.get_by_role("button", name="App menu").click()
-    return page.get_by_role("menu", name="App menu")
-
-
 def test_a_removed_plugin_leaves_every_tab_and_its_settings_go_when_asked(viewer, new_page, tmp_path):
     """Plan 30f step 6."""
     plugins = viewer.state.plugins
@@ -107,8 +102,9 @@ def test_a_removed_plugin_leaves_every_tab_and_its_settings_go_when_asked(viewer
     plugins.put_settings("lbd-hello", {"name": "Ann"})
     plugins.turn_on("lbd-hello")
     page, other = new_page("Explore"), new_page("Explore")
-    menu = app_menu(other)
+    menu = app_menu(other, "Tools")
     expect(menu.get_by_role("menuitem", name="Hello")).to_be_visible()          # ☰ → Tools → Hello
+    other.keyboard.press("Escape")
     other.keyboard.press("Escape")
 
     card = open_settings(page, "Plugins").get_by_role("group", name="Hello")
@@ -118,7 +114,7 @@ def test_a_removed_plugin_leaves_every_tab_and_its_settings_go_when_asked(viewer
     ask.get_by_label("Its settings").select_option("remove")
     ask.get_by_role("button", name="Remove").click()
     expect(toast(page, "Hello and its settings were removed.")).to_be_visible()
-    expect(app_menu(other).get_by_role("menuitem", name="Hello")).to_have_count(0)   # gone in the other tab too
+    expect(app_menu(other, "Tools").get_by_role("menuitem", name="Hello")).to_have_count(0)   # gone in the other tab too
     assert not (plugins.folder / "lbd-hello").exists() and not plugins.settings.path("lbd-hello").exists()
 
 

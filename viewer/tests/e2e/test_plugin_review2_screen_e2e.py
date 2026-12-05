@@ -20,7 +20,7 @@ PAGE = "Demo page"
 
 
 def open_screen(page: Page):
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name=PAGE).click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name=PAGE).click()
     frame = page.frame_locator("iframe.plugin-screen")
     expect(frame.get_by_text("LBD Demo: its own page.")).to_be_visible()
     return frame
@@ -67,7 +67,7 @@ def test_a_document_loaded_before_the_screen_s_load_event_never_gets_lbd(demo_vi
         (folder / "src" / "lbd_race" / "ui" / name).write_text(text, encoding="utf-8")
     demo_viewer.state.plugins.use_options(dev_folders=[*demo_viewer.state.plugins.dev_folders, folder])
     page = new_page("Library")
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Race page").click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name="Race page").click()
     expect(toast(page, "Race 0.1.0 left its screen")).to_have_count(1)
     expect(page.locator("iframe.plugin-screen")).to_have_count(0)
     log = (demo_viewer.state.plugins.folder / "lbd-race" / "plugin.log").read_text(encoding="utf-8")

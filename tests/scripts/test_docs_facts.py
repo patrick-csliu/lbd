@@ -56,10 +56,10 @@ def test_menu_choices_named_in_the_docs_exist():
 
 
 def test_follow_the_data_help_says_a_double_click_turns_it_on():
-    """F-1102: only a double-click on Reset view turns Follow the data on (cursors.ts's key list,
+    """F-1102: only a double-click on Reset view turns Follow the data on (keys.ts' key list,
     ExploreView's showView); a plain Reset view leaves the switch as it is. Every help text and
     docs page that names both says so."""
-    keys = _code("viewer/web/src/cursors.ts")
+    keys = _code("viewer/web/src/keys.ts")
     assert re.search(r'"Double-click ⟲ Reset view",\s*"show everything and follow the data again"', keys)
     for path in ("viewer/web/src/ExploreSettings.tsx", "viewer/web/src/ExploreView.tsx", "docs/viewer/explore.md"):
         text = _code(path)

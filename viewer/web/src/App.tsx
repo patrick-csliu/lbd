@@ -39,6 +39,7 @@ import { fileEntries, renameRequest } from "./fileActions";
 import { tabTexts } from "./fileName";
 import { useFileTitles } from "./fileTitles";
 import { AppMenu } from "./plugins/AppMenu";
+import { KeyboardShortcutsHost, pluginKeysChanged, usePluginKeys } from "./KeyboardShortcuts";
 import { PartShown, PluginViewBody, useViews } from "./plugins/PluginParts";
 import { PluginScreen, PluginWindows } from "./plugins/PluginScreen";
 import type { PluginView } from "./plugins/PluginParts";
@@ -945,6 +946,7 @@ function Shell() {
             pluginsChanged(data.revision as number);
             void refreshState(); // a plugin's theme comes or goes with it (plan 30, 3c)
           }
+          else if (data.event === "plugin_keys_changed") pluginKeysChanged();
           else if (data.event === "plugin_crashed") crashAsked(data as unknown as CrashAsk);
           else if (data.event === "plugin_crash_answered") crashAnswered(data.question as number);
           else if (data.event === "styles_changed") {
@@ -1218,23 +1220,52 @@ function Shell() {
     return () => window.removeEventListener(STYLE_FILES_EVENT, open);
   }, [setPage]);
 
-  /** ☰ → File → Open a file… (plan 30d, 2b): the Files view, to choose a file: on Figure when it is
-   * shown, else on Explore. */
-  const openFiles = () => {
-    const p: Page = page === "figure" ? "figure" : "explore";
-    setLeftView(null);                                        // Files in the left bar (plan 30d, 2c)
-    if (filesFloat) {
-      if (p !== page) drawerOnSwitch.current = true;
-      else setDrawerOpen(true);
-    } else if (!foldersShown) setFilesOpen(true);
-    setPage(p);
+  /** ☰ → Open a file… (plan 35 §1.1): the system's Open dialog (data files first, then what the
+   * plugins' readers open), then the file in Explore, as a double-click on it opens it: a file in
+   * your folders as from the Library, one outside them as from the file system, one only a
+   * plugin's reader opens by that reader. Without a dialog here (501), a box for its path. */
+  const [openAsk, setOpenAsk] = useState<ConfirmRequest | null>(null);    // its path box, on every page
+  const openFiles = async () => {
+    const show = (path: string) => {
+      setDrawerOpen(false);
+      openExplore([path], true);
+    };
+    try {
+      const saying = window.setTimeout(() => toast("The Open dialog is open (it may be behind this browser window).", "info"), 1500);
+      const r = await api.pickOpenFile().finally(() => window.clearTimeout(saying));
+      if (r.path) show(r.path);
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 501)) return void toast((e as Error).message, "error");
+      setOpenAsk({
+        title: "Open a file",
+        text: `${(e as Error).message[0].toUpperCase()}${(e as Error).message.slice(1)}: it opens in Explore.`,
+        action: "Open",
+        input: { value: "", check: (v) => (v.trim() ? null : "Type the file's path.") },
+        onConfirm: async (v) => show((await api.open(v.trim())).path),
+      });
+    }
   };
 
-  // A narrow window folds the settings pages and Help into a ⋯ menu (21.5j: no sideways scroll).
+  // the keys given to plugins' functions work on the page shown (plan 35 §1; KeyboardShortcuts.tsx)
+  usePluginKeys(page, page === "explore" ? exploreActive : page === "figure" ? active : null);
+
+  // A plugin's page in the top bar (plan 35 §3.2): a work page in the left group after Figure, a
+  // settings-like page in the right group after Language modules; the tooltip says whose it is.
+  const workPages = myPages.filter((p) => p.part.kind === "work");
+  const settingsPages = myPages.filter((p) => p.part.kind !== "work");
+  const pageButton = (p: PluginPage) => (
+    <button key={p.key} aria-current={page === p.key ? "page" : undefined} className={page === p.key ? "active" : ""} title={`A page of ${p.plugin.name}`} onClick={() => goTo(p.key as PluginKey)}>
+      {p.part.title}
+    </button>
+  );
+
+  // A narrow window folds the settings pages, the plugins' pages and Help into a ⋯ menu (21.5j: no sideways scroll).
   const narrowBar = useMedia(NARROW_BAR_MEDIA);
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
   const topMenuItems: MenuEntry[] = [
     ...SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })),
+    // the plugins' pages fold here too (plan 35 §3.2): Library, Explore and Figure never fold
+    ...(myPages.length ? ["-" as const] : []),
     ...myPages.map((p) => ({ label: page === p.key ? `${p.part.title} (shown)` : p.part.title, title: `A page of ${p.plugin.name}`, onClick: () => goTo(p.key as PluginKey) })),
     "-",
     { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
@@ -1349,7 +1380,7 @@ function Shell() {
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
       <header className="topbar">
-        <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={openFiles} docsUrl={docsUrl()} />
+        <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={() => void openFiles()} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
             <svg viewBox="0 0 32 32" width="20" height="20">
@@ -1377,13 +1408,22 @@ function Shell() {
             </button>
           ))}
         </nav>
+        {/* the plugins' work pages after Figure, behind a thin line (plan 35 §3.2); in a narrow window in ⋯ */}
+        {!narrowBar && workPages.length > 0 && (
+          <>
+            <span className="pages-sep" aria-hidden />
+            <nav className="pages plugin-pages" aria-label="Plugin pages">
+              {workPages.map((p) => pageButton(p))}
+            </nav>
+          </>
+        )}
         {narrowBar ? (
           // a narrow window (21.5j): the settings pages and Help in a menu, so the bar fits
           <nav className="pages secondary" aria-label="Settings pages">
             <button
               className={"top-more" + (page === "styles" || page === "sdk" || pluginPage ? " active" : "")}
               aria-label="More pages"
-              title="Styles, Language modules, Help"
+              title={myPages.length ? "Styles, Language modules, the plugins' pages, Help" : "Styles, Language modules, Help"}
               aria-haspopup="menu"
               aria-expanded={topMenu !== null}
               onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
@@ -1398,12 +1438,9 @@ function Shell() {
                 {label}
               </button>
             ))}
-            {/* the plugins' own pages, after LBD's (plan 30d, 2c) */}
-            {myPages.map((p) => (
-              <button key={p.key} aria-current={page === p.key ? "page" : undefined} className={page === p.key ? "active" : ""} title={`A page of ${p.plugin.name}`} onClick={() => goTo(p.key as PluginKey)}>
-                {p.part.title}
-              </button>
-            ))}
+            {/* the plugins' settings-like pages, after LBD's, behind a thin line (plan 35 §3.2) */}
+            {settingsPages.length > 0 && <span className="pages-sep" aria-hidden />}
+            {settingsPages.map((p) => pageButton(p))}
           </nav>
         )}
         {/* drawn from the pages now: a plugin page that comes or goes while it is open shows */}
@@ -1755,6 +1792,8 @@ function Shell() {
       )}
       <StatusBar />
       <CrashQuestions />
+      <KeyboardShortcutsHost />
+      {openAsk && <ConfirmDialog request={openAsk} onClose={() => setOpenAsk(null)} />}
       <PluginWindows on={plugins.on} />
       {handing && (
         <OpenInFigureDialog

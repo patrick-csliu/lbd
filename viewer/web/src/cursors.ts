@@ -148,31 +148,6 @@ export function findRange(kind: string, type: CursorType, c1: CursorRead | null,
   return { ...view, text: "In what is in view" };
 }
 
-/** The mouse and keys of the Explore view, for the "?" list. */
-export const HELP: [string, string][] = [
-  ["Click", "cursor 1 there, on the nearest stored point (maps: the cell)"],
-  ["Shift + click", "cursor 2: a range, with differences and means"],
-  ["Arrow keys", "move the active cursor along the data (a scatter plot has no next point: they do nothing)"],
-  ["Drag a cursor", "move it; a cursor on a trace stays on that trace"],
-  ["Alt + click or drag", "a free position, not on the data"],
-  ["Drag or click in a cut (maps)", "the cursor nearest the mouse moves along that cut only: above the map across, beside it up and down"],
-  ["Drag elsewhere", "zoom to a box (a flat box: one axis)"],
-  ["Right or middle drag", "pan"],
-  ["Wheel", "zoom (Shift: horizontal only, Alt: vertical only)"],
-  ["Double-click ⟲ Reset view", "show everything and follow the data again"],
-  ["Right-click, Shift + F10 or the Menu key", "menu: cursors, max, min, peak, cuts, Save row / column / trace as .lbd"],
-  ["← →", "move the active cursor one stored point (Shift: 10)"],
-  ["↑ ↓", "curves: the next / previous trace; maps: one row"],
-  ["A", "switch the active cursor (1 ↔ 2); a click on a cursor's mark makes it the active one"],
-  ["Move both cursors together", "ticked in the Cursors tab: dragging either cursor or the arrow keys move both"],
-  ["M  N  P", "cursor 1 to the max, min, peak (where: by the cursors, as the Cursors tab says); with Shift cursor 2"],
-  ["[  ]", "the first slider one step back / on"],
-  ["+  −", "zoom in / out around cursor 1"],
-  ["Home or 0", "show everything (Follow the data stays as it is)"],
-  ["C", "cuts on / off (maps)"],
-  ["K", "cursors on / off (off: a click does nothing; also: click the chosen cursor type again)"],
-  ["Esc", "cancel a box; else remove the cursors"],
-  ["1 … 6", "several panels: make that panel the active one"],
-  ["?", "this list (every plot type)"],
-  ["Ctrl, Alt or ⌘ with a key", "the browser's key, never the plot's (Ctrl + = zooms the page, Ctrl + P prints)"],
-];
+/** The mouse and keys of the Explore view, for the "?" list: from keys.ts, the one list of LBD's
+ * keys (☰ → Keyboard shortcuts… shows the same). */
+export { EXPLORE_PLOT_KEYS as HELP } from "./keys";
