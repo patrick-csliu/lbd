@@ -98,8 +98,11 @@ function JobRow({ job }: { job: JobInfo }) {
     jobsChanged();
   };
   const done = job.items.filter((i) => i.state === "done").length;
-  const failed = job.items.filter((i) => i.state === "failed");
-  const skipped = job.items.filter((i) => i.state === "skipped");
+  // keyed by their place: two files of the same name in different folders are two rows
+  const numbered = job.items.map((item, k) => ({ item, k }));
+  const said = numbered.filter(({ item: i }) => i.state === "done" && i.text); // a done item's result (ctx.row)
+  const failed = numbered.filter(({ item: i }) => i.state === "failed");
+  const skipped = numbered.filter(({ item: i }) => i.state === "skipped");
   return (
     <div className="job" role="listitem" aria-label={job.title}>
       <div className="job-row">
@@ -125,13 +128,18 @@ function JobRow({ job }: { job: JobInfo }) {
           {done} of {job.items.length} done{skipped.length ? `, ${skipped.length} skipped` : ""}{failed.length ? `, ${failed.length} failed` : ""}
         </div>
       )}
-      {skipped.map((i) => (
-        <div key={i.name} className="small muted">
+      {said.map(({ item: i, k }) => (
+        <div key={k} className="small">
+          {i.name}: {i.text}
+        </div>
+      ))}
+      {skipped.map(({ item: i, k }) => (
+        <div key={k} className="small muted">
           {i.name}: skipped{i.text ? `: ${i.text}` : ""}
         </div>
       ))}
-      {failed.map((i) => (
-        <div key={i.name} className="small job-error">
+      {failed.map(({ item: i, k }) => (
+        <div key={k} className="small job-error">
           {i.name}: {i.error}
         </div>
       ))}

@@ -281,6 +281,8 @@ export interface PluginInfo {
   manifest: JsonObject | null;
   /** the same id found elsewhere, not used */
   others: { version: string; source: string; where: string; error: string | null }[];
+  /** the folder its screen's files are served from: /plugin-ui/<id>/<this run's key>/ */
+  screen?: string;
 }
 
 /** GET /api/plugins; `revision` grows with each change (the long poll's "plugins_changed").
@@ -1775,7 +1777,7 @@ export class ApiError extends Error {
   cause?: Cause;
   /** a plugin's failure (plan 30c): the plugin and its call, for Show in Output; how it failed,
    *  the crash question asked, every plugin involved (PluginFailureAnswer) */
-  plugin?: { id: string; call: number | null; version?: string; failure?: PluginFailureKind; question?: number; plugins?: string[] };
+  plugin?: { id: string; call: number | null; version?: string; failure?: PluginFailureKind; question?: number; plugins?: string[]; left?: string };
   constructor(public status: number, message: string, public ask?: { need: number; free: number }, public again?: boolean) {
     super(message);
   }
@@ -1841,6 +1843,7 @@ async function send(method: string, path: string, body?: unknown, params?: Recor
         if (typeof j.failure === "string") plugin.failure = j.failure as PluginFailureKind;
         if (typeof j.question === "number") plugin.question = j.question;
         if (Array.isArray(j.plugins)) plugin.plugins = j.plugins.filter((p: unknown): p is string => typeof p === "string");
+        if (typeof j.left === "string") plugin.left = j.left; // an export's temporary file left behind (plan 30e)
       }
     } catch {
       /* not JSON */
@@ -2356,6 +2359,9 @@ export const api = {
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */
   pluginStop: (id: string, callId: number) =>
     call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
+  /** A plugin's screen loaded another page in its place and was closed: logged as a Warning in its log. */
+  pluginScreenLeft: (id: string, page: string) =>
+    call<{ text: string }>("POST", `/api/plugins/${encodeURIComponent(id)}/screen-left`, { page }),
   // -- plan 30d, 2c: the icon of a plugin's view or page (an SVG or PNG in its package), as a blob: URL
   async pluginIcon(id: string, kind: string, name: string): Promise<string> {
     const r = await fetch(`/api/plugins/${encodeURIComponent(id)}/icon?${new URLSearchParams({ kind, name })}`, { headers: { "X-LBD-Token": token } });

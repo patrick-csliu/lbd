@@ -284,6 +284,30 @@ class Proposals:
 
     # -- from a call's answer
 
+    @staticmethod
+    def refuse_from_display(state: Any, result: Any, plugin_id: str, kind: str, name: str) -> None:
+        """A display part (a view, status item, panel tab, …: any kind but `ASKING_KINDS`) that hands
+        back results to keep or metadata changes: refused, naming the plugin and its version, and
+        written in its log; nothing is proposed or written (only what the user starts can propose)."""
+        from lbd.plugins.api import FileResults, MetaProposal
+
+        value = getattr(result, "value", None)
+        handed = isinstance(value, (FileResults, MetaProposal)) or             (isinstance(value, list) and any(isinstance(v, (FileResults, MetaProposal)) for v in value))
+        if kind in ASKING_KINDS or not handed:
+            return
+        found = state.plugins.get(plugin_id)
+        try:
+            title = found.manifest.contribution(kind, name).title or name
+        except (KeyError, AttributeError):
+            title = name
+        text = (f"{found.name} {found.version} ({title}) handed back results to keep in a file or metadata changes; "
+                f"only commands, file actions and actions can propose them, so nothing was proposed or written. "
+                f"Tell the plugin's author.")
+        _log(state, found, getattr(result, "call_id", None), "Warning", text)
+        from .plugin_state import PluginRefused
+
+        raise PluginRefused(text, cause=lbd.io.A_PLUGIN)
+
     def collect(self, state: Any, result: Any, plugin_id: str, kind: str, name: str,
                 args: Dict[str, Any]) -> Tuple[Any, List[Dict[str, Any]]]:
         """(the call's value without its FileResults and MetaProposals, the page's entries: each

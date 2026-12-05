@@ -661,6 +661,7 @@ class PluginHost:
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
              where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None,
+             protect: Sequence[str] = (),
              run: str = "function") -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
@@ -670,7 +671,9 @@ class PluginHost:
         `on_progress(Progress)`: each report of the call. `where`: the file (or page) the call is
         about, for the plugin's log. `call_id`: one `new_call_id` gave (to `stop` the call), not
         used by a call running now (CallRefused). `writable`: paths the call may write although they
-        are in a data folder (an exporter's temporary file, plugin_outputs.py). `seed`: for a
+        are in a data folder (an exporter's temporary file, plugin_outputs.py). `protect`: files
+        and folders the call may only read although they aren't data (the files it is given, an
+        automation's watched folder: review 30e #7). `seed`: for a
         contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
         result's `seed` says which was used. `run`: which of the contribution's functions
         (`"function"`; a converter's `"probe"`, plan 30e; `"load"`: LBD's check call, the function's
@@ -713,7 +716,8 @@ class PluginHost:
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                               settings, [str(w) for w in writable], seed, load_only=run == "load")
+                               settings, [str(w) for w in writable], seed, [str(p) for p in protect],
+                               load_only=run == "load")
             result.seed = seed
             if kind in DISPLAY_KINDS and run != "load":
                 _check_display_size(result.value, title, found, named)
@@ -850,7 +854,7 @@ class PluginHost:
         return w.end()
 
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
-             writable=(), seed=None, load_only=False) -> Result:
+             writable=(), seed=None, protect=(), load_only=False) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -904,7 +908,8 @@ class PluginHost:
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
                                   "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
-                                  "writable": list(writable), "seed": seed, "load_only": load_only,
+                                  "writable": list(writable), "seed": seed, "protect": list(protect),
+                                  "load_only": load_only,
                                   # a converter's or reader's datasets come back as .lbd files (plan 30e)
                                   "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
             try:

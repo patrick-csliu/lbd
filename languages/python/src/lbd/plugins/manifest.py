@@ -101,7 +101,27 @@ def _color(v: str) -> str:
     return v
 
 
+def package_path(v: str) -> str:
+    """A file in the plugin's package, as a relative path with `/` (`ui/index.html`): never
+    empty, starting with `/`, holding a `\\` (Windows' separator, and so its `\\\\server`
+    paths), a `:` (a drive) or NUL, or an empty, `.` or `..` part. LBD reads and serves these
+    files (a screen's without a token), so the path can't reach outside the package; the text
+    is checked before anything touches the disk. Raises ValueError saying why."""
+    if not isinstance(v, str) or not v or v.startswith("/") or any(c in v for c in "\\:\x00") \
+            or any(part in ("", ".", "..") for part in v.split("/")):
+        raise ValueError(f"{v!r} isn't a file in the plugin's package: write it relative to the package with '/' "
+                         "between folders (e.g. 'ui/index.html'), without '..', '\\', a drive or a leading '/'")
+    return v
+
+
+def _page_ui(v: str) -> str:
+    if not package_path(v).lower().endswith(".html"):
+        raise ValueError(f"{v!r} should be the page's HTML file in the package, ending in .html (e.g. 'ui/index.html')")
+    return v
+
+
 PluginId = Annotated[str, AfterValidator(_plugin_id)]
+PackagePath = Annotated[str, AfterValidator(package_path)]
 Name = Annotated[str, AfterValidator(_name)]
 Function = Annotated[str, AfterValidator(_function)]
 Title = Annotated[str, Field(min_length=1, max_length=60)]
@@ -310,7 +330,7 @@ class View(Called):
     side: Literal["left", "right"] = Field("left", description="Which bar.")
     pages: List[str] = Field(default_factory=lambda: ["explore", "figure"], description="The work pages it is on: `\"library\"`, `\"explore\"`, `\"figure\"`, or the `name` of one of the plugin's own work pages.")
     prefers: Literal["float", "push"] = Field("float", description="Over the page, or beside it (a wide window; the right bar always floats).")
-    icon: Optional[str] = Field(None, description="An SVG or PNG in the package.")
+    icon: Optional[PackagePath] = Field(None, description="An SVG or PNG in the package.")
 
 
 class LibrarySection(Called):
@@ -349,17 +369,17 @@ class Theme(Contribution):
 
 class StylePreset(Contribution):
     """A style preset, listed on the Styles page with the plugin's name."""
-    file: str = Field(description="A `.lbd.json` style file in the package.")
+    file: PackagePath = Field(description="A `.lbd.json` style file in the package.")
 
 
 class Page(Contribution):
     """A page of its own (top bar, or a floating window)."""
-    ui: str = Field(description="The page's `index.html` in the package (shown sandboxed).")
+    ui: Annotated[str, AfterValidator(_page_ui)] = Field(description="The page's `index.html` in the package (shown sandboxed).")
     kind: Literal["work", "settings"] = Field("work", description="A work page (with the left bar) or a settings-like page.")
     opens: Literal["page", "window"] = Field("page", description="In the top bar, or as a floating window.")
     files: bool = Field(False, description="True: it has LBD's Files view and the row of file tabs.")
     file_kinds: List[str] = Field(default_factory=lambda: ["lbd"], description='Files its Files view lists: `"lbd"`, `"style"`, `"image"` or its own endings (`".demo"`: a dot, then letters, digits, `.`, `_`, `-`).')
-    icon: Optional[str] = Field(None, description="An SVG or PNG in the package.")
+    icon: Optional[PackagePath] = Field(None, description="An SVG or PNG in the package.")
 
 
 def _template(*names: str):
@@ -454,7 +474,7 @@ class Manifest(_Model):
     name: Annotated[str, Field(min_length=1, max_length=40)] = Field(description="The name LBD shows, in plain words (at most 40 characters).")
     requires_lbd: Annotated[str, AfterValidator(_requires_lbd)] = Field(
         description='The LBD it needs, e.g. `">=3.2"` (`>=`, `<`, `==`, `~=`, joined by `,`). A development build `X.Y.Z-dev` counts as `X.Y.Z`.')
-    icon: Optional[str] = Field(None, description="An SVG or PNG (at most 64 KB) in the package.")
+    icon: Optional[PackagePath] = Field(None, description="An SVG or PNG (at most 64 KB) in the package.")
     declares: Declares = Field(description="What it declares about itself (internet, files, results in files).")
     settings: Schemas = Field(default_factory=dict, description="Its settings (Settings → Plugins): one JSON Schema each, with a `default`.")
     contributions: Contributions = Field(description="What it adds.")

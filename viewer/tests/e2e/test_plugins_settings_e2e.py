@@ -136,3 +136,14 @@ def test_start_without_plugins(demo_viewer, new_page):
     menu = app_menu(other)
     expect(menu.get_by_role("menuitem", name="LBD runs without plugins until it is started again")).to_be_disabled()
     expect(menu.get_by_role("menuitem", name="LBD Demo")).to_have_count(0)
+
+
+def test_automations_that_can_t_be_read_are_said_and_turn_on_stays_off(demo_viewer, new_page):
+    """Review 30e #9: a failed listing is never "no automation is on" (one may run): the card says
+    it couldn't read them, and Turn on stays off."""
+    page = new_page("Explore")
+    page.route("**/api/plugin-automations", lambda route: route.fulfill(
+        status=500, content_type="application/json", body='{"detail": "the settings can\'t be read now"}'))
+    demo = card(page, "LBD Demo")
+    expect(demo.get_by_role("alert")).to_contain_text("Couldn't read the automations: the settings can't be read now")
+    expect(demo.get_by_role("button", name="Turn on for a folder…")).to_be_disabled()

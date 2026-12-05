@@ -61,3 +61,28 @@ def test_save_as_csv_is_listed_in_jobs(sweep, viewer, new_page):  # noqa: F811
     expect(item).to_contain_text("Done")
     a = np.loadtxt(viewer.data / "sweep table.csv", delimiter=",", encoding="utf-8")
     np.testing.assert_array_equal(a[1:, 1:], sweep.values["T"].data)
+
+
+def test_each_item_s_result_is_shown_and_items_of_one_name_are_rows_of_their_own(viewer, new_page):
+    """Review 30e #10: a done item's words (a plugin's ctx.row) are listed, and two files of the
+    same name in different folders are two rows."""
+    page = new_page()
+    release = threading.Event()
+
+    def work(job):
+        job.items[0].text = "3 peaks"
+        job.item_done(0, "3 peaks")
+        job.item_failed(1, "no data")
+        job.item_failed(2, "unreadable")
+        release.wait(30)
+
+    job = viewer.state.jobs.start("Same names", "LBD", ["a.lbd", "a.lbd", "a.lbd"], work)
+    try:
+        expect(jobs_button(page)).to_have_text("Jobs (1)", timeout=30_000)
+        jobs_button(page).click()
+        item = jobs_list(page).get_by_role("listitem", name="Same names")
+        expect(item).to_contain_text("a.lbd: 3 peaks")
+        expect(item.locator(".job-error")).to_have_text(["a.lbd: no data", "a.lbd: unreadable"])
+    finally:
+        release.set()
+    viewer.state.jobs.wait(job.id)
