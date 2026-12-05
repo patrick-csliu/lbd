@@ -284,6 +284,29 @@ def test_lbds_records_of_a_plugins_lines_are_in_its_file_and_said_once(viewer, t
     assert [x for x in everything if x["text"] == "a plugin's warning of its own in LBD's log"]   # not a record: as before
 
 
+def test_lbds_own_lines_a_plugins_log_holds_are_records_too(viewer):
+    """The main session (after recheck N5): "LBD removed the results…" (LBD's own act, cause LBD)
+    is in the plugin's log and, as a record, in viewer.log: said and counted once; for a plugin
+    not in this viewer (no log of its own here) it is LBD's line as before."""
+    import logging
+
+    from lbd_viewer import plugin_results as pr
+
+    client, state = viewer
+    log.setup(state.config.dir)
+    pr._record(None, "lbd-hello", "LBD removed the results of the plugin lbd-hello from x.lbd, as the user asked",
+               record=True)
+    pr._record(None, "lbd-gone", "LBD removed the results of the plugin lbd-gone from x.lbd, as the user asked")
+    for h in logging.getLogger(log.LOGGER).handlers:
+        h.flush()
+    text = log.path_of(state.config.dir).read_text(encoding="utf-8")
+    assert "[LBD] [record] LBD removed the results of the plugin lbd-hello" in text
+    for view in ("all", "lbd"):
+        lines = [x["text"] for x in client.get("/api/output", params={"view": view}).json()["lines"]]
+        assert not [t for t in lines if "plugin lbd-hello from" in t], view
+        assert [t for t in lines if "plugin lbd-gone from" in t], view
+
+
 def test_write_debug_through_the_route(viewer):
     client, state = viewer
     client.get("/api/output")
