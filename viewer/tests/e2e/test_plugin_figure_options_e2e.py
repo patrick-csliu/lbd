@@ -85,3 +85,23 @@ def test_a_plugins_failure_on_the_figure_has_show_in_output(viewer, new_page):
     panel = page.get_by_role("region", name="Output")
     expect(panel).to_contain_text("Only the lines of call")
     expect(panel).to_contain_text("LBD crash (failures)")
+
+
+def test_turning_a_plugin_off_and_on_draws_its_figures_again(demo_viewer, new_page):
+    """Finding 7: off means gone and on brings it back, without another change by hand."""
+    page = new_page()
+    open_file(page, "a.lbd")
+    plugins = body(page).get_by_role("group", name="From plugins")
+    sent(page, lambda: plugins.get_by_label("Add a drawing").select_option(label="Mean line (demo)"))
+    base = demo_viewer.url.split("/?")[0]
+    headers = {"X-LBD-Token": "e2e"}
+
+    def drawn_after(action):
+        with page.expect_response(lambda r: r.url.endswith("/api/render") and r.ok, timeout=30_000) as answer:
+            action()
+        return answer.value.json()
+
+    off = drawn_after(lambda: page.request.post(f"{base}/api/plugins/lbd-demo/off", headers=headers))
+    assert "lbd-demo-mean" not in off["svg"] and any("lbd-demo" in w for w in off["warnings"])
+    on = drawn_after(lambda: page.request.post(f"{base}/api/plugins/lbd-demo/on", headers=headers))
+    assert "lbd-demo-mean" in on["svg"] and not any("isn't loaded" in w for w in on["warnings"])

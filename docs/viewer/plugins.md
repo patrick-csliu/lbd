@@ -185,7 +185,8 @@ keeps them in the file. A Python script sets the same ones.
 - **Save view** records which plugins the view uses, with their versions. Opened where a plugin
   isn't on (not added, turned off, or another computer), the figure says so once and is drawn
   without that part (without a plugin's plot type: without the saved view). The file is not
-  changed: with the plugin on again, the figure is drawn whole. With another version of the plugin,
+  changed: with the plugin on again, the figure is drawn whole. A figure open on the Figure page is
+  drawn again as soon as a plugin it uses is turned off or on. With another version of the plugin,
   the figure is drawn with it and says so once.
 - Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
   saved view uses a plugin's drawing is previewed without it.
