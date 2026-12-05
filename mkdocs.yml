@@ -111,6 +111,10 @@ markdown_extensions:
       base_path: ["."]
       check_paths: true
 
+# Parts written once and included into several pages with snippets (--8<--): not pages themselves.
+exclude_docs: |
+  _*.md
+
 validation:
   nav:
     omitted_files: warn

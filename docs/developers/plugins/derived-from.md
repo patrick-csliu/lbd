@@ -1,3 +1,7 @@
+---
+search:
+  boost: 0.3
+---
 # Where a file came from
 
 Every file LBD writes from a plugin's results says where it came from, in one layout, whatever made

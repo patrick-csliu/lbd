@@ -12,12 +12,11 @@ and which rules LBD enforces while it runs. What a plugin adds and how it is fou
 
 Never in the viewer's server, and never in LBD's own drawing and preview workers. LBD starts:
 
-- the plugin's own process, on the first use of anything the plugin adds, one per plugin.
-  Every call of that plugin runs there: a command, an analysis, a converter, a view's items. Long
-  work (calls without a time limit: converters, exporters, commands, file actions, actions on
-  several files, automations) runs in a second process of the same plugin, so a conversion never
-  blocks Explore. Two plugins never share a
-  process. A process without calls for 10 minutes ends; turning the plugin off ends its processes
+- processes of the plugin's own (one for its calls, one for its long work), on the first use of
+  anything the plugin adds. Every call of that plugin runs in the first: a command, an analysis, a
+  view's items. Long work (calls without a time limit: converters, exporters, commands, file
+  actions, actions on several files, automations) runs in the second, so a conversion never
+  blocks Explore. Two plugins never share a process. A process without calls for 10 minutes ends; turning the plugin off ends its processes
   at once, and so does a change of its files (it is turned off; see the
   [overview](index.md)).
 - a drawing process for a figure whose saved view uses a plugin's drawing parts (plot types,
@@ -94,7 +93,7 @@ line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
 | A plot type, a drawing part | 60 s | "Drawing the figure of sweep.lbd with LBD Demo 0.1.0 took longer than 60 s and was stopped. …" |
 | A reader | 60 s | the same as an operation |
 | A view's items, a Library section, a status item, an inspector tab, a value form, a Library column's extractor | 10 s | the same as an operation |
-| A converter, exporter, command, file action, action on several files, automation | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s" (in the viewer it goes on; in `lbd.plugins.testing` and `lbd plugin check` it fails, [Testing a plugin](testing.md)). While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
+| A converter, exporter, command, file action, action on several files, automation | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s" and goes on (the same in `lbd.plugins.testing` and `lbd plugin check`). While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
 
 A call over its limit has its process ended: Python can't stop a function in the middle, and
 ending the process always works. Ending a plugin's process (a time limit, **Stop**, turned off,
@@ -150,16 +149,26 @@ there, since any of them may be the cause.
 
 ## The data rules
 
-What LBD enforces, what it guards against and what is the author's agreement (the same three
-lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page):
+What LBD enforces, what it guards against mistakes and what is the author's agreement, in detail:
+the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page
+([What a plugin can and can't do](../../viewer/plugins.md#what-a-plugin-can-and-cant-do)).
 
+### Enforced
+
+- Off until turned on; never found in a data folder; turned off when its files change after it
+  was turned on ([the overview](index.md#declare-first-run-later)).
+- Its own processes, never LBD's server or LBD's own drawing; the time limits of the kinds that
+  have one ([Time limits](#time-limits)).
 - Measured data: LBD hands a plugin paths and data, never a file opened for writing; the plugin
-  hands results and LBD writes them (a new `.lbd` file, or the plugin's own part
-  `/plugins/<plugin-id>/` of a file after you confirm). That a plugin doesn't change a data file
-  itself is guarded by the file watcher below: against mistakes, not a lock.
-- The labels, the Library, views, presets and settings: an agreement. LBD hands a plugin no way
-  to change them, but the file watcher below doesn't watch LBD's settings and database folders: a
-  plugin must not write there.
+  hands results and LBD writes them (a new `.lbd` file, never over another file, or the plugin's
+  own part `/plugins/<plugin-id>/` of a file after you confirm). That a plugin doesn't change a
+  data file itself is guarded by the file watcher below: against mistakes, not a lock.
+- A plugin's own page runs sandboxed in the browser: it can't fetch or connect (`fetch`,
+  `XMLHttpRequest`, WebSocket), read LBD's page or load another site in its place
+  ([Its own screen](kinds/own-screen.md)).
+- Unknown manifest keys and invalid settings are refused, never ignored.
+
+### Guarded against mistakes
 
 - The file watcher. Before a plugin's code is imported, its process watches what it does with
   files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`, wherever it is) or
@@ -178,7 +187,7 @@ lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page
   | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | "… tried to delete the folder …. Plugins may not change your data folders; nothing was deleted. …" |
 
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
-  Each is refused before anything happens, with `lbd_viewer.plugin_worker.WriteRefused` (a
+  Each is refused before anything happens, with `lbd.plugins.watch.WriteRefused` (a
   `PermissionError`, so `except PermissionError` catches it; `lbd`'s own functions let it pass
   unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). A call that lets it pass
   ends with that sentence and "Its call (…) ended there". The plugin's log gets the details
@@ -206,6 +215,12 @@ lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page
     (Python worker processes can't be started at all, see [Where the code runs](#where-the-code-runs));
   - changes through a file opened earlier for reading only (there are none in Python's own
     functions, but compiled code can make them).
+
+### Agreements
+
+- The labels, the Library, views, presets and settings: LBD hands a plugin no way to change them,
+  but the file watcher above doesn't watch LBD's settings and database folders: a plugin must not
+  write there.
 - Internet only if declared (`[declares] network`): an agreement. A connection of a plugin
   without `uses = true` is let through and written in its log as a Warning, with the address. The
   `hosts` a plugin names are shown on its card, not checked: a connection to another host isn't
@@ -214,3 +229,5 @@ lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page
   agreement, not checked.
 - No plugin needs another, for now: a plugin never calls, imports or reads another plugin
   (`requires_plugins` is refused).
+- A plugin's own page sends nothing through WebRTC (the browser lets that through: no security
+  header can refuse it).

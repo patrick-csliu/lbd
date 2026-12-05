@@ -16,7 +16,8 @@ manifest's keys: [the manifest reference](manifest.md). The helpers for a plugin
 `lbd.plugins.testing`: [Tools for plugin authors](tools.md).
 
 Importing `lbd.plugins` loads no plugin and nothing heavy. Finding plugins and reading manifests
-need the extra `plugins` (`pip install "lbd[plugins]"`).
+need the extra `plugins`: the `lbd` wheel installed with it ([Installing
+`lbd.plugins`](index.md#installing-lbdplugins)).
 
 ## The data a plugin gets
 

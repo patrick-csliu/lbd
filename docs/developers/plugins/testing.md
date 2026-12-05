@@ -18,7 +18,7 @@ The commands are described in full in [Tools for plugin authors](tools.md).
 ## The functions, in plain tests
 
 Make the data a function gets (a `Grid`, a path, a `Context`) and check what it returns. Test with
-**known results**: data whose answer you know, and a tolerance you can explain (a position within
+known results: data whose answer you know, and a tolerance you can explain (a position within
 half a sample step, say). Test the failures too: a `PluginError` is what the user reads, so check
 its words.
 
@@ -127,7 +127,7 @@ plugin's project, or `sys.path`), never from an installed copy that might be old
 ## The manifest
 
 `lbd.plugins.discover` finds a plugin in a project folder and checks it as LBD Viewer does,
-**without importing any of its code**: the manifest (every key known, every setting and parameter
+without importing any of its code: the manifest (every key known, every setting and parameter
 a valid schema), the id, the plugin API, the LBD and the Python it needs. A test that it is usable
 catches a typo in the manifest before any viewer does:
 
@@ -142,7 +142,7 @@ project = Path("lbd-mini")
 [project]
 name = "lbd-mini"
 version = "0.1.0"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 
 [project.entry-points."lbd.plugins"]
 lbd-mini = "lbd_mini:lbd-plugin.toml"
@@ -182,13 +182,15 @@ per check, with exit status 0 when every check passed and 1 when one failed, so 
 - that importing the plugin's modules has no side effects;
 - each contribution called on LBD's own test data, the way LBD's viewer calls it, with LBD's file
   watcher;
-- a converter's output read back by every installed language module (a language that isn't
-  installed is reported as skipped, never as a failure);
+- a converter's output read back by every language module of an LBD source checkout, when `lbd`
+  runs from one (a language whose program isn't installed is reported as skipped, never as a
+  failure; with `lbd` installed from its wheel only Python reads it, and the line says skipped);
 - that analyses and operations don't read the plugin's settings (anything that changes a result
   is a parameter).
 
 It really runs each part once, on copies of sample files: a command that sends or deletes
-something does so (give such a parameter no default, and the part is skipped). As in LBD Viewer,
+something does so. A part with a parameter that has no default is skipped ("needs" and the
+parameter), never run with a value `check` made up: give such a parameter no default. As in LBD Viewer,
 long work has no time limit; `--timeout SECONDS` caps every call.
 
 LBD's own tests run it on LBD's test plugin and on every example plugin, in every run. Its options

@@ -23,8 +23,9 @@ check failed (0 otherwise), so a plugin's CI can run it. What is checked, in ord
    process, as LBD's worker calls it: prepared as LBD prepares a call, with the kind's time limit
    (long work has none, as in LBD; `--timeout` is a cap of your own, said when it ends a call).
    The call must work and answer what its kind returns. Drawing parts draw a figure of the
-   sample file with `lbd.plot`. A call LBD can't make with defaults alone (a parameter without a
-   default) is skipped, saying why. Besides the answer:
+   sample file with `lbd.plot`. A part with a parameter that has no default (`default`, or for a
+   range or point `x-lbd-default`) is skipped, saying which: check never fills one in, not even a
+   choice's first value, so nothing runs with values its author didn't give. Besides the answer:
    - operations and analyses must not read the plugin's settings (they get none: anything that
      changes a result is a parameter);
    - LBD's file watcher must not refuse it anything: the files a call is given and their folder
@@ -148,7 +149,11 @@ def _modules(manifest: Any) -> List[str]:
 
 
 def _parameter(name: str, schema: Dict[str, Any], fill: Dict[str, Any]) -> Any:
-    """The value check gives a parameter: LBD's own (a file, the files, a range), else its default."""
+    """The value check gives a parameter: the file or files LBD fills, else its default: `default`,
+    or for a range or a point where LBD's form starts it (`x-lbd-default`: a range the whole sample,
+    as its view; a point the sample's cursor). Nothing else is filled in, not even a choice's first
+    value or a `const`: a part with a parameter that has no default is skipped, so check never runs
+    something its author didn't give values for (a command that deletes, say)."""
     kind = schema.get("x-lbd-kind")
     if kind in ("file", "files"):
         if kind not in fill:
@@ -156,18 +161,12 @@ def _parameter(name: str, schema: Dict[str, Any], fill: Dict[str, Any]) -> Any:
         return fill[kind]
     if "default" in schema:
         return schema["default"]
-    if kind == "range":
-        return None                                     # the whole data
-    if kind == "point":
+    if kind == "range" and "x-lbd-default" in schema:
+        return None                                     # the whole data: the sample's view, or no cursors
+    if kind == "point" and "x-lbd-default" in schema:
         return fill.get("point", 0.0)
-    if "const" in schema:
-        return schema["const"]
-    if schema.get("enum"):
-        return schema["enum"][0]
-    for choice in schema.get("oneOf") or ():
-        if isinstance(choice, dict) and "const" in choice:
-            return choice["const"]
-    raise _Skip(f"its parameter {name!r} has no default (check calls with the defaults only)")
+    raise _Skip(f"needs {name!r}: it has no default, and check never fills one in (it calls with the defaults "
+                f"only)")
 
 
 def _parameters(c: Any, fill: Dict[str, Any]) -> Dict[str, Any]:

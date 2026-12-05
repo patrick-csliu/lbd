@@ -250,7 +250,9 @@ Without such a plugin, Explore has no Analysis block.
   only on this computer.
 - *A plugin's own page:* a page a plugin adds in the top bar (or as a floating window, from the
   ☰ menu's **Tools**) shows the plugin's own content, closed off from LBD: it can't read your
-  session or other pages, and it can't connect anywhere. It asks LBD for what it needs (running one
+  session or other pages, and it can't fetch or connect (`fetch`, `XMLHttpRequest`, WebSocket);
+  that it sends nothing through WebRTC, which the browser lets through, is its author's promise.
+  It asks LBD for what it needs (running one
   of the plugin's parts, the selected files, a message, the colours).
 - *Random numbers:* a part that uses random numbers gets them from a seed LBD records with its
   result, so the same data, settings and seed give the same numbers again.
@@ -323,8 +325,9 @@ promises the plugin's author makes.
 - What LBD writes for a plugin: new files never replace another file, and its results or
   metadata go into a data file only after you confirm.
 - A plugin whose files changed since you turned it on is turned off.
-- It shows nothing of its own design, except on a page of its own (which can't connect anywhere
-  or read LBD's page): LBD draws its parts, so they look like LBD's.
+- It shows nothing of its own design, except on a page of its own (which can't fetch or connect
+  (`fetch`, `XMLHttpRequest`, WebSocket), read LBD's page or load another site in its place):
+  LBD draws its parts, so they look like LBD's.
 
 ### What LBD guards against
 
@@ -347,5 +350,7 @@ Shown under **What it declares** where it is a declaration, and checked where LB
   checked.
 - It uses the internet only if it declares it, and why. A connection it didn't declare isn't
   stopped, but it is written in its log as a warning. The hosts it names aren't checked.
+- Its own page sends nothing through WebRTC (the browser lets that through: no security header
+  can refuse it).
 
 So the plainest rule stays: add a plugin only from someone you trust, as with any program.

@@ -6,7 +6,7 @@ import textwrap
 import numpy as np
 import pytest
 
-from plugins_helpers import CRASH, DEMO, plugin_project
+from plugins_helpers import CRASH, DEMO, mini_manifest, plugin_project
 
 import lbd
 from lbd.plugins import Analysis, Grid, Number, PluginError, testing
@@ -371,3 +371,18 @@ def test_a_project_with_several_plugins_is_refused_in_words(tmp_path):
     (project / "pyproject.toml").write_text(text + 'lbd-pack2 = "lbd_pack:lbd-plugin.toml"\n', encoding="utf-8")
     with pytest.raises(LookupError, match=r"holds 2 plugins \(lbd-pack, lbd-pack2\)"):
         Plugin(project)
+
+
+def test_without_matplotlib_the_plugins_process_isnt_started_and_says_what_to_install(tmp_path, monkeypatch):
+    """The plugin's process loads lbd.plot first, as LBD Viewer's does: with lbd's plugins extra
+    alone it ended at once with only an exit code (review 2 of 30g)."""
+    import importlib.util
+
+    project = plugin_project(tmp_path / "lbd-mini", mini_manifest(),
+                             modules={"calls.py": "def hello(ctx=None):\n    return 'hello'\n"})
+    real = importlib.util.find_spec
+    monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "matplotlib" else real(name, *a))
+    with Plugin(project) as plugin:
+        with pytest.raises(CallFailed, match=r"matplotlib isn't installed in this Python.*\[plot,plugins\]") as e:
+            plugin.call("commands/hello")
+    assert e.value.kind == "load"

@@ -15,10 +15,8 @@ use, to show how a declaration looks (it opens no connection).
 
 ## Before you start
 
-- `lbd` with its plugin tools: `pip install "lbd[plugins]"`. It gives `lbd.plugins` and the
-  `lbd plugin` command (`new`, `check`, `dev`, `bundle`).
-- LBD Viewer, to load the plugin into a viewer (steps 6 and 7): LBD's installer, or
-  `pip install lbd-viewer` in the same Python (that gives the `lbd-view` command).
+--8<-- "docs/developers/plugins/_get-the-tools.md"
+
 - The example's files: `examples/plugins/lbd-hello` in LBD's repository. The commands below are
   run from the repository's folder; with a plugin of your own, give its folder instead.
 
@@ -145,7 +143,9 @@ What it checks, and how to test a plugin beyond it: [Testing a plugin](testing.m
 `--plugin-dev` loads a plugin project from its source: no installing, and a change to its code is
 used when its process starts again. Such a plugin is on for that run and marked as a development
 plugin; give `--plugin-dev` again for more folders. It always starts a new viewer, beside one you
-may have running.
+may have running: that one stays the viewer files you double-click go to, and the new one's first
+lines say so. With the same settings it also shares your Library, and `lbd plugin dev` warns
+about that: stop your viewer first, or use scratch settings as below.
 
 The simplest way is `lbd plugin dev` ([Tools for plugin authors](tools.md)), which runs
 `lbd-view --plugin-dev <folder>` for you:
@@ -155,8 +155,8 @@ lbd plugin dev examples/plugins/lbd-hello
 ```
 
 That viewer uses your own settings, data folders and Library, at an address of its own (a free
-port), and opens it in your browser; the address carries its session code. Options after the
-folder go to `lbd-view`: with `--no-browser` it prints the address instead.
+port), and opens it in your browser; `lbd plugin dev` prints the address, with its session code.
+Options after the folder go to `lbd-view`, such as `--no-browser` (no browser opened).
 
 For the script below, start it with `--dev` (port 8765, session code `dev`, it doesn't stop by
 itself), and give it scratch folders for its settings and state, so it doesn't touch your own:
@@ -166,7 +166,8 @@ LBD_CONFIG_DIR=scratch/config LBD_RUNTIME_DIR=scratch/run \
   lbd plugin dev examples/plugins/lbd-hello --dev
 ```
 
-In PowerShell (Windows):
+In PowerShell (Windows; the variables last until the window closes, so a later `lbd-view` in it
+uses the scratch folders too):
 
 ```text
 $env:LBD_CONFIG_DIR = "scratch\config"; $env:LBD_RUNTIME_DIR = "scratch\run"

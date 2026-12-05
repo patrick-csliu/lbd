@@ -181,8 +181,11 @@ class Started:
     """subprocess.Popen as a test stands it in: the command kept, ended at once with exit status 0."""
     commands = []
 
+    envs = []
+
     def __init__(self, command, env):
         Started.commands.append(command)
+        Started.envs.append(env)
 
     def poll(self):
         return 0
@@ -193,6 +196,7 @@ class Started:
 
 def test_dev_starts_lbd_view_with_the_plugin_folder(tmp_path, monkeypatch, capsys):
     Started.commands = started = []
+    Started.envs = []
     monkeypatch.setattr(plugin_cli.subprocess, "Popen", Started)
     assert cli.main(["plugin", "dev", str(HELLO), "--port", "8799"]) == 0
     assert started == [[sys.executable, "-m", "lbd_viewer", "--plugin-dev", str(HELLO.resolve()), "--port", "8799"]]
@@ -203,20 +207,45 @@ def test_dev_starts_lbd_view_with_the_plugin_folder(tmp_path, monkeypatch, capsy
     assert cli.main(["plugin", "dev", "--dev"]) == 0 and started[-1][-2:] == [str(HELLO.resolve()), "--dev"]
     assert cli.main(["plugin", "dev", str(tmp_path)]) == 2
     assert "isn't a plugin's project folder (no pyproject.toml there)" in capsys.readouterr().err
+    # the viewer is asked to write its address to a file of dev's own, removed when it ends
+    address_files = [Path(env["LBD_ADDRESS_FILE"]) for env in Started.envs]
+    assert len(set(address_files)) == len(address_files) and not any(f.parent.exists() for f in address_files)
 
 
-def test_dev_prints_the_viewers_address_with_its_session_code(tmp_path, monkeypatch):
-    import time
-
-    monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path))
-    (tmp_path / "server.json").write_text(json.dumps({"port": 8799, "token": "abc", "pid": 1}), encoding="utf-8")
-
+def test_dev_prints_the_viewers_address_with_its_session_code(tmp_path):
+    """Read from the file the viewer writes once it answers (LBD_ADDRESS_FILE): with --dev too, and
+    when another viewer keeps the "running viewer" record."""
     class Running:
         def poll(self):
             return None
 
-    assert plugin_cli.address_of(Running(), time.time()) == "http://127.0.0.1:8799/?token=abc"
-    assert plugin_cli.address_of(Running(), time.time() + 60, wait=0.5) is None          # an older viewer's record
+    address = tmp_path / "address.json"
+    assert plugin_cli.address_of(Running(), address, wait=0.5) is None                  # not written (yet)
+    address.write_text(json.dumps({"port": 8765, "token": "dev"}), encoding="utf-8")
+    assert plugin_cli.address_of(Running(), address) == "http://127.0.0.1:8765/?token=dev"
+
+
+def test_dev_warns_when_a_viewer_runs_on_the_same_settings(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "cfg"))
+    running = {"port": 1, "token": "t", "pid": 4242, "settings": str(tmp_path / "cfg")}
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: running)
+    assert plugin_cli.warn_if_viewer_running()
+    err = capsys.readouterr().err
+    assert "already running on the same settings and Library" in err and "process 4242" in err
+    assert "`lbd-view --stop`" in err and "LBD_CONFIG_DIR" in err
+    running["settings"] = str(tmp_path / "other")                         # scratch settings: no word
+    assert not plugin_cli.warn_if_viewer_running() and capsys.readouterr().err == ""
+    del running["settings"]                                               # a record that doesn't say: maybe
+    assert plugin_cli.warn_if_viewer_running()
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: None)
+    assert not plugin_cli.warn_if_viewer_running()
+
+
+def test_running_viewer_is_one_that_answers(tmp_path, monkeypatch):
+    monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path))
+    assert plugin_cli.running_viewer() is None                            # no record
+    (tmp_path / "server.json").write_text(json.dumps({"port": 9, "token": "t", "pid": 1}), encoding="utf-8")
+    assert plugin_cli.running_viewer() is None                            # nothing answers there
 
 
 def test_dev_without_lbd_viewer_says_how_to_get_it(monkeypatch, capsys, tmp_path):

@@ -34,7 +34,9 @@ security header (CSP) lets it:
 Only the files under the `ui` file's folder are served, only while the plugin is on.
 
 Loading another site in the screen's place (a link, `location`) is refused by the browser: LBD's
-own page lets a frame show only LBD's addresses. WebRTC isn't refused (no security header can).
+own page lets a frame show only LBD's addresses. WebRTC isn't refused: that a plugin's own screen
+sends nothing through WebRTC (the browser lets that through: no security header can refuse it) is
+an agreement ([Internet](internet.md)).
 A page the screen loads in its own place, one of the plugin's own included, never gets LBD's
 channel: LBD hands it only to the document it served for that opening. When the page notices the
 screen left its own page, LBD closes the screen, says so once, and writes a Warning in the

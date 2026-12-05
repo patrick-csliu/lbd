@@ -6,7 +6,7 @@
 lbd_plugin_api = 1
 id = "lbd-demo"
 name = "LBD Demo"
-requires_lbd = ">=3.1"
+requires_lbd = ">=3.2"
 
 [declares]
 network = { uses = false }
