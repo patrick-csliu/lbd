@@ -32,8 +32,8 @@ lbd_hello = ["lbd-plugin.toml", "ui/*", "*.svg"]
 
 `lbd plugin bundle` checks that the wheel holds the manifest ([Tools for plugin authors](tools.md)).
 A plugin with compiled code has one wheel per Python and system
-(its tags, e.g. `cp311-cp311-win_amd64`); LBD refuses a wheel made for another Python or system
-with the reason, naming its tags and this LBD's Python.
+(its tags, e.g. `cp312-cp312-win_amd64` for LBD Viewer's Python 3.12); LBD refuses a wheel made
+for another Python or system with the reason, naming its tags and this LBD's Python.
 
 ## The packages it needs
 
@@ -51,8 +51,8 @@ dependencies = ["scipy>=1.11"]
 When the plugin is added, LBD works out which of them it lacks and shows them first, each with
 its version and size, before anything is installed. They are then installed into the plugin's
 own folder, `<local data>/plugins/<id>/<version>/`, next to the plugin; nothing is installed
-anywhere else, and only the plugin's own process puts that folder on its path (after LBD's own
-packages).
+anywhere else, and only the plugin's own processes, and the drawing process of a figure that uses
+it, put that folder on their path (after LBD's own packages).
 
 LBD's own packages are never replaced. LBD's packages (numpy, matplotlib, h5py and the others
 LBD needs) are what the plugin gets, at LBD's versions:
@@ -104,8 +104,8 @@ A bundle is a zip file holding wheels side by side at its top, and nothing else:
 ```text
 lbd-peaks-0.1.0.lbdplugin
 ├── lbd_peaks-0.1.0-py3-none-any.whl               the plugin (it has the lbd.plugins entry point)
-├── scipy-1.14.1-cp311-cp311-win_amd64.whl         a package it needs, included
-└── scipy-1.14.1-cp311-cp311-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
+├── scipy-1.14.1-cp312-cp312-win_amd64.whl         a package it needs, included
+└── scipy-1.14.1-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl
 ```
 
 - Included packages work offline: a package the plugin needs whose wheel is in the bundle and
@@ -146,12 +146,13 @@ lbd plugin bundle --include-deps      # with the packages it needs, for offline 
 ```
 
 By hand, a bundle is a zip of the wheels. The wheels of the packages it needs are fetched with
-pip, one system at a time (`--platform` and `--python-version` for a system other than your own):
+pip, one system at a time, always for LBD Viewer's Python, 3.12, whatever yours is
+(`--python-version 3.12`; `--platform` for a system other than your own):
 
 ```text
 uv build --wheel                                                   # the plugin: dist/lbd_peaks-0.1.0-py3-none-any.whl
-pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist
-pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist     --platform manylinux2014_x86_64 --python-version 3.12
+pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist --python-version 3.12
+pip download "scipy>=1.11" --only-binary=:all: --no-deps --dest dist --python-version 3.12 --platform manylinux2014_x86_64
 ```
 
 (`--no-deps` leaves out what a package needs in turn: scipy needs only numpy, which LBD has; for a

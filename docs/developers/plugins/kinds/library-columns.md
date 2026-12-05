@@ -55,16 +55,16 @@ such as `counts([{"title": "run 3", "values": [{"name": "signal"}]}])`.
 
 ## What LBD does with it
 
-- Only while a column is shown: An extractor is called only when one of its columns is shown
+- Only while a column is shown: an extractor is called only when one of its columns is shown
   in the Library, in the plugin's own process, for up to 50 files a call.
-- Kept per file version: The values are kept in the Library's index with the file's version
+- Kept per file version: the values are kept in the Library's index with the file's version
   and the plugin's version: a file is asked about again when it changes or the plugin is updated,
   never otherwise. Rebuilding the Library makes them again.
 - Files being measured (`.lbd.writing`) and files that can't be read are left out.
 - Search: `plugins.<plugin-id>.<column>:` compares a column's values as `meta.<key>:` does
   ([Searching the Library](../../../viewer/search.md#columns-from-plugins)): `plugins.lbd-demo.values:>2`. A number
   carries the column's `unit`; a text like `"12 ms"` is a number with its unit.
-- Failures are said: A call that fails (its `PluginError`, a fault, a time limit) or returns
+- Failures are said: a call that fails (its `PluginError`, a fault, a time limit) or returns
   something else than one value per file marks those files: their cell shows ⚠ with the
   plugin's words, and the plugin's log has the call ([The log, and debugging](../log-and-debugging.md)).
   They are asked again when the file or the plugin changes.

@@ -4,8 +4,8 @@ search:
 ---
 # Jobs: a plugin's long work
 
-A command, a file action, an action on several files, an exporter or an automation that runs
-long is listed in the status bar's **Jobs**, with its progress and **Stop**. Nothing in the
+A command, a file action, an action on several files, a converter, an exporter or an automation
+that runs long is listed in the status bar's **Jobs**, with its progress and **Stop**. Nothing in the
 manifest asks for it: LBD lists a call once it has run for a second, or as soon as it reports
 progress. A quick call is never listed. An action on several files is listed from its start.
 
@@ -35,8 +35,8 @@ from LBD's test plugin: shown on the docs site, `uv run mkdocs serve`, not in th
 ## What LBD does
 
 - The job's owner is the plugin; its title is the contribution's.
-- **Stop** sets the call's cancel flag; the plugin's next `ctx.progress()` or `ctx.check_cancel()`
-  raises `Cancelled`. A plugin that goes on is ended 5 s later. Items done stay done; the others
+- **Stop** sets the call's cancel flag; the plugin's next `ctx.progress()`, `ctx.check_cancel()`
+  or `ctx.row()` raises `Cancelled`. A plugin that goes on is ended 5 s later. Items done stay done; the others
   are left as they were and shown as stopped.
 - A call that reports no progress for 30 s says so in its job, beside **Stop**.
 - A failure ends the job as failed, with the plugin's words, and **Show in Output** for the call's

@@ -50,7 +50,7 @@ several files) beside its other answer.
 
 ## What LBD does with it
 
-- Asks first: The page shows the plugin, the file and what will be written (*2 numbers,
+- Asks first: the page shows the plugin, the file and what will be written (*2 numbers,
   1 list, 1 group, 1 array of 3 numbers*), and says when earlier results of the plugin are
   replaced. **Keep** writes; **Cancel** writes nothing.
 - Checks before asking: the file is one the call was given, in the open folders, a finished
