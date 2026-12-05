@@ -20,8 +20,10 @@ new default is a minor change: parameters are saved with every result, defaults 
 ## `lbd_plugin_api`: the plugin API
 
 One integer in the manifest, `lbd_plugin_api = 1`, for the manifest's schema and the Python names
-of `lbd.plugins` together. A plugin written for another API is listed with the reason ("written
-for plugin API 2; this LBD knows API 1; it needs a newer LBD") and never loaded.
+of `lbd.plugins` together. A plugin written for another API is listed with the reason
+(`lbd_plugin_api: the plugin is written for plugin API 2; this LBD knows API 1; it needs a newer
+LBD`, or for an older API `… it needs an update for this LBD`) and never loaded. `lbd plugin check`
+and LBD's test plugin keep this promise checked.
 
 - **Additions keep the number:** an optional manifest key, a new contribution kind, a new
   `Context` method. A plugin that uses one names the LBD that has it in `requires_lbd`.

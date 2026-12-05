@@ -121,7 +121,7 @@ files aren't in the list).
 
 ### A plugin's sections
 
-A [plugin](../developers/plugins/index.md) that is on may add sections after Needs attention, each
+A [plugin](plugins.md) that is on may add sections after Needs attention, each
 folded until you open it (open or folded is remembered in this browser). Its rows come from the
 plugin; a row that filters the list adds its part to the search when clicked (✓ while it is in
 the search), and takes it out at a second click. Turning the plugin off removes its sections.

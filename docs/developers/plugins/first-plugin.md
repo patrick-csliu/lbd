@@ -9,9 +9,9 @@ from its folder. The finished plugin is in LBD's repository, `examples/plugins/l
 file shown here is taken from there. What a plugin is and what it may do: the
 [overview](index.md).
 
-`lbd-hello` adds one **command**, `hello`, that answers `Hello, world!`. The name it greets is its
-one **setting**, `name`. Each call writes a line into the **plugin's log**. And it **declares**
-internet use, to show how a declaration looks (it opens no connection).
+`lbd-hello` adds one command, `hello`, that answers `Hello, world!`. The name it greets is its
+one setting, `name`. Each call writes a line into the plugin's log. And it declares internet
+use, to show how a declaration looks (it opens no connection).
 
 !!! note "In the window, and from a script"
     In the viewer, the command is in ☰ → **Tools**, and the plugin with its setting in
@@ -31,6 +31,11 @@ lbd-hello/
     ├── lbd-plugin.toml          the manifest
     └── commands.py              the command's function
 ```
+
+To start a plugin of your own, `lbd plugin new <id>` makes such a project folder for you: the
+package, the manifest, one analysis, tests and a README, ready to change
+([Tools for plugin authors](tools.md)). This page writes each file by hand, to show what each is
+for.
 
 ## 2. The package: `pyproject.toml`
 
@@ -112,6 +117,17 @@ for found in lbd.plugins.discover(dev_folders=["lbd-hello"], environment=False):
 (Not run by the docs check: it needs the plugin's folder.) A problem is said with its place in the
 file, e.g. `[settings.name]: missing 'default' (a setting always has a value)`.
 
+`lbd plugin check` goes further: it also imports the plugin's code (which must do nothing on
+import) and calls each contribution the way LBD's viewer does, and prints one line per check, with
+exit status 1 when one failed:
+
+```bash
+lbd plugin check examples/plugins/lbd-hello
+```
+
+What it checks, and how to test a plugin beyond it: [Testing a plugin](testing.md),
+[Tools for plugin authors](tools.md).
+
 ## 6. Load it into a viewer
 
 `--plugin-dev` loads a plugin project from its source: no installing, and a change to its code is
@@ -124,6 +140,9 @@ so it doesn't touch your own viewer:
 LBD_CONFIG_DIR=scratch/config LBD_RUNTIME_DIR=scratch/run \
   lbd-view --dev --plugin-dev examples/plugins/lbd-hello
 ```
+
+`lbd plugin dev examples/plugins/lbd-hello` starts the same viewer for you, when LBD Viewer is
+installed ([Tools for plugin authors](tools.md)).
 
 The viewer lists it (`GET /api/plugins`), and the command is called with `POST
 /api/plugins/lbd-hello/call` (the [HTTP API's plugin routes](../http-api-plugins.md)). From Python,
@@ -158,9 +177,11 @@ a message named by the plugin, and Settings → Plugins has its card with its se
 
 ## 7. Added, not developed
 
-A plugin you don't work on is added once and stays: from a folder with `POST /api/plugins/add`
-(later from ☰ → Plugins), or installed as a package. Such a plugin is **off until you turn it on**
-(`POST /api/plugins/lbd-hello/on`), and stays on at the next start. If one of its files changes
+A plugin you don't work on is added once and stays: in the window with Settings → Plugins →
+**Add a plugin…** (its project folder, or a wheel or bundle made from it: [Packaging](packaging.md)),
+from a script with `POST /api/plugins/add`, or installed as a package into LBD's Python. Such a
+plugin is off until you turn it on (its card's **On**, or `POST /api/plugins/lbd-hello/on`), and
+stays on at the next start. If one of its files changes
 after it was turned on (for an added folder: its `pyproject.toml` and the package with the
 manifest), LBD turns it off and lists the changed files: when it next looks for plugins, and
 before it starts the plugin's process. Turn it on again if the change is yours. A plugin given with
@@ -182,3 +203,11 @@ Where things are kept, per computer:
 
 To check that a problem comes from a plugin, start the viewer with `--no-plugins`: no plugin is
 looked for, listed or run.
+
+## Next
+
+- What else a plugin can add: [every kind at a glance](kinds/index.md), and where each shows:
+  [Places in the window](places.md).
+- Every key of the manifest: [the manifest reference](manifest.md).
+- What went wrong in a call: [The log, and debugging](log-and-debugging.md).
+- Tests for it: [Testing a plugin](testing.md); sharing it: [Packaging](packaging.md).
