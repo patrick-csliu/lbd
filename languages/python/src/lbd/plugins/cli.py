@@ -3,9 +3,10 @@
     lbd plugin new ID [--in FOLDER] [--name NAME]     a new plugin project from LBD's template
     lbd plugin check FOLDER|ID [--sample FILE]... [--timeout SECONDS] [--no-languages]
     lbd plugin dev [FOLDER] [VIEWER OPTIONS...]       LBD Viewer with the plugin loaded from FOLDER
-    lbd plugin bundle [FOLDER] [--out FILE] [--include-deps]
+    lbd plugin bundle [FOLDER] [--out FILE] [--include-deps [--platform TAG]...]
 
-FOLDER is the plugin's project folder (default: the folder you are in).
+FOLDER is the plugin's project folder (default: the folder you are in); for `dev` it comes first,
+then lbd-view's own options.
 
 `new` writes a project that passes `check` and its own tests; `check` reports, one line per check,
 whether LBD can use the plugin (`lbd.plugins.checking`); `dev` starts `lbd-view --plugin-dev FOLDER`;
@@ -22,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import List, Optional
 
@@ -42,7 +44,8 @@ def add_parser(sub: "argparse._SubParsersAction") -> None:
                               "its package's name")
     n.add_argument("--in", dest="parent", type=Path, default=Path("."), metavar="FOLDER",
                    help="where the project's folder (named as the id) is made (default: here)")
-    n.add_argument("--name", help="the name LBD shows (default: made from the id, e.g. 'Fit')")
+    n.add_argument("--name", help="the name LBD shows, 1 to 40 characters without \\ or \" (default: made from the "
+                                   "id, e.g. 'Fit')")
 
     c = tools.add_parser("check", help="check a plugin as LBD will use it",
                          description="Check a plugin as LBD will use it: its manifest, its imports, each of its "
@@ -55,18 +58,22 @@ def add_parser(sub: "argparse._SubParsersAction") -> None:
                    help="a file of the plugin's own format for its converters and readers (besides those in the "
                         "project's tests/ folder); give it again for more")
     c.add_argument("--timeout", type=float, metavar="SECONDS",
-                   help="end each call after this many seconds (shorter than LBD's own limits)")
+                   help="a cap of your own: end a call after this many seconds when LBD's own limit is longer or "
+                        "there is none (long work); the report says when it ended a call")
     c.add_argument("--no-languages", action="store_true",
                    help="don't read a converter's files in the other programming languages")
 
     d = tools.add_parser("dev", help="LBD Viewer with the plugin loaded from its project folder",
+                         usage="lbd plugin dev [FOLDER] [VIEWER OPTIONS...]",
                          description="Start LBD Viewer with the plugin loaded from its project folder (lbd-view "
-                                     "--plugin-dev FOLDER). A change to its code is used when the plugin's process starts "
-                                     "again: turn the plugin off and on.")
+                                     "--plugin-dev FOLDER) and print its address. A change to its code is used when "
+                                     "the plugin's process starts again: turn the plugin off and on. FOLDER comes "
+                                     "first; everything after it goes to lbd-view as it is (e.g. a data folder, "
+                                     "--port 8799).")
     d.add_argument("folder", type=Path, nargs="?", default=Path("."),
                    help="the plugin's project folder (default: here)")
     d.add_argument("viewer_args", nargs=argparse.REMAINDER, metavar="VIEWER OPTIONS",
-                   help="more options for lbd-view (e.g. a data folder)")
+                   help="more options for lbd-view, after FOLDER (e.g. a data folder)")
 
     b = tools.add_parser("bundle", help="the plugin as one .lbdplugin file, to pass around",
                          description="Make the plugin's bundle (.lbdplugin): its wheel, built from the project, and "
@@ -77,8 +84,11 @@ def add_parser(sub: "argparse._SubParsersAction") -> None:
     b.add_argument("--out", type=Path, metavar="FILE",
                    help="the bundle's file (default: dist/<id>-<version>.lbdplugin in the project)")
     b.add_argument("--include-deps", action="store_true",
-                   help="include the wheels of the packages it needs (for this system and Python), for adding "
-                        "offline; downloads them")
+                   help="include the wheels of the packages it needs that LBD doesn't have (for the Python LBD "
+                        "Viewer runs, on this system), for adding offline; downloads them")
+    b.add_argument("--platform", action="append", default=[], metavar="TAG",
+                   help="with --include-deps: also the wheels for this system (a wheel platform tag, e.g. "
+                        "macosx_11_0_arm64, manylinux2014_x86_64, win_amd64); give it again for more")
     p.set_defaults(plugin_parser=p)
 
 
@@ -95,7 +105,7 @@ def run(args: argparse.Namespace) -> int:
     if args.tool == "bundle":
         from .bundling import main_bundle
 
-        return main_bundle(args.folder, args.out, args.include_deps)
+        return main_bundle(args.folder, args.out, args.include_deps, args.platform)
     args.plugin_parser.print_help()
     return 2
 
@@ -114,10 +124,26 @@ def _shown_name(plugin_id: str) -> str:
     return " ".join(words).capitalize()
 
 
+# The Pythons LBD Viewer runs on (viewer/pyproject.toml's requires-python; a test keeps them equal):
+# a plugin runs in LBD Viewer's Python, so a new plugin's project says these.
+VIEWER_PYTHON = ">=3.11"
+
+
+def requires_python() -> str:
+    """The Pythons LBD Viewer runs on: the installed `lbd-viewer`'s own `Requires-Python`, else
+    VIEWER_PYTHON. A new plugin's `requires-python`."""
+    import importlib.metadata as md
+
+    try:
+        return md.metadata("lbd-viewer")["Requires-Python"] or VIEWER_PYTHON
+    except md.PackageNotFoundError:
+        return VIEWER_PYTHON
+
+
 def new(plugin_id: str, parent: Path, name: Optional[str] = None) -> int:
     """Write a new plugin project `<parent>/<id>` from LBD's template (`template/`: each `.tmpl` file
-    with `$id`, `$package`, `$name` and `$requires_lbd` filled in; `PACKAGE` in a path is the
-    package's name, `dot-` a leading dot)."""
+    with `$id`, `$package`, `$name`, `$requires_lbd` and `$requires_python` filled in; `PACKAGE` in
+    a path is the package's name, `dot-` a leading dot)."""
     from string import Template
 
     from .manifest import _plugin_id
@@ -130,12 +156,17 @@ def new(plugin_id: str, parent: Path, name: Optional[str] = None) -> int:
     name = name if name is not None else _shown_name(plugin_id)
     if not name.strip() or len(name) > 40:
         return _fail("lbd plugin new: --name: the name LBD shows is 1 to 40 characters", 2)
+    if any(c in name for c in '\\"') or any(ord(c) < 32 for c in name):
+        return _fail("lbd plugin new: --name: the name can't hold \\, \" or a line break (it is written into the "
+                     "project's files as it is); choose another, or change it in the manifest afterwards", 2)
     target = Path(parent) / plugin_id
+    if target.exists() and not target.is_dir():
+        return _fail(f"lbd plugin new: {target} is a file; choose another folder with --in, or another id")
     if target.exists() and any(target.iterdir()):
         return _fail(f"lbd plugin new: {target} exists and isn't empty; choose another folder with --in, or another id")
     release = release_of(lbd_version()) or (3, 2, 0)
-    values = {"id": plugin_id, "package": plugin_id.replace("-", "_"), "name": name.replace('"', "'"),
-              "requires_lbd": f">={release[0]}.{release[1]}"}
+    values = {"id": plugin_id, "package": plugin_id.replace("-", "_"), "name": name,
+              "requires_lbd": f">={release[0]}.{release[1]}", "requires_python": requires_python()}
     written = []
     for source in sorted(TEMPLATE.rglob("*.tmpl")):
         rel = source.relative_to(TEMPLATE).as_posix()[: -len(".tmpl")].replace("PACKAGE", values["package"])
@@ -164,28 +195,79 @@ def new(plugin_id: str, parent: Path, name: Optional[str] = None) -> int:
 
 def viewer_command() -> Optional[List[str]]:
     """How to start LBD Viewer here: this Python's `lbd_viewer` (found without importing it), else
-    `lbd-view` on the PATH (the installed app); None when there is neither."""
+    `lbd-view` on the PATH, else the app LBD Viewer's installer put on this computer
+    (`lbd.plugins.packages.app_program`); None when there is none."""
     import importlib.util
+
+    from .packages import app_program
 
     if importlib.util.find_spec("lbd_viewer") is not None:
         return [sys.executable, "-m", "lbd_viewer"]
     exe = shutil.which("lbd-view")
-    return [exe] if exe else None
+    if exe:
+        return [exe]
+    app = app_program()
+    return [str(app)] if app is not None else None
+
+
+GET_THE_VIEWER = ("Install it with LBD's installer for your system (the one command or the setup program on LBD's "
+                  "release page; see Install in LBD's docs), or as Python packages with uv: download "
+                  "lbd_viewer-<version>-py3-none-any.whl and lbd-<version>-py3-none-any.whl from the release, then "
+                  "`uv tool install --python 3.12 ./lbd_viewer-<version>-py3-none-any.whl --with "
+                  "./lbd-<version>-py3-none-any.whl`.")
+ADDRESS_WAIT = 60.0          # seconds `dev` waits for the viewer's address
+
+
+def _record() -> Path:
+    """The running viewer's record (`server.json`: port, token, pid), where lbd-view writes it."""
+    env = os.environ.get("LBD_RUNTIME_DIR")
+    if env:
+        return Path(env) / "server.json"
+    import platformdirs
+
+    return Path(platformdirs.user_runtime_dir("lbd", appauthor=False)) / "server.json"
+
+
+def address_of(process: "subprocess.Popen", since: float, wait: float = ADDRESS_WAIT) -> Optional[str]:
+    """The address (with its session code) of the viewer `process` started: from the record it
+    writes once it answers; None when it ended first or didn't say within `wait` seconds."""
+    import json
+
+    record = _record()
+    end = time.monotonic() + wait
+    while time.monotonic() < end and process.poll() is None:
+        try:
+            if record.stat().st_mtime >= since - 1:
+                info = json.loads(record.read_text(encoding="utf-8"))
+                return f"http://127.0.0.1:{int(info['port'])}/?token={info['token']}"
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
+        time.sleep(0.2)
+    return None
 
 
 def dev(folder: Path, viewer_args: List[str]) -> int:
     """`lbd-view --plugin-dev FOLDER`, with LBD Viewer's own messages and exit status."""
     if not (folder / "pyproject.toml").is_file():
         return _fail(f"lbd plugin dev: {folder} isn't a plugin's project folder (no pyproject.toml there); make one "
-                     f"with `lbd plugin new`", 2)
+                     f"with `lbd plugin new`. Give the project folder first, then lbd-view's own options (e.g. a data "
+                     f"folder): lbd plugin dev FOLDER [VIEWER OPTIONS...]", 2)
     command = viewer_command()
     if command is None:
-        return _fail("lbd plugin dev: LBD Viewer isn't installed here (neither in this Python nor as `lbd-view` on the "
-                     "PATH). Install it (LBD's installer, or `pip install lbd-viewer` in this Python), then run "
-                     f"`lbd plugin dev {folder}` again, or `lbd-view --plugin-dev {folder}` yourself.")
+        return _fail("lbd plugin dev: LBD Viewer isn't installed here (not in this Python, not as `lbd-view` on the "
+                     f"PATH, not where its installer puts it). {GET_THE_VIEWER} Then run `lbd plugin dev {folder}` "
+                     f"again, or `lbd-view --plugin-dev {folder}` yourself.")
     command += ["--plugin-dev", str(folder.resolve()), *[a for a in viewer_args if a != "--"]]
     print("Starting: " + " ".join(command), flush=True)
+    since = time.time()
     try:
-        return subprocess.call(command, env=dict(os.environ))
+        process = subprocess.Popen(command, env=dict(os.environ))
+    except OSError as e:
+        return _fail(f"lbd plugin dev: LBD Viewer didn't start ({command[0]}: {e})")
+    try:
+        url = address_of(process, since)
+        if url is not None:
+            print(f"LBD Viewer, with the plugin from {folder.resolve()}: {url}", flush=True)
+        return process.wait()
     except KeyboardInterrupt:
         return 130

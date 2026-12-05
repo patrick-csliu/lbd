@@ -130,7 +130,28 @@ def convert(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def _utf8_console() -> None:
+    """Every `lbd` command writes UTF-8 (a plugin's name, arrows, file names in any language), and a
+    character the console can't show is replaced, never an error (review 30g #2)."""
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):               # a stream that can't change any more: as it is
+                pass
+
+
 def main(argv: Optional[List[str]] = None) -> int:
+    _utf8_console()
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:2] == ["plugin", "dev"] and not set(argv[2:3]) & {"-h", "--help"}:
+        # `lbd plugin dev [FOLDER] [VIEWER OPTIONS...]`: everything after FOLDER is lbd-view's, as it
+        # is (argparse would read lbd-view's own options as lbd's: review 30g #25)
+        from .plugins import cli as plugin_cli
+
+        rest = argv[2:]
+        folder = rest.pop(0) if rest and not rest[0].startswith("-") else "."
+        return plugin_cli.dev(Path(folder), rest)
     ap = _parser()
     args = ap.parse_args(argv)
     if args.command == "convert":

@@ -4,7 +4,8 @@
 name = "$id"
 version = "0.1.0"
 description = "$name: an LBD plugin."
-requires-python = ">=3.11"
+# The Pythons it runs on: those LBD Viewer runs on (a plugin runs in LBD Viewer's Python).
+requires-python = "$requires_python"
 # Packages it needs beyond LBD's own (numpy, h5py, matplotlib): a range, not one exact version.
 dependencies = []
 

@@ -33,7 +33,8 @@ def test_the_project_has_its_files_and_lbd_reads_it(project):
 def test_the_project_passes_lbd_plugin_check(project):
     lines = checking.check(project)
     assert [(x.status, x.what) for x in lines] == [
-        ("ok", "manifest"), ("ok", "requires_lbd"), ("ok", "package"), ("ok", "import lbd_peak_area.analysis"),
+        ("ok", "manifest"), ("ok", "requires_lbd"), ("ok", "package"), ("ok", "packages"),
+        ("ok", "import lbd_peak_area.analysis"),
         ("ok", "analyses/mean")]
 
 
@@ -56,7 +57,41 @@ def test_a_wrong_id_or_a_folder_in_use_is_refused(tmp_path, capsys):
     assert (tmp_path / "lbd-taken" / "notes.txt").read_text(encoding="utf-8") == "mine"
 
 
-def test_the_name_shown_can_be_given(tmp_path):
-    assert cli.main(["plugin", "new", "lbd-fit", "--in", str(tmp_path), "--name", "Fits \"quickly\""]) == 0
+def test_the_name_shown_can_be_given(tmp_path, capsys):
+    assert cli.main(["plugin", "new", "lbd-fit", "--in", str(tmp_path), "--name", "Fits (quickly)"]) == 0
     (found,) = in_development_folder(tmp_path / "lbd-fit")
-    assert found.error is None and found.manifest.name == "Fits 'quickly'"
+    assert found.error is None and found.manifest.name == "Fits (quickly)"
+    for name in (r"A\B fit", 'Fits "quickly"', "Two" + chr(10) + "lines"):    # written into TOML as it is: refused
+        assert cli.main(["plugin", "new", "lbd-fit-two", "--in", str(tmp_path), "--name", name]) == 2
+        assert "the name can't hold" in capsys.readouterr().err
+    assert not (tmp_path / "lbd-fit-two").exists()
+
+
+def test_a_target_that_is_a_file_is_refused(tmp_path, capsys):
+    (tmp_path / "lbd-file").write_text("mine", encoding="utf-8")
+    assert cli.main(["plugin", "new", "lbd-file", "--in", str(tmp_path)]) == 1
+    assert "is a file" in capsys.readouterr().err
+
+
+def test_the_project_runs_on_the_pythons_lbd_viewer_runs_on(project):
+    import re
+    from pathlib import Path
+
+    from lbd.plugins import cli as plugin_cli
+
+    viewer = Path(__file__).resolve().parents[3] / "viewer" / "pyproject.toml"
+    [said] = re.findall(r'^requires-python = "(.*)"', viewer.read_text(encoding="utf-8"), re.M)
+    assert plugin_cli.VIEWER_PYTHON == said
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    assert f'requires-python = "{said}"' in text
+
+
+@pytest.mark.parametrize("command", [["plugin", "bundle", "--help"], ["plugin", "new", "--help"]])
+def test_the_command_writes_on_a_console_that_cant_show_every_character(command):
+    import os
+
+    env = dict(os.environ, PYTHONIOENCODING="ascii")
+    r = subprocess.run([sys.executable, "-c", "import sys; from lbd.cli import main; sys.exit(main())", *command],
+                       capture_output=True, env=env, timeout=60)
+    assert r.returncode == 0, r.stderr.decode("utf-8", "replace")
+    assert b"usage" in r.stdout
