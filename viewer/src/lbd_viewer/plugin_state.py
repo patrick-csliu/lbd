@@ -110,6 +110,39 @@ def _sha256(path: Path) -> str:
     return h.hexdigest()
 
 
+def _is_link(entry: os.DirEntry) -> bool:
+    """A symbolic link or a Windows junction (or another reparse point): never followed."""
+    if entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction()):
+        return True
+    attributes = getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0)
+    return bool(attributes & 0x400)                     # FILE_ATTRIBUTE_REPARSE_POINT
+
+
+def _files_below(folder: Path) -> List[Path]:
+    """Every file in `folder` and its subfolders, sorted, without following a link or a junction:
+    a link in a plugin's folder to a data folder (or to itself) brings none of its files, which
+    would otherwise be checked (hashed) and could be imported as the plugin's code."""
+    out = []
+    todo = [folder]
+    while todo:
+        here = todo.pop()
+        try:
+            entries = list(os.scandir(here))
+        except OSError:
+            continue
+        for entry in entries:
+            try:
+                if _is_link(entry):
+                    continue
+                if entry.is_dir(follow_symlinks=False):
+                    todo.append(Path(entry.path))
+                elif entry.is_file(follow_symlinks=False):
+                    out.append(Path(entry.path))
+            except OSError:
+                continue
+    return sorted(out)
+
+
 def plugin_files(found: Any, project: Optional[Path] = None) -> Optional[Dict[str, Path]]:
     """The files of a plugin by their names (with `/`), or None when it is never checked.
 
@@ -126,20 +159,20 @@ def plugin_files(found: Any, project: Optional[Path] = None) -> Optional[Dict[st
         project = Path(project)
         out = {"pyproject.toml": project / "pyproject.toml"}
         package = Path(found.where).parent                  # the folder of lbd-plugin.toml
-        for p in sorted(package.rglob("*")):
+        for p in _files_below(package):
             try:
                 rel = p.relative_to(project).as_posix()
             except ValueError:
                 rel = p.as_posix()
-            if p.is_file() and not _skipped(rel):
+            if not _skipped(rel):
                 out[rel] = p
         return out
     if found.source == "folder" and found.path_entry is not None:
         root = Path(found.path_entry)
         out = {}
-        for p in sorted(root.rglob("*")):
+        for p in _files_below(root):
             rel = p.relative_to(root).as_posix()
-            if p.is_file() and not _skipped(rel):
+            if not _skipped(rel):
                 out[rel] = p
         return out
     if found.source == "environment":
@@ -240,6 +273,9 @@ def _entry_problem(entry: Dict[str, Any]) -> Optional[str]:
                                      and isinstance(previous.get("on"), bool)
                                      and _entry_problem({k: previous.get(k) for k in ("sha256", "stat")}) is None):
         return "'previous' should be {version, on, sha256, stat}"
+    leftovers = entry.get("leftovers")
+    if leftovers is not None and not (isinstance(leftovers, list) and all(isinstance(v, str) for v in leftovers)):
+        return "'leftovers' should be a list of versions"
     crashes = entry.get("crashes", 0)
     if type(crashes) is not int or crashes < 0:
         return f"'crashes' should be a count, not {crashes!r}"
@@ -249,8 +285,9 @@ def _entry_problem(entry: Dict[str, Any]) -> Optional[str]:
 class StateFile:
     """`<local data>/plugins/state.json`: per plugin id `on`, `source`, `version`, `sha256` (of
     its files when turned on), `changed` (the files that turned it off), `crashes`, `muted`,
-    `previous` (during an update: the older version kept, `{version, on, sha256, stat}`); and
-    `added_folders`, the development folders added in the viewer.
+    `previous` (during an update: the older version kept, `{version, on, sha256, stat}`),
+    `leftovers` (versions whose folder couldn't be removed: never used, removed again at the next
+    start); and `added_folders`, the development folders added in the viewer.
 
     A missing file: every plugin off. A broken file: every plugin off, said in `problem`; it is
     kept as `state.broken.json` before the first change is written over it."""
@@ -328,6 +365,10 @@ class StateFile:
 
     def is_on(self, plugin_id: str) -> bool:
         return bool(self.entry(plugin_id)["on"])
+
+    def plugin_ids(self) -> List[str]:
+        with self._lock:
+            return sorted(self._data["plugins"])
 
     def turn_on(self, found: Any, project: Optional[Path] = None) -> Dict[str, Any]:
         """On, with where it comes from and the checksums (and sizes and times) of its files now.
@@ -583,7 +624,20 @@ class Plugins:
         self.on_close: List[Callable[[], None]] = []    # also told when the viewer stops
         self._adding: Any = None            # plugin_install.Adding, made on the first file added (30f)
         self._going: set = set()            # plugins being removed: refused before their processes end
-        self._add_lock = threading.Lock()
+        self._add_lock = threading.Lock()   # one file added at a time
+        # per plugin: its check call at turn-on, its folders added, updated and removed, one at a
+        # time (`_lock` is held only while the state changes, never through a move or a delete)
+        self._plugin_locks: Dict[str, threading.Lock] = {}
+
+    @contextlib.contextmanager
+    def _holding(self, plugin_ids: Iterable[str]):
+        """The locks of these plugins, taken in id order (two adds of a pack never wait for each other)."""
+        with self._lock:
+            locks = [self._plugin_locks.setdefault(pid, threading.Lock()) for pid in sorted(set(plugin_ids))]
+        with contextlib.ExitStack() as stack:
+            for lock in locks:
+                stack.enter_context(lock)
+            yield
 
     def use_options(self, *, no_plugins: bool = False, dev_folders: Sequence[Path] = ()) -> None:
         """`lbd-view --no-plugins` and `--plugin-dev <folder>` (cli.py), before the first request."""
@@ -777,7 +831,8 @@ class Plugins:
 
     def _used(self) -> Dict[str, Any]:
         """Per id the one used: the first place (development, plugin folder, environment); of
-        several versions in the plugin folder the one turned on, else the newest usable."""
+        several versions in the plugin folder the one turned on, else the newest usable; never a
+        leftover (a version whose folder couldn't be removed) while another is there."""
         by_id: Dict[str, List[Any]] = {}
         for f in self._found or []:
             by_id.setdefault(f.id, []).append(f)
@@ -785,10 +840,39 @@ class Plugins:
         for pid, group in by_id.items():
             source = group[0].source                     # discover() sorts the used place first
             here = [f for f in group if f.source == source]
-            on_version = self.state.entry(pid)["version"] if self.state.is_on(pid) else None
-            here.sort(key=lambda f: (f.version == on_version, f.usable, _version_key(f.version)), reverse=True)
+            entry = self.state.entry(pid)
+            on_version = entry["version"] if entry["on"] else None
+            leftovers = set(entry.get("leftovers") or ()) if source == "folder" else set()
+            here.sort(key=lambda f: (f.version not in leftovers, f.version == on_version, f.usable,
+                                     _version_key(f.version)), reverse=True)
             out[pid] = here[0]
         return out
+
+    def update_base(self, plugin_id: str) -> Optional[str]:
+        """The version a plugin added from a file updates (plugin_install.UpdateBase): the one in
+        LBD's plugin folder that was turned on (on now or when it was last on), or during an update
+        not yet started the one that was on before it; else the newest usable one there that isn't
+        a leftover; None when there is none (it is added, not updated)."""
+        entry = self.state.entry(plugin_id)
+        here = {f.version: f for f in self.found() if f.id == plugin_id and f.source == "folder"}
+        leftovers = set(entry.get("leftovers") or ())
+        if entry["version"] in here and entry["version"] not in leftovers:
+            return entry["version"]
+        previous = entry.get("previous")
+        if previous and previous["version"] in here:
+            return previous["version"]
+        usable = [v for v, f in here.items() if f.usable and v not in leftovers]
+        return max(usable, key=_version_key) if usable else None
+
+    def _previous_of(self, plugin_id: str, version: str) -> Dict[str, Any]:
+        """What an update keeps of the version it replaces (`previous`), to put it back as it was."""
+        entry = self.state.entry(plugin_id)
+        if entry["version"] == version:
+            return {"version": version, "on": bool(entry["on"]), "sha256": entry["sha256"], "stat": entry["stat"]}
+        previous = entry.get("previous")
+        if previous and previous["version"] == version:
+            return previous
+        return {"version": version, "on": False, "sha256": None, "stat": None}
 
     def get(self, plugin_id: str) -> Any:
         """The plugin used for `plugin_id`; refused (404) if there is none."""
@@ -853,57 +937,75 @@ class Plugins:
     # -- on and off
 
     def turn_on(self, plugin_id: str) -> Dict[str, Any]:
-        found = self.get(plugin_id)
-        if not found.usable:
-            raise PluginRefused(f"{found.name} {found.version} can't be turned on: {found.error}", status=409)
-        if self.plugin_dev(found):
-            self._dev_off.discard(plugin_id)
-        else:
-            previous = self.state.entry(plugin_id).get("previous")
-            self.state.turn_on(found, self._project_of(found))
-            if previous and found.source == "folder" and found.version != previous["version"]:
-                self._check_update(found, previous)
-        self._log(found, "Info", f"turned on ({found.source}: {found.where})")
-        self._changed()
-        return {"on": True, "revision": self.revision}
+        with self._holding([plugin_id]):           # not while it is added, updated or removed
+            found = self.get(plugin_id)
+            if not found.usable:
+                raise PluginRefused(f"{found.name} {found.version} can't be turned on: {found.error}", status=409)
+            if self.plugin_dev(found):
+                self._dev_off.discard(plugin_id)
+            else:
+                previous = self.state.entry(plugin_id).get("previous")
+                self.state.turn_on(found, self._project_of(found))
+                if previous and found.source == "folder" and found.version != previous["version"]:
+                    self._check_update(found, previous)
+            self._log(found, "Info", f"turned on ({found.source}: {found.where})")
+            self._changed()
+            return {"on": True, "revision": self.revision}
 
     def _check_update(self, found: Any, previous: Dict[str, Any]) -> None:
         """An updated plugin turned on for the first time: LBD's check call starts its process and
         imports its modules (none of its functions is called). It works: the older version's folder
-        is removed. It fails: the older version is put back as it was before the update (on, if it
-        was), the newer one's folder removed, and the turn-on refused with the reason."""
+        is removed. It fails in the plugin itself (its import raises, its process crashes): the
+        older version is put back as it was before the update (on, if it was), the newer one's
+        folder removed, and the turn-on refused with the reason. A check that says nothing about
+        the plugin (the computer busy, a time limit, a stop): the older version is put back as it
+        was, the newer one stays added and off (turned on again, it is checked again)."""
         old = previous["version"]
         try:
             self.host.load(found.id)
         except Exception as e:                     # noqa: BLE001 - whatever stopped it, said; the older one back
             why = str(e).rstrip(".")
             self._end(found.id)
+            definite = _plugins_own_failure(e)
             self.state.update(found.id, on=previous["on"], source="folder", version=old, sha256=previous.get("sha256"),
-                              stat=previous.get("stat"), changed=None, previous=None)
-            left = self._remove_versions(found, keep=old)
+                              stat=previous.get("stat"), changed=None,
+                              **({"previous": None} if definite else {}))
+            left = self._remove_versions(found.id, keep=[old]) if definite else ""
             with self._lock:
                 self._found = None
-            back = f"{found.name} {old} is back{', on as before' if previous['on'] else ''}"
-            self._log(found, "Warning", f"didn't start after the update ({why}); {back}"
-                                        + (f"; {left}" if left else ""))
+            if definite:
+                back = f"{found.name} {old} is back{', on as before' if previous['on'] else ''}"
+                self._log(found, "Warning", f"didn't start after the update ({why}); {back}"
+                                            + (f"; {left}" if left else ""))
+                self._changed()
+                raise PluginRefused(f"{found.name} {found.version} didn't start: {why}. {back}; tell the plugin's "
+                                    "author." + (f" {left}" if left else ""), status=409, cause=lbd.io.A_PLUGIN) from None
+            if previous["on"]:
+                kept = (f"{found.name} {old} is on as before; {found.version} stays added: to try it again, turn "
+                        f"{found.name} off and on again")
+            else:
+                kept = f"{found.name} {old} is back; {found.version} stays added, off: try turning it on again"
+            self._log(found, "Warning", f"its check after the update didn't finish ({why}); {kept}")
             self._changed()
-            raise PluginRefused(f"{found.name} {found.version} didn't start: {why}. {back}; tell the plugin's author."
-                                + (f" {left}" if left else ""), status=409, cause=lbd.io.A_PLUGIN) from None
+            raise PluginRefused(f"{found.name} {found.version} didn't start: {why}. That doesn't say it can't work: "
+                                f"{kept}.", status=409, cause=lbd.io.cause_of(e)) from None
         self.state.update(found.id, previous=None)
-        left = self._remove_versions(found, keep=found.version)
+        left = self._remove_versions(found.id, keep=[found.version])
         self._log(found, "Info", f"started after the update from {old}; the older version's folder was removed"
                   + (f" ({left})" if left else ""))
         with self._lock:
             self._found = None
 
-    def _remove_versions(self, found: Any, keep: str) -> str:
-        """Every version's folder of the plugin but `keep`'s removed; what couldn't be ('' if all)."""
-        try:
-            self.adding.remove_other_versions(found.id, keep)
-        except OSError as e:                       # still open elsewhere: it isn't used, said
-            return (f"a folder of another version couldn't be removed ({e.strerror or e}); it isn't used. Remove it "
-                    f"by hand from {self.folder / found.id} if it stays.")
-        return ""
+    def _remove_versions(self, plugin_id: str, keep: Sequence[str]) -> str:
+        """Every version's folder of the plugin but those in `keep` removed; one that couldn't be
+        (still open elsewhere) is kept in the state as a leftover: never used, removed again at
+        LBD's next start (`tidy`). What couldn't be removed, in words ('' if all)."""
+        left = self.adding.remove_versions(plugin_id, keep)
+        self.state.update(plugin_id, leftovers=left or None)
+        if not left:
+            return ""
+        return (f"the folder of {', '.join(left)} couldn't be removed (a file of it is still open); it isn't used, and "
+                f"LBD removes it at its next start.")
 
     def turn_off(self, plugin_id: str) -> Dict[str, Any]:
         found = self.get(plugin_id)
@@ -949,11 +1051,50 @@ class Plugins:
         """Adding plugins from files into LBD's plugin folder (plugin_install.Adding)."""
         with self._lock:
             if self._adding is None:
-                from .plugin_install import Adding, clear_staging
+                from .plugin_install import Adding
 
-                clear_staging(self.folder)          # what an add cut short (the viewer stopped) left
                 self._adding = Adding(self.folder)
             return self._adding
+
+    def tidy(self) -> None:
+        """At the viewer's start (cli.py, in the background): what an add cut short or a removal
+        left in the staging and aside folders is deleted (`plugin_install.clear_staging`: only what
+        is there now, never a preview started meanwhile), and the leftover versions of each plugin
+        (folders that couldn't be removed) are removed again. What still can't be, stays for the
+        next start, said in LBD's log."""
+        if not self.enabled:
+            return
+        from . import log
+        from .plugin_install import clear_staging, installed_versions
+
+        left = clear_staging(self.folder)
+        for plugin_id in self.state.plugin_ids():
+            if self.state.entry(plugin_id).get("leftovers"):
+                with self._holding([plugin_id]):
+                    entry = self.state.entry(plugin_id)
+                    used = {entry["version"], (entry.get("previous") or {}).get("version")}
+                    keep = [v for v in installed_versions(self.folder, plugin_id)
+                            if v in used or v not in (entry.get("leftovers") or ())]
+                    if self._remove_versions(plugin_id, keep=keep):
+                        left.append(str(self.folder / plugin_id))
+                    with self._lock:
+                        self._found = None
+        if left:
+            log.write("Warning", f"LBD couldn't delete what was left of plugins removed or added before: "
+                      f"{', '.join(left)} (a file there is still open); it tries again at its next start.",
+                      cause=lbd.io.THE_COMPUTER)
+
+    def tidy_in_background(self) -> None:
+        threading.Thread(target=self._tidy_quietly, name="lbd-plugins-tidy", daemon=True).start()
+
+    def _tidy_quietly(self) -> None:
+        try:
+            self.tidy()
+        except Exception:                          # noqa: BLE001 - a tidy-up that fails is said, never stops the viewer
+            from . import log
+
+            log.write("Warning", "LBD couldn't tidy up its plugin folder at its start; it tries again at its next "
+                      "start.", cause=lbd.io.THE_COMPUTER)
 
     def _install_source(self, path: str) -> Optional[Path]:
         """`path` when it is a wheel, a bundle or a folder of wheels (not a project folder)."""
@@ -968,67 +1109,81 @@ class Plugins:
 
     def _add_from_file(self, path: Path, packages: Dict[str, List[str]], sha256: str) -> Dict[str, Any]:
         """Add the plugins of a file: each into `<id>/<version>/`, off until turned on. An update
-        (a newer version than the one added) is used from now on; the older one's folder stays
-        until the newer one has started (when it is turned on, `_check_update`), and comes back if
-        it doesn't. Its settings stay. Refused whole when none could be added."""
-        with self._add_lock:                       # one add at a time: two would race for the same folder
-            added, refused = self.adding.add(path, packages, sha256)
-            with self._lock:
-                self._found = None
-            self.found()
-            done = []
-            for item in added:
+        (a newer version than the one that is on, `update_base`) is used from now on; the older
+        one's folder stays until the newer one has started (when it is turned on, `_check_update`),
+        and comes back if it doesn't. Its settings stay. The file's plugins that could be added are
+        added all together or none (each plugin's lock held while they are moved in and recorded);
+        refused whole when none could be added."""
+        from . import log
+        from .plugin_install import aside_folder, remove_tree
+
+        done: List[Any] = []
+
+        def commit(ready: List[Any]) -> None:
+            with self._holding([i.id for i in ready]):
+                for item in ready:                 # looked at again now that nothing else changes it
+                    now = self.update_base(item.id)
+                    if now != item.update_from:
+                        raise PluginRefused(f"{item.found.name} changed while {path.name} was added (it was "
+                                            f"{item.update_from or 'not added'}, now {now or 'not added'}); nothing was "
+                                            "added. Read the file again before adding it.", status=409,
+                                            cause=lbd.io.YOUR_ACTION)
+                self.adding.move_in_all(ready)
                 with self._lock:
-                    used = next((f for f in self._found or [] if f.id == item.id and f.source == "folder"
-                                 and f.version == item.found.version), None)
-                from .plugin_install import installed_versions, remove_tree, staging_folder
-
-                if used is None or not used.usable:
-                    why = used.error if used is not None and used.error else "LBD didn't find it where it was put"
-                    item.error = f"{item.found.name} {item.found.version} wasn't added: {why}"
-                    refused.append(item)
-                    new = self.folder / item.id / item.found.version
-                    try:
-                        remove_tree(new, staging_folder(self.folder))      # the old one stays as it was
-                    except OSError as e:
-                        from . import log
-
-                        log.write("Warning", f"{new} (a plugin that wasn't added) couldn't be removed ({e.strerror or e}); "
-                                  "it isn't used. Remove it by hand.", cause=lbd.io.THE_COMPUTER)
-                    continue
-                if item.update_from is not None:
-                    # the older version's folder stays until the newer one has started (`_check_update`,
-                    # when it is turned on); off first, so no call starts the older one meanwhile
+                    self._found = None
+                found = self.found()
+                used, bad = {}, []
+                for item in ready:
+                    f = next((f for f in found if f.id == item.id and f.source == "folder"
+                              and f.version == item.found.version), None)
+                    if f is None or not f.usable:
+                        why = f.error if f is not None and f.error else "LBD didn't find it where it was put"
+                        bad.append(f"{item.found.name} {item.found.version} wasn't added: {why}")
+                    used[item.id] = f
+                if bad:                            # none of them stays: the older versions as they were
+                    for item in ready:
+                        try:
+                            remove_tree(self.adding.dest_of(item), aside_folder(self.folder))
+                        except OSError as e:
+                            log.write("Warning", f"{self.adding.dest_of(item)} (a plugin that wasn't added) couldn't be "
+                                      f"removed ({e.strerror or e}); it isn't used. Remove it by hand.",
+                                      cause=lbd.io.THE_COMPUTER)
+                    with self._lock:
+                        self._found = None
+                    raise PluginRefused("Nothing was added: " + "; ".join(bad), status=409, cause=lbd.io.A_PLUGIN)
+                for item in ready:
                     entry = self.state.entry(item.id)
-                    previous = entry.get("previous") or {"version": item.update_from, "on": bool(entry["on"]),
-                                                         "sha256": entry["sha256"], "stat": entry["stat"]}
-                    self.state.update(item.id, on=False, version=None, sha256=None, stat=None, changed=None,
-                                      previous=previous)
-                    self._end(item.id)             # its process runs the old version
-                    for version in installed_versions(self.folder, item.id):
-                        if version not in (previous["version"], item.found.version):     # one never started
-                            try:
-                                remove_tree(self.folder / item.id / version, staging_folder(self.folder))
-                            except OSError as e:
-                                self._log(used, "Warning", f"the folder of {version}, never started, couldn't be "
-                                                           f"removed ({e.strerror or e}); it isn't used.")
-                installed = ", ".join(f"{p.name} {p.version}" for p in item.packages) or "none"
-                how = f"updated from {item.update_from}" if item.update_from else "added"
-                self._log(used, "Info", f"{how} from {path} (packages installed into its folder: {installed}; "
-                                        "off until turned on)")
-                done.append(item)
-            with self._lock:
-                self._found = None
-            for item in refused:
-                from . import log
+                    if item.update_from is not None:
+                        # the older version's folder stays until the newer one has started (`_check_update`,
+                        # when it is turned on); off first, so no call starts the older one meanwhile
+                        previous = self._previous_of(item.id, item.update_from)
+                        self.state.update(item.id, on=False, version=None, sha256=None, stat=None, changed=None,
+                                          previous=previous)
+                        self._end(item.id)         # its process runs the old version
+                        left = self._remove_versions(item.id, keep=[previous["version"], item.found.version])
+                        if left:
+                            self._log(used[item.id], "Warning", f"a version never started: {left}")
+                    elif item.found.version in (entry.get("leftovers") or ()):     # put back in place of a leftover
+                        self.state.update(item.id, leftovers=[v for v in entry["leftovers"]
+                                                              if v != item.found.version] or None)
+                    installed = ", ".join(f"{p.name} {p.version}" for p in item.packages) or "none"
+                    how = f"updated from {item.update_from}" if item.update_from else "added"
+                    self._log(used[item.id], "Info", f"{how} from {path} (packages installed into its folder: "
+                                                     f"{installed}; off until turned on)")
+                    done.append(item)
+                with self._lock:
+                    self._found = None
 
-                log.write("Warning", f"{item.wheel.path.name} from {path}: {item.error}", cause=lbd.io.A_PLUGIN)
-            if not done:
-                raise PluginRefused("; ".join(i.error for i in refused) or f"{path.name} added nothing", status=409,
-                                    cause=lbd.io.A_PLUGIN)
-            self._changed()
-            return {"added": [i.id for i in done], "updated": {i.id: i.update_from for i in done if i.update_from},
-                    "refused": [{"id": i.id, "error": i.error} for i in refused], "revision": self.revision}
+        with self._add_lock:                       # one file at a time
+            _added, refused = self.adding.add(path, packages, sha256, base=self.update_base, commit=commit)
+        for item in refused:
+            log.write("Warning", f"{item.wheel.path.name} from {path}: {item.error}", cause=lbd.io.A_PLUGIN)
+        if not done:
+            raise PluginRefused("; ".join(i.error for i in refused) or f"{path.name} added nothing", status=409,
+                                cause=lbd.io.A_PLUGIN)
+        self._changed()
+        return {"added": [i.id for i in done], "updated": {i.id: i.update_from for i in done if i.update_from},
+                "refused": [{"id": i.id, "error": i.error} for i in refused], "revision": self.revision}
 
     def remove(self, plugin_id: str, settings: bool = False) -> Dict[str, Any]:
         """Remove a plugin: an added development folder is forgotten; a plugin in LBD's plugin
@@ -1049,39 +1204,50 @@ class Plugins:
         return {**result, "settings_removed": bool(settings)}
 
     def _remove(self, plugin_id: str) -> Dict[str, Any]:
-        found = self.get(plugin_id)
-        if self.plugin_dev(found):
-            raise PluginRefused(f"{found.name} was given with --plugin-dev; start the viewer without it", status=409)
-        if found.source == "environment":
-            raise PluginRefused(f"{found.name} is installed in LBD's Python ({found.distribution}); remove it there "
-                                f"(pip uninstall {found.distribution})", status=409)
-        with self._lock:
-            self._going.add(plugin_id)             # no call or figure starts it again from now
-        try:
-            self._end(plugin_id)
-            self.logs.close(plugin_id)             # its log goes with it (and is open no more)
+        """The plugin's lock is held throughout (no check call, add or update of it meanwhile);
+        `_lock` only while the state changes: its folder is moved aside (one step) without it, and
+        deleted from there after everything else (a plugin with thousands of files holds up no
+        other request)."""
+        from .plugin_install import delete_aside
+
+        with self._holding([plugin_id]):
+            found = self.get(plugin_id)
+            if self.plugin_dev(found):
+                raise PluginRefused(f"{found.name} was given with --plugin-dev; start the viewer without it", status=409)
+            if found.source == "environment":
+                raise PluginRefused(f"{found.name} is installed in LBD's Python ({found.distribution}); remove it there "
+                                    f"(pip uninstall {found.distribution})", status=409)
             with self._lock:
+                self._going.add(plugin_id)         # no call or figure starts it again from now
+            gone = None
+            try:
+                self._end(plugin_id)
+                self.logs.close(plugin_id)         # its log goes with it (and is open no more)
                 if found.source == "development":
                     folder = self._dev_folder_of(found)
                     if folder is not None:
-                        self.state.remove_folder(str(folder))
+                        with self._lock:
+                            self.state.remove_folder(str(folder))
                 else:
-                    self._delete_folder_of(found)
-                self.state.forget(plugin_id)
-                self._found = None
-        finally:
-            with self._lock:
-                self._going.discard(plugin_id)
+                    gone = self._move_folder_aside(found)
+                with self._lock:
+                    self.state.forget(plugin_id)
+                    self._found = None
+            finally:
+                with self._lock:
+                    self._going.discard(plugin_id)
         self.logs.remove(plugin_id)
+        delete_aside(gone, self.folder / plugin_id)
         from . import log
 
         log.write("Info", f"{found.name} {found.version}: removed ({found.source}: {found.where})")
         self._changed()
         return {"removed": plugin_id, "revision": self.revision}
 
-    def _delete_folder_of(self, found: Any) -> None:
-        """Delete `<plugin folder>/<id>`: only a folder right inside LBD's plugin folder (an id
-        like `..` never reaches anything else). Already gone: nothing to do."""
+    def _move_folder_aside(self, found: Any) -> Optional[Path]:
+        """Take `<plugin folder>/<id>` out of the plugin folder (`plugin_install.move_aside`): only
+        a folder right inside LBD's plugin folder (an id like `..` never reaches anything else).
+        Where it went; None when it was gone already."""
         target = self.folder / found.id
         try:
             inside = target.resolve().parent == self.folder.resolve() and found.id not in ("", ".", "..")
@@ -1091,10 +1257,10 @@ class Plugins:
             raise PluginRefused(f"{found.name} wasn't removed: {target} isn't a folder in LBD's plugin folder "
                                 f"{self.folder}. Nothing was deleted; remove the plugin's folder by hand.",
                                 status=409, cause=lbd.io.A_PLUGIN)
-        from .plugin_install import remove_tree, staging_folder
+        from .plugin_install import aside_folder, move_aside
 
-        try:                                       # moved out whole first (waited for while a file is open), then deleted
-            remove_tree(target, staging_folder(self.folder))
+        try:                                       # moved out whole first (waited for while a file is open)
+            return move_aside(target, aside_folder(self.folder))
         except OSError as e:
             raise PluginRefused(f"{found.name} wasn't removed ({e.strerror or e}): a file of it is still open, in "
                                 "another program or a process of the plugin that hasn't ended. Nothing of it was "
@@ -1255,15 +1421,16 @@ class Plugins:
         return (any(_inside(p, d) and _inside(d, p) for d in self.dev_folders)
                 or str(p.resolve()) in self.state.added_folders())
 
-    def preview(self, path: str) -> Dict[str, Any]:
+    def preview(self, path: str, token: Optional[str] = None) -> Dict[str, Any]:
         """What adding the folder would add (`POST /api/plugins/preview`), read from its manifests
         before anything is added or run (the user's choice B1/B2): its plugins with what they add
         and declare. Refused as `add` refuses. A wheel, a bundle or a folder of wheels (30f): also the
         packages each plugin needs (`packages`, `download`), the version it updates (`update_from`),
-        and why one can't be added (`error`)."""
+        and why one can't be added (`error`). `token`: the page's name for this reading (its Stop,
+        `stop_preview`)."""
         installing = self._install_source(path)
         if installing is not None:
-            shown = self.adding.preview(installing)
+            shown = self.adding.preview(installing, token, base=self.update_base)
             return {"folder": str(installing.resolve()), **shown}
         p, results = self._project_folder(path)
         if self._added_already(p):
@@ -1275,11 +1442,11 @@ class Plugins:
              "packages": [], "download": 0, "update_from": None}      # a project uses LBD's Python as it is
             for f in results]}
 
-    def stop_preview(self) -> Dict[str, Any]:
-        """Stop looking up the packages of a file being read (the Add dialog's Stop): its `uv`
-        runs end, and that preview answers that it was stopped."""
+    def stop_preview(self, token: str) -> Dict[str, Any]:
+        """The Add dialog's Stop while that page reads a file: that preview ends (its `uv` too) and
+        answers that it was stopped; another page's preview goes on. {"stopped": 1 if it ran, else 0}."""
         self._refuse_when_off()
-        return {"stopped": self.adding.stop_preview()}
+        return {"stopped": self.adding.stop_preview(token)}
 
     def check(self, plugin_id: str) -> Dict[str, Any]:
         """Check (Settings → Plugins): the plugins are looked for again, so the plugin's manifest,
@@ -1345,6 +1512,19 @@ class Plugins:
                 close()
         if self._logs is not None:
             self._logs.close()
+
+
+def _plugins_own_failure(e: BaseException) -> bool:
+    """LBD's check call of an update failed in the plugin itself: importing its code raised, or its
+    process crashed while it ran (plugin_host: `PluginCrashed`, or `PluginFailure` for its own
+    error, fault, load or answer). Not the computer being busy or slow (`PluginStartFailed`, the
+    import's time limit `PluginLoadTimeout`), a stop (`PluginStopped`, `PluginBusy`) or a refusal
+    of LBD's: those say nothing about the plugin."""
+    from .plugin_host import PluginCrashed, PluginFailure
+
+    if isinstance(e, PluginCrashed):
+        return True
+    return type(e) is PluginFailure and e.kind in ("load", "error", "fault", "result")
 
 
 def _in_data_folder(folder: Path, data_folder: Path) -> str:

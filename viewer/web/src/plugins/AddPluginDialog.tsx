@@ -9,7 +9,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-import { api, ApiError } from "../api";
+import { api, ApiError, shownPackage } from "../api";
 import type { PluginPackage, PluginPreview } from "../api";
 import { useFocusReturn } from "../overlay";
 import { useToast } from "../toast";
@@ -56,6 +56,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "reading" | "adding">("");
   const reading = useRef(0); // which reading is the latest: a stopped one's answer is not shown
+  const token = useRef(""); // the server's name for this page's reading: Stop ends that one only
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -69,8 +70,9 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
     setProblem(null);
     setBusy("reading");
     const mine = ++reading.current;
+    token.current = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     try {
-      const shown = await api.pluginPreview(p);
+      const shown = await api.pluginPreview(p, token.current);
       if (mine !== reading.current) return;
       setPreview(shown);
       setShownFor(p);
@@ -84,7 +86,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
     reading.current += 1; // the answer still to come is not shown
     setBusy("");
     try {
-      await api.pluginPreviewStop();
+      await api.pluginPreviewStop(token.current);
       setProblem("Stopped: nothing was added. Read it again when you are online, or choose another file.");
     } catch (e) {
       setProblem(failed(e));
@@ -106,7 +108,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
     try {
       // the packages as shown: a plugin whose packages changed since is refused, not added unseen
       // and the file's checksum as it was read: a file changed since, or a plugin not shown, is refused
-      const packages = Object.fromEntries(preview.plugins.map((p) => [p.id, p.packages.map((x) => `${x.name}==${x.version}`)]));
+      const packages = Object.fromEntries(preview.plugins.map((p) => [p.id, p.packages.map(shownPackage)]));
       const r = await api.addPlugin(preview.folder, preview.kind === "project" || !preview.sha256 ? undefined : { sha256: preview.sha256, packages });
       await readPlugins();
       const name = (id: string) => preview.plugins.find((p) => p.id === id)?.name ?? id;

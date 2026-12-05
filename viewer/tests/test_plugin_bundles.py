@@ -62,7 +62,7 @@ def test_a_bundle_adds_offline_with_the_packages_it_includes(viewer, tmp_path):
     [second] = shown["plugins"]
     assert second["usable"], second["error"]
     assert second["packages"] == [{"name": "lbd-test-dep", "version": "1.0", "source": "included",
-                                   "size": dep.stat().st_size}] and second["download"] == 0
+                                   "size": dep.stat().st_size, "sha256": None}] and second["download"] == 0
     r = client.post("/api/plugins/add", json=shown_body(shown, file))
     assert r.status_code == 200, r.text
     folder = state.plugins.folder / "lbd-second" / "0.1.0"

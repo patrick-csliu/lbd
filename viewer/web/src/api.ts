@@ -431,6 +431,13 @@ export interface PluginPackage {
   version: string;
   source: "included" | "download";
   size: number | null;
+  /** a download's checksum as shown: Add installs that file or nothing (null: included) */
+  sha256: string | null;
+}
+
+/** A package as the page gives it back to Add: `name==version`, a download with its checksum. */
+export function shownPackage(p: PluginPackage): string {
+  return `${p.name}==${p.version}${p.sha256 ? ` --hash=sha256:${p.sha256}` : ""}`;
 }
 
 export interface PluginPreviewItem {
@@ -2387,10 +2394,13 @@ export const api = {
   pluginPickFolder: () => call<{ path: string | null }>("POST", "/api/plugins/pick-folder"),
   /** The native file dialog for a plugin's file (.whl, .lbdplugin); `path` null when cancelled (501: none here). */
   pluginPickFile: () => call<{ path: string | null }>("POST", "/api/plugins/pick-file"),
-  /** What adding the folder would add, read from its manifests: nothing is added or run. */
-  pluginPreview: (path: string) => call<PluginPreview>("POST", "/api/plugins/preview", { path }),
-  /** Stop reading a file: its packages' lookup (online) ends, and that preview is answered as stopped. */
-  pluginPreviewStop: () => call<{ stopped: number }>("POST", "/api/plugins/preview-stop"),
+  /** What adding the folder would add, read from its manifests: nothing is added or run. `token`:
+   *  this page's name for the reading, so that its Stop ends this one only. */
+  pluginPreview: (path: string, token?: string) =>
+    call<PluginPreview>("POST", "/api/plugins/preview", token ? { path, token } : { path }),
+  /** Stop the reading named `token`: it ends (its packages' lookup too) and is answered as stopped;
+   *  other pages' readings go on. */
+  pluginPreviewStop: (token: string) => call<{ stopped: number }>("POST", "/api/plugins/preview-stop", { token }),
   /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */
   pluginCheck: (id: string) => call<PluginCheck>("POST", `/api/plugins/${encodeURIComponent(id)}/check`),
   /** The crash question's Don't ask again for this plugin: set, or undone (`muted` false). */

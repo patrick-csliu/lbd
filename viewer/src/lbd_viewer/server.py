@@ -1674,11 +1674,20 @@ class PluginMuteBody(_Body):
 
 class PluginAddBody(_Body):
     path: str
-    # per plugin id the packages the page showed (`name==version`, plan 30f): a plugin whose
-    # packages differ now isn't added
+    # per plugin id the packages the page showed (`name==version`, a download with its
+    # ` --hash=sha256:…`, plan 30f): a plugin whose packages differ now isn't added
     packages: Optional[Dict[str, List[str]]] = None
     # a file's checksum as the preview gave it: a file changed since it was shown isn't added
     sha256: Optional[str] = None
+
+
+class PluginPreviewBody(_Body):
+    path: str
+    token: Optional[str] = Field(default=None, max_length=100)    # the page's name for this reading (its Stop)
+
+
+class PluginPreviewStopBody(_Body):
+    token: str = Field(max_length=100)
 
 
 def native_plugin_file_dialog() -> Optional[str]:
@@ -1860,14 +1869,15 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         return {"path": native_plugin_file_dialog()}
 
     @app.post("/api/plugins/preview")
-    def plugins_preview(body: PathBody):
-        """What adding the folder would add, read from its manifests: nothing is added or run."""
-        return state.plugins.preview(body.path)
+    def plugins_preview(body: PluginPreviewBody):
+        """What adding the folder would add, read from its manifests: nothing is added or run.
+        `token`: the page's name for this reading, for its Stop."""
+        return state.plugins.preview(body.path, body.token)
 
     @app.post("/api/plugins/preview-stop")
-    def plugins_preview_stop():
-        """The Add dialog's Stop while a file is read (its packages looked up online): {"stopped": n}."""
-        return state.plugins.stop_preview()
+    def plugins_preview_stop(body: PluginPreviewStopBody):
+        """The Add dialog's Stop while it reads a file: that reading ends, no other page's. {"stopped": n}."""
+        return state.plugins.stop_preview(body.token)
 
     @app.post("/api/plugins/start-without")
     def plugins_start_without():

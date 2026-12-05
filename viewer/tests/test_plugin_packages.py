@@ -6,6 +6,7 @@ versions); a package that only exists for another Python or system is refused wi
 Nothing is downloaded: `uv` finds the packages in a folder of wheels the test makes (its own
 settings `UV_NO_INDEX`, `UV_FIND_LINKS`, `UV_OFFLINE`), as an index would offer them."""
 
+import hashlib
 import importlib.metadata as md
 import importlib.util
 
@@ -43,7 +44,7 @@ def test_the_missing_packages_are_shown_first_then_installed_into_the_plugins_fo
     [shown] = client.post("/api/plugins/preview", json={"path": str(wheel)}).json()["plugins"]
     assert shown["usable"], shown["error"]
     assert shown["packages"] == [{"name": "lbd-test-dep", "version": "1.2", "source": "download",
-                                  "size": dep.stat().st_size}]
+                                  "size": dep.stat().st_size, "sha256": hashlib.sha256(dep.read_bytes()).hexdigest()}]
     assert shown["download"] == dep.stat().st_size
     folder = state.plugins.folder / "lbd-hello" / "0.1.0"
     assert not folder.exists()                                            # shown, nothing installed
