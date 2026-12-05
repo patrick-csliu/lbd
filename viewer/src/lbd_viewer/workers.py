@@ -230,7 +230,10 @@ class _Worker:
                 self.process.kill()
                 self.process.join(END_WAIT)
         finally:
-            self.conn.close()
+            try:
+                self.conn.close()
+            except OSError:                           # closed already: ended by close(end_busy) while its task ran
+                pass
 
 
 class Pool:
@@ -243,6 +246,8 @@ class Pool:
         self._count = 0                                       # workers alive: idle + busy
         self._cond = threading.Condition()
         self._closed = False
+        self._busy: set = set()                               # workers running a task now
+        self.ended_busy = False                               # close(end_busy=True): their tasks were ended by LBD
         self.replaced = 0                                     # workers ended and replaced (tests, the log)
 
     def start(self) -> None:
@@ -280,6 +285,7 @@ class Pool:
 
     def _give_back(self, w: _Worker) -> None:
         with self._cond:
+            self._busy.discard(w)
             if self._closed:
                 w.end()
                 return
@@ -291,6 +297,7 @@ class Pool:
         w.end()
         self.replaced += 1
         with self._cond:
+            self._busy.discard(w)
             self._count -= 1
         if not self._closed:
             self.start()
@@ -304,6 +311,8 @@ class Pool:
         can be stopped). `on_progress(fraction, text)`: each report of the task's `progress`.
         `stop()`: True once the task is to stop (TaskStopped)."""
         w = self._take(what, limit, stop)
+        with self._cond:
+            self._busy.add(w)
         try:
             w.conn.send((task, args, kwargs))
         except BaseException:                         # nothing was sent (pickled first): the worker is fine
@@ -365,13 +374,18 @@ class Pool:
             pass
         self._replace(w)
 
-    def close(self) -> None:
-        """End every worker (the viewer is stopping); a task running now ends with WorkerCrashed."""
+    def close(self, end_busy: bool = False) -> None:
+        """End every worker (the viewer is stopping): the idle ones now, a busy one when its task
+        hands it back. `end_busy`: the busy ones now too (a plugin's drawing workers when the
+        plugin is turned off or removed, plugin_draw.py); their tasks raise WorkerCrashed, and
+        `ended_busy` says it was LBD's doing."""
         with self._cond:
             self._closed = True
             idle, self._idle = self._idle, []
+            busy = list(self._busy) if end_busy else []
+            self.ended_busy = self.ended_busy or bool(busy)
             self._cond.notify_all()
-        for w in idle:
+        for w in idle + busy:
             w.end()
 
 

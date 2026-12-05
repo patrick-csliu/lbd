@@ -673,7 +673,8 @@ class PluginHost:
         are in a data folder (an exporter's temporary file, plugin_outputs.py). `seed`: for a
         contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
         result's `seed` says which was used. `run`: which of the contribution's functions
-        (`"function"`; a converter's `"probe"`, plan 30e). Raises PluginFailure (or a subclass); what
+        (`"function"`; a converter's `"probe"`, plan 30e; `"load"`: LBD's check call, the function's
+        module imported and nothing called, see `load`). Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
             ended_before = self._ended.get(plugin_id, 0)
@@ -686,7 +687,7 @@ class PluginHost:
         settings = None
         if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
             args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
-        function = getattr(c, run, None) if run in ("function", "probe") else None
+        function = getattr(c, "function" if run == "load" else run, None) if run in ("function", "probe", "load") else None
         if not function:
             raise UnknownContribution(f"{found} {contribution} runs no {run} of its own")
         if limit is DEFAULT:
@@ -712,9 +713,9 @@ class PluginHost:
         started = time.monotonic()
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
-                               settings, [str(w) for w in writable], seed)
+                               settings, [str(w) for w in writable], seed, load_only=run == "load")
             result.seed = seed
-            if kind in DISPLAY_KINDS:
+            if kind in DISPLAY_KINDS and run != "load":
                 _check_display_size(result.value, title, found, named)
         except (PluginStopped, PluginBusy) as e:
             self._lbd_line(found, call.id, "Info", f"{e.kind} after {time.monotonic() - started:.3g} s: {e}")
@@ -738,6 +739,22 @@ class PluginHost:
                        + (f", {len(result.warnings)} warning{'s' if len(result.warnings) != 1 else ''}"
                           if result.warnings else ""))
         return result
+
+    def load(self, plugin_id: str) -> int:
+        """LBD's check call (an updated plugin turned on, plugin_state.py): the plugin's process
+        started and each module its manifest's functions are in imported, none of them called.
+        How many modules; raises as `call` does (a module that fails to import: PluginFailure,
+        kind "load")."""
+        found = self.find(plugin_id)
+        seen = set()
+        for kind in LIMITS:
+            for c in getattr(found.manifest.contributions, kind, None) or []:
+                function = getattr(c, "function", None)
+                module = function.partition(":")[0] if isinstance(function, str) else None
+                if module and module not in seen:
+                    seen.add(module)
+                    self.call(plugin_id, f"{kind}/{c.name}", {}, limit=self.import_limit, run="load")
+        return len(seen)
 
     def _lbd_line(self, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
         """LBD's line about a call in the plugin's log (never data values: see `_asked`)."""
@@ -833,7 +850,7 @@ class PluginHost:
         return w.end()
 
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
-             writable=(), seed=None) -> Result:
+             writable=(), seed=None, load_only=False) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -887,7 +904,7 @@ class PluginHost:
             request = {"jsonrpc": "2.0", "id": call.id, "method": "call",
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
                                   "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
-                                  "writable": list(writable), "seed": seed,
+                                  "writable": list(writable), "seed": seed, "load_only": load_only,
                                   # a converter's or reader's datasets come back as .lbd files (plan 30e)
                                   "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
             try:

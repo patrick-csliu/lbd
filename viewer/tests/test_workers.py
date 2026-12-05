@@ -154,3 +154,26 @@ def test_a_warmed_worker_has_matplotlib_ready():
         assert p.run(backend, limit=60).value == ("agg", True)
     finally:
         p.close()
+
+
+def test_closing_with_end_busy_ends_a_running_task_at_once():
+    """A plugin's drawing workers end when it is turned off or removed, a busy one too (plugin_draw.py);
+    without `end_busy` a busy worker ends when its task hands it back."""
+    p = workers.Pool(size=1, warm=False)
+    failed = []
+
+    def run():
+        try:
+            p.run(sleep, 60, limit=120)
+        except workers.WorkerError as e:
+            failed.append(e)
+
+    p.start()
+    thread = threading.Thread(target=run)
+    thread.start()
+    time.sleep(1.0)
+    started = time.monotonic()
+    p.close(end_busy=True)
+    thread.join(30)
+    assert not thread.is_alive() and time.monotonic() - started < 20
+    assert isinstance(failed[0], workers.WorkerCrashed) and p.ended_busy

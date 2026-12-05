@@ -13,7 +13,7 @@ from lbd_viewer import server
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from plugin_helpers import commands, make_plugin  # noqa: E402
-from plugin_wheels import HELLO, bundle, package_wheel, plugin_wheel  # noqa: E402
+from plugin_wheels import HELLO, bundle, package_wheel, plugin_wheel, shown_body  # noqa: E402
 
 
 def test_a_file_shows_its_packages_first_cancel_installs_nothing_and_add_leaves_it_off(viewer, new_page, tmp_path,
@@ -83,7 +83,9 @@ def app_menu(page):
 def test_a_removed_plugin_leaves_every_tab_and_its_settings_go_when_asked(viewer, new_page, tmp_path):
     """Plan 30f step 6."""
     plugins = viewer.state.plugins
-    plugins.add(str(plugin_wheel(HELLO, tmp_path / "wheels")))
+    wheel = str(plugin_wheel(HELLO, tmp_path / "wheels"))
+    shown = shown_body(plugins.preview(wheel), wheel)
+    plugins.add(wheel, shown["packages"], shown["sha256"])
     plugins.put_settings("lbd-hello", {"name": "Ann"})
     plugins.turn_on("lbd-hello")
     page, other = new_page("Explore"), new_page("Explore")

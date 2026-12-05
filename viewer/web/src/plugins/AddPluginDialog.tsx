@@ -55,6 +55,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
   const [shownFor, setShownFor] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState<"" | "reading" | "adding">("");
+  const reading = useRef(0); // which reading is the latest: a stopped one's answer is not shown
   useEffect(() => {
     ref.current?.showModal();
   }, []);
@@ -67,13 +68,26 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
     setPreview(null);
     setProblem(null);
     setBusy("reading");
+    const mine = ++reading.current;
     try {
-      setPreview(await api.pluginPreview(p));
+      const shown = await api.pluginPreview(p);
+      if (mine !== reading.current) return;
+      setPreview(shown);
       setShownFor(p);
     } catch (e) {
-      setProblem(failed(e));
+      if (mine === reading.current) setProblem(failed(e));
     } finally {
-      setBusy("");
+      if (mine === reading.current) setBusy("");
+    }
+  };
+  const stop = async () => {
+    reading.current += 1; // the answer still to come is not shown
+    setBusy("");
+    try {
+      await api.pluginPreviewStop();
+      setProblem("Stopped: nothing was added. Read it again when you are online, or choose another file.");
+    } catch (e) {
+      setProblem(failed(e));
     }
   };
   const browse = async (what: "file" | "folder") => {
@@ -91,8 +105,9 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
     setBusy("adding");
     try {
       // the packages as shown: a plugin whose packages changed since is refused, not added unseen
+      // and the file's checksum as it was read: a file changed since, or a plugin not shown, is refused
       const packages = Object.fromEntries(preview.plugins.map((p) => [p.id, p.packages.map((x) => `${x.name}==${x.version}`)]));
-      const r = await api.addPlugin(preview.folder, preview.kind === "project" ? undefined : packages);
+      const r = await api.addPlugin(preview.folder, preview.kind === "project" || !preview.sha256 ? undefined : { sha256: preview.sha256, packages });
       await readPlugins();
       const name = (id: string) => preview.plugins.find((p) => p.id === id)?.name ?? id;
       const added = r.added.map((id) => (r.updated?.[id] ? `${name(id)} (updated from ${r.updated[id]})` : name(id)));
@@ -150,7 +165,15 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
             Read it
           </button>
         </div>
-        {busy === "reading" && <p className="muted small">Reading it and working out the packages it needs…</p>}
+        {busy === "reading" && (
+          <p className="muted small">
+            Reading it and working out the packages it needs (a package it doesn't include is looked up online; the first time, LBD also gets the Python
+            it installs packages for, which may take minutes)…{" "}
+            <button type="button" onClick={() => void stop()}>
+              Stop
+            </button>
+          </p>
+        )}
         {busy === "adding" && <p className="muted small">Adding it: its packages are installed into its own folder…</p>}
         {problem && <Problem>{problem}</Problem>}
         {shown && (
