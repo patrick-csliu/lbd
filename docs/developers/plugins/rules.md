@@ -176,23 +176,25 @@ there, since any of them may be the cause.
   unchanged, so `lbd.open(path, "r+")` isn't said as a damaged file). A call that lets it pass
   ends with that sentence and "Its call (…) ended there". The plugin's log gets the details
   (which call, which function). A path is compared as written and as it really is on the
-  disk, so a junction, a link or another spelling of a data folder is the same folder; deleting,
-  renaming or moving a link or a junction itself changes only the link, so that is judged by
-  where the link is. Reading is allowed, and the plugin's own folders (its cache, a call's
-  temporary folder) stay free: writing, renaming, cutting short and deleting there work.
+  disk, and by the file's identity on its disk (the target and every folder above it), so a
+  junction, a link, a share of this computer (`\\localhost\C$\…`), an 8.3 name, an earlier hard
+  link of a file a call is given or another spelling of a data folder is the same; a named stream
+  (`file.txt:notes`) is its file. Deleting, renaming or moving a link or a junction itself changes
+  only the link, so that is judged by where the link is. Reading is allowed, and the plugin's own
+  folders (its cache, a call's temporary folder) stay free: writing, renaming, cutting short and
+  deleting there work. What a call is given is read-only in both of the plugin's processes (its
+  long work and its other calls) while the call runs, and what it could write ends with it.
 
   It is a tripwire for mistakes, not a lock. What it doesn't see:
 
   - code that writes files from C or another compiled language without Python's own functions:
     other libraries that open HDF5 files in C (PyTables, netCDF4), `sqlite3` (making or changing
     a database file in a data folder), `ctypes` calls, a compiled extension of the plugin;
-  - Windows' own calls through `_winapi`: `CreateFile` (opening for writing, or to be deleted when
-    closed) and `CreateJunction` (a junction made inside a data folder; writing through it is
-    refused);
   - on macOS and Linux, a path given relative to an open folder (`dir_fd=`, e.g.
     `os.mkdir(name, dir_fd=fd)`);
-  - a hard link to a measurement file made before the plugin ran: writing it is writing that file,
-    but under another name the watcher can't know;
+  - a hard link to a measurement file outside your data folders made before the plugin ran:
+    writing it is writing that file, but under another name the watcher can't know (a file a call
+    is given is known by its identity, so all its names are refused);
   - other programs the plugin starts (`subprocess`, `os.system`): they run without the watcher
     (Python worker processes can't be started at all, see [Where the code runs](#where-the-code-runs));
   - changes through a file opened earlier for reading only (there are none in Python's own

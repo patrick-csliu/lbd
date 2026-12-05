@@ -449,6 +449,7 @@ class _Worker:
         self.send_lock = threading.Lock()
         self.last_used = 0.0
         self.ended = False
+        self.told: List[str] = []                   # the plugin's protected paths it was told (`_tell_protect`)
 
     def send(self, message: Dict[str, Any], arrays: List[Any], kept: List[Any]) -> None:
         with self.send_lock:
@@ -571,6 +572,10 @@ class PluginHost:
         self._closed = False
         self._reaper: Optional[threading.Thread] = None
         self._reap_every = reap_every
+        # per plugin, the files and folders its running calls are given (`protect`): read-only in
+        # each of its processes while the call runs (review 2 #10); told to them by `_tell_protect`
+        self._protects: Dict[str, Dict[int, List[str]]] = {}
+        self._protect_lock = threading.Lock()
 
     def tell(self, broadcast: Callable[..., None]) -> None:
         """Send the crash questions to every page: `broadcast(event, **data)` (the viewer's
@@ -661,7 +666,7 @@ class PluginHost:
              arrays: Optional[Dict[str, Any]] = None, limit: Any = DEFAULT,
              on_progress: Optional[Callable[[Progress], None]] = None, *, call_id: Optional[int] = None,
              where: Optional[str] = None, writable: Sequence[str] = (), seed: Optional[int] = None,
-             protect: Sequence[str] = (),
+             protect: Sequence[str] = (), summaries: bool = True,
              run: str = "function") -> Result:
         """Run the plugin's `contribution` (`"<kind>/<name>"`) with `args` (JSON values and
         lbd.plugins' types) and `arrays` (numpy arrays by name), both handed to its function as
@@ -673,7 +678,8 @@ class PluginHost:
         used by a call running now (CallRefused). `writable`: paths the call may write although they
         are in a data folder (an exporter's temporary file, plugin_outputs.py). `protect`: files
         and folders the call may only read although they aren't data (the files it is given, an
-        automation's watched folder: review 30e #7). `seed`: for a
+        automation's watched folder: review 30e #7). `summaries` False: ctx.save_summary is refused
+        (a call a plugin's screen made, review 2 #8). `seed`: for a
         contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
         result's `seed` says which was used. `run`: which of the contribution's functions
         (`"function"`; a converter's `"probe"`, plan 30e; `"load"`: LBD's check call, the function's
@@ -717,7 +723,7 @@ class PluginHost:
         try:
             result = self._run(found, kind, c, function, call, named, args or {}, arrays or {}, limit, on_progress,
                                settings, [str(w) for w in writable], seed, [str(p) for p in protect],
-                               load_only=run == "load")
+                               load_only=run == "load", summaries=summaries)
             result.seed = seed
             if kind in DISPLAY_KINDS and run != "load":
                 _check_display_size(result.value, title, found, named)
@@ -854,7 +860,7 @@ class PluginHost:
         return w.end()
 
     def _run(self, found, kind, c, function, call, named, args, arrays, limit, on_progress, settings,
-             writable=(), seed=None, protect=(), load_only=False) -> Result:
+             writable=(), seed=None, protect=(), load_only=False, summaries=True) -> Result:
         lane = "long" if limit is None else "call"
         what = f"{found.name} {found.version} ({named['title']})"
         # one call at a time per worker: wait for it (at most the limit), unless stopped; a worker
@@ -909,9 +915,10 @@ class PluginHost:
                        "params": {"call": call.id, "contribution": f"{kind}/{c.name}", "function": function,
                                   "args": encoded, "settings": settings, "cache_dir": cache, "folders": folders,
                                   "writable": list(writable), "seed": seed, "protect": list(protect),
-                                  "load_only": load_only,
+                                  "load_only": load_only, "summaries": summaries,
                                   # a converter's or reader's datasets come back as .lbd files (plan 30e)
                                   "lbd_files": kind in pw.FILE_KINDS and function == getattr(c, "function", None)}}
+            self._tell_protect(found.id, call.id, protect)
             try:
                 w.send(request, encoded_arrays, kept)
             except (OSError, EOFError, ValueError) as e:
@@ -922,9 +929,30 @@ class PluginHost:
                                     kind="crash", **named) from None
             return self._answer(w, found, call, named, what, limit, on_progress, started)
         finally:
+            self._tell_protect(found.id, call.id, None)
             pw.free(kept)
             w.last_used = self.clock()
             w.busy.release()
+
+    def _tell_protect(self, plugin_id: str, call_id: int, protect: Optional[Sequence[str]]) -> None:
+        """A call of the plugin starts with `protect` (None: it ended): each of the plugin's
+        processes is told what all its running calls are given, so a file an automation (the long
+        process) is given is read-only for a view called meanwhile (the other process) too, and
+        no longer once the call ended (review 2 #10). Sent as a notification, in order, before the
+        call; a process started later is told before its first call."""
+        with self._protect_lock:
+            running = self._protects.setdefault(plugin_id, {})
+            if protect is None:
+                running.pop(call_id, None)
+            elif protect:
+                running[call_id] = list(protect)
+            union = sorted({p for paths in running.values() for p in paths})
+            with self._lock:
+                workers = [w for (pid, _), w in self._workers.items() if pid == plugin_id]
+            for w in workers:
+                if getattr(w, "told", []) != union:
+                    w.notify("protect", paths=union)
+                    w.told = union
 
     def _wait_ready(self, w: _Worker, call: _Call, what: str, named: Dict[str, Any]) -> None:
         if w.ready:

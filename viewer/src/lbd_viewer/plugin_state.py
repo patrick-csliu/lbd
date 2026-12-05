@@ -1162,7 +1162,8 @@ class Plugins:
 
     def call(self, plugin_id: str, kind: str, name: str, args: Any, call_id: Optional[int] = None,
              on_progress: Optional[Callable[..., None]] = None, *, given: Optional[Dict[str, Any]] = None,
-             writable: Sequence[str] = (), where: Optional[str] = None, protect: Sequence[str] = ()) -> Any:
+             writable: Sequence[str] = (), where: Optional[str] = None, protect: Sequence[str] = (),
+             summaries: bool = True) -> Any:
         """A page's call of a plugin's contribution (`POST /api/plugins/{id}/call`): checked here,
         run by the plugin host in the plugin's own process. The host gets the contribution as
         `"<kind>/<name>"` and the args `{"parameters": …, "settings": …}` (no settings for
@@ -1174,7 +1175,8 @@ class Plugins:
         parameters (an exporter's target and data: never checked against the parameters, never
         from the page); `writable`, paths the call may write although they are in a data folder
         (an exporter's temporary file); `protect`, files and folders it may only read (review 30e #7);
-        `where`, the file it is about (the plugin's log)."""
+        `where`, the file it is about (the plugin's log); `summaries` False, a call a plugin's screen made
+        (ctx.save_summary refused, review 2 #8)."""
         from lbd.plugins.manifest import Contributions
 
         found = self.get_on(plugin_id)
@@ -1207,6 +1209,8 @@ class Plugins:
                 extra["where"] = where
             if seed is not None:
                 extra["seed"] = seed
+            if not summaries:                          # a screen's call: ctx.save_summary refused (review 2 #8)
+                extra["summaries"] = False
             return self.host.call(plugin_id, f"{kind}/{name}",
                                   {"parameters": parameters, "settings": self.settings.for_call(found.manifest, kind)},
                                   dict(given or {}), DEFAULT, on_progress, **extra)

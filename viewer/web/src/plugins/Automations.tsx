@@ -2,7 +2,9 @@
 // plugin_automation.py). Each of the plugin's automations is off until turned on here for one
 // folder: you choose the folder it watches and the folder its results go into (LBD writes them
 // there as new files; the files it acts on are only read). Shown: the folders it is on for, the
-// last file it acted on and how that ended, and Turn off.
+// last file it acted on and how that ended (done, done with warnings, skipped or failed, with
+// why: screenRules.ts `automationLast`), and Turn off. A list that couldn't be read (at first or
+// on a later refresh) is said, and Turn on stays off until it is read again (review 2 #13).
 
 import { useEffect, useState } from "react";
 
@@ -11,6 +13,7 @@ import type { PluginAutomation } from "../api";
 import { useToast } from "../toast";
 import { askParameters, formParameters, usePlugins } from "./plugins";
 import type { AutomationPart, Plugin } from "./plugins";
+import { automationLast } from "./screenRules";
 
 const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
@@ -29,7 +32,11 @@ export function PluginAutomations({ plugin }: { plugin: Plugin }) {
         setOn(r.automations);
         setProblem(null);
       },
-      (e: unknown) => live && setProblem(failed(e)),
+      (e: unknown) => {
+        if (!live) return;
+        setProblem(failed(e));
+        setOn(null); // an old list may be wrong now: Turn on waits for a good one
+      },
     );
     return () => {
       live = false;
@@ -84,9 +91,9 @@ export function PluginAutomations({ plugin }: { plugin: Plugin }) {
                 <span>
                   On for {a.folder}; results into {a.output}.
                   {a.last && (
-                    <span className={a.last.state === "failed" ? "plugin-automation-failed" : "muted"}>
+                    <span className={a.last.state === "done" && !a.last.text ? "muted" : "plugin-automation-failed"}>
                       {" "}
-                      Last: {a.last.file.split(/[\\/]/).pop()} {a.last.state === "failed" ? `failed: ${a.last.text}` : "done"}.
+                      Last: {a.last.file.split(/[\\/]/).pop()} {automationLast(a.last)}.
                     </span>
                   )}
                 </span>{" "}

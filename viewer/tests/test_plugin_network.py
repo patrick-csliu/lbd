@@ -15,12 +15,18 @@ NET = """
 
 
     def net(ctx=None):
-        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
-            server.bind(("127.0.0.1", 0))
-            server.listen(5)
-            for _ in range(2):                                   # the same address twice: said once
-                with socket.create_connection(server.getsockname(), timeout=5):
+        for _ in range(2):                                       # the same address twice: said once
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.setblocking(False)                             # begun, not waited for
+                try:
+                    s.connect(("192.0.2.7", 443))                # a documentation address (RFC 5737)
+                except OSError:
                     pass
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
+            server.bind(("127.0.0.1", 0))                        # this computer: not internet use, not said
+            server.listen(5)
+            with socket.create_connection(server.getsockname(), timeout=5):
+                pass
         return "connected"
 """
 
@@ -59,7 +65,7 @@ def test_declared_internet_use_is_not_warned_about(plugins):
 
 def test_undeclared_internet_use_is_a_warning_in_its_log(plugins):
     (line,) = warnings(plugins, "lbd-undeclared")                # the same address twice: said once
-    assert line.startswith("Undeclared 0.1.0 connected to 127.0.0.1:")
+    assert line.startswith("Undeclared 0.1.0 connected to 192.0.2.7:443 ")
     assert "without declaring internet use (the manifest's [declares] network)" in line
 
 
@@ -73,7 +79,8 @@ OTHER = """
 
     def udp(ctx=None):
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
-            s.sendto(b"x", ("127.0.0.1", 9))                        # UDP: no connection the hook sees
+            s.sendto(b"x", ("192.0.2.7", 9))                        # UDP: no connection the hook sees
+            s.sendto(b"x", ("127.0.0.1", 9))                        # this computer: not said
         return "connected"
 
 
@@ -127,8 +134,9 @@ def lines(plugins, name, level):
 
 
 def test_udp_and_name_lookups_without_declaring_are_warnings(other):
-    assert any(t.startswith("Sender 0.1.0 sent data to 127.0.0.1:9 without declaring internet use")
-               for t in lines(other, "udp", "Warning"))
+    sent = [t for t in lines(other, "udp", "Warning") if "sent data" in t]
+    assert sent == ["Sender 0.1.0 sent data to 192.0.2.7:9 without declaring internet use (the manifest's "
+                    "[declares] network)"]
     looked = [t for t in lines(other, "lookup", "Warning") if "looked up" in t]
     assert looked == ["Sender 0.1.0 looked up the address of lbd-review.invalid without declaring internet use "
                       "(the manifest's [declares] network)"]

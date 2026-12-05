@@ -5,7 +5,9 @@ It speaks **JSON-RPC 2.0** over a `multiprocessing` pipe:
 
 - LBD sends the request `call` (`{"call", "contribution", "function", "args", "arrays", ...}`;
   with `"load_only": true`, LBD's check call: the function's module is imported, nothing called) and
-  the notifications `cancel` (Stop) and `release` (LBD has copied the result's shared memory).
+  the notifications `cancel` (Stop), `release` (LBD has copied the result's shared memory) and
+  `protect` (`{"paths"}`: what the plugin's running calls, in either of its processes, are given:
+  read-only here too until LBD sends the next `protect`).
 - The worker sends the notifications `ready` (started and warmed), `started` (the plugin's module
   is imported: the call's time limit starts), `progress`, `row` (one item of long work ended:
   `ctx.row`), `log` and `warn` while a call runs, and
@@ -38,6 +40,7 @@ bare worker starts in about 0.15 s; numpy, matplotlib and `lbd.plot` are loaded 
 from __future__ import annotations
 
 import os
+import stat
 import sys
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -60,6 +63,8 @@ TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults
 LEVELS = {5: "Trace", 10: "Debug", 20: "Info", 30: "Warning", 40: "Error"}
 # The kinds whose calls may ask LBD for a summary file (ctx.save_summary; plan 30e, 3e)
 SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")
+# ... but not when a plugin's own screen asked for the call (lbd.call: no user action; review 2 #8)
+SCREEN_SAVES = "a plugin's screen can't save files; use its action or command"
 
 
 class Unsendable(TypeError):
@@ -304,6 +309,67 @@ def _inside(p: str, folders: List[str]) -> bool:
     return any(p == f or p.startswith(f.rstrip(os.sep) + os.sep) for f in folders)
 
 
+def _main_stream(text: str) -> str:
+    """Windows: the file a named stream belongs to (`a.txt:notes`, `a.txt::$DATA` → `a.txt`):
+    writing a stream changes the file (its size and time, as a sync program sees it). Elsewhere,
+    the path as it is (`:` is a plain character there)."""
+    if os.name != "nt":
+        return text
+    drive, rest = os.path.splitdrive(text)
+    head, tail = rest[:len(rest) - len(rest.lstrip("\\/"))], rest.lstrip("\\/")
+    parts = tail.replace("/", "\\").split("\\")
+    if ":" not in parts[-1]:
+        return text
+    parts[-1] = parts[-1].split(":", 1)[0]
+    return drive + head + "\\".join(parts)
+
+
+Identity = Tuple[int, int]
+
+
+def _device_path(text: str) -> bool:
+    """A Windows device that isn't a file on a disk (`\\\\.\\pipe\\…`, `\\\\.\\NUL`): never looked
+    at (opening a pipe to look would take its place)."""
+    if os.name != "nt" or not text.startswith(("\\\\.\\", "\\\\?\\", "//./", "//?/")):
+        return False
+    rest = text[4:].replace("/", "\\").lower()
+    return not (len(rest) >= 2 and rest[1] == ":" or rest.startswith(("unc\\", "volume{", "globalroot\\")))
+
+
+def _identity(path: str, follow: bool = True) -> Optional[Identity]:
+    """The file's identity on its disk, (device, file number): the same for every spelling of it
+    (a share of this computer, \\\\?\\, a junction, an 8.3 name, another hard link). None: not there,
+    not readable, or a file system that gives no file number."""
+    try:
+        s = os.stat(path) if follow else os.lstat(path)
+    except (OSError, ValueError):
+        return None
+    return (s.st_dev, s.st_ino) if s.st_ino else None
+
+
+def _identities(path: str, follow: bool = True) -> Tuple[Optional[Identity], List[Identity]]:
+    """The identity of `path` (`follow`: as `_forms`) and of each existing folder above it, nearest
+    first. A few os.stat calls (some microseconds each); only for changes, never for reading."""
+    if _device_path(path):
+        return None, []
+    try:
+        full = os.path.abspath(path)
+    except (OSError, ValueError):
+        return None, []
+    own = _identity(full, follow)
+    above: List[Identity] = []
+    current = full.rstrip("\\/") or full
+    while True:
+        parent = os.path.dirname(current)
+        if not parent or parent == current:
+            break
+        found = _identity(parent)
+        if found is not None:
+            above.append(found)
+        current = parent
+    return own, above
+
+
 class WriteRefused(PermissionError):
     """The file watcher refused a change of measured data (a plugin's mistake, told to it as a
     PermissionError). `lbd_refused`: lbd's own error words let it pass as it is (lbd.io), so a
@@ -341,6 +407,105 @@ def _program_name(executable: Any, args: Any) -> str:
         return str(first)
 
 
+# _winapi.CreateFile (Windows' own open, review 2 #9): the access rights that change a file
+# (GENERIC_WRITE, GENERIC_ALL, MAXIMUM_ALLOWED, FILE_WRITE_DATA, FILE_APPEND_DATA, FILE_WRITE_EA,
+# FILE_WRITE_ATTRIBUTES, DELETE, WRITE_DAC, WRITE_OWNER), the dispositions that make or empty one
+# (CREATE_NEW, CREATE_ALWAYS, OPEN_ALWAYS, TRUNCATE_EXISTING), and delete-on-close
+WRITE_ACCESS = 0x40000000 | 0x10000000 | 0x02000000 | 0x2 | 0x4 | 0x10 | 0x100 | 0x10000 | 0x40000 | 0x80000
+CREATING = (1, 2, 4, 5)
+FILE_FLAG_DELETE_ON_CLOSE = 0x04000000
+# the audit events of a program started (subprocess, os.system, os.startfile, os.spawn*, os.exec*)
+PROGRAM_EVENTS = ("subprocess.Popen", "os.system", "os.startfile", "os.spawn", "os.exec", "os.posix_spawn")
+
+
+def _started(event: str, args: tuple) -> str:
+    """The name of the program a PROGRAM_EVENTS event starts."""
+    if event == "subprocess.Popen":
+        return _program_name(args[0], args[1])
+    if event == "os.system":
+        return _program_name(None, args[0])
+    if event == "os.spawn":
+        return _program_name(args[1], None)
+    return _program_name(args[0], None)                   # os.startfile, os.exec, os.posix_spawn: the path
+
+
+def _local(host: str) -> bool:
+    """This computer (loopback: 127.0.0.0/8, ::1, localhost, 0.0.0.0): never the internet."""
+    name = host.lower().strip("[]")
+    if name in LOCAL_NAMES or name.endswith(".localhost"):
+        return True
+    import ipaddress
+
+    try:
+        address = ipaddress.ip_address(name.split("%", 1)[0])
+    except ValueError:
+        return False
+    mapped = getattr(address, "ipv4_mapped", None)
+    return address.is_loopback or address.is_unspecified or bool(mapped and mapped.is_loopback)
+
+
+def _watch_asyncio(watch: "Watch") -> None:
+    """asyncio's proactor (Windows) connects and sends by Windows' own calls (ConnectEx,
+    WSASendTo), which raise no audit event: its `connect` and `sendto` are wrapped once
+    `asyncio.windows_events` is imported (an import hook, so a plugin that never uses asyncio
+    never loads it). Elsewhere asyncio uses the socket's own calls, which the audit hook sees."""
+    if os.name != "nt":
+        return
+
+    def wrap(module: Any) -> None:
+        proactor = getattr(module, "IocpProactor", None)
+        if proactor is None or getattr(proactor.connect, "_lbd_watched", False):
+            return
+        connect, sendto = proactor.connect, proactor.sendto
+
+        def watched_connect(self, conn, address):
+            if not watch.network:
+                watch._address("connected to", address)
+            return connect(self, conn, address)
+
+        def watched_sendto(self, conn, buf, flags=0, addr=None):
+            if not watch.network and addr is not None:
+                watch._address("sent data to", addr)
+            return sendto(self, conn, buf, flags, addr)
+
+        watched_connect._lbd_watched = True
+        proactor.connect, proactor.sendto = watched_connect, watched_sendto
+
+    if "asyncio.windows_events" in sys.modules:
+        wrap(sys.modules["asyncio.windows_events"])
+        return
+
+    class Finder:
+        """Finds nothing itself: wraps the loader of asyncio.windows_events so the module is
+        watched right after it runs."""
+
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            if name != "asyncio.windows_events":
+                return None
+            sys.meta_path.remove(Finder)
+            try:
+                import importlib.util
+
+                spec = importlib.util.find_spec(name)
+            finally:
+                sys.meta_path.insert(0, Finder)
+            if spec is None or spec.loader is None:
+                return spec
+            run = spec.loader.exec_module
+
+            def exec_module(module):
+                run(module)
+                wrap(module)
+                if Finder in sys.meta_path:
+                    sys.meta_path.remove(Finder)
+
+            spec.loader.exec_module = exec_module
+            return spec
+
+    sys.meta_path.insert(0, Finder)
+
+
 class Watch:
     """What the plugin's process may not change, and what it does about it.
 
@@ -351,13 +516,18 @@ class Watch:
     warning and a log line); `what`: "connected to <host:port>", "sent data to <host:port>" (UDP's
     sendto, sendmsg), "looked up the address of <name>" (DNS). `on_program(name)`: a program the
     plugin started (an Info line: what it does is beyond LBD's watch, as native libraries are).
-    Paths are compared as written and as they really are (`_forms`)."""
+    Paths are compared as written and as they really are (`_forms`), and by the file's identity
+    on its disk (`_identities`: the target and every existing folder above it), so another
+    spelling (a share of this computer, \\\\?\\UNC\\…, an earlier hard link) is judged the same;
+    a named stream is judged as its file (`_main_stream`). `others`: what the calls of the
+    plugin's other process are given (`set_others`), protected here too while they run."""
 
     def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
                  on_refused: Optional[Callable[[str, str, str], None]] = None,
                  on_network: Optional[Callable[[str], None]] = None,
                  on_program: Optional[Callable[[str], None]] = None):
         self.name = name
+        self._others: List[str] = []
         self.set_folders(list(folders), list(writable))
         self.network = network
         self.on_refused = on_refused
@@ -367,6 +537,29 @@ class Watch:
         self.programs: set = set()           # programs it started, said once each per call
 
     def set_folders(self, folders: List[str], writable: List[str]) -> None:
+        self._mine = (list(folders), list(writable))
+        self._build()
+
+    def set_others(self, protect: List[str]) -> None:
+        """What the plugin's other process's running calls are given (review 2 #10): read-only
+        here too until LBD says they ended (an empty list)."""
+        self._others = list(protect)
+        self._build()
+
+    def _build(self) -> None:
+        folders, writable = self._mine[0] + self._others, self._mine[1]
+        folder_ids, file_ids, around = set(), set(), set()
+        for folder in folders:
+            try:
+                s = os.stat(folder)
+            except (OSError, ValueError):
+                continue
+            if s.st_ino:
+                (folder_ids if stat.S_ISDIR(s.st_mode) else file_ids).add((s.st_dev, s.st_ino))
+            around.update(_identities(folder)[1])         # the folders holding it
+        free_ids = {i for w in writable for i in [_identity(w)] if i is not None}
+        # assigned whole (the reader thread may call set_others while the plugin's code runs)
+        self.folder_ids, self.file_ids, self.around, self.free_ids = folder_ids, file_ids, around, free_ids
         self.folders = [f for folder in folders for f in _forms(folder)]
         self.writable = [f for folder in writable for f in _forms(folder)]
 
@@ -388,11 +581,21 @@ class Watch:
         text = self._text(path)
         if text is None:
             return None
-        forms = _forms(text, follow)
+        main = _main_stream(text)
+        file_ids = self.file_ids
+        if file_ids and _identity(main, follow) in file_ids:
+            return text                                   # a file a call is given, by any of its names
+        forms = _forms(main, follow)
         if self._free(forms):
             return None
         if any(f.lower().rstrip(". ").endswith(PROTECTED_SUFFIXES) or _inside(f, self.folders) for f in forms):
             return text
+        own, above = _identities(main, follow)            # another spelling of a data folder (review 2 #1)
+        for found in ([own] if own is not None else []) + above:
+            if found in self.free_ids:
+                return None
+            if found in self.folder_ids:
+                return text
         return None
 
     def holds_protected(self, path: Any, follow: bool = True) -> Optional[str]:
@@ -402,10 +605,14 @@ class Watch:
         text = self._text(path)
         if shown is not None or text is None:
             return shown
-        forms = _forms(text, follow)
+        main = _main_stream(text)
+        forms = _forms(main, follow)
         if self._free(forms):
             return None
-        return text if any(_inside(f, [p]) for f in self.folders for p in forms) else None
+        if any(_inside(f, [p]) for f in self.folders for p in forms):
+            return text
+        own = None if _device_path(main) else _identity(main, follow)
+        return text if own is not None and own in self.around else None
 
     def message(self, path: str, action: str = "write") -> str:
         """The words of a refusal: the file (or folder) by its name; its full path goes to the
@@ -462,22 +669,43 @@ class Watch:
             self._check(args[0], event, "times")
         elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
             self._check(args[1], "shutil.copy (CopyFile2)", "write")
+        elif event == "_winapi.CreateFile":              # Windows' own open (review 2 #9): what it asks to do
+            name, access, _, disposition, flags = args
+            if isinstance(name, str) and not _device_path(name):
+                if isinstance(flags, int) and flags & FILE_FLAG_DELETE_ON_CLOSE:
+                    self._check(name, "_winapi.CreateFile(..., FILE_FLAG_DELETE_ON_CLOSE)", "delete")
+                if (isinstance(access, int) and access & WRITE_ACCESS) or disposition in CREATING:
+                    self._check(name, "_winapi.CreateFile(..., write access)", "write")
+        elif event == "_winapi.CreateJunction":          # a junction: a new name in a data folder
+            self._check(args[1], event, "write", follow=False)
         elif event in ("socket.connect", "socket.sendto", "socket.sendmsg") and not self.network:
-            address = args[1]
-            if isinstance(address, tuple) and len(address) >= 2:      # internet addresses only (not a local pipe)
-                verb = "connected to" if event == "socket.connect" else "sent data to"
-                self._said(f"{verb} {address[0]}:{address[1]}")
-        elif event == "socket.getaddrinfo" and not self.network:     # a name looked up (DNS can carry data too)
-            host = args[0]
+            self._address("connected to" if event == "socket.connect" else "sent data to", args[1])
+        elif event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr") and not self.network:
+            host = args[0]                               # a name looked up (DNS can carry data too)
             if isinstance(host, bytes):
                 host = host.decode("ascii", "replace")
-            if isinstance(host, str) and host and host.lower() not in LOCAL_NAMES:
-                self._said(f"looked up the address of {host}")
-        elif event == "subprocess.Popen" and self.on_program is not None:   # logged only: what LBD can't watch
-            program = _program_name(args[0], args[1])
-            if program not in self.programs:
-                self.programs.add(program)
-                self.on_program(program)
+            if isinstance(host, str) and host and not _local(host):
+                self._said(f"looked up the address of {host}" if event != "socket.gethostbyaddr"
+                           else f"looked up the name of {host}")
+        elif event == "socket.getnameinfo" and not self.network:
+            address = args[0]
+            if isinstance(address, tuple) and address and isinstance(address[0], str) and not _local(address[0]):
+                self._said(f"looked up the name of {address[0]}")
+        elif self.on_program is not None and event in PROGRAM_EVENTS:   # logged only: what LBD can't watch
+            self._program(_started(event, args))
+
+    def _address(self, verb: str, address: Any) -> None:
+        """A connection or data sent to `address` (host, port, …): said unless it is this computer
+        (loopback: 127.0.0.0/8, ::1, localhost; asyncio's own pair of sockets is one). Other
+        addresses (a local pipe's name, a Unix socket's path) aren't the internet: not said."""
+        if isinstance(address, tuple) and len(address) >= 2 and isinstance(address[0], str) \
+                and not _local(address[0]):
+            self._said(f"{verb} {address[0]}:{address[1]}")
+
+    def _program(self, program: str) -> None:
+        if program and program not in self.programs:
+            self.programs.add(program)
+            self.on_program(program)
 
     def _said(self, what: str) -> None:
         """Undeclared internet use, said once per call (`on_network`: a Warning in the plugin's log)."""
@@ -527,6 +755,7 @@ class Watch:
     def install(self) -> None:
         """Watch this process from now on (an audit hook can't be removed: the process is the plugin's)."""
         self.wrap_h5py()
+        _watch_asyncio(self)
         sys.addaudithook(self.audit)
 
 
@@ -934,6 +1163,10 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         kind = str(p.get("contribution", "")).partition("/")[0]
         summary = ((lambda rows, name: summaries.append({"name": name, "rows": rows}))
                    if kind in SUMMARY_KINDS else None)
+        if summary is not None and p.get("summaries") is False:     # a call its screen made
+
+            def summary(rows: Any, name: str) -> None:
+                raise api.PluginError(f"{SCREEN_SAVES} (ctx.save_summary, in a call its screen made); nothing was saved")
 
         ctx = api.Context(plugin_id=worker.setup["id"], plugin_version=worker.setup["version"],
                           lbd_version=worker.setup["lbd_version"], settings=p.get("settings") or {},
@@ -981,6 +1214,9 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         finally:
             worker.cleaning = False
             worker.call = None
+            # what this call was given and could write ends with it (review 2 #10): a thread the
+            # plugin left running can't write an exporter's temporary name later
+            worker.watch.set_folders(folders, own)
 
 
 def _read(worker: _Worker, calls: Any) -> None:
@@ -998,6 +1234,9 @@ def _read(worker: _Worker, calls: Any) -> None:
                 worker.cancelled.set()
         elif method == "release":
             free(worker.kept)
+        elif method == "protect":                        # what the plugin's running calls are given (review 2 #10)
+            if worker.watch is not None:
+                worker.watch.set_others([str(p) for p in message["params"].get("paths") or []])
         else:
             calls.put((message, arrays, names))
 

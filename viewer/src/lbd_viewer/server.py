@@ -151,8 +151,9 @@ class AppState:
         self.config = config
         self.pages = pages or Pages()       # the browser tabs showing the viewer (pages.py)
         self.token = token or secrets.token_urlsafe(24)
-        # the folder of a plugin's screen holds this key (/plugin-ui/<id>/<key>/…, plan 30e review #17)
-        self.screen_key = secrets.token_urlsafe(16)
+        # each opening of a plugin's screen: its own key in /plugin-ui/<id>/<key>/… (review 30e #17,
+        # review 2 #2) and the proof its document shows (ScreenOpenings)
+        self.screen_openings = ScreenOpenings()
         # `--dev` (its token is "dev"): every refused request (4xx) is written to the viewer's log
         # with its URL and answer, so a page that sends one in a loop can be traced (F-614)
         self.log_refused = token == "dev"
@@ -1578,6 +1579,7 @@ class PluginCallBody(_Body):
     name: str = Field(max_length=40)
     args: Dict[str, Any] = Field(default_factory=dict)
     call: Optional[int] = Field(None, ge=1)     # a number from POST /api/plugins/call-id: Stop can name the call
+    screen: bool = False                         # asked by a plugin's own screen (lbd.call): it saves no files
 
 
 class PluginStopBody(_Body):
@@ -1592,6 +1594,56 @@ PLUGIN_SCREEN_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascr
                        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
                        ".woff2": "font/woff2", ".json": "application/json"}
 PLUGIN_SCREEN_MAX = 4 * 1024 * 1024
+
+
+class ScreenOpenings:
+    """Each opening of a plugin's screen (review 2 #2): a key of its own in
+    /plugin-ui/<id>/<key>/, for that plugin only (a screen can't load another plugin's screen, nor
+    an earlier opening's, under its key; another website can't guess one: review 30e #17), and a
+    proof LBD writes into the first HTML file served under it (`with_proof`). The page hands its
+    channel only to the document whose "hello" carries that proof (PluginScreen.tsx): a document
+    loaded in its place, before or after its load event, never has it. The last KEEP openings are
+    kept (a page may still load a screen's pictures)."""
+
+    KEEP = 256
+
+    def __init__(self) -> None:
+        from collections import OrderedDict
+
+        self._open: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+        self._lock = threading.Lock()
+
+    def new(self, plugin_id: str) -> Dict[str, str]:
+        key, proof = secrets.token_urlsafe(16), secrets.token_urlsafe(16)
+        with self._lock:
+            self._open[key] = {"plugin": plugin_id, "proof": proof, "served": False}
+            while len(self._open) > self.KEEP:
+                self._open.popitem(last=False)
+        return {"screen": f"/plugin-ui/{plugin_id}/{key}/", "proof": proof}
+
+    def plugin_of(self, key: str) -> Optional[str]:
+        with self._lock:
+            found = self._open.get(key)
+        return found["plugin"] if found else None
+
+    def proof_once(self, key: str) -> Optional[str]:
+        """The opening's proof, for the first HTML file served under it; None after."""
+        with self._lock:
+            found = self._open.get(key)
+            if found is None or found["served"]:
+                return None
+            found["served"] = True
+            return found["proof"]
+
+
+def with_proof(html: bytes, proof: str) -> bytes:
+    """`html` with `<meta name="lbd-proof" content="…">` first (after a byte order mark and the
+    doctype): LBD's lbd-screen.js reads it and says it in its "hello"."""
+    bom = b"\xef\xbb\xbf" if html.startswith(b"\xef\xbb\xbf") else b""
+    body = html[len(bom):]
+    doctype = re.match(rb"\s*<!doctype[^>]*>", body, re.IGNORECASE)
+    at = doctype.end() if doctype else 0
+    return bom + body[:at] + f'<meta name="lbd-proof" content="{proof}">'.encode("ascii") + body[at:]
 
 
 def plugin_screen_csp(base: str, plugin_id: str, key: str) -> str:
@@ -1645,7 +1697,9 @@ PLUGIN_SCREEN_JS = """\
     waiting.forEach(function (w) { port.postMessage(w); });
     waiting = [];
   });
-  window.parent.postMessage({ lbd: 1, method: "hello" }, "*");
+  // the proof LBD wrote into this opening's own document (review 2 #2): without it, no channel
+  var proof = document.querySelector('meta[name="lbd-proof"]');
+  window.parent.postMessage({ lbd: 1, method: "hello", proof: proof ? proof.getAttribute("content") : null }, "*");
   window.lbd = Object.freeze({
     call: function (contribution, args) { return ask("call", { contribution: contribution, args: args || {} }); },
     selection: function () { return ask("selection"); },
@@ -1712,8 +1766,8 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Every plugin found (one per id): its manifest, where it comes from, on or off, why it
         can't be used, its crashes; `enabled` false with --no-plugins."""
         listing = state.plugins.listing()
-        for p in listing["plugins"]:                # the folder its screen's files are served from (plan 30e, 3e)
-            p["screen"] = f"/plugin-ui/{p['id']}/{state.screen_key}/"
+        for p in listing["plugins"]:                # its screen's files: under a key per opening (screen-opening)
+            p["screen"] = f"/plugin-ui/{p['id']}/"
         if state.plugins.enabled and state.config.plugin_automations():
             state.automations.start()               # automations turned on before: looking again (plan 30e, 3e)
         return listing
@@ -1757,7 +1811,9 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         # only the kinds a page calls, on files in your folders (review 30e #4, #5)
         plugin_jobs.check_page_call(state.plugins.get_on(plugin_id), body.kind, body.name, body.args, state.check_allowed)
         # a command, file action or action on files that runs long is listed in Jobs (plugin_jobs.py)
-        result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call)
+        # a screen's call (lbd.call, no user action) may not save summary files (review 2 #8)
+        result = plugin_jobs.call(state.plugins, state.jobs, plugin_id, body.kind, body.name, body.args, call_id=body.call,
+                                  **({"summaries": False} if body.screen else {}))
         # plan 30e, 3e: the files LBD wrote for it (a summary), a seed (kept before a value is replaced below)
         extras = result.extras() if hasattr(result, "extras") else {}
         # results to keep in a file and metadata changes are asked first (plan 30e, 3d: proposals)
@@ -1798,6 +1854,14 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """Stop the plugin's running call `call`: its cancel flag now, its process ended 5 s later
         if it goes on. The call answers 409 "stopped"."""
         return state.plugins.stop(plugin_id, body.call)
+
+    @app.post("/api/plugins/{plugin_id}/screen-opening")
+    def plugins_screen_opening(plugin_id: str):
+        """A new opening of one of the plugin's screens (review 2 #2): {"screen": the folder its
+        files are served from, /plugin-ui/<id>/<key>/, "proof": what its own document says in its
+        hello}. Only while the plugin is on."""
+        state.plugins.get_on(plugin_id)
+        return state.screen_openings.new(plugin_id)
 
     @app.post("/api/plugins/{plugin_id}/screen-left")
     def plugins_screen_left(plugin_id: str, body: Dict[str, Any] = Body(...)):
@@ -2060,9 +2124,12 @@ async def _dropped(request: Request) -> bool:
 # offline), and talks only to this server. Inline styles stay allowed (React's style attributes,
 # the stopped page's banner); pictures may also be data: (the page's icon) and blob: URLs (figures,
 # previews, exports made in the page). Nothing may be framed from elsewhere, nor frame the page.
+# `frame-src 'self'`: a frame in the page shows only this server's addresses. This is what keeps
+# a plugin's screen (an <iframe>, PluginScreen.tsx) from loading another site in its place and so
+# carrying what it was shown there (review 2 #3): keep it when changing this header.
 UI_CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
-          "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; "
-          "frame-ancestors 'self'")
+          "font-src 'self' data:; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; "
+          "form-action 'self'; frame-ancestors 'self'")
 
 
 class _UiFiles(StaticFiles):
@@ -3791,13 +3858,15 @@ def create_app(state: AppState) -> FastAPI:
     @app.get("/plugin-ui/{plugin_id}/{key}/{path:path}")
     def plugin_screen_file(plugin_id: str, key: str, path: str, request: Request):
         """A file of a plugin's screen: under the folder of one of its pages' `ui` in its package,
-        only while the plugin is on; HTML, scripts, styles, pictures and fonts only. `key`: this
-        run's screen key (in each plugin's `screen` folder in /api/plugins), so another website
-        can't tell which plugins are on (review 30e #17). The path is checked as text before
+        only while the plugin is on; HTML, scripts, styles, pictures and fonts only. `key`: the key of
+        one opening of this plugin's screen (screen-opening; ScreenOpenings), so another website
+        can't tell which plugins are on (review 30e #17) and a screen can't load another plugin's
+        (review 2 #2). The path is checked as text before
         anything touches the disk (#1: on Windows `//host/…` or `\\\\host\\…` makes Windows
         contact that host), then resolved and checked again (links)."""
         nothing = HTTPException(404, "no such screen file")
-        if not secrets.compare_digest(key.encode(), state.screen_key.encode()):
+        opened = state.screen_openings.plugin_of(key)        # this opening's key, for this plugin only
+        if opened is None or not secrets.compare_digest(opened.encode(), plugin_id.encode()):
             raise nothing
         try:
             from lbd.plugins.manifest import package_path     # a file in a plugin's package, checked as text
@@ -3821,6 +3890,10 @@ def create_app(state: AppState) -> FastAPI:
         data = target.read_bytes()
         if len(data) > PLUGIN_SCREEN_MAX:                              # grew since (as the icon route)
             raise HTTPException(400, f"{found.name}'s screen file {path!r} is larger than 4 MB")
+        if suffix == ".html":
+            proof = state.screen_openings.proof_once(key)     # the opening's own document only (review 2 #2)
+            if proof is not None:
+                data = with_proof(data, proof)
         base = str(request.base_url).rstrip("/")
         return Response(data, media_type=PLUGIN_SCREEN_TYPES[suffix],
                         headers={"Content-Security-Policy": plugin_screen_csp(base, plugin_id, key),

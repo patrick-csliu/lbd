@@ -56,8 +56,10 @@ with one row per file:
   go into the folder chosen when it was turned on), never over another file (`<name> (2).lbd`),
   even one made meanwhile. LBD checks the name and rows again where it writes: a name with a
   folder, a drive, `..` or a name Windows keeps for itself (`CON`, `NUL`, …) is refused as a
-  problem in the plugin. When a call asks for several, each is written on its own; one that
-  fails fails the call, which names those written.
+  problem in the plugin, and so is a name with hidden characters (control or format characters,
+  such as a right-to-left mark) or a summary of more than 10000 rows or 1000 values. When a call
+  asks for several, each is written on its own; one that fails fails the call, which names those
+  written. A call the plugin's own [screen](own-screen.md) makes can't save one.
 - In it: an axis `file` whose elements are the files' names, a value per key (`<key>_error` beside
   it when errors were given), and `/meta/derived_from` in the layout of every file LBD writes for a
   plugin ([Where a file came from](../derived-from.md)): the plugin, its version, the contribution

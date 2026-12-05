@@ -615,7 +615,7 @@ def test_undeclared_internet_use_is_logged_as_a_warning(host):
     r = host.call("lbd-crash", "commands/net")
     assert r.value == "connected"
     (line,) = [t for level, t in host.logs.of(r.call_id) if level == "Warning"]
-    assert line.startswith("LBD crash (failures) 0.1.0 connected to 127.0.0.1:") and "without declaring" in line
+    assert line.startswith("LBD crash (failures) 0.1.0 connected to 192.0.2.7:9") and "without declaring" in line
 
 
 WATCH_COST = """
