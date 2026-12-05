@@ -189,6 +189,7 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   | renaming or moving a folder that holds a measurement file, outside your data folders too | "… tried to rename or move run. Plugins may not change measurement files (the folder holds some); …" |
   | a temporary file or folder in a data folder: `tempfile.mkstemp`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` with `dir=` a data folder | "… tried to write into tmpab12cd34. …", once: no other name is tried |
   | the other files HDF5 opens for a call: the split driver's two files (`name` with `meta_ext` and `raw_ext`), a family driver's members, a dataset's external storage (`create_dataset(..., external=…)`, also when such a dataset is written), a virtual dataset's sources, an external link's file (HDF5 opens it for writing through a file open for writing) | "… tried to write into sweep.lbd. …" |
+  | through an external link already in a file open for writing (made earlier, or copied in): changing a dataset, an attribute, deleting, making, moving or resizing anything by a name that goes through the link, or in an object reached through it (reading through it works: LBD opens the linked file read-only) | "… tried to write into sweep.lbd. …" |
   | h5py's log driver (it writes a log file it names), and the split or family driver below `h5py.File` | "… opened an HDF5 file with h5py's log driver (it writes a log file of its own), which opens files LBD can't check; nothing was opened. …" |
 
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
@@ -253,8 +254,10 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
     functions, but compiled code can make them);
   - code that changes or works around the watcher itself: it binds its checks when it starts, so
     replacing the methods of `lbd.plugins.watch.Watch` doesn't reach it, but code that finds the
-    watcher in memory can; h5py's low-level calls on an HDF5 file the plugin wrote byte by byte
-    (external storage or external links already in it, written with `DatasetID.write`);
+    watcher in memory can; h5py's low-level calls (`h5py.h5o.open` through an external link
+    already in a file open for writing opens the linked file for writing; `DatasetID.write` and
+    `AttrID.write` then change it, and so do external storage and links in a file the plugin wrote
+    byte by byte);
   - LBD's token read some other way (compiled code, another program, the memory of LBD's
     process) and connections made from compiled code;
   - a folder renamed or moved outside your data folders that holds a measurement file only after

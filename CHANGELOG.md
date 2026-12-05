@@ -12,6 +12,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **One viewer per Library, whatever its runtime folder** (plan 30g): `lbd-view` finds a viewer running on the same settings by its mark, also when that viewer keeps its record in another `LBD_RUNTIME_DIR` (or none, `--dev`), and hands it the files instead of starting a second viewer on the same Library; `lbd-view --stop` stops it too. The marks are this computer's own: in LBD's local data folder (with `LBD_CONFIG_DIR`, in a folder named after the computer), never carried to another computer by a roaming or synced settings folder.
 - **A plugin can't reach your own viewer from a viewer with scratch settings** (recheck N1): besides the viewer's own files, a plugin's process may neither read nor change LBD's default settings, local data (the Library) and runtime folders (the running viewer's record with its token), and it can't connect to any LBD Viewer running on this computer, found by its record or its mark.
 - **A plugin's right bar doesn't move the side panel** (recheck N6): the panel's right-or-bottom rule counts only the left bar, as the layout's other width rules do, so both change at the same widths with a plugin's right view too.
+- **An external link already in a plugin's own HDF5 file can't write a measurement file** (recheck N2): reading through it works (LBD opens the linked file read-only); changing data, attributes or objects through it is refused like any other write.
 
 **Plugins** (plan 30)
 
