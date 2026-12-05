@@ -304,25 +304,35 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   own folder only. LBD's own packages are never installed again nor replaced: a plugin that needs
   another version of one is refused with the names and the versions.
 - **Plugin bundles and packs.** A `.lbdplugin` file holds a plugin's wheel and the wheels of the
-  packages it includes, so it is added without the internet; a bundle of several plugins (a pack)
-  adds each of them on its own, each off until you turn it on, each with its own packages.
+  packages it includes, so it is added without the internet; a bundle may hold a plugin's wheel
+  for several systems (the one for yours is used); a bundle of several plugins (a pack) adds each
+  of them on its own, each off until you turn it on, each with its own packages, all together or
+  none (one that can't be used is said when the file is read and left out).
 - **Add a plugin…** takes a plugin's file too (**Choose file…**, **Choose folder…**, or a pasted
   path): before anything is installed or run it lists, for each plugin, what it adds, the
   packages it installs (with sizes, those to download marked), what it declares, and in plain
   words what a plugin may do and what LBD checks. **Cancel** installs nothing. **Add** adds what
-  was shown: a file changed since it was read is refused. While packages are looked up online the
-  dialog has **Stop**. A package of a plugin may not change the plugin's own files nor bring a
-  module of a name LBD has; packages without a checksum, and requirements given as a URL, are
-  refused.
+  was shown: a file, or a package to download, changed since it was read is refused, and what is
+  installed must be the plugin shown, with no other plugin. While the file is read the dialog has
+  **Stop**, which stops that dialog's reading only. A package of a plugin may not change the
+  plugin's own files nor bring a module of a name LBD has; packages without a checksum, damaged
+  wheels, names this computer can't hold, and requirements given as a URL (at any depth) are
+  refused; the size limit counts the whole file.
 - **Updates only when you add a newer version.** Adding a newer version of a plugin replaces the
   older one once the newer one can be used (a newer version that can't be used leaves the older
   one working); its settings are kept, and it is off until you turn it on again. The older
   version is kept until the newer one has started: if it fails when you turn it on, the older
-  one comes back as it was, and LBD says why. LBD never updates a plugin by itself.
-- Two plugins drawn in one figure that installed different versions of one package are refused
-  with the names and versions, instead of one of them getting the other's package.
+  one comes back as it was, and LBD says why; if starting it couldn't finish (the computer busy),
+  both stay and you can turn it on again. The version replaced is always the one in use. Adding,
+  updating, removing and turning on one plugin wait for each other. LBD never updates a plugin by
+  itself.
+- Two plugins drawn in one figure that installed different versions of one package, or a module
+  of the same name from different packages, are refused with the names and versions, instead of
+  one of them getting the other's package.
 - **Remove…** deletes the plugin's folder with the packages it installed there and its log, after
-  ending its process; you choose whether its settings are kept or removed too.
+  ending its process; you choose whether its settings are kept or removed too. A folder that can't
+  be deleted yet (a file still open) is deleted at LBD's next start, and the rest of LBD doesn't
+  wait for a deletion.
 - **Convert to .lbd…** (plan 30e): a plugin's converter makes new `.lbd` files from another
   program's data files, from a file's right-click menu or the Library's status line ("N files can
   be converted to .lbd"). The plugin reads, LBD writes: under a temporary name, read back, then
