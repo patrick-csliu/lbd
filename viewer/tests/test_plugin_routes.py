@@ -71,7 +71,14 @@ class FakeHost:
         sys.path.insert(0, str(found.path_entry))
         try:
             for module in sorted(modules):
-                importlib.import_module(module)
+                try:
+                    importlib.import_module(module)
+                except Exception as e:                  # as the real host says it: the plugin's own failure
+                    from lbd_viewer.plugin_host import PluginFailure
+
+                    raise PluginFailure(f"{found.name} {found.version} failed to load: {e}", kind="load",
+                                        plugin=found.id, name=found.name, version=found.version,
+                                        title=module) from None
         finally:
             sys.path.remove(str(found.path_entry))
             forget()
@@ -365,9 +372,9 @@ def test_removing_never_reaches_outside_the_plugin_folder_and_a_gone_folder_is_f
     plugins.folder.mkdir(parents=True, exist_ok=True)
     keep.write_text("mine")
     with pytest.raises(PluginRefused, match="isn't a folder in LBD's plugin folder") as e:
-        plugins._delete_folder_of(SimpleNamespace(id="..", name="Odd"))
+        plugins._move_folder_aside(SimpleNamespace(id="..", name="Odd"))
     assert keep.exists() and plugins.folder.is_dir() and e.value.status == 409
-    plugins._delete_folder_of(SimpleNamespace(id="lbd-gone", name="Gone"))     # nothing there: nothing to do
+    plugins._move_folder_aside(SimpleNamespace(id="lbd-gone", name="Gone"))     # nothing there: nothing to do
 
 
 def test_a_plugin_that_is_off_is_never_found_by_the_host_and_close_ends_the_host(viewer):

@@ -512,6 +512,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
         _check_port(port, chosen=bool(args.port))
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
     state.plugins.use_options(no_plugins=getattr(args, "no_plugins", False), dev_folders=getattr(args, "plugin_dev", []))
+    state.plugins.tidy_in_background()           # what an add or a removal left behind (plugin_state.Plugins.tidy)
     for f in list(files):
         try:
             state.open_file(f)

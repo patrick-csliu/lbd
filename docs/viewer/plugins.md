@@ -52,8 +52,9 @@ you:
 added, the dialog lists for each plugin what it adds, what it declares and the packages it
 installs: each with its version and size, and whether it comes in the plugin's file or is
 downloaded when you add it. Nothing of the plugin runs. Packages to download are looked up
-online first, which can take a while; **Stop** stops that and adds nothing. **Add** adds what was
-shown (if the file changed since, nothing is added); **Cancel** adds and installs nothing.
+online first, which can take a while; **Stop** stops that dialog's reading (only it: another
+tab's goes on) and adds nothing. **Add** adds what was shown (if the file or a package to download
+changed since, nothing is added); **Cancel** adds and installs nothing.
 
 - A plugin is off until you turn it on in its card.
 - Its packages go into its own folder only, in LBD's plugin folder. LBD's own packages are
@@ -61,13 +62,15 @@ shown (if the file changed since, nothing is added); **Cancel** adds and install
   added, and the dialog says which package and which versions. A plugin made for another Python
   or system is refused with the reason too.
 - A file holding several plugins (a pack) adds each of them on its own: each has its own card
-  and is turned on on its own. One that can't be added says why; the others are added.
+  and is turned on on its own. One that can't be used says why when the file is read and isn't
+  added; the others are added all together, or none of them if one fails while being added.
 - Updates come only from you: LBD never updates a plugin by itself. Adding a newer version of
   a plugin replaces the older one (the dialog says *Updates … to …*): its settings are kept, and
   it is off until you turn it on again. A newer version that can't be used leaves the older one
   working. When you turn the newer one on, LBD starts it; if it fails, the older version comes
-  back, as it was, and LBD says why. The same or an older
-  version is refused; to go back to an older one, remove the plugin first.
+  back, as it was, and LBD says why. If LBD couldn't finish starting it (the computer too busy,
+  for example), both versions stay and LBD says so: turn it on again to try once more. The same
+  or an older version is refused; to go back to an older one, remove the plugin first.
 - A project folder inside one of your data folders is never added: data can't bring code with
   it. A plugin file can be added from anywhere: it is copied into LBD's plugin folder.
 

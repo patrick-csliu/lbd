@@ -56,8 +56,11 @@ LBD needs) are what the plugin gets, at LBD's versions:
 A package the plugin installs may not change the plugin's own files, nor bring a module of a name
 LBD's program has (`yaml`, `json`, …): LBD's copy would be imported instead, so the plugin is
 refused with the names. Requirements are by name and version only: a requirement given as a URL
-or a file path is refused. Every package is installed only if its checksum matches the one uv
-found for it; a package the index gives no checksum for is refused.
+or a file path is refused, the plugin's own and those of the packages it needs, at any depth.
+Every package is installed only if its checksum matches the one shown when the plugin was added;
+a package the index gives no checksum for is refused. What LBD installs is the plugin shown: after
+installing, its folder must hold the plugin and the packages shown, and no other plugin (an
+`lbd.plugins` entry point of another package), or nothing is added.
 
 So ask for a range, not one exact version (`scipy>=1.11`, not `scipy==1.11.2`), and don't pin
 packages LBD has: write the lowest version you need. Only wheels are installed, never source
@@ -66,9 +69,12 @@ the user's Python and system is refused with the reason.
 
 Missing packages are found and downloaded by [uv](https://docs.astral.sh/uv/), which LBD carries
 with it, from the Python Package Index (or the index `uv`'s own environment variables name, such
-as `UV_INDEX_URL`). In the installed app, the first plugin that needs a download also has `uv`
+as `UV_INDEX_URL`; those that would loosen LBD's versions or checksums, `UV_OVERRIDE`,
+`UV_CONSTRAINT`, `UV_BUILD_CONSTRAINT`, `UV_EXCLUDE` and `UV_NO_VERIFY_HASHES`, are left out). In
+the installed app, the first plugin that needs a download also has `uv`
 fetch a Python of the app's version, once, into `<local data>/plugin-tools/`. Looking packages up
-online can take a while; the dialog has **Stop**, after which nothing is added.
+online can take a while; the dialog has **Stop**, which ends that dialog's reading (and only
+it: another tab's reading goes on), after which nothing is added.
 
 The installed app holds only the parts of its packages that LBD imports (some of matplotlib's or
 Pillow's optional modules are not in it, for example), at LBD's versions: test a plugin with the
@@ -77,7 +83,8 @@ installed app, not only with a development install of LBD.
 Drawing processes are shared by the plugins drawn in one figure, so their package folders are
 on one path. Two plugins in one figure that installed different versions of a package are
 refused with the names and versions (*… installed different versions of scipy (A has 1.10.0, B
-has 1.14.1)*); either works on its own.
+has 1.14.1)*); so are two that bring a module of the same name from different packages (only one
+of them would be imported). Either works on its own.
 
 ## The bundle: `.lbdplugin`
 
@@ -94,20 +101,27 @@ lbd-peaks-0.1.0.lbdplugin
   fits the user's Python and system is installed from the bundle, never downloaded. Include one
   wheel per system you support; LBD picks the one that fits. A package missing from the bundle is
   downloaded as above.
+- The plugin's own wheel too: a plugin with compiled code may come as one wheel per system, and
+  LBD uses the one for the user's system. Two of the same plugin for that system are refused, and
+  so is a bundle with none for it (the message names the systems it has).
 - Several plugins in one bundle make a pack. Each plugin of a pack is added on its own (its own
   folder, its own packages) and turned on on its own; a pack is only plugins added together, and
-  no plugin of it may count on another being there. One that can't be added is listed with the
-  reason; the others are added.
+  no plugin of it may count on another being there. One that can't be used is listed with the
+  reason when the file is read, and not added. The others are added all together or not at all:
+  if one of them fails while being added, none is.
 - Checked before anything is written: an entry that isn't a wheel at the bundle's top, or a
   name that would land outside the folder it is unpacked into, refuses the whole bundle; each
-  wheel's files must match the checksums in its `RECORD` (this finds a damaged file, not a
-  changed one: whoever changes a file can change its `RECORD` too; trust comes from where the
-  file came from). Names that would be one file on the user's computer (differing only in case;
-  on Windows, names Windows can't hold) are refused, and so is a bundle or wheel that unpacks to
-  more than 16 GB, or more than LBD can write while leaving 200 MB free on the disk.
+  wheel's files must match the checksums in its `RECORD` and the zip's own checks (this finds a
+  damaged file, not a changed one: whoever changes a file can change its `RECORD` too; trust comes
+  from where the file came from). A wheel's metadata must name the package and version of its
+  file name, and no other package's metadata may be in it. Names that would be one file on the
+  user's computer (differing only in case, or in how an accented letter is written; on Windows,
+  names or characters Windows doesn't allow) are refused, and so are paths longer than the
+  computer allows, and a bundle that unpacks, all its wheels together, to more than 16 GB, or to
+  more than LBD can write while leaving 200 MB free on the disk.
 
 A folder holding such wheels (an unpacked bundle) is added the same way; its wheels are copied, the
-folder stays as it is. `lbd plugin bundle` will make a bundle from a plugin's project; until
+folder stays as it is. A wheel's `.whl` may be in any capitals. `lbd plugin bundle` will make a bundle from a plugin's project; until
 then, a bundle is a zip of the wheels. The wheels of the packages it needs are fetched with pip,
 one system at a time (`--platform` and `--python-version` for a system other than your own):
 
@@ -140,8 +154,14 @@ LBD never updates a plugin by itself: an update is the user adding a newer versi
   manifest, its plugin API, a package clash) is refused, and the older one keeps working.
   Otherwise the older one's process ends and the newer one is listed, off; the older one's folder
   stays until the newer one has started: when it is turned on, LBD imports the modules of its
-  functions in its own process. If that fails, the older version is put back as it was (on if it
-  was), its log says why, and the user is told to tell the plugin's author.
+  functions in its own process. If the plugin fails there (its own error, a crash, an import
+  refused or too slow), the older version is put back as it was (on if it was), the newer one is
+  removed, its log says why, and the user is told to tell the plugin's author. If the check
+  itself couldn't finish (the computer too busy to start the process, or it was stopped), that
+  says nothing about the plugin: both versions stay, the older one as it was, and the user can
+  turn the plugin on again to try once more.
+- The older one is always the version that is on (or was last used), never merely the newest
+  folder.
 - Its settings are kept across the update (`<settings folder>/plugins/<id>.json`): a setting
   the new version no longer has is left out, and one whose value no longer fits falls back to its
   default. The updated plugin is off until the user turns it on again, as any plugin
@@ -157,7 +177,10 @@ older than `2.0.0`. See [Versions](versioning.md) for what a version change prom
 **Remove…** in the plugin's card ends its process and deletes its folder in LBD's plugin folder:
 every version, the packages installed there and its log. Its settings stay, so adding it again
 brings them back, unless the user chooses *Remove them too*. On Windows a file of the plugin that
-another program holds open for a moment (an antivirus scan) is waited for briefly.
+another program holds open for a moment (an antivirus scan) is waited for briefly. The folder is
+first moved aside, into `<local data>/plugins/.removing/`, then deleted; what can't be deleted yet
+waits there until LBD's next start. A version folder an update couldn't remove (a file of it still
+open) is never used and is removed at LBD's next start too.
 
 ## Where it all is
 
@@ -165,6 +188,7 @@ another program holds open for a moment (an antivirus scan) is waited for briefl
 |---|---|
 | A plugin added from a file, with its packages | `<local data>/plugins/<id>/<version>/` |
 | A plugin being added (removed when done) | `<local data>/plugin-staging/` |
+| A removed plugin's folder, until it is deleted | `<local data>/plugins/.removing/` |
 | `uv`'s downloads, and the installed app's Python for `uv` | `<local data>/plugin-tools/` |
 | A plugin's settings | `<settings folder>/plugins/<id>.json` |
 

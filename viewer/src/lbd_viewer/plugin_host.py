@@ -192,6 +192,11 @@ class PluginStartFailed(PluginFailure):
     cause = lbd.io.THE_COMPUTER
 
 
+class PluginLoadTimeout(PluginFailure):
+    """Importing the plugin's code took longer than the import limit (kind "load"): slow, perhaps a
+    busy computer or a first start, not known to be broken (an update's check keeps it, 30f)."""
+
+
 class PluginTimeout(PluginFailure):
     """The call ran over its time limit; the plugin's process was ended."""
 
@@ -1013,11 +1018,11 @@ class PluginHost:
                                     f"so its process was ended", kind="stopped", **named)
             if deadline is None and now >= loaded_by:
                 self._forget(w)
-                raise PluginFailure(f"{found.name} {found.version} failed to load: importing {named['title']}'s "
-                                    f"code took longer than {self.import_limit:g} s. Try again (a first start "
-                                    f"after an update can be slow); if it keeps failing, it is a problem in the "
-                                    f"plugin: tell its author, or turn it off in Settings → Plugins.",
-                                    kind="load", **named)
+                raise PluginLoadTimeout(f"{found.name} {found.version} failed to load: importing {named['title']}'s "
+                                        f"code took longer than {self.import_limit:g} s. Try again (a first start "
+                                        f"after an update can be slow); if it keeps failing, it is a problem in the "
+                                        f"plugin: tell its author, or turn it off in Settings → Plugins.",
+                                        kind="load", **named)
             if deadline is not None and limit is not None and now >= deadline:
                 self._forget(w)
                 q = self.questions.crashed(found.id, found.name, found.version,

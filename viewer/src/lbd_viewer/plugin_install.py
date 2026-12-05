@@ -18,21 +18,30 @@ folder (LBD writes nowhere else; what a package does when the plugin runs is the
    missing is resolved by `uv` (`uv pip compile`, wheels only, with LBD's versions as constraints)
    and later downloaded. The list, with sizes, is shown before anything is added (`preview`).
 3. **Added** (`add`): the included wheels are unpacked into the staging folder too, the missing
-   packages installed there by `uv pip install --target … --no-deps` (hash-pinned to the list that
-   was shown), then the folder is moved to `<id>/<version>/` in one step.
+   packages installed there by `uv pip install --target … --no-deps` (each at the version and
+   checksum the page was shown: the preview gives each download's sha256, Add is given them back
+   and refuses a package whose file differs now), then LBD looks at the folder as it will find it
+   (`in_plugin_folder`): exactly the plugin shown (same id, version and manifest) and the packages
+   shown, nothing else. Only when every plugin of the file passed this is each folder moved to
+   `<id>/<version>/` in one step (a pack adds all its plugins that could be added, or none).
 
 What is added is what was shown: preview and add each read a copy of the file made once
 (`snapshot`), and add is refused when that copy's checksum isn't the one the page was shown. A
 plugin's id and version must be plain (they name its folder); a package may not write over a file
 of the plugin or of another package, nor bring a module LBD holds itself (LBD's would be used).
+What one preview or add unpacks, across every zip of the file, is limited (`Work`); the dialog's
+Stop ends that preview (its `uv` too), never another page's.
 
 A wheel is unpacked by LBD itself (that is what `pip install --target --no-deps` does with a
 wheel): it works offline and in the installed app, which has no Python program `uv` could use.
 Every entry of a zip is checked first: a name that would land outside the target (`..`, an absolute
-path, a drive), two names that are one on a disk ignoring case, too many files or bytes, refuse
-the whole file; each file must match its checksum (sha256 or stronger) in the wheel's `RECORD`,
-which finds a damaged file, not a changed wheel. A wheel made for another Python or system is
-refused with the reason.
+path, a drive), two names that are one on a disk ignoring case (or Unicode's two spellings of an
+accent), too many files or bytes, refuse the whole file; each file must match its checksum (sha256
+or stronger) in the wheel's `RECORD`, which finds a damaged file, not a changed wheel. A wheel is
+read as LBD will find it installed (its entry points by `importlib.metadata`'s own rules), and its
+file name, its `.dist-info` and its METADATA must name the same package and version. A wheel made
+for another Python or system is refused with the reason (a bundle may hold one plugin as wheels for
+several systems: the one for this system is used).
 
 **A bundle** (`.lbdplugin`) is a zip of wheels, side by side at its top: one or more plugins (a
 wheel with an `lbd.plugins` entry point; several make a **pack**, each added on its own and each
@@ -45,14 +54,15 @@ LBD Viewer depends on, or `uv` on the PATH. With a Python program (`pip install 
 LBD's own Python; the installed app has none, so `uv` uses a Python of the app's version it keeps in
 `<local data>/plugin-tools/python` (downloaded once, the first time a plugin needs a package that
 isn't in its file); what `uv` downloads is kept in `<local data>/plugin-tools/uv-cache`. `uv`'s
-own settings in the environment (`UV_INDEX_URL`, `UV_OFFLINE`, `UV_FIND_LINKS`, …) apply; its
-settings files don't (`--no-config`).
+own settings in the environment (`UV_INDEX_URL`, `UV_OFFLINE`, `UV_FIND_LINKS`, …) apply, except
+those that would loosen LBD's pins or checks (`UV_OVERRIDE`, `UV_CONSTRAINT`, `UV_EXCLUDE`, …:
+`UV_LEFT_OUT`); its settings files don't (`--no-config`). A package by its address (a URL), at any
+depth, is refused.
 """
 
 from __future__ import annotations
 
 import base64
-import configparser
 import contextlib
 import hashlib
 import importlib.metadata as md
@@ -63,11 +73,13 @@ import shutil
 import subprocess
 import sys
 import threading
+import unicodedata
 import zipfile
+import zlib
 from dataclasses import dataclass, field
 from email.parser import BytesHeaderParser
 from pathlib import Path, PurePosixPath
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import lbd.io
 
@@ -89,10 +101,85 @@ MAX_META = 16 << 20                # METADATA (with its long description), RECOR
 MAX_ENTRY_POINTS = 1 << 20         # entry_points.txt
 ROOM_LEFT = 200 << 20              # bytes left free on the disk after unpacking
 CHUNK = 1 << 20                    # bytes copied at a time
+# uv's settings from the environment that would loosen LBD's pins or its checks: never passed on
+UV_LEFT_OUT = ("UV_OVERRIDE", "UV_CONSTRAINT", "UV_BUILD_CONSTRAINT", "UV_EXCLUDE", "UV_NO_VERIFY_HASHES")
+ASIDE = ".removing"                # <plugins>/.removing: a folder being deleted (discovery skips it)
+WINDOWS_PATH_LIMIT = 260
 
 
 def _refused(text: str, status: int = 400, cause: Optional[str] = None) -> PluginRefused:
     return PluginRefused(text, status=status, cause=cause)
+
+
+class Stopped(PluginRefused):
+    """A preview stopped by the dialog's Stop: the preview ends there (never caught per plugin)."""
+
+
+class Work:
+    """One preview or one add: what it may still unpack across every zip of the file given (a
+    bundle, its plugins' wheels, the wheels they include: `MAX_UNPACKED` bytes and `MAX_ENTRIES`
+    files in all, not per zip), and its Stop (`stop`: a flag checked between steps, and the `uv`
+    it runs ended)."""
+
+    def __init__(self) -> None:
+        self.left = MAX_UNPACKED
+        self.entries = MAX_ENTRIES
+        self.stopped = threading.Event()
+        self.processes: set = set()
+        self.lock = threading.Lock()
+
+    def check(self) -> None:
+        if self.stopped.is_set():
+            raise Stopped("Stopped as asked: nothing was added.", status=409, cause=lbd.io.YOUR_ACTION)
+
+    def take(self, zf: zipfile.ZipFile, what: str) -> None:
+        """The zip's files counted against what this preview or add may still unpack."""
+        infos = zf.infolist()
+        size = sum(i.file_size for i in infos)
+        if size > self.left or len(infos) > self.entries:
+            raise _refused(f"{what} wasn't used: with what LBD unpacked of the same file before it, it would take more "
+                           f"than the {size_words(MAX_UNPACKED)} or {MAX_ENTRIES} files LBD unpacks from one file. "
+                           "Nothing was added; ask the plugin's author.", cause=lbd.io.A_PLUGIN)
+        self.left -= size
+        self.entries -= len(infos)
+
+    def stop(self) -> int:
+        """Stop this preview: its flag set, its `uv` ended; 1."""
+        self.stopped.set()
+        with self.lock:
+            processes = list(self.processes)
+        for p in processes:
+            with contextlib.suppress(OSError):
+                p.kill()
+        return 1
+
+
+_DAMAGED = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError)
+
+
+@contextlib.contextmanager
+def _reading(path: Path):
+    """A zip whose data can't be read (a wrong CRC, a broken stream, a compression Python doesn't
+    know) is the file's damage, said as such, never "a bug"."""
+    try:
+        yield
+    except _DAMAGED as e:
+        raise _refused(f"{path.name} is damaged ({e or type(e).__name__}); nothing was added. Ask for the file again "
+                       "(it may not have been copied or downloaded whole).", cause=lbd.io.YOUR_FILE) from None
+
+
+def _too_long(e: OSError, path: Path) -> bool:
+    """The path is longer than this system allows (Windows: 260 characters unless long paths are on)."""
+    import errno
+
+    return (e.errno == errno.ENAMETOOLONG or getattr(e, "winerror", None) == 206
+            or (getattr(e, "winerror", None) == 3 and len(str(path)) >= WINDOWS_PATH_LIMIT))
+
+
+def _long_path_refused(what: str, path: Path) -> PluginRefused:
+    return _refused(f"{what} wasn't used: it would be written at {path}, a path longer than this computer allows "
+                    f"({WINDOWS_PATH_LIMIT} characters on Windows); its names or its version are too long. Nothing was "
+                    "added; ask the plugin's author.", cause=lbd.io.A_PLUGIN)
 
 
 def canonical(name: str) -> str:
@@ -126,8 +213,13 @@ def safe_member(name: str) -> Optional[PurePosixPath]:
 
 def _windows_name_problem(name: str) -> Optional[str]:
     """Why Windows can't hold `name` as it is (a device name such as CON or aux.py, a part ending
-    in a dot or a space: Windows drops them, so two names become one), or None."""
+    in a dot or a space: Windows drops them, so two names become one; one of `<>:"|?*` or a
+    control character), or None."""
     for part in PurePosixPath(name).parts:
+        bad = sorted({c for c in part if c in _WINDOWS_CHARS or ord(c) < 32})
+        if bad:
+            shown = " ".join(repr(c) for c in bad)
+            return f"{name!r} (Windows doesn't allow {shown} in a name)"
         if part.rstrip(". ") != part:
             return f"{name} (a name ending in a dot or a space)"
         if part.split(".")[0].casefold() in _WINDOWS_DEVICES:
@@ -136,6 +228,13 @@ def _windows_name_problem(name: str) -> Optional[str]:
 
 
 _WINDOWS_DEVICES = {"con", "prn", "aux", "nul", *(f"com{i}" for i in range(1, 10)), *(f"lpt{i}" for i in range(1, 10))}
+_WINDOWS_CHARS = set('<>:"|?*')
+
+
+def same_file_key(name: str) -> str:
+    """The name as a disk that ignores case and Unicode's spellings sees it: two names with the same
+    key are one file on Windows or macOS (`é` written as one character or as e and an accent too)."""
+    return unicodedata.normalize("NFD", name).casefold()
 
 
 def _check_members(zf: zipfile.ZipFile, what: str) -> None:
@@ -153,7 +252,7 @@ def _check_members(zf: zipfile.ZipFile, what: str) -> None:
                        "author for a proper file.", cause=lbd.io.A_PLUGIN)
     seen: Dict[str, str] = {}
     for info in infos:
-        key = info.filename.rstrip("/").casefold()
+        key = same_file_key(info.filename.rstrip("/"))
         if key in seen:
             same = "twice" if seen[key] == info.filename else f"as {seen[key]} and {info.filename}"
             raise _refused(f"{what} wasn't used: it holds {info.filename} {same}, which would be one file on this "
@@ -187,11 +286,16 @@ def _room_for(zf: zipfile.ZipFile, target: Path, what: str) -> None:
                        f"{size_words(free)} is free. Make room and try again.", status=507, cause=lbd.io.THE_COMPUTER)
 
 
-def _copy_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, dest: Path, algo: str = "sha256") -> bytes:
-    """Write the entry to `dest` piece by piece (never whole in memory) and return its digest."""
+def _copy_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, dest: Path, algo: str = "sha256",
+                work: Optional[Work] = None) -> bytes:
+    """Write the entry to `dest` piece by piece (never whole in memory) and return its digest. A
+    damaged entry is refused as the file's damage; `work`'s Stop is looked at between pieces."""
     h = hashlib.new(algo)
-    with zf.open(info) as src, open(dest, "wb") as out:
+    name = Path(zf.filename or "the file")
+    with _reading(name), zf.open(info) as src, _opened_for_writing(dest, name) as out:
         while True:
+            if work is not None:
+                work.check()
             chunk = src.read(CHUNK)
             if not chunk:
                 break
@@ -200,13 +304,31 @@ def _copy_entry(zf: zipfile.ZipFile, info: zipfile.ZipInfo, dest: Path, algo: st
     return h.digest()
 
 
+@contextlib.contextmanager
+def _opened_for_writing(dest: Path, what: Path):
+    """`dest` opened to write; a path too long for this computer, or a name it can't hold, is said
+    as the file's problem (its names), not the computer's."""
+    try:
+        f = open(dest, "wb")
+    except OSError as e:
+        if _too_long(e, dest):
+            raise _long_path_refused(what.name, dest) from None
+        if os.name == "nt" and e.errno == 22:          # EINVAL: a name Windows can't hold
+            raise _refused(f"{what.name} wasn't used: it holds {dest.name!r}, a name Windows can't hold. Nothing was "
+                           "added; ask the plugin's author for a proper file.", cause=lbd.io.A_PLUGIN) from None
+        raise
+    with f:
+        yield f
+
+
 def _read_small(zf: zipfile.ZipFile, name: str, what: str, limit: int) -> bytes:
     """An entry LBD reads (METADATA, entry_points.txt, RECORD), refused when it is larger than `limit`."""
     size = zf.getinfo(name).file_size
     if size > limit:
         raise _refused(f"{what} wasn't used: its {name} is {size_words(size)}, more than the {size_words(limit)} LBD "
                        "reads. Nothing was added; ask the plugin's author.", cause=lbd.io.A_PLUGIN)
-    return zf.read(name)
+    with _reading(Path(zf.filename or what)):
+        return zf.read(name)
 
 
 def _open_zip(path: Path, what: str) -> zipfile.ZipFile:
@@ -253,24 +375,84 @@ def _platform_words() -> str:
     return sysconfig.get_platform()
 
 
+def is_wheel_name(name: str) -> bool:
+    """A wheel's file name: `.whl`, in any capitals (on every system alike)."""
+    return name.lower().endswith(WHEEL)
+
+
+def wheels_in(folder: Path) -> List[Path]:
+    """The wheels right in `folder`, by name (`.whl` in any capitals, on every system alike)."""
+    return sorted((p for p in folder.iterdir() if p.is_file() and is_wheel_name(p.name)), key=lambda p: p.name)
+
+
+class _WheelDistribution(md.Distribution):
+    """A wheel's `.dist-info` read from the zip as `importlib.metadata` reads an installed one, so
+    that LBD reads its entry points by the same rules as when it finds the plugin installed
+    (`lbd.plugins.discovery`): two readers that disagree on a file would let a wheel look like no
+    plugin here and be one there."""
+
+    def __init__(self, texts: Dict[str, str]):
+        self._texts = texts
+
+    def read_text(self, filename: str) -> Optional[str]:
+        return self._texts.get(filename)
+
+    def locate_file(self, path: Any) -> Any:
+        return PurePosixPath(str(path))
+
+
+def _data_dist_infos(names: Sequence[str]) -> List[str]:
+    """`.dist-info` folders a wheel would install from its `.data/purelib|platlib`: a second
+    package's metadata (perhaps a second plugin) hidden in this one."""
+    out = set()
+    for n in names:
+        parts = PurePosixPath(n).parts
+        if (len(parts) > 3 and parts[0].endswith(".data") and parts[1] in ("purelib", "platlib")
+                and parts[2].endswith(".dist-info")):
+            out.add(f"{parts[0]}/{parts[1]}/{parts[2]}")
+    return sorted(out)
+
+
+def _same_version(a: str, b: str) -> bool:
+    from packaging.utils import canonicalize_version
+    from packaging.version import InvalidVersion, Version
+
+    try:
+        return canonicalize_version(Version(a)) == canonicalize_version(Version(b))
+    except InvalidVersion:
+        return a == b
+
+
 def read_wheel(path: Path) -> Wheel:
     """A wheel's name, version, tags, requirements and plugin entry points, read without
-    unpacking it. Refused with the reason when it isn't a wheel."""
+    unpacking it (its data read once: a damaged wheel is refused here). Refused with the reason
+    when it isn't a wheel, when its file name, `.dist-info` and METADATA name different packages
+    or versions, or when it hides another package's `.dist-info` in its `.data`."""
     from packaging.utils import InvalidWheelFilename, parse_wheel_filename
 
     try:
-        name, version, _build, tags = parse_wheel_filename(path.name)
+        name, version, _build, tags = parse_wheel_filename(path.name[: -len(WHEEL)] + WHEEL)
     except InvalidWheelFilename as e:
         raise _refused(f"{path.name} isn't a wheel's name ({e}); a wheel is named like "
                        "lbd_hello-0.1.0-py3-none-any.whl", cause=lbd.io.YOUR_FILE) from None
-    with _open_zip(path, "a wheel") as zf:
+    with _open_zip(path, "a wheel") as zf, _reading(path):
         _check_members(zf, path.name)
+        bad = zf.testzip()
+        if bad is not None:
+            raise _refused(f"{path.name} is damaged ({bad} doesn't match its checksum in the zip); nothing was added. "
+                           "Ask for the file again (it may not have been copied or downloaded whole).",
+                           cause=lbd.io.YOUR_FILE)
         names = zf.namelist()
         info = [n for n in names if n.count("/") == 1 and n.split("/")[0].endswith(".dist-info")
                 and n.endswith("/METADATA")]
         if len(info) != 1:
             raise _refused(f"{path.name} isn't a wheel LBD can read: it should hold one .dist-info/METADATA",
                            cause=lbd.io.YOUR_FILE)
+        hidden = _data_dist_infos(names)
+        if hidden:
+            raise _refused(f"{path.name} wasn't used: it would install {', '.join(hidden)}, the metadata of another "
+                           "package, from its .data folder. Nothing was added; ask the plugin's author for a proper "
+                           "file.", cause=lbd.io.A_PLUGIN)
         dist_info = info[0].split("/")[0]
         meta = BytesHeaderParser().parsebytes(_read_small(zf, info[0], path.name, MAX_META))
         wheel = Wheel(path=path, name=str(name), version=str(version), tags=frozenset(tags),
@@ -278,17 +460,29 @@ def read_wheel(path: Path) -> Wheel:
                       metadata_version=str(meta.get("Version") or version))
         ep = f"{dist_info}/entry_points.txt"
         if ep in names:
-            parser = configparser.ConfigParser(delimiters=("=",), interpolation=None)
-            parser.optionxform = str
             try:
-                parser.read_string(_read_small(zf, ep, path.name, MAX_ENTRY_POINTS).decode("utf-8"))
-            except (configparser.Error, UnicodeDecodeError):
+                text = _read_small(zf, ep, path.name, MAX_ENTRY_POINTS).decode("utf-8")
+                points = _WheelDistribution({"entry_points.txt": text}).entry_points
+            except (ValueError, UnicodeDecodeError):
                 raise _refused(f"{path.name}: its entry_points.txt can't be read", cause=lbd.io.YOUR_FILE) from None
-            if parser.has_section(GROUP):
-                wheel.plugin_ids = list(parser[GROUP])
+            wheel.plugin_ids = [p.name for p in points if p.group == GROUP]
     if wheel.plugin_ids:
         _check_plugin_names(wheel)
+    _check_same_package(wheel, dist_info, str(meta.get("Name") or ""))
     return wheel
+
+
+def _check_same_package(wheel: Wheel, dist_info: str, meta_name: str) -> None:
+    """The wheel's file name, its `.dist-info` folder and its METADATA name one package and one
+    version (pip refuses a wheel where they differ): what LBD shows is the package LBD will find."""
+    info_name, _, info_version = dist_info[: -len(".dist-info")].partition("-")
+    names = {canonical(n) for n in (wheel.name, info_name, meta_name or "?")}
+    versions_agree = _same_version(wheel.version, info_version) and _same_version(wheel.version, wheel.metadata_version)
+    if len(names) != 1 or not versions_agree:
+        raise _refused(f"{wheel.path.name} wasn't used: its file name says {wheel.name} {wheel.version}, its "
+                       f"{dist_info} and METADATA say {meta_name or '(no name)'} {wheel.metadata_version}: they should "
+                       "name the same package and version. Nothing was added; ask the plugin's author for a proper "
+                       "file.", cause=lbd.io.A_PLUGIN)
 
 
 _VERSION_CHARS = re.compile(r"[A-Za-z0-9.+!_-]+")
@@ -346,18 +540,30 @@ def _record_hashes(zf: zipfile.ZipFile, dist_info: str) -> Dict[str, Tuple[str, 
     return out
 
 
-def install_wheel(path: Path, target: Path) -> None:
+def install_wheel(path: Path, target: Path, work: Optional[Work] = None) -> None:
     """Unpack the wheel into `target`, as `pip install --target <target> --no-deps` does: its
     packages and `.dist-info` at the top, the `.data/purelib` and `.data/platlib` parts too (its
-    scripts, headers and data files are left out: a plugin's process never runs them). Every file
-    is checked against the wheel's RECORD (sha256 or stronger); nothing outside `target` is ever
-    written, and nothing already there is written over: a file another package (or the plugin)
-    put there is refused, unless it is the same file byte for byte. RECORD finds a damaged file,
-    not a changed wheel (whoever changes a wheel can write its RECORD too)."""
-    target.mkdir(parents=True, exist_ok=True)
+    scripts, headers and data files are left out: a plugin's process never runs them; a
+    `.dist-info` there is refused). Every file is checked against the wheel's RECORD (sha256 or
+    stronger); nothing outside `target` is ever written, and nothing already there is written
+    over: a file another package (or the plugin) put there is refused, unless it is the same file
+    byte for byte. RECORD finds a damaged file, not a changed wheel (whoever changes a wheel can
+    write its RECORD too). `work`: what the preview or add may still unpack, and its Stop."""
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+    except OSError as e:
+        if _too_long(e, target):
+            raise _long_path_refused(path.name, target) from None
+        raise
     root = target.resolve()
     with _open_zip(path, "a wheel") as zf:
         _check_members(zf, path.name)
+        hidden = _data_dist_infos(zf.namelist())
+        if hidden:
+            raise _refused(f"{path.name} wasn't installed: it would install {', '.join(hidden)}, the metadata of "
+                           "another package, from its .data folder. Nothing was added.", cause=lbd.io.A_PLUGIN)
+        if work is not None:
+            work.take(zf, path.name)
         _room_for(zf, target, path.name)
         infos = [i for i in zf.infolist() if not i.is_dir()]
         dist_infos = {i.filename.split("/")[0] for i in infos if i.filename.split("/")[0].endswith(".dist-info")}
@@ -393,10 +599,15 @@ def install_wheel(path: Path, target: Path) -> None:
             if root not in dest.parents:
                 raise _refused(f"{path.name}: {name} would be written outside its folder; nothing was added",
                                cause=lbd.io.A_PLUGIN)
-            dest.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                dest.parent.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                if _too_long(e, dest.parent):
+                    raise _long_path_refused(path.name, dest.parent) from None
+                raise
             new = dest.with_name(dest.name + ".lbd-unpacking")
             try:
-                h = _copy_entry(zf, info, new, algo)
+                h = _copy_entry(zf, info, new, algo, work)
                 if digest is not None and _b64(h) != digest:
                     raise _refused(f"{path.name}: {name} doesn't match its checksum in the wheel's RECORD (the file "
                                    "was changed or damaged). Nothing was added.", cause=lbd.io.YOUR_FILE)
@@ -453,20 +664,22 @@ def is_install_source(path: Path) -> bool:
     `pyproject.toml`); a project folder is added for development instead (plugin_state.py)."""
     if path.is_file():
         return path.suffix.lower() in (WHEEL, BUNDLE)
-    return path.is_dir() and not (path / "pyproject.toml").exists() and any(path.glob("*" + WHEEL))
+    return path.is_dir() and not (path / "pyproject.toml").exists() and bool(wheels_in(path))
 
 
-def _copy_file(src: Path, dest: Path) -> str:
+def _copy_file(src: Path, dest: Path, work: Optional[Work] = None) -> str:
     """Copy `src` to `dest` piece by piece; the sha256 of what was copied."""
     h = hashlib.sha256()
     with open(src, "rb") as f, open(dest, "xb") as out:
         for chunk in iter(lambda: f.read(CHUNK), b""):
+            if work is not None:
+                work.check()
             h.update(chunk)
             out.write(chunk)
     return h.hexdigest()
 
 
-def snapshot(path: Path, scratch: Path) -> Tuple[Path, str]:
+def snapshot(path: Path, scratch: Path, work: Optional[Work] = None) -> Tuple[Path, str]:
     """A copy of what the user gave (a file, or a folder's wheels) in `scratch`, and its checksum
     (a folder's: of each wheel's name and checksum). Looking at it and adding it read only this
     copy, never the user's file again, so what is added is what was shown: Add is refused when the
@@ -474,27 +687,32 @@ def snapshot(path: Path, scratch: Path) -> Tuple[Path, str]:
     `uv` never takes a package from beside the user's file (their Downloads, say)."""
     given = scratch / "given"
     given.mkdir(parents=True)
+    dest = given / (path.name or "folder")
     try:
         if path.is_file():
-            dest = given / path.name
-            return dest, _copy_file(path, dest)
-        folder = given / (path.name or "folder")
+            return dest, _copy_file(path, dest, work)
+        folder = dest
         folder.mkdir()
         lines, seen = [], set()
-        for wheel in sorted(path.glob("*" + WHEEL), key=lambda p: p.name):
+        for wheel in wheels_in(path):
             dest = folder / wheel.name
-            if wheel.name.casefold() in seen:
-                raise _refused(f"{path} wasn't used: it holds {wheel.name} twice (names that differ only in capitals); "
-                               "a bundle holds each wheel once", cause=lbd.io.YOUR_FILE)
-            seen.add(wheel.name.casefold())
-            lines.append(f"{wheel.name}\0{_copy_file(wheel, dest)}\n")
+            if same_file_key(wheel.name) in seen:
+                raise _refused(f"{path} wasn't used: it holds {wheel.name} twice (names that differ only in capitals or "
+                               "in how an accent is written); a bundle holds each wheel once", cause=lbd.io.YOUR_FILE)
+            seen.add(same_file_key(wheel.name))
+            lines.append(f"{wheel.name}\0{_copy_file(wheel, dest, work)}\n")
         return folder, hashlib.sha256("".join(lines).encode()).hexdigest()
     except OSError as e:
+        if _too_long(e, dest):
+            raise _refused(f"{path.name} wasn't read: LBD's copy of it would be at {dest}, a path longer than this "
+                           f"computer allows ({WINDOWS_PATH_LIMIT} characters on Windows); its name is too long. Nothing "
+                           "was added; give the file a shorter name (or ask the plugin's author).",
+                           cause=lbd.io.YOUR_FILE) from None
         raise _refused(f"{path} couldn't be read ({e.strerror or e}); nothing was added. Check that it isn't open in "
                        "another program and try again.", status=500, cause=lbd.io.THE_COMPUTER) from None
 
 
-def open_source(path: Path, scratch: Path) -> Source:
+def open_source(path: Path, scratch: Path, work: Optional[Work] = None) -> Source:
     """Read what `path` holds. A bundle is unpacked into a new folder in `scratch` (its entries
     checked first: only wheels, side by side, nothing outside)."""
     if path.is_file() and path.suffix.lower() == WHEEL:
@@ -504,23 +722,33 @@ def open_source(path: Path, scratch: Path) -> Source:
         with _open_zip(path, "a plugin bundle (.lbdplugin)") as zf:
             _check_members(zf, path.name)
             files = [i for i in zf.infolist() if not i.is_dir()]
-            other = [i.filename for i in files if "/" in i.filename or not i.filename.lower().endswith(WHEEL)]
+            other = [i.filename for i in files if "/" in i.filename or not is_wheel_name(i.filename)]
             if other:
                 raise _refused(f"{path.name} isn't a plugin bundle LBD can read: a bundle holds only wheels (.whl), "
                                f"side by side, and it holds {', '.join(other[:3])}. Nothing was added.",
                                cause=lbd.io.YOUR_FILE)
+            if work is not None:
+                work.take(zf, path.name)
             _room_for(zf, scratch, path.name)
             tmp.mkdir(parents=True)
-            for info in files:
-                _copy_entry(zf, info, tmp / info.filename)
+            try:
+                for info in files:
+                    _copy_entry(zf, info, tmp / info.filename, work=work)
+            except Exception:
+                shutil.rmtree(tmp, ignore_errors=True)
+                raise
         try:
-            wheels = [read_wheel(p) for p in sorted(tmp.glob("*" + WHEEL))]
+            wheels = []
+            for p in wheels_in(tmp):
+                if work is not None:
+                    work.check()
+                wheels.append(read_wheel(p))
         except Exception:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
         kind = "bundle"
     elif path.is_dir():
-        wheels, kind, tmp = [read_wheel(p) for p in sorted(path.glob("*" + WHEEL))], "unpacked bundle", None
+        wheels, kind, tmp = [read_wheel(p) for p in wheels_in(path)], "unpacked bundle", None
     else:
         raise _refused(f"{path.name} isn't a plugin: add a wheel (.whl), a plugin bundle (.lbdplugin) or a plugin's "
                        "folder")
@@ -605,23 +833,74 @@ def lbd_modules() -> frozenset:
             raise _refused(f"this LBD can't add a plugin: the list of its own modules ({path}) is missing. Install LBD "
                            "again.", status=500, cause=lbd.io.THE_COMPUTER) from None
     else:
-        names |= set(md.packages_distributions()) | {"lbd", "lbd_viewer"}     # LBD itself (perhaps an editable install)
+        for name in set(md.packages_distributions()) | {"lbd", "lbd_viewer"}:   # LBD itself (perhaps an editable install)
+            names |= set(_namespace_parts(name))
     return frozenset(n for n in names if not n.startswith("__"))
 
 
-def top_level_names(files: Sequence[str]) -> List[str]:
-    """The top-level modules of an installed package's files (as its RECORD or a folder lists them):
-    `pkg/...` gives `pkg`, `mod.py` / `mod.cp312-win_amd64.pyd` give `mod`; its `.dist-info`, `.data`
-    and `__pycache__` aren't modules."""
-    out = set()
+def _namespace_parts(name: str) -> List[str]:
+    """`name`, or for a namespace package (a folder without `__init__.py`, which Python joins
+    across the folders of the import path: `mpl_toolkits`) the parts LBD's Python holds in it
+    (`mpl_toolkits.mplot3d`): a plugin may add other parts to a namespace package, not these."""
+    import importlib.util
+    import pkgutil
+
+    try:
+        spec = importlib.util.find_spec(name)
+    except (ImportError, ValueError):
+        return [name]
+    if spec is None or spec.submodule_search_locations is None or spec.origin not in (None, "namespace"):
+        return [name]
+    out = []
+    for child in pkgutil.iter_modules(list(spec.submodule_search_locations)):
+        out += _namespace_parts(f"{name}.{child.name}")
+    return out or [name]
+
+
+MODULE_SUFFIXES = (".py", ".pyc", ".pyd", ".so")
+
+
+def module_names(files: Sequence[str]) -> List[str]:
+    """The modules a package's files bring, as LBD compares them with its own (as its RECORD, a zip
+    or a folder lists them, with `/`): `pkg/...` (a package: `pkg/__init__.py`) gives `pkg`,
+    `mod.py` / `mod.cp312-win_amd64.pyd` give `mod`, and in a namespace package (a folder without
+    `__init__.py`) each part: `mpl_toolkits/basemap/__init__.py` gives `mpl_toolkits.basemap`. A
+    wheel's `.data/purelib` and `.data/platlib` count as the top (they are installed there); its
+    `.dist-info`, other `.data` and `__pycache__` aren't modules."""
+    paths = []
     for f in files:
-        first = f.replace("\\", "/").split("/")[0]
-        if not first or first.endswith((".dist-info", ".data")) or first in ("__pycache__", "..", "."):
+        f = f.replace("\\", "/")
+        if not f or f.endswith("/"):
+            continue                                       # a folder's own entry (a zip's)
+        parts = f.split("/")
+        if len(parts) > 2 and parts[0].endswith(".data") and parts[1] in ("purelib", "platlib"):
+            parts = parts[2:]
+        if parts[0].endswith((".dist-info", ".data")) or parts[0] in ("", "..", ".") or "__pycache__" in parts:
             continue
-        if "/" in f.replace("\\", "/"):
-            out.add(first)
-        elif first.endswith((".py", ".pyd", ".so", ".pyc")):
-            out.add(first.split(".")[0])
+        paths.append(parts)
+    packages = {tuple(p[:-1]) for p in paths if p[-1].split(".")[0] == "__init__" and p[-1].endswith(MODULE_SUFFIXES)}
+    out = set()
+    for parts in paths:
+        for i in range(1, len(parts)):
+            if tuple(parts[:i]) in packages:               # the first regular package on the way down
+                out.add(".".join(parts[:i]))
+                break
+        else:
+            if parts[-1].endswith(MODULE_SUFFIXES):        # a module on its own (perhaps in a namespace package)
+                out.add(".".join(parts[:-1] + [parts[-1].split(".")[0]]))
+    return sorted(out)
+
+
+def held_by(names: Sequence[str], held: Sequence[str]) -> List[str]:
+    """The `names` (module_names) that are, contain or lie inside one of `held`: `yaml` and
+    `yaml`, `mpl_toolkits` (a package) and `mpl_toolkits.mplot3d`; not `mpl_toolkits.basemap` and
+    `mpl_toolkits.mplot3d` (two parts of one namespace package)."""
+    out = set()
+    for n in names:
+        for h in held:
+            if n == h or n.startswith(h + ".") or h.startswith(n + "."):
+                out.add(n)
+                break
     return sorted(out)
 
 
@@ -652,23 +931,22 @@ class Uv:
             return ["--python", f"{sys.version_info.major}.{sys.version_info.minor}", "--managed-python"]
         return ["--python", sys.executable]
 
-    running: Dict[Any, str] = field(default_factory=dict)      # {process: "preview" or "add"}
-    stopped: set = field(default_factory=set)                   # processes ended by `stop`
-    lock: Any = field(default_factory=threading.Lock)
-
     def env(self) -> Dict[str, str]:
         env = dict(os.environ)
         env.setdefault("UV_CACHE_DIR", str(self.tools / "uv-cache"))     # LBD's own, beside its plugins
         if getattr(sys, "frozen", False):
             env.setdefault("UV_PYTHON_INSTALL_DIR", str(self.tools / "python"))
         env.pop("VIRTUAL_ENV", None)                  # never the environment a terminal had active
-        env.pop("UV_NO_VERIFY_HASHES", None)          # LBD installs only packages checked against the list shown
+        for name in UV_LEFT_OUT:                      # LBD's pins and checksums are never loosened
+            env.pop(name, None)
         env.setdefault("UV_NO_PROGRESS", "1")
         return env
 
-    def run(self, args: Sequence[str], why: str, purpose: str = "add") -> str:
-        """Run `uv <args>`; its output, or refused with what `uv` said. `purpose` ("preview",
-        "add"): what `stop` ends."""
+    def run(self, args: Sequence[str], why: str, work: Optional[Work] = None) -> str:
+        """Run `uv <args>`; its output, or refused with what `uv` said. `work`: the preview or add
+        it is part of (its Stop ends this `uv` too)."""
+        if work is not None:
+            work.check()
         if self.program is None:
             raise _refused(f"LBD can't {why}: its tool for packages (uv) wasn't found. Install LBD again (or "
                            "`pip install uv` beside LBD).", status=500, cause=lbd.io.THE_COMPUTER)
@@ -682,8 +960,12 @@ class Uv:
         except OSError as e:
             raise _refused(f"LBD couldn't {why}: its tool for packages (uv) didn't start ({e}).", status=500,
                            cause=lbd.io.THE_COMPUTER) from None
-        with self.lock:
-            self.running[process] = purpose
+        if work is not None:
+            with work.lock:
+                work.processes.add(process)
+            if work.stopped.is_set():                  # stopped while it started
+                with contextlib.suppress(OSError):
+                    process.kill()
         try:
             out, err = process.communicate(timeout=UV_TIMEOUT)
         except subprocess.TimeoutExpired:
@@ -692,26 +974,15 @@ class Uv:
             raise _refused(f"LBD couldn't {why}: it took longer than {UV_TIMEOUT // 60} minutes. Nothing was added; "
                            "try again with a faster connection.", status=500, cause=lbd.io.THE_COMPUTER) from None
         finally:
-            with self.lock:
-                self.running.pop(process, None)
-                was_stopped = process in self.stopped
-                self.stopped.discard(process)
-        if was_stopped:
-            raise _refused(f"LBD stopped to {why}, as asked; nothing was added.", status=409, cause=lbd.io.YOUR_ACTION)
+            if work is not None:
+                with work.lock:
+                    work.processes.discard(process)
+        if work is not None and work.stopped.is_set():
+            raise Stopped(f"LBD stopped to {why}, as asked; nothing was added.", status=409, cause=lbd.io.YOUR_ACTION)
         if process.returncode != 0:
             said = "\n".join(line for line in (err or "").strip().splitlines() if line.strip())[-2000:]
             raise UvFailed(said or f"uv ended with code {process.returncode}")
         return out
-
-    def stop(self, purpose: str) -> int:
-        """End every `uv` running for `purpose` (the dialog's Stop while a file is read); how many."""
-        with self.lock:
-            processes = [p for p, why in self.running.items() if why == purpose]
-            self.stopped.update(processes)
-        for p in processes:
-            with contextlib.suppress(OSError):
-                p.kill()
-        return len(processes)
 
 
 def _find_links(folders: Sequence[Path]) -> List[str]:
@@ -743,7 +1014,13 @@ class Package:
     sha256: Optional[str] = None    # download
 
     def page(self) -> Dict[str, Any]:
-        return {"name": self.name, "version": self.version, "source": self.source, "size": self.size}
+        return {"name": self.name, "version": self.version, "source": self.source, "size": self.size,
+                "sha256": self.sha256}
+
+    def shown(self) -> str:
+        """The package as the page is shown it and gives it back to Add: `name==version`, and a
+        download's checksum (`name==version --hash=sha256:…`): Add installs that file or nothing."""
+        return f"{self.name}=={self.version}" + (f" --hash=sha256:{self.sha256}" if self.sha256 else "")
 
 
 def _requirements(texts: Sequence[str], extras: Sequence[str] = ()):
@@ -770,7 +1047,7 @@ def _fits(req, version: str) -> bool:
 
 
 def resolve(plugin: Wheel, included: Sequence[Wheel], pins: Dict[str, str], uv: Uv,
-            find_links: Sequence[Path], purpose: str = "add",
+            find_links: Sequence[Path], work: Optional[Work] = None,
             extras: Optional[Dict[str, List[str]]] = None) -> List[Package]:
     """The packages to install into the plugin's folder, in name order. Refused with the reason
     for a clash with LBD's own packages, a package that can't be found, or one that only exists
@@ -808,7 +1085,7 @@ def resolve(plugin: Wheel, included: Sequence[Wheel], pins: Dict[str, str], uv: 
                        status=409, cause=lbd.io.A_PLUGIN)
     packages = {n: Package(n, w.version, "included", w.size, wheel=w) for n, w in chosen.items()}
     if missing:
-        packages.update(_resolve_with_uv(plugin, chosen, pins, uv, find_links, purpose, extras or {}))
+        packages.update(_resolve_with_uv(plugin, chosen, pins, uv, find_links, work, extras or {}))
     return [packages[n] for n in sorted(packages)]
 
 
@@ -859,7 +1136,7 @@ def _stand_ins(pins: Dict[str, str], folder: Path, extras: Optional[Dict[str, Li
 
 
 def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, str], uv: Uv,
-                     find_links: Sequence[Path], purpose: str = "add",
+                     find_links: Sequence[Path], work: Optional[Work] = None,
                      extras: Optional[Dict[str, List[str]]] = None) -> Dict[str, Package]:
     """What `uv` resolves for the plugin's requirements, LBD's packages and the included wheels
     chosen held at their versions (constraints). LBD's own are left out of the answer."""
@@ -882,7 +1159,7 @@ def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, st
                 "--no-header", "--only-binary", ":all:", "--quiet", "--find-links", str(own)]
         args += _find_links(find_links)
         try:
-            text = uv.run(args, f"work out the packages {plugin.name} needs", purpose)
+            text = uv.run(args, f"work out the packages {plugin.name} needs", work)
         except UvFailed as e:
             raise _refused(f"{plugin.name} {plugin.version} can't be added: the packages it needs can't be installed "
                            f"next to LBD's own. uv said: {e}", status=409, cause=lbd.io.A_PLUGIN) from None
@@ -899,6 +1176,12 @@ def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, st
             w = chosen[name]
             out[name] = Package(name, w.version, "included", w.size, wheel=w)
             continue
+        by_address = next((k for k in ("archive", "vcs", "directory") if p.get(k)), None)
+        if by_address is not None:
+            where = p[by_address].get("url") or p[by_address].get("path") or ""
+            raise _refused(f"{plugin.name} {plugin.version} can't be added: a package it needs lists {p['name']} by its "
+                           f"address ({where}); LBD installs packages by name and version only (from an index, or "
+                           "included in the plugin's file). Ask the plugin's author.", status=409, cause=lbd.io.A_PLUGIN)
         wheels = p.get("wheels") or []
         if not wheels:
             raise _refused(f"{plugin.name} needs {p['name']} {p.get('version', '')}, which has no wheel for this Python "
@@ -917,12 +1200,12 @@ def _resolve_with_uv(plugin: Wheel, chosen: Dict[str, Wheel], pins: Dict[str, st
 
 
 def install_packages(packages: Sequence[Package], target: Path, uv: Uv, find_links: Sequence[Path],
-                     plugin: str) -> None:
+                     plugin: str, work: Optional[Work] = None) -> None:
     """Install the packages into `target`: the included wheels unpacked, the others by `uv`
     (`--target`, `--no-deps`, each at the version and checksum shown)."""
     for p in packages:
         if p.source == "included":
-            install_wheel(p.wheel.path, target)
+            install_wheel(p.wheel.path, target, work)
     downloads = [p for p in packages if p.source == "download"]
     if not downloads:
         return
@@ -940,7 +1223,7 @@ def install_packages(packages: Sequence[Package], target: Path, uv: Uv, find_lin
                 "--quiet", "--require-hashes"]
         args += _find_links(find_links)
         try:
-            uv.run(args, f"install the packages {plugin} needs")
+            uv.run(args, f"install the packages {plugin} needs", work)
         except UvFailed as e:
             raise _refused(f"the packages {plugin} needs couldn't be installed; nothing was added. uv said: {e}",
                            status=500, cause=lbd.io.THE_COMPUTER) from None
@@ -955,22 +1238,43 @@ def staging_folder(plugin_folder: Path) -> Path:
     return plugin_folder.parent / "plugin-staging"
 
 
+def aside_folder(plugin_folder: Path) -> Path:
+    """Where a folder taken out of the plugin folder waits to be deleted: `<plugins>/.removing`,
+    inside the plugin folder (so on its own disk: the move is one step even when the plugin folder
+    is on another disk than LBD's other data); `lbd.plugins.discovery` skips it."""
+    return plugin_folder / ASIDE
+
+
 def new_scratch(plugin_folder: Path) -> Path:
     path = staging_folder(plugin_folder) / secrets.token_hex(8)
     path.mkdir(parents=True)
     return path
 
 
-def clear_staging(plugin_folder: Path) -> None:
-    """What an add that was cut short (the viewer stopped) left behind."""
-    shutil.rmtree(staging_folder(plugin_folder), ignore_errors=True)
+def clear_staging(plugin_folder: Path) -> List[str]:
+    """What an add cut short (the viewer stopped) or a delete that failed (a module still loaded)
+    left behind: what the staging and the aside folders hold when this is called, deleted (at the
+    viewer's start; a preview starting meanwhile makes a new folder there, which is left alone).
+    What still can't be deleted stays until the next start; returned."""
+    left = []
+    for folder in (staging_folder(plugin_folder), aside_folder(plugin_folder)):
+        try:
+            children = list(folder.iterdir())
+        except OSError:
+            continue
+        for child in children:
+            try:
+                shutil.rmtree(child) if child.is_dir() else child.unlink()
+            except OSError:
+                left.append(str(child))
+    return left
 
 
 def installed_versions(plugin_folder: Path, plugin_id: str) -> List[str]:
     folder = plugin_folder / plugin_id
     if not folder.is_dir():
         return []
-    return sorted((p.name for p in folder.iterdir() if p.is_dir()), key=_version)
+    return sorted((p.name for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")), key=_version)
 
 
 def newer(a: str, b: str) -> bool:
@@ -981,33 +1285,52 @@ def newer(a: str, b: str) -> bool:
 REMOVE_WAIT = 10.0      # seconds a plugin's folder still in use is waited for (its processes ending)
 
 
+def move_aside(path: Path, aside: Path) -> Optional[Path]:
+    """Take `path` out of the plugin folder in one step: moved into `aside` (`aside_folder`, on the
+    same disk). On Windows the move is tried again for up to `REMOVE_WAIT` s while Windows refuses
+    it (a file of it open without sharing: an antivirus scan, a process of the plugin ending); a
+    compiled module a process has loaded doesn't stop the move (its delete fails instead, in
+    `delete_aside`). Where it went; None when `path` isn't there."""
+    from .files import _while_in_use
+
+    if not path.exists():
+        return None
+    aside.mkdir(parents=True, exist_ok=True)
+    gone = aside / f"removed-{secrets.token_hex(6)}"
+    _while_in_use(lambda: os.replace(path, gone), wait=REMOVE_WAIT)
+    return gone
+
+
+def delete_aside(gone: Optional[Path], what: Path) -> bool:
+    """Delete a folder `move_aside` moved (`what`: where it was). What can't be deleted (a module a
+    process still has loaded) is said in LBD's log and deleted at LBD's next start
+    (`clear_staging`); it is out of the plugin folder already, so it is never used. True when gone."""
+    from .files import _while_in_use
+
+    if gone is None:
+        return True
+    try:
+        _while_in_use(lambda: shutil.rmtree(gone) if gone.exists() else None)
+        return True
+    except OSError as e:
+        from . import log
+
+        log.write("Warning", f"{what} was taken out of LBD's plugin folder, but deleting it from {gone} failed "
+                  f"({e.strerror or e}); LBD deletes it at its next start.", cause=lbd.io.THE_COMPUTER)
+        return False
+
+
 def remove_tree(path: Path, aside: Optional[Path] = None) -> None:
     """Delete a folder; on Windows a file open elsewhere for a moment (an antivirus scan, the
-    plugin's process ending) is waited for, as files.py does.
-
-    With `aside` (a folder on the same disk, outside LBD's plugin folder: the staging folder),
-    the folder is first moved there in one step, waited for up to `REMOVE_WAIT` s while a file
-    of it is still open (Windows refuses to move a folder whose file a process holds, e.g. a
-    plugin's compiled module), and only then deleted: a plugin is removed whole or left whole,
-    never half. What can't be deleted there is said in LBD's log and cleared at LBD's next start
-    (`clear_staging`)."""
+    plugin's process ending) is waited for, as files.py does. With `aside` (`aside_folder`) it is
+    first moved there in one step (`move_aside`), then deleted (`delete_aside`): a plugin is
+    removed whole or left whole, never half."""
     from .files import _while_in_use
 
     if aside is None:
         _while_in_use(lambda: shutil.rmtree(path) if path.exists() else None)
         return
-    if not path.exists():
-        return
-    aside.mkdir(parents=True, exist_ok=True)
-    gone = aside / f"removed-{secrets.token_hex(6)}"
-    _while_in_use(lambda: os.replace(path, gone), wait=REMOVE_WAIT)
-    try:
-        _while_in_use(lambda: shutil.rmtree(gone) if gone.exists() else None)
-    except OSError as e:
-        from . import log
-
-        log.write("Warning", f"{path} was taken out of LBD's plugin folder, but deleting it from {gone} failed "
-                  f"({e.strerror or e}); LBD deletes it at its next start.", cause=lbd.io.THE_COMPUTER)
+    delete_aside(move_aside(path, aside), path)
 
 
 def _inside_or_refused(path: Path, folder: Path, what: str) -> None:
@@ -1016,6 +1339,11 @@ def _inside_or_refused(path: Path, folder: Path, what: str) -> None:
     if root not in path.resolve().parents:
         raise _refused(f"{what} wasn't used: it would be put at {path}, outside {folder}. Nothing was added; ask the "
                        "plugin's author for a proper file.", cause=lbd.io.A_PLUGIN)
+
+
+def _os_words(e: OSError) -> str:
+    where = f" ({e.filename})" if getattr(e, "filename", None) else ""
+    return f"{e.strerror or e}{where}"
 
 
 # ---- adding: what the dialog shows first, then the plugins added
@@ -1043,14 +1371,23 @@ class Prepared:
                 "version": f.version if f is not None else self.wheel.version,
                 "usable": self.error is None, "error": self.error,
                 "metadata": dict(f.metadata) if f is not None else {},
-                "manifest": f.manifest.model_dump(mode="json") if f is not None and f.manifest is not None else None,
+                "manifest": _manifest_of(f),
                 "packages": [p.page() for p in self.packages],
                 "download": sum(p.size or 0 for p in self.packages if p.source == "download"),
                 "update_from": self.update_from}
 
     def expected(self) -> List[str]:
-        """The packages as the page was shown them: `name==version`."""
-        return [f"{p.name}=={p.version}" for p in self.packages]
+        """The packages as the page was shown them (`Package.shown`)."""
+        return [p.shown() for p in self.packages]
+
+
+def _manifest_of(found: Any) -> Optional[Dict[str, Any]]:
+    return found.manifest.model_dump(mode="json") if found is not None and found.manifest is not None else None
+
+
+# The version an added plugin updates, per plugin id (None: it isn't added yet): the viewer's
+# plugins give the version that is on (plugin_state.Plugins), never merely the newest folder.
+UpdateBase = Callable[[str], Optional[str]]
 
 
 class Adding:
@@ -1064,6 +1401,8 @@ class Adding:
         self._pins = pins
         self._modules: Optional[frozenset] = None
         self._extras: Optional[Dict[str, List[str]]] = None
+        self._previews: Dict[str, Work] = {}         # by the page's token: its Stop ends that one only
+        self._previews_lock = threading.Lock()
 
     @property
     def pins(self) -> Dict[str, str]:
@@ -1083,24 +1422,54 @@ class Adding:
             self._modules = lbd_modules()
         return self._modules
 
-    def _prepare(self, source: Source, scratch: Path, purpose: str) -> List[Prepared]:
+    def _newest(self, plugin_id: str) -> Optional[str]:
+        have = installed_versions(self.folder, plugin_id)
+        return max(have, key=_version) if have else None
+
+    @staticmethod
+    def _for_this_system(source: Source) -> List[Tuple[Wheel, Optional[str]]]:
+        """The plugin wheels to read, each with why it can't be added (or None). A bundle may hold
+        one plugin as wheels for several systems: the one for this system is used, the others left
+        out; two for this system, or none, are refused, naming them."""
+        groups: Dict[str, List[Wheel]] = {}
+        out: List[Tuple[Wheel, Optional[str]]] = []
+        for w in source.plugins:
+            if len(w.plugin_ids) != 1:
+                out.append((w, f"{w.path.name} names {len(w.plugin_ids)} plugins ({', '.join(w.plugin_ids)}); "
+                               "a plugin's package names one, its own id"))
+            else:
+                groups.setdefault(w.plugin_ids[0], []).append(w)
+        for pid, group in groups.items():
+            fitting = [w for w in group if w.fits()]
+            if len(group) == 1:
+                out.append((group[0], None if fitting else group[0].why_not_fit()))
+            elif len(fitting) == 1:
+                out.append((fitting[0], None))
+            elif fitting:
+                out.append((fitting[0], f"{pid} is in {source.path.name} more than once for this system "
+                                        f"({', '.join(w.path.name for w in fitting)}); a bundle holds each plugin once "
+                                        "per system"))
+            else:
+                systems = sorted({t.platform for w in group for t in w.tags})
+                out.append((group[0], f"{pid} is in {source.path.name} only for other systems ({', '.join(systems)}), "
+                                      f"not for this LBD (Python {sys.version.split()[0]} on {_platform_words()})"))
+        return out
+
+    def _prepare(self, source: Source, scratch: Path, work: Work, base: Optional[UpdateBase]) -> List[Prepared]:
         from lbd.plugins.discovery import in_plugin_folder
 
         out = []
-        for n, wheel in enumerate(source.plugins):
+        for n, (wheel, why) in enumerate(self._for_this_system(source)):
+            work.check()
             pid = wheel.plugin_ids[0]
             staged = scratch / f"p{n}" / pid / wheel.metadata_version
             _inside_or_refused(staged, scratch, wheel.path.name)      # read_wheel checked the names: a last guard
             item = Prepared(wheel=wheel, staged=staged)
             out.append(item)
-            if len(wheel.plugin_ids) != 1:
-                item.error = (f"{wheel.path.name} names {len(wheel.plugin_ids)} plugins ({', '.join(wheel.plugin_ids)}); "
-                              "a plugin's package names one, its own id")
+            if why is not None:
+                item.error = why
                 continue
-            if not wheel.fits():
-                item.error = wheel.why_not_fit()
-                continue
-            install_wheel(wheel.path, staged)
+            install_wheel(wheel.path, staged, work)
             found = [f for f in in_plugin_folder(scratch / f"p{n}") if f.id == pid]
             item.found = found[0] if found else None
             if item.found is None:
@@ -1109,38 +1478,36 @@ class Adding:
             if item.found.error:
                 item.error = item.found.error
                 continue
-            have = installed_versions(self.folder, item.id)
-            if have:
-                newest = max(have, key=_version)
-                if not newer(item.found.version, newest):
-                    same = "the same version" if _version(item.found.version) == _version(newest) else "an older version"
-                    item.error = (f"{item.found.name} {newest} is added already; {item.found.version} is {same}, so it "
+            current = base(item.id) if base is not None else self._newest(item.id)
+            if current is not None:
+                if not newer(item.found.version, current):
+                    same = "the same version" if _version(item.found.version) == _version(current) else "an older version"
+                    item.error = (f"{item.found.name} {current} is added already; {item.found.version} is {same}, so it "
                                   f"isn't added (plugins update only to a newer version). To go back to "
                                   f"{item.found.version}, remove {item.found.name} first.")
                     continue
-                item.update_from = newest
+                item.update_from = current
             try:
-                item.packages = resolve(wheel, source.included, self.pins, self.uv, source.wheel_folders, purpose,
+                item.packages = resolve(wheel, source.included, self.pins, self.uv, source.wheel_folders, work,
                                         self.extras)
-                names = [p.name + ("/" if p.is_dir() else "") for p in staged.iterdir()]
+                names = list(self._files_of(staged))
                 for package in item.packages:
                     if package.wheel is not None:
                         with _open_zip(package.wheel.path, "a wheel") as zf:
                             names += zf.namelist()
                 self._refuse_shadowed(item, names)
+            except Stopped:
+                raise
             except PluginRefused as e:
                 item.error = str(e)
-        ids = [p.id for p in out]
-        for p in out:
-            if ids.count(p.id) > 1 and p.error is None:
-                p.error = f"{p.id} is in {source.path.name} more than once; a bundle holds each plugin once"
         return out
 
     def _refuse_shadowed(self, item: Prepared, files: Sequence[str]) -> None:
-        """Refused when the plugin or a package it installs brings a top-level module LBD holds
-        too: LBD's own comes first on the plugin's import path, so the plugin would run against a
-        copy it wasn't made for (or not find a part LBD left out), without a word."""
-        held = sorted(set(top_level_names(files)) & self.modules)
+        """Refused when the plugin or a package it installs brings a module LBD holds too (by name;
+        in a namespace package, by its parts): LBD's own comes first on the plugin's import path,
+        so the plugin would run against a copy it wasn't made for (or not find a part LBD left
+        out), without a word."""
+        held = held_by(module_names(files), sorted(self.modules))
         if held:
             raise _refused(f"{item.found.name} {item.found.version} can't be added: it would install "
                            f"{', '.join(held)}, which LBD holds itself, so LBD's own copy would be used instead of the "
@@ -1151,87 +1518,178 @@ class Adding:
     def _files_of(folder: Path) -> Dict[str, str]:
         return {p.relative_to(folder).as_posix(): _file_digest(p) for p in folder.rglob("*") if p.is_file()}
 
-    def preview(self, path: Path) -> Dict[str, Any]:
+    # -- the dialog's reading, and its Stop
+
+    def _begin(self, token: Optional[str]) -> Work:
+        if token is None:
+            return Work()
+        with self._previews_lock:
+            work = self._previews.get(token)          # stopped before it began: stays stopped
+            if work is None:
+                work = self._previews[token] = Work()
+            return work
+
+    def _end(self, token: Optional[str]) -> None:
+        if token is not None:
+            with self._previews_lock:
+                self._previews.pop(token, None)
+
+    def stop_preview(self, token: str) -> int:
+        """The dialog's Stop: the preview of `token` (that page's reading) ends at its next step,
+        its `uv` at once; other pages' previews go on. 1 if it was running, else 0 (it is
+        remembered as stopped, in case its request hasn't arrived yet)."""
+        with self._previews_lock:
+            work = self._previews.get(token)
+            if work is None:
+                while len(self._previews) >= 64:          # stops of previews that never came: the oldest go
+                    self._previews.pop(next(iter(self._previews)))
+                self._previews[token] = work = Work()
+                work.stopped.set()
+                return 0
+        return work.stop()
+
+    def preview(self, path: Path, token: Optional[str] = None, base: Optional[UpdateBase] = None) -> Dict[str, Any]:
         """What adding `path` would add: each plugin with its manifest, the packages it needs (with
-        sizes; "download" ones are fetched when it is added), the version it updates, or why it
+        sizes and, for a download, its checksum; "download" ones are fetched when it is added), the
+        version it updates (`base`: per id the version it would update, see `UpdateBase`), or why it
         can't be added; `sha256`, the checksum of what was read (Add is given it back). Nothing is
-        added, nothing of the plugins runs."""
+        added, nothing of the plugins runs. `token`: the page's name for this reading (its Stop)."""
+        work = self._begin(token)
         scratch = new_scratch(self.folder)
         try:
-            copy, digest = snapshot(path, scratch)
-            source = open_source(copy, scratch)
+            copy, digest = snapshot(path, scratch, work)
+            source = open_source(copy, scratch, work)
             try:
-                items = self._prepare(source, scratch, "preview")
+                items = self._prepare(source, scratch, work, base)
             finally:
                 source.close()
+            work.check()
             return {"kind": source.kind, "sha256": digest, "plugins": [p.page() for p in items]}
         finally:
+            self._end(token)
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def stop_preview(self) -> int:
-        """Stop the `uv` runs of a preview (the dialog's Stop); how many were running."""
-        return self.uv.stop("preview")
+    # -- adding
 
-    def add(self, path: Path, expected: Dict[str, List[str]], sha256: str) -> Tuple[List[Prepared], List[Prepared]]:
+    def add(self, path: Path, expected: Dict[str, List[str]], sha256: str, base: Optional[UpdateBase] = None,
+            commit: Optional[Callable[[List[Prepared]], None]] = None) -> Tuple[List[Prepared], List[Prepared]]:
         """Add the plugins of `path` that can be added: (added, refused). `sha256`: the checksum
         the page was shown (`preview`); a file that changed since is refused whole. `expected`:
-        per plugin id the packages the page showed (`name==version`); a plugin whose packages
-        differ now, or that wasn't shown, isn't added (refused with the reason). A plugin that
-        fails while it is added is refused with the reason; the others are added all the same."""
+        per plugin id the packages the page showed (`Package.shown`); a plugin whose packages
+        differ now, or that wasn't shown, isn't added (refused with the reason), as one shown as
+        not usable isn't. The others are put together in the staging folder and checked, each
+        alone (its own reason when it fails); only when all of them passed are they moved in
+        (`commit`, default `move_in_all`): a file's plugins are added all together or none."""
+        work = Work()
         scratch = new_scratch(self.folder)
         try:
-            copy, digest = snapshot(path, scratch)
+            copy, digest = snapshot(path, scratch, work)
             if digest != sha256:
                 raise _refused(f"{path.name} changed since it was shown; nothing was added. Read it again before adding "
                                "it.", status=409, cause=lbd.io.YOUR_ACTION)
-            source = open_source(copy, scratch)
+            source = open_source(copy, scratch, work)
             try:
-                items = self._prepare(source, scratch, "add")
-                added, refused = [], []
+                items = self._prepare(source, scratch, work, base)
+                ready, refused = [], []
                 for item in items:
                     if item.error is None and item.id not in expected:
                         item.error = (f"{item.found.name} {item.found.version} wasn't shown before Add; nothing of it "
                                       "was added. Read the file again before adding it.")
                     elif item.error is None and sorted(expected[item.id]) != sorted(item.expected()):
-                        item.error = (f"the packages {item.found.name} needs changed since they were shown "
-                                      f"(now: {', '.join(item.expected()) or 'none'}); look at the file again before "
+                        now = ", ".join(f"{p.name}=={p.version}" for p in item.packages) or "none"
+                        item.error = (f"the packages {item.found.name} needs changed since they were shown (now: {now}; "
+                                      "a package's file may differ from the one shown); look at the file again before "
                                       "adding it")
-                    if item.error is not None:
-                        refused.append(item)
-                        continue
+                    (refused if item.error is not None else ready).append(item)
+                failed: List[Tuple[Prepared, BaseException]] = []
+                for item in ready:
                     try:
-                        self._install(item, source)
-                    except (PluginRefused, OSError) as e:
-                        why = str(e) if isinstance(e, PluginRefused) else f"{e.strerror or e} ({getattr(e, 'filename', '')})"
+                        self._stage(item, source, work)
+                    except Exception as e:      # noqa: BLE001 - each plugin's own reason; nothing is added then
+                        why = str(e) if isinstance(e, PluginRefused) else (
+                            _os_words(e) if isinstance(e, OSError) else f"{type(e).__name__}: {e}")
                         item.error = f"{item.found.name} {item.found.version} wasn't added: {why}"
-                        refused.append(item)
-                        continue
-                    added.append(item)
+                        failed.append((item, e))
+                if failed:
+                    together = " (a file's plugins are added all together or not at all)" if len(ready) > 1 else ""
+                    raise _refused("Nothing was added" + together + ": " + "; ".join(i.error for i, _ in failed),
+                                   status=409, cause=lbd.io.cause_of(failed[0][1]))
+                if ready:
+                    (commit or self.move_in_all)(ready)
             finally:
                 source.close()
-            return added, refused
+            return ready, refused
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 
-    def _install(self, item: Prepared, source: Source) -> None:
-        """The plugin's packages installed beside it in the staging folder, checked (no file of the
-        plugin changed by a package, no module LBD holds), then moved into the plugin folder."""
+    def _stage(self, item: Prepared, source: Source, work: Work) -> None:
+        """The plugin's packages installed beside it in the staging folder, and checked: no file of
+        the plugin changed by a package, no module LBD holds, and the folder found as LBD will find
+        it in the plugin folder holds the plugin shown and the packages shown, nothing else."""
         own = self._files_of(item.staged)
-        install_packages(item.packages, item.staged, self.uv, source.wheel_folders, item.found.name)
+        install_packages(item.packages, item.staged, self.uv, source.wheel_folders, item.found.name, work)
         now = self._files_of(item.staged)
         changed = sorted(f for f, d in own.items() if now.get(f) != d)
         if changed:
             raise _refused(f"a package it installs would change its own files ({', '.join(changed[:3])}"
                            f"{' …' if len(changed) > 3 else ''}), which LBD showed you as they were. Ask the plugin's "
                            "author.", status=409, cause=lbd.io.A_PLUGIN)
-        self._refuse_shadowed(item, [p.name + ("/" if p.is_dir() else "") for p in item.staged.iterdir()])
-        self._move_in(item)
+        self._refuse_shadowed(item, list(now))
+        self._check_as_found(item)
+
+    @staticmethod
+    def _check_as_found(item: Prepared) -> None:
+        """The staged folder as `lbd.plugins.discovery` will find it in the plugin folder: exactly
+        one plugin, the one shown (id, version, manifest), and the `.dist-info` of the plugin and of
+        the packages shown, no other (a package bringing a second plugin, or another package's
+        metadata, would change which plugin LBD uses)."""
+        from lbd.plugins.discovery import in_plugin_folder
+
+        found = in_plugin_folder(item.staged.parent.parent)
+        plugin = found[0] if len(found) == 1 else None
+        same = (plugin is not None and plugin.error is None and plugin.id == item.id
+                and plugin.version == item.found.version and _manifest_of(plugin) == _manifest_of(item.found))
+        wanted = {canonical(item.wheel.name)} | {p.name for p in item.packages}
+        infos = sorted(p.name for p in item.staged.iterdir() if p.is_dir() and p.name.endswith(".dist-info"))
+        names = [canonical(n[: -len(".dist-info")].partition("-")[0]) for n in infos]
+        other = [i for i, n in zip(infos, names) if n not in wanted or names.count(n) > 1]
+        if not same or other:
+            seen = ", ".join(f"{f.id} {f.version} ({Path(f.where).relative_to(item.staged).as_posix()})"
+                             if item.staged in Path(f.where).parents else f"{f.id} {f.version}" for f in found)
+            raise _refused(f"with its packages installed, LBD would find {seen or 'no plugin'} in its folder"
+                           + (f", and the package metadata {', '.join(other)}" if other else "")
+                           + f", not only {item.found.name} {item.found.version} as it was shown: a package it installs "
+                           "would change which plugin LBD uses. Ask the plugin's author.", status=409,
+                           cause=lbd.io.A_PLUGIN)
+
+    def dest_of(self, item: Prepared) -> Path:
+        return self.folder / item.id / item.found.version
+
+    def move_in_all(self, items: Sequence[Prepared]) -> None:
+        """Each staged plugin moved into the plugin folder; when one can't be, those moved in before
+        it are taken out again and the add is refused: all or none."""
+        moved: List[Prepared] = []
+        for item in items:
+            try:
+                self._move_in(item)
+            except (PluginRefused, OSError) as e:
+                for m in [*moved, item]:
+                    with contextlib.suppress(OSError):
+                        if m is not item:
+                            remove_tree(self.dest_of(m), aside_folder(self.folder))
+                        self.dest_of(m).parent.rmdir()  # its plugin's folder, when this left it empty
+                if isinstance(e, PluginRefused):
+                    raise
+                raise _refused(f"Nothing was added: {item.found.name} {item.found.version} couldn't be put into "
+                               f"{self.folder} ({_os_words(e)}). Make room, or close the program that holds it, and "
+                               "add the file again.", status=500, cause=lbd.io.THE_COMPUTER) from None
+            moved.append(item)
 
     def _move_in(self, item: Prepared) -> None:
-        dest = self.folder / item.id / item.found.version
+        dest = self.dest_of(item)
         _inside_or_refused(dest, self.folder, item.wheel.path.name)
-        if dest.exists():                               # left by an add cut short: never a plugin in use
-            remove_tree(dest, staging_folder(self.folder))
+        if dest.exists():                               # left by an add cut short, or a leftover: never a plugin in use
+            remove_tree(dest, aside_folder(self.folder))
         dest.parent.mkdir(parents=True, exist_ok=True)
         try:
             os.replace(item.staged, dest)
@@ -1243,11 +1701,15 @@ class Adding:
                     remove_tree(dest)                   # never half a plugin in the plugin folder
                 raise
 
-    def remove_other_versions(self, plugin_id: str, keep: str) -> List[str]:
-        """After an update: the older versions' folders removed (the plugin's log stays)."""
-        gone = []
+    def remove_versions(self, plugin_id: str, keep: Sequence[str]) -> List[str]:
+        """Every version's folder of the plugin but those in `keep` removed (its log stays); the
+        versions whose folder couldn't be taken out (a file of it still open): a leftover, never
+        used, removed again at LBD's next start."""
+        left = []
         for version in installed_versions(self.folder, plugin_id):
-            if version != keep:
-                remove_tree(self.folder / plugin_id / version, staging_folder(self.folder))
-                gone.append(version)
-        return gone
+            if version not in keep:
+                try:
+                    remove_tree(self.folder / plugin_id / version, aside_folder(self.folder))
+                except OSError:
+                    left.append(version)
+        return left

@@ -256,13 +256,15 @@ def in_environment(data_folders: Iterable[Path] = ()) -> List[Found]:
 def in_plugin_folder(folder: Union[str, Path]) -> List[Found]:
     """Plugins in LBD's plugin folder: `<folder>/<id>/<version>/`, each an installed copy (a
     package and its `.dist-info`). Every version there is listed; which one is used is LBD's
-    choice (its state), not this list's."""
+    choice (its state), not this list's. A version folder holding two plugin packages is refused
+    (each listed with the reason); folders whose name starts with a dot (`.removing`: being
+    deleted) are LBD's own, not plugins."""
     folder = Path(folder)
     out: List[Found] = []
     if not folder.is_dir():
         return out
-    for id_dir in sorted(p for p in folder.iterdir() if p.is_dir()):
-        for vdir in sorted(p for p in id_dir.iterdir() if p.is_dir()):
+    for id_dir in sorted(p for p in folder.iterdir() if p.is_dir() and not p.name.startswith(".")):
+        for vdir in sorted(p for p in id_dir.iterdir() if p.is_dir() and not p.name.startswith(".")):
             dists = [d for d in md.distributions(path=[str(vdir)]) if any(ep.group == GROUP for ep in d.entry_points)]
             if not dists:
                 out.append(Found(id=id_dir.name, version=vdir.name, source="folder", where=vdir, path_entry=vdir,
@@ -270,12 +272,18 @@ def in_plugin_folder(folder: Union[str, Path]) -> List[Found]:
                                  error=f"{id_dir.name} {vdir.name}: no plugin package in {vdir} "
                                        f"(a .dist-info with an '{GROUP}' entry point); remove the folder or add the plugin again"))
                 continue
-            for d in dists:
-                for f in _from_distribution(d, "folder", [vdir], vdir):
-                    if f.error is None and (f.id != id_dir.name or f.version != vdir.name):
-                        f.error = (f"{f.id} {f.version} is in the folder {id_dir.name}/{vdir.name}; "
-                                   f"a plugin's folder is <id>/<version>: add it again")
-                    out.append(f)
+            here = [f for d in dists for f in _from_distribution(d, "folder", [vdir], vdir)]
+            for f in here:
+                if f.error is None and len(dists) > 1:
+                    # one folder, one plugin: a second package with an entry point there (another
+                    # package's metadata) would decide which plugin is used by the order of a listing
+                    others = ", ".join(f"{o.id} ({o.distribution}, {o.where})" for o in here if o is not f)
+                    f.error = (f"{f.id} {f.version}: its folder {vdir} holds more than one plugin package ({others} "
+                               f"too); remove the plugin and add it again")
+                elif f.error is None and (f.id != id_dir.name or f.version != vdir.name):
+                    f.error = (f"{f.id} {f.version} is in the folder {id_dir.name}/{vdir.name}; "
+                               f"a plugin's folder is <id>/<version>: add it again")
+                out.append(f)
     return out
 
 

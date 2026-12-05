@@ -228,17 +228,29 @@ def test_lbds_modules_are_its_pythons_or_the_apps_list(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize("files, names", [
-    (["pkg/__init__.py", "pkg-1.0.dist-info/RECORD", "mod.py", "ext.cp312-win_amd64.pyd", "x.data/purelib/a.py",
-      "__pycache__/m.pyc", "README"], ["ext", "mod", "pkg"]),
+    (["pkg/__init__.py", "pkg/sub/x.py", "pkg-1.0.dist-info/RECORD", "mod.py", "ext.cp312-win_amd64.pyd",
+      "__pycache__/m.pyc", "README", "pkg-1.0.data/scripts/run.py"], ["ext", "mod", "pkg"]),
+    # review 30f-2 #15: what a wheel's .data/purelib|platlib holds is installed at the top
+    (["x-1.0.data/purelib/a.py", "x-1.0.data/platlib/yaml/__init__.py"], ["a", "yaml"]),
+    # review 30f-2 #13: a namespace package (no __init__.py) counts by its parts
+    (["mpl_toolkits/basemap/__init__.py", "mpl_toolkits/basemap/data/x.txt", "mpl_toolkits/single.py",
+      "ns/", "ns/inner/deeper/__init__.py"], ["mpl_toolkits.basemap", "mpl_toolkits.single", "ns.inner.deeper"]),
 ])
-def test_top_level_names(files, names):
-    assert plugin_install.top_level_names(files) == names
+def test_module_names(files, names):
+    assert plugin_install.module_names(files) == names
+
+
+def test_a_module_is_held_when_it_is_one_of_lbds_or_holds_or_lies_in_one():
+    held = ["yaml", "mpl_toolkits.mplot3d", "json"]
+    assert plugin_install.held_by(["yaml", "jsonschema", "mpl_toolkits.basemap"], held) == ["yaml"]
+    assert plugin_install.held_by(["mpl_toolkits", "yaml.loader"], held) == ["mpl_toolkits", "yaml.loader"]
 
 
 # ---- #8: a failure partway through a pack
 
 
-def test_a_failure_partway_through_a_pack_keeps_the_plugins_added_and_says_which_failed(viewer, tmp_path, monkeypatch):
+def test_a_failure_partway_through_a_pack_adds_none_of_its_plugins_and_says_which_failed(viewer, tmp_path, monkeypatch):
+    """Review 30f-2 #5 (the main session's decision): a pack adds all its plugins or none."""
     client, state, *_ = viewer
     wheels = tmp_path / "wheels"
     second = write_wheel(wheels, "lbd-second", "0.1.0", {"lbd_second/__init__.py": b"",
@@ -254,11 +266,11 @@ def test_a_failure_partway_through_a_pack_keeps_the_plugins_added_and_says_which
 
     monkeypatch.setattr(plugin_install.Adding, "_move_in", full_disk)
     r = add_shown(client, file)
-    assert r.status_code == 200, r.text
-    assert r.json()["added"] == ["lbd-hello"] and _plugin(client, "lbd-hello")["usable"]
-    [refused] = r.json()["refused"]
-    assert refused["id"] == "lbd-second" and "No space left on device" in refused["error"]
-    assert not (state.plugins.folder / "lbd-second").exists()
+    assert r.status_code == 500 and r.json()["cause"] == "the computer", r.text
+    assert "Nothing was added" in r.json()["detail"] and "No space left on device" in r.json()["detail"]
+    assert "couldn't be put into" in r.json()["detail"]
+    assert not (state.plugins.folder / "lbd-second").exists() and not (state.plugins.folder / "lbd-hello").exists()
+    assert client.get("/api/plugins").json()["plugins"] == []
 
 
 # ---- #7: sizes
@@ -384,23 +396,28 @@ def test_stop_ends_the_package_lookup_of_a_preview(tmp_path):
     uv = plugin_install.Uv(sys.executable, tmp_path)
     uv.python_args = lambda: []
     failed = []
+    mine, other = plugin_install.Work(), plugin_install.Work()
 
     def run():
         try:
-            uv.run(["-c", "import time; time.sleep(60)"], "work out the packages lbd-hello needs", "preview")
+            uv.run(["-c", "import time; time.sleep(60)"], "work out the packages lbd-hello needs", mine)
         except plugin_install.PluginRefused as e:
             failed.append(e)
 
     thread = threading.Thread(target=run)
     thread.start()
     deadline = time.monotonic() + 20
-    while not uv.running and time.monotonic() < deadline:
+    while not mine.processes and time.monotonic() < deadline:
         time.sleep(0.05)
-    assert uv.stop("add") == 0 and uv.stop("preview") == 1
+    other.stop()                                                     # another page's Stop: this one goes on
+    assert thread.is_alive() and mine.processes
+    assert mine.stop() == 1
     thread.join(20)
     assert not thread.is_alive() and "stopped to work out the packages" in str(failed[0])
+    assert isinstance(failed[0], plugin_install.Stopped)
 
 
 def test_the_preview_stop_route(viewer):
     client, *_ = viewer
-    assert client.post("/api/plugins/preview-stop").json() == {"stopped": 0}
+    assert client.post("/api/plugins/preview-stop", json={"token": "abc"}).json() == {"stopped": 0}
+    assert client.post("/api/plugins/preview-stop", json={}).status_code == 422

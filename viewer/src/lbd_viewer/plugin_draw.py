@@ -14,7 +14,8 @@ here instead:
 - Before a plugin's code is imported the worker installs the file watcher (as a plugin's own
   worker: plugin_worker.Watch), and puts each plugin's folder on `sys.path` (after LBD's own
   packages). So the packages the plugins installed in their folders meet in one process: plugins
-  whose folders hold different versions of one package are refused together (`_refuse_clashes`).
+  whose folders hold different versions of one package, or one module from two packages, are
+  refused together (`_refuse_clashes`).
 - The hooks are registered where `lp.plot` finds them after `lbd.plugins.use` (`lbd.plugins.using`),
   so a script and the viewer draw the same figure.
 - A failure in a plugin's code (its file in the traceback) becomes a `PluginFailure` naming that
@@ -211,17 +212,47 @@ def packages_in(found: Any) -> Dict[str, str]:
     return out
 
 
+def modules_in(found: Any) -> Dict[str, Tuple[str, str]]:
+    """{module: (package, version)} of every package in a plugin's folder, the plugin's own too
+    (`plugin_install.module_names` of each one's RECORD: `PIL`, `utils`, `mpl_toolkits.basemap`);
+    none for a plugin without a folder of its own."""
+    import importlib.metadata as md
+
+    from packaging.utils import canonicalize_name
+
+    from .plugin_install import module_names
+
+    if not getattr(found, "path_entry", None) or getattr(found, "source", None) != "folder":
+        return {}
+    out = {}
+    for dist in md.distributions(path=[str(found.path_entry)]):
+        name = str(canonicalize_name(dist.metadata["Name"] or "?"))
+        for module in module_names([f.as_posix() for f in dist.files or ()]):
+            out[module] = (name, dist.version)
+    return out
+
+
 def _refuse_clashes(plugins: Sequence[Any], what: str) -> None:
-    """One process puts every plugin's folder on `sys.path`, so a package two of them installed is
+    """One process puts every plugin's folder on `sys.path`, so a module two of them installed is
     imported once, from the first folder: plugins whose folders hold different versions of one
-    package aren't drawn together (PluginFailure, naming them), rather than one running against a
-    version it wasn't installed with."""
+    package, or one module from different packages (`PIL` from pillow and from pillow-simd, two
+    helper modules named `utils`), aren't drawn together (PluginFailure, naming them), rather than
+    one running against code it wasn't installed with. The same package at the same version in
+    two folders is the same code: drawn together."""
     held: Dict[str, List[Tuple[str, Any]]] = {}
     for f in plugins:
         for name, version in packages_in(f).items():
             held.setdefault(name, []).append((version, f))
     clashes = [f"{name} ({', '.join(f'{f.name} has {v}' for v, f in pairs)})"
                for name, pairs in sorted(held.items()) if len({v for v, _ in pairs}) > 1]
+    modules: Dict[str, List[Tuple[Tuple[str, str], Any]]] = {}
+    for f in plugins:
+        for module, source in modules_in(f).items():
+            modules.setdefault(module, []).append((source, f))
+    clashed = {name for name, pairs in held.items() if len({v for v, _ in pairs}) > 1}
+    clashes += [f"{module} ({', '.join(f'{f.name} has it from {s[0]} {s[1]}' for s, f in pairs)})"
+                for module, pairs in sorted(modules.items())
+                if len({s for s, _ in pairs}) > 1 and not {s[0] for s, _ in pairs} <= clashed]
     if clashes:
         first = plugins[0]
         raise ph.PluginFailure(f"{what} can't be drawn: it uses {_names(plugins)}, which installed different versions "
