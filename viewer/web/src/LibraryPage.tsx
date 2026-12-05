@@ -528,6 +528,26 @@ export default function LibraryPage(props: Props) {
       else setDetailOpen(true);
     }
   };
+  /** No file selected (plan 35 §15): a click on the list's empty space, or Esc in the list. */
+  const clearSelection = () => {
+    window.clearTimeout(openTimer.current);
+    setChosen([]);
+    onSelect(null);
+    setDetailOpen(false);
+  };
+  /** A click on the list itself: on its empty space (below the last row or picture, or where no
+   *  file is listed), not on a row, a picture, a column title or its scroll bar, it clears the
+   *  selection, as Windows Explorer and macOS Finder do. */
+  const onListClick = (e: MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    const t = e.target as HTMLElement;
+    const empty = t === el || t.classList.contains("library-rows") || t.classList.contains("library-cards") || t.classList.contains("library-empty");
+    if (!empty || e.ctrlKey || e.metaKey || e.shiftKey || pointing) return;
+    const box = el.getBoundingClientRect();
+    if (e.clientX - box.left >= el.clientLeft + el.clientWidth || e.clientY - box.top >= el.clientTop + el.clientHeight) return; // its scroll bar
+    if (chosen.length === 0 && selected === null) return;
+    clearSelection();
+  };
   const openTimer = useRef(0);
   useEffect(() => () => window.clearTimeout(openTimer.current), []);
   /** A row's double-click: explore it (the panel a first click would open stays closed). */
@@ -962,6 +982,7 @@ export default function LibraryPage(props: Props) {
     else if (e.key === " ") toggleStar(chosenRows());
     else if ((e.ctrlKey || e.metaKey) && (e.key === "a" || e.key === "A")) setChosen(loadedRows().map((r) => r.path));
     else if (e.key === "Escape" && pointing) setPointing(null);
+    else if (e.key === "Escape" && !e.defaultPrevented && (chosen.length > 0 || selected !== null)) clearSelection(); // §15
     else if (isMenuKey(e) && selectedRow) rowMenu(e, selectedRow);
     else return;
     e.preventDefault();
@@ -1146,6 +1167,7 @@ export default function LibraryPage(props: Props) {
           ref={scroller}
           onScroll={onScroll}
           onKeyDown={onListKey}
+          onClick={onListClick}
           tabIndex={0}
           role="grid"
           aria-label="Data files"
@@ -1474,7 +1496,7 @@ export default function LibraryPage(props: Props) {
           </SelectedFile>
         ) : (
           <div className="empty">
-            <h2>Library</h2>
+            <h2>No file selected</h2>
             <p>Click a file to see what is inside it; double-click (or Enter) to explore it. ↑ ↓ step through the list.</p>
           </div>
         )}

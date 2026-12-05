@@ -276,7 +276,9 @@ when they were set.
 
 A click shows a file on the right; **Enter** or a double-click opens it in [Explore](explore.md),
 **Shift+Enter** in [Figure](plotting.md). **Ctrl**+click and **Shift**+click select several
-files; **Space** stars them. Every key: [Keys](index.md#keys).
+files; **Space** stars them. A click on the list's empty space (below the last row or picture), or
+**Esc** in the list, clears the selection: the right side says *No file selected*. A click on a
+row, a column title or the scroll bar doesn't. Every key: [Keys](index.md#keys).
 
 Right-click a row (or the Menu key, or Shift+F10) for **Star**, **Add tag…**, **Set project…**,
 **Add user…**, [the measurement's identity](copies.md), **Update preview**, **Open in Explore**,

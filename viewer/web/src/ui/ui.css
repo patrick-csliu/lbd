@@ -148,3 +148,10 @@
 .text-dialog .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 /* Figure: no figure drawn, so the problem stands in the figure's own box */
 .figure > .plot-problem { position: static; padding: 0; background: none; }
+
+/* ---- InfoTip: an ⓘ whose words show when pointed at (its title) or focused: Tab, a click (this bubble) */
+.info-tip { position: relative; cursor: help; color: var(--muted); outline: none; font-style: normal; }
+.info-tip:focus { color: var(--accent); }
+.info-tip:focus::after { content: attr(data-tip); position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 4px;
+  width: max-content; max-width: 280px; white-space: normal; padding: 6px 8px; font-size: 12px; font-weight: normal; text-transform: none; letter-spacing: normal;
+  color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }

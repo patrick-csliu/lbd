@@ -31,9 +31,22 @@ tab):
 - **Comment** is saved when you leave the box (or Ctrl+Enter).
 
 *Several files at once:* select them (Ctrl+click, Shift+click, Ctrl+A), then label them on the
-right ("5 of 12" marks a label only some of them have) or with the right-click menu (**Add
-tag…**, **Set project…**, **Add user…**, **Star**). **Space** stars or unstars them. Files dragged
-from the list onto a label get it (onto a project: it becomes their project), after a question.
+right, under **Labels of 5 files**, or with the right-click menu (**Add tag…**, **Set project…**,
+**Add user…**, **Star**). **Space** stars or unstars them. Files dragged from the list onto a
+label get it (onto a project: it becomes their project), after a question.
+
+A change made under **Labels of 5 files** goes to every selected file: a tag or user you add is
+given to each, × takes it off each, **Set** gives each the project, and a comment you type
+replaces each file's comment. Labels you don't touch stay as each file has them. Where the files
+differ, a short note says so (the heading's ⓘ and each note's ⓘ say the rest, when pointed at or
+reached with Tab):
+
+- a tag or user only some of them have: *f · 1 of 5* on its chip (× removes it from the files that
+  have it; **+ Add** gives a tag to all 5);
+- projects that differ: *3 different*, then **Set** (gives all 5 one project);
+- the star: *2 of 5* beside **☆ Star**;
+- comments that differ: *3 different comments · typing replaces all* under the box, staying while
+  you type; what you type replaces every file's comment when you leave the box.
 
 ## Find files by their labels
 

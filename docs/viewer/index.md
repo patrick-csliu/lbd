@@ -97,6 +97,7 @@ On macOS, ⌘ takes the place of Ctrl.
 | | Space | stars the selected files, or takes their star off |
 | | Ctrl+A | selects every file loaded in the Library's list |
 | | Ctrl+click, Shift+click | selects several files or tabs |
+| | Esc | in the Library's list: no file selected (when nothing else is open on top) |
 | Search boxes | ↑ ↓, Enter or Tab, Esc | choose a suggestion, take it, close the suggestions |
 | Explore's tabs | ← → | the tab before or after |
 | A slider | ← →, Page Up / Page Down, Home / End | one point, bigger steps, the ends |
