@@ -139,8 +139,9 @@ lbd convert FILE... [--with PLUGIN:CONVERTER] [--to FOLDER] [--set NAME=VALUE]..
                     [--plugin-dev FOLDER]...
 ```
 
-Converts as **Convert to .lbd…** does, with the plugins installed in that Python (`pip install
-"lbd[plugins]"` and the plugin's package), in that process. `--with` chooses the converter when
+Converts as **Convert to .lbd…** does, with the plugins installed in that Python (the `lbd` wheel
+with its `plugins` extra, [Installing `lbd.plugins`](../index.md#installing-lbdplugins), and the
+plugin's package), in that process. `--with` chooses the converter when
 several take a file; `--plugin-dev` also uses a plugin project folder (while writing one). It
 prints one line per file (`run 3.mytable.txt -> run 3.lbd (lbd-mytable:my_table 0.1.0)`, or
 `skipped: … converted before`). Exit status 0 when every file was converted or skipped as

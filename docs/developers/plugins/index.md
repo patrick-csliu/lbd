@@ -65,7 +65,7 @@ The same holds for finding plugins. LBD looks in three places, and never in your
 
 | Where | How it gets there |
 |---|---|
-| The Python environment | `pip install lbd-fit` (environment mode: a script, `pip install lbd-viewer`) |
+| The Python environment | `pip install lbd-fit` into the Python that runs LBD: a script's, or LBD Viewer's when it is installed as Python packages ([Without the app](../../getting-started/install.md#without-the-app-python-packages)) |
 | LBD's plugin folder | added in the app: `<local data>/plugins/<id>/<version>/` |
 | A development folder | `lbd-view --plugin-dev <folder>`: a plugin project, loaded from its source |
 
@@ -139,7 +139,8 @@ LBD enforces:
 - what LBD writes for a plugin: a plugin hands results, and LBD writes them, as new `.lbd` files
   (never over another file) or into the plugin's own part `/plugins/<plugin-id>/` of a file after
   the user confirms;
-- a plugin's own page runs sandboxed in the browser: it can't connect anywhere or read LBD's page;
+- a plugin's own page runs sandboxed in the browser: it can't fetch or connect (`fetch`,
+  `XMLHttpRequest`, WebSocket), read LBD's page or load another site in its place;
 - unknown manifest keys and invalid settings are refused, never ignored.
 
 LBD guards against mistakes, but can't promise it against a plugin that sets out to get around it:
@@ -158,7 +159,9 @@ Agreements (the author's; checked where LBD can, not enforced):
 - using the internet only if it declares it (`[declares] network`); use without `uses = true` is
   logged as a warning, not stopped. The `hosts` it names are shown, not checked;
 - a plugin never calls, imports or reads another plugin: no plugin needs another, for now
-  (`requires_plugins` is refused).
+  (`requires_plugins` is refused);
+- a plugin's own page sends nothing through WebRTC (the browser lets that through: no security
+  header can refuse it).
 
 ## The names a plugin imports
 
@@ -240,8 +243,7 @@ scripts: `use` refuses.
 ## Installing `lbd.plugins`
 
 `lbd.plugins` is part of the `lbd` package; finding plugins and reading manifests needs the extra
-`plugins` (pydantic, and `tomli` on Python 3.9 and 3.10):
+`plugins` (pydantic, and `tomli` on Python 3.9 and 3.10). `lbd[plugins]` means the `lbd` package
+with that extra; `lbd` isn't on PyPI, so it comes from LBD's own wheel, as below.
 
-```bash
-pip install "lbd[plugins]"
-```
+--8<-- "docs/developers/plugins/_get-the-tools.md"
