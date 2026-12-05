@@ -15,7 +15,9 @@
     ├── lbd            each plot type's own choices: {"matrix": {"numbers": true}}
     ├── drawings       drawings added to the plot, of types registered later (lbd.plot.additions):
     │                  [{"type": …, "options": {…}}]
-    └── plugins        the plugins the view's parts come from, with their versions: {"lbd-peaks": "1.2.0"}
+    └── plugins        the plugins the view's parts come from: {"lbd-peaks": {"version": "1.2.0", "name": …,
+                       "homepage": …, "parts": {"lbd-peaks:marks": {"title": …, "fallback": "curve"}}}}
+                       (plan 35; plan 30's {"lbd-peaks": "1.2.0"} is still read)
 
 A setting matplotlib has is stored as matplotlib's: its name, its shape, its value (plan 28a,
 rule 1). Numbers are the file's numbers (as stored, after the complex mode): `axes.xlim` of a
@@ -63,7 +65,8 @@ lbd.io.with_causes(RenderWarning)
 # The view's keys: LBD's data choices (each plot type reads the ones it uses), then the groups.
 DATA_KEYS = ("kind", "values", "x", "y", "series", "color", "index", "all", "complex", "right", "select", "steps")
 GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd", "drawings")
-# What the view records about itself: the plugins its parts come from, {plugin id: version} (plan 30)
+# What the view records about itself: the plugins its parts come from (plan 30; plan 35: with name,
+# homepage, the parts' titles and plot types' fallbacks, plot.plugin_parts.check_shape)
 RECORDS = ("plugins",)
 VIEW_KEYS = frozenset({"lbd_view", *DATA_KEYS, *GROUPS, *RECORDS})
 # Keys every plot type takes (the others: Kind.applies). `steps` (operations): checked for every type, and

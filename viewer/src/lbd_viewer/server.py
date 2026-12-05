@@ -3097,6 +3097,15 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "nothing to change: send spec, style and/or style_name")
         if isinstance(changes.get("spec"), dict):      # answers sent back with the settings aren't saved
             changes["spec"] = {k: v for k, v in changes["spec"].items() if k not in rnd.ANSWER_KEYS}
+            # a plugin's plot type drawn as its fallback (the plugin isn't here): saved as the plugin's
+            # type, so the file keeps what it needs where the plugin is (plan 35 §19a)
+            try:
+                shown = rnd.drawn_as_type(changes["spec"].get("kind"),
+                                          rnd.plugin_parts.check_shape(changes["spec"].get("plugins") or {}))
+            except ValueError:
+                shown = None                           # (a wrong record: refused with the view below)
+            if shown is not None:
+                changes["spec"] = {**changes["spec"], "kind": shown}
         if body.style_from not in (None, "file", "computer"):
             raise HTTPException(400, f"style_from must be 'file' or 'computer', not {body.style_from!r}")
         if "spec" in changes:
@@ -3302,6 +3311,7 @@ def create_app(state: AppState) -> FastAPI:
         from . import plugin_explore                    # plan 30, 3a: a plugin's value form that isn't on
         plugin_explore.WHERE.set(str(p))
         spec, spec_notes = plugin_explore.checked_spec(_plugins_if_any(), body.spec or {})
+        plugin_draw.declare()                           # the plot types of plugins that are on (plan 35 §19a.6)
         body = body.model_copy(update={"spec": spec})
         notes += spec_notes
         foreign = _foreign(p)                          # plan 30e (3b): a plugin's reader, read-only
@@ -3394,6 +3404,7 @@ def create_app(state: AppState) -> FastAPI:
         from . import plugin_explore                    # plan 30, 3a: a plugin's value form that isn't on
         plugin_explore.WHERE.set(str(s.user_file()))
         spec, said = plugin_explore.checked_spec(_plugins_if_any(), body.spec or {})
+        plugin_draw.declare()                           # the plot types of plugins that are on (plan 35 §19a.6)
         with collect_warnings() as warns:
             s.set_spec(spec)
         return {"session": s.id, "spec": s.spec, "looks": s.looks_below(), "kind": s.kind, "cells": getattr(s.model, "cells", None),

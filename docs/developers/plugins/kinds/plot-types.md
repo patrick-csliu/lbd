@@ -4,10 +4,11 @@ search:
 ---
 # Plot types
 
-A new way to draw a file: listed in the **Plot type** menu of the Figure page (after LBD's own),
-drawn in pictures and exports, and by `lp.plot` in a script after `lbd.plugins.use`. A file whose
-saved view uses it records the plugin and its version, so the figure is the same wherever the
-plugin is.
+A new way to draw a file: listed in the **Plot type** menu of the Figure page and of Explore (after
+LBD's own), drawn in pictures and exports, and by `lp.plot` in a script after `lbd.plugins.use`. A
+file whose saved view uses it records the plugin (its version, name and homepage), so the figure is
+the same wherever the plugin is, and where it isn't, the file still draws (as your `fallback`) and
+says where to get the plugin.
 
 (The manifest part and the code on this page are included from LBD's test plugin: they are shown
 on the docs site, `uv run mkdocs serve`, not in this page's source.)
@@ -18,6 +19,12 @@ on the docs site, `uv run mkdocs serve`, not in this page's source.)
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:plot_types"
 ```
 
+- `fallback` (required): one of LBD's own plot types (`curve`, `heatmap`, `matrix`, `bars`,
+  `bars3d`, `histogram`, `scatter`). Where your plugin isn't, a saved view of your type is drawn as
+  that type with the view's settings and the style, never blank; choose the one closest to yours.
+- `explore_cursors` (default `false`): `true` says your axes are plain data axes, x the swept axis
+  and y the value, in the file's numbers. Then Explore's cursors, Max, Min and Peak work on your
+  type (see Explore below); otherwise its picture in Explore has none, and says so.
 - `projection`: a matplotlib projection (`"polar"`), or `"module:AxesClass"` (registered with
   matplotlib's `register_projection` where the figure is drawn).
 - `values`: which values it draws, checked by LBD before your code runs: `min` and `max` values,
@@ -62,14 +69,22 @@ what the user sets wins over yours.
 
 - The viewer lists it from the manifest, without your code: the plot type menu, the values it
   can draw (and why not), the view's checks. Your code runs only in the plugin drawing worker: one
-  process that loads the drawing parts of exactly the plugins a figure uses. Explore shows LBD's own
-  plot types only; Library previews never load a plugin (such a file previews without its saved
-  view).
+  process that loads the drawing parts of exactly the plugins a figure uses. Library previews never
+  load a plugin (such a file previews without its saved view).
 - The saved view records `"kind": "<plugin id>:<name>"`, your options in `"lbd":
-  {"<plugin id>:<name>": {…}}` and `"plugins": {"<plugin id>": "<version>"}`.
-- A plugin that isn't here (not installed, turned off, not asked for in a script): said once,
-  and the figure is drawn without the saved view; the file is not changed. Another version of
-  it: drawn with the one here, said once.
+  {"<plugin id>:<name>": {…}}` and the plugin in `"plugins"`: its version, name and homepage (from
+  your `pyproject.toml`'s `[project.urls]` `Homepage`), and your type's title and fallback:
+  `{"<plugin id>": {"version": "1.2.0", "name": "…", "homepage": "https://…", "parts":
+  {"<plugin id>:<name>": {"title": "…", "fallback": "curve"}}}}`. (A view saved by plan 30's LBD
+  holds only `{"<plugin id>": "<version>"}`; it is still read, and drawn without the saved view
+  where the plugin isn't.)
+- A plugin that isn't here (not installed, turned off, not asked for in a script): the figure is
+  drawn as your `fallback` with the view's settings, marked *drawn as <type>: needs <plugin>* on
+  the Figure page, and said once: "This view uses the plot type '<title>' of the plugin <name>
+  <version> (not here). Get it from <homepage>, or ask whoever made the file." (without a
+  homepage, only "Ask whoever made the file."). Your options stay in the view; the file is not
+  changed. A file never makes LBD, or `lbd.plot`, load a plugin the user didn't add or turn on.
+  Another version of it: drawn with the one here, said once.
 - In a script:
 
 <!-- no-check -->
@@ -83,5 +98,28 @@ fig = lp.plot("sweep.lbd")      # a saved view with lbd-demo's plot type draws a
 
 - Time limit: the whole figure is drawn within LBD's 60 s; longer, and it is stopped with
   "took too long". A crash or a time limit names every plugin loaded for that figure.
+
+## In Explore
+
+Explore's **Plot type** menu lists your type after LBD's own, while your plugin is on. Each picture
+is drawn by the plugin drawing worker, at the panel's size, with Explore's own look; Explore's
+state (the panel's settings, its cursors) stays in LBD's database, never in the file.
+
+- With `explore_cursors = true`: LBD reads the data as curves and draws the axes, their ticks and
+  labels; your drawing fills the plot box at the same limits (zooming draws it again). Cursors snap
+  to the stored points, and Max, Min and Peak search them, as on LBD's curves. Operations aren't
+  offered on it.
+- Without it: the picture is your whole figure. It has no cursors, zoom or Max/Min, and the panel
+  says so.
+
+The demo's second plot type has plain data axes:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:plot_types_cursors"
+```
+
+```python
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/drawing.py:plot_type_cursors"
+```
 
 `examples/plugins/lbd-textdata` in LBD's repository has a plot type that stacks the values as areas (`drawing.py`, `stacked`).

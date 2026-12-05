@@ -61,7 +61,14 @@ POLAR_VIEW = {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "lbd": {"lbd-
               "plugins": {"lbd-demo": "0.1.0"}}
 
 
-def test_without_use_a_plugin_plot_type_is_said_once_and_the_figure_drawn_without_the_saved_view(demo, tmp_path):
+HOMEPAGE = "https://example.org/lbd-demo"           # the demo's [project.urls] Homepage
+RECORD = {"lbd-demo": {"version": "0.1.0", "name": "LBD Demo", "homepage": HOMEPAGE,
+                       "parts": {"lbd-demo:polar": {"title": "Polar (demo)", "fallback": "curve"}}}}
+
+
+def test_a_view_of_plan_30_without_a_fallback_is_drawn_without_the_saved_view(demo, tmp_path):
+    """Plan 30's record ({id: version}) is still read: it has no fallback, so the figure is drawn
+    without the saved view, as plan 30 drew it; the words name what the view records."""
     d = sweep()
     d.plot = POLAR_VIEW
     path = d.save(tmp_path / "s.lbd")
@@ -70,12 +77,69 @@ def test_without_use_a_plugin_plot_type_is_said_once_and_the_figure_drawn_withou
         fig = lp.plot(lbd.load(path))
     words = said(record, "lbd-demo:polar")
     assert len(set(words)) == 1
-    assert ("the plot type 'lbd-demo:polar' comes from lbd-demo 0.1.0, which isn't loaded here; the figure is drawn "
-            "without the saved view (in a script, run lbd.plugins.use('lbd-demo') before lp.plot to draw it)") in words[0]
+    assert ("This view uses the plot type 'lbd-demo:polar' of the plugin lbd-demo 0.1.0 (not here). Ask whoever made "
+            "the file. The figure is drawn without the saved view (in a script, run lbd.plugins.use('lbd-demo') before "
+            "lp.plot to draw it).") in words[0]
     assert fig.axes[0].name != "polar" and "lbd_demo.drawing" not in sys.modules
     assert lbd.load(path).plot == {**POLAR_VIEW, "lbd_view": 2}            # the file is not changed
-    with pytest.raises(render.RenderError, match="comes from lbd-demo, which isn't loaded here; choose another plot type"):
+    with pytest.raises(render.RenderError, match=r"plot type 'lbd-demo:polar' of the plugin lbd-demo \(not here\)\. "
+                                                 "Ask whoever made the file. Choose another plot type"):
         lp.plot(sweep(), "lbd-demo:polar")                                  # asked for: refused
+
+
+def test_a_saved_view_records_the_plugins_name_homepage_and_the_types_fallback(demo, tmp_path):
+    """Plan 35 §19a.1: Save view (lbd.set_plot of the resolved view) records where to get the plugin."""
+    lbd.plugins.use("lbd-demo")
+    resolved = render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"], "x": "f"})
+    assert resolved["plugins"] == RECORD
+
+
+def test_without_the_plugin_a_saved_view_draws_as_its_fallback_and_says_where_to_get_it(demo, tmp_path):
+    """Plan 35 §19a.2 and 4: no lbd.plugins.use: the saved view is drawn as the plot type's fallback
+    (curves) with the view's settings; the warning names the plugin, its version and homepage; the
+    plugin is never loaded and the file never changed. Asked for again by the page (kind sent back):
+    the same."""
+    d = sweep()
+    d.plot = {**POLAR_VIEW, "series": "p", "axes": {"title": "Kept"}, "plugins": RECORD}
+    path = d.save(tmp_path / "s.lbd")
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        fig = lp.plot(lbd.load(path))
+        resolved = render.resolve_spec(lbd.load(path), None)
+    words = set(said(record, "Polar (demo)"))
+    assert words == {"s.lbd: This view uses the plot type 'Polar (demo)' of the plugin LBD Demo 0.1.0 (not here). Get it "
+                     f"from {HOMEPAGE}, or ask whoever made the file. Drawn as Curves instead (in a script, run "
+                     "lbd.plugins.use('lbd-demo') before lp.plot to draw it)."}
+    ax = fig.axes[0]
+    assert ax.name != "polar" and len(ax.lines) == 3 and ax.get_title() == "Kept"      # curves, with the view's settings
+    assert "lbd_demo.drawing" not in sys.modules and "lbd-demo" not in plugin_parts.PLUGINS
+    assert resolved["kind"] == "curve" and resolved["plugins"] == RECORD                # the record kept as saved
+    assert resolved["lbd"]["lbd-demo:polar"] == {"unit_circle": True}                   # its options kept for later
+    assert resolved["drawn_as"] == {"kind": "curve", "title": "Curves", "type": "lbd-demo:polar",
+                                    "type_title": "Polar (demo)", "needs": "LBD Demo 0.1.0", "words": next(iter(words))[7:]}
+    assert lbd.load(path).plot == {**d.plot, "lbd_view": 2}                            # the file is not changed
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", render.RenderWarning)
+        again = render.resolve_spec(lbd.load(path), {k: v for k, v in resolved.items() if k != "drawn_as"})
+        assert again["kind"] == "curve" and again["drawn_as"]["needs"] == "LBD Demo 0.1.0" and again["series"] == "p"
+        assert "drawn_as" not in render.resolve_spec(lbd.load(path), {"kind": "heatmap"})  # another type chosen: no mark
+        sent_back = render.resolve_spec(lbd.load(path), {"kind": "lbd-demo:polar"})          # the saved kind, sent back
+    assert sent_back["kind"] == "curve" and "drawn_as" in sent_back
+
+
+def test_a_fallback_that_cant_draw_the_values_falls_to_lbds_choice(demo, tmp_path):
+    """Never blank: a recorded fallback that can't draw the saved values (a heat map of one curve)
+    is said and LBD chooses the plot type, as for any saved type that doesn't fit."""
+    d = lbd.Dataset()
+    d.add_axis("f", np.linspace(1.0, 2.0, 5))
+    d.add_value("v", np.arange(5.0), axes=["f"])
+    record = {"lbd-demo": {**RECORD["lbd-demo"], "parts": {"lbd-demo:polar": {"title": "Polar (demo)", "fallback": "heatmap"}}}}
+    d.plot = {"kind": "lbd-demo:polar", "values": ["v"], "plugins": record}
+    with warnings.catch_warnings(record=True) as record_:
+        warnings.simplefilter("always")
+        resolved = render.resolve_spec(d, None)
+    assert resolved["kind"] == "curve" and "drawn_as" not in resolved
+    assert said(record_, "Drawn as Heat map instead") and said(record_, "using the default instead")
 
 
 def test_after_use_the_plugin_plot_type_draws_and_is_recorded(demo, tmp_path):
@@ -95,7 +159,7 @@ def test_after_use_the_plugin_plot_type_draws_and_is_recorded(demo, tmp_path):
     assert np.allclose(drawn[0].get_ydata(), np.abs(z[:, 0])) and np.allclose(drawn[0].get_xdata(), np.angle(z[:, 0]))
     assert [t.get_text() for t in ax.get_legend().get_texts()] == ["Power = 0 dBm", "Power = 1 dBm", "Power = 2 dBm"]
     resolved = render.resolve_spec(again, None)
-    assert resolved["kind"] == "lbd-demo:polar" and resolved["plugins"] == {"lbd-demo": "0.1.0"}
+    assert resolved["kind"] == "lbd-demo:polar" and resolved["plugins"] == RECORD      # plan 30's record made new
     assert resolved["lbd"]["lbd-demo:polar"] == {"unit_circle": True}
     assert render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"]})["lbd"]["lbd-demo:polar"] == \
         {"unit_circle": False}                                              # its default, written out
@@ -142,7 +206,10 @@ def test_drawing_additions_axis_formats_and_plot_options_after_use(demo, tmp_pat
     labels = [t.get_text() for t in ax.get_xticklabels() if t.get_text()]
     assert labels and all(t.endswith("°") for t in labels)
     resolved = render.resolve_spec(again, None)
-    assert resolved["plugins"] == {"lbd-demo": "0.1.0"}                     # recorded: the parts' plugin
+    assert resolved["plugins"] == {"lbd-demo": {                          # recorded: the parts' plugin
+        "version": "0.1.0", "name": "LBD Demo", "homepage": HOMEPAGE,
+        "parts": {"lbd-demo:mean_line": {"title": "Mean line (demo)"}, "lbd-demo:degrees": {"title": "Degrees (demo)"},
+                  "lbd-demo:baseline": {"title": "Baseline (demo)"}}}}
     assert resolved["drawings"] == [{"type": "lbd-demo:mean_line", "options": {"label": "average"}}]
     assert {"name": "lbd-demo:mean_line", "title": "Mean line (demo)", "kinds": ["curve"]} in additions.listed()
     assert {"name": "lbd-demo:degrees", "title": "Degrees (demo)", "kinds": None} in ticks.listed_formats()
@@ -158,13 +225,37 @@ def test_without_use_the_parts_are_kept_said_and_not_drawn(demo, tmp_path):
         again = lbd.load(path)
         resolved = render.resolve_spec(again, None)
         fig = lp.plot(again)
-    for name in ("lbd-demo:mean_line", "lbd-demo:degrees", "lbd-demo:baseline"):
+    for name, undo in (("lbd-demo:mean_line", "The plot is drawn without it"),
+                       ("lbd-demo:degrees", "The axis shows LBD's numbers"), ("lbd-demo:baseline", "The plot is drawn without them")):
         words = set(said(record, name))
-        assert len(words) == 1 and "lbd.plugins.use('lbd-demo')" in words.pop(), name
+        assert len(words) == 1, name
+        text = words.pop()
+        assert f"'{name}' of the plugin lbd-demo (not here). Ask whoever made the file. {undo}" in text, text
+        assert "lbd.plugins.use('lbd-demo')" in text, name
     assert not gids(fig, "lbd-demo-mean") and not gids(fig, "lbd-demo-baseline")
     assert resolved["drawings"] == DECORATED["drawings"]                    # kept: they come back with the plugin
     assert resolved["lbd"]["curve"] == DECORATED["lbd"]["curve"]
     assert "plugins" not in resolved                                       # no version known: none recorded
+
+
+def test_without_use_the_other_parts_say_what_is_missing_and_where_to_get_it(demo, tmp_path):
+    """Plan 35 §19a.5: a drawing addition, axis format or plot options of a plugin that isn't here:
+    each says its title, the plugin, version and homepage; the figure is drawn without it."""
+    lbd.plugins.use("lbd-demo")
+    d = sweep()
+    d.plot = DECORATED
+    resolved = render.resolve_spec(d, None)
+    plugin_parts.remove("lbd-demo")                                         # as on a computer without it
+    d.plot = {**DECORATED, "plugins": resolved["plugins"]}
+    path = d.save(tmp_path / "s.lbd")
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        fig = lp.plot(lbd.load(path))
+    for what, title in (("drawing addition", "Mean line (demo)"), ("axis format", "Degrees (demo)"),
+                        ("plot options", "Baseline (demo)")):
+        assert set(said(record, f"the {what} '{title}' of the plugin LBD Demo 0.1.0 (not here). Get it from {HOMEPAGE}, "
+                                "or ask whoever made the file.")), what
+    assert not gids(fig, "lbd-demo-mean") and not gids(fig, "lbd-demo-baseline") and len(fig.axes[0].lines) == 3
 
 
 def test_the_record_is_made_again_from_the_parts_used(demo):
@@ -172,7 +263,7 @@ def test_the_record_is_made_again_from_the_parts_used(demo):
     d = sweep()
     d.plot = {**DECORATED, "plugins": {"lbd-demo": "0.1.0", "lbd-other": "2.0"}}
     resolved = render.resolve_spec(d, None)
-    assert resolved["plugins"] == {"lbd-demo": "0.1.0"}                    # lbd-other: no part of it is used
+    assert list(resolved["plugins"]) == ["lbd-demo"]                       # lbd-other: no part of it is used
     with pytest.raises(render.RenderError, match="plugins must be an object"):
         render.resolve_spec(sweep(), {"plugins": ["lbd-demo"]})
     d.plot = {"kind": "curve", "values": ["v"], "plugins": {"not an id": "1"}}
@@ -191,7 +282,7 @@ def test_another_version_of_the_plugin_draws_with_a_note(demo):
     words = set(said(record, "0.0.7"))
     assert words == {"this view's plot type 'lbd-demo:polar' is drawn with LBD Demo 0.1.0 (lbd-demo); the view was "
                      "saved with 0.0.7, which may have drawn it differently"}
-    assert fig.axes[0].name == "polar" and resolved["plugins"] == {"lbd-demo": "0.1.0"}
+    assert fig.axes[0].name == "polar" and resolved["plugins"] == RECORD
 
 
 def test_registered_parts_are_taken_out_with_their_plugin(demo):
@@ -263,7 +354,8 @@ def test_a_part_whose_code_isnt_loaded_says_so():
     manifest = read_manifest(DEMO / "src" / "lbd_demo" / "lbd-plugin.toml")
     plugin_parts.add("lbd-demo", "LBD Demo", "0.1.0", manifest.contributions)
     try:
-        assert render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"]})["plugins"] == {"lbd-demo": "0.1.0"}
+        assert render.resolve_spec(sweep(), {"kind": "lbd-demo:polar", "values": ["z"]})["plugins"] == {"lbd-demo": {
+            "version": "0.1.0", "name": "LBD Demo", "parts": {"lbd-demo:polar": {"title": "Polar (demo)", "fallback": "curve"}}}}
         with pytest.raises(render.RenderError, match="is known here, but its code isn't loaded in this process"):
             lp.plot(sweep(), "lbd-demo:polar", "z")
     finally:

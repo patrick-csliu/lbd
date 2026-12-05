@@ -23,6 +23,10 @@ here instead:
   be the cause). LBD's own errors (a wrong view, an unknown value) stay LBD's.
 - **Previews never load plugins** (research 04 §4.2): previews.py never uses this module; such
   files preview without their saved view.
+- **Explore** (plan 35 §19a.6): the plot types of the plugins that are on are offered in Explore
+  too (`declare` registers their Explore classes, kinds/plugin_types.py); each picture is drawn here
+  (`explore_picture`): the plugin's whole figure, or with plain data axes only the plot box, which
+  the session puts in its own axes.
 """
 
 from __future__ import annotations
@@ -34,6 +38,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from . import plugin_host as ph
 from . import workers
 
@@ -43,7 +49,11 @@ IDLE_AFTER = 600.0       # a drawing worker without work for 10 min ends
 def needs(spec: Optional[Dict[str, Any]]) -> Dict[str, str]:
     """The plugins a view's parts come from (`{id: version}`): none, and LBD's own workers draw it."""
     record = (spec or {}).get("plugins") if isinstance(spec, dict) else None
-    return dict(record) if isinstance(record, dict) else {}
+    if not isinstance(record, dict):
+        return {}
+    # plan 35: each plugin's record is {version, name, homepage, parts}; plan 30's was the version
+    return {pid: (entry if isinstance(entry, str) else str(entry.get("version")))
+            for pid, entry in record.items() if isinstance(entry, (str, dict))}
 
 
 def said(category: type) -> bool:
@@ -497,6 +507,65 @@ def _drawing(found: Any) -> bool:
     return found.usable and any(getattr(found.manifest.contributions, k) for k in (*DRAWING_KINDS, "style_presets"))
 
 
+def draw_explore(path: str, spec: Dict[str, Any], style: Any, size: Tuple[int, int], dpi: float,
+                 box: Optional[Tuple[int, int, int, int]], xlim: Any, ylim: Any) -> Any:
+    """In the drawing worker: an Explore picture of a plugin's plot type (RGBA, uint8). `spec`: the
+    session's resolved view; `size`: the panel's picture in pixels at `dpi`. `box` None: the whole
+    figure at that size. `box` (left, top, width, height, pixels from the top left): only the plot
+    box, the axes put there with limits `xlim`, `ylim` and without their frame, ticks and labels
+    (LBD's session draws those), the rest transparent."""
+    import lbd
+    import matplotlib
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from lbd.plot import plugin_parts, render as rnd
+
+    plugin_parts.in_viewer()
+    header = rnd.flat(lbd.info(path))
+    d = rnd.flat(lbd.load(path, values=rnd.needed_values(header, spec)))
+    w, h = size
+    with rnd.RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()):
+        fig = Figure(figsize=(w / dpi, h / dpi), dpi=dpi, layout="constrained")
+        FigureCanvasAgg(fig)
+        fig, ax = rnd.build_figure(d, spec, style, fig=fig)
+        if box is not None:
+            left, top, bw, bh = box
+            fig.set_layout_engine("none")
+            ax.set_position([left / w, 1 - (top + bh) / h, bw / w, bh / h])
+            ax.set_xlim(*xlim)
+            ax.set_ylim(*ylim)
+            ax.set_axis_off()
+            fig.patch.set_alpha(0)
+            ax.patch.set_alpha(0)
+        fig.canvas.draw()
+        rgba = np.asarray(fig.canvas.buffer_rgba())
+        if box is not None:
+            rgba = rgba[top:top + bh, left:left + bw]
+        return np.ascontiguousarray(rgba)
+
+
+def explore_picture(path: Any, spec: Dict[str, Any], style: Any, size: Tuple[int, int], dpi: float,
+                    box: Optional[Tuple[int, int, int, int]], xlim: Any, ylim: Any) -> Any:
+    """In the viewer: an Explore picture of a plugin's plot type, drawn by the drawing worker of the
+    plugins the view uses (`draw_explore`). Its warnings are left out (Explore says the view's own)."""
+    plugins = for_figure(spec)
+    if not plugins:
+        from .explore import ExploreError
+
+        raise ExploreError(f"the plot type {spec.get('kind')!r} isn't available here: its plugin is off or "
+                           "removed. Choose another plot type")
+    r = shared().run(plugins, draw_explore, str(path), spec, style, size, dpi, box, xlim, ylim,
+                     limit=workers_limit(), what=f"the Explore picture of {Path(path).name}")
+    return r.value
+
+
+def workers_limit() -> float:
+    from .server import RENDER_LIMIT
+
+    return RENDER_LIMIT
+
+
 def draw_sample(sample: str, view: Dict[str, Any], style: Any, creator: str) -> Any:
     """In the drawing worker: a built-in sample figure with a view's parts (the Styles page's Show
     every part, plan 30 3c); answered as `render_dataset` answers (svg, resolved view)."""
@@ -531,6 +600,7 @@ def declare() -> Dict[str, Any]:
         for pid, f in list(declared.items()):
             if pid not in on or (on[pid].version, on[pid].where) != (f.version, f.where):
                 plugin_parts.remove(pid)
+                _explore_types(f, add=False)
                 del declared[pid]
                 end(pid)
         for pid, f in on.items():
@@ -540,7 +610,8 @@ def declare() -> Dict[str, Any]:
                 from . import log
 
                 try:
-                    notes = plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent)
+                    notes = plugin_parts.add(f.id, f.name, f.version, f.manifest.contributions, f.where.parent,
+                                             homepage=f.metadata.get("homepage"))
                 except Exception as e:        # noqa: BLE001 - one plugin's parts mustn't break LBD's pages
                     plugin_parts.remove(pid)  # (add takes out what it registered; this in any case)
                     text = (f"its drawing parts can't be offered and are left out: {e}. It is a problem in the "
@@ -553,8 +624,19 @@ def declare() -> Dict[str, Any]:
                     continue
                 for note in notes:
                     log.write("Warning", note, cause=lbd.io.A_PLUGIN)
+                _explore_types(f, add=True)
                 declared[pid] = f
         return dict(declared)
+
+
+def _explore_types(found: Any, add: bool) -> None:
+    """A plugin's plot types in Explore's Plot type menu (plan 35 §19a.6), or taken out of it."""
+    from .kinds import plugin_types, register, unregister
+
+    for c in found.manifest.contributions.plot_types:
+        unregister(f"{found.id}:{c.name}")
+        if add:
+            register(plugin_types.interaction_for(found.id, f"{found.name} {found.version}", c))
 
 
 def for_figure(*views: Any) -> List[Any]:

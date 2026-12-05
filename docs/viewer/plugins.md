@@ -184,17 +184,25 @@ keeps them in the file. A Python script sets the same ones.
 
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.
-- **Save view** records which plugins the view uses, with their versions. Opened where a plugin
-  isn't on (not added, turned off, or another computer), the figure says so once and is drawn
-  without that part (without a plugin's plot type: without the saved view). The file is not
-  changed: with the plugin on again, the figure is drawn whole. A figure open on the Figure page is
-  drawn again as soon as a plugin it uses is turned off or on. With another version of the plugin,
-  the figure is drawn with it and says so once.
-- Explore shows LBD's own plot types only, and Library previews never run a plugin: a file whose
-  saved view uses a plugin's drawing is previewed without it, and its preview says *needs*
-  and the plugin's name.
+- **Save view** records which plugins the view uses: their versions, names and where to get them
+  (each plugin's homepage). Opened where a plugin isn't on (not added, turned off, or another
+  computer), the figure says once what is missing and where to get it: "This view uses the plot
+  type '<title>' of the plugin <name> <version> (not here). Get it from <homepage>, or ask whoever
+  made the file." A plugin's plot type is drawn as the LBD plot type it names for this (its
+  fallback, often Curves) with the view's settings, marked *drawn as <type>: needs <plugin>* above
+  the figure; a drawing addition, axis format or plot options of it are left out of the figure. The
+  file is not changed: with the plugin on again, the figure is drawn whole. A file never makes LBD
+  run a plugin you didn't add or turn on. A figure open on the Figure page is drawn again as soon
+  as a plugin it uses is turned off or on. With another version of the plugin, the figure is drawn
+  with it and says so once.
+- Explore lists the plot types of the plugins that are on after LBD's own. Cursors, Max and Min
+  work on those whose plugin says its axes are plain data axes; the others are shown as the
+  plugin draws them, without cursors, and the panel says so. Library previews never run a plugin:
+  a file whose saved view uses a plugin's drawing is previewed without it, and its preview says
+  *needs* and the plugin's name.
 - In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
-  installed in that Python); without it, `lp.plot` says what is missing.
+  installed in that Python); without it, `lp.plot` draws the file as in the viewer without the
+  plugin and its warning says what is missing and where to get it.
 
 A plugin can also bring colours for LBD's pages: choose them in Settings → General → **Colours**
 (shown when a plugin that is on has some). They go on top of **Theme**: its light colours in Light,

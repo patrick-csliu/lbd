@@ -60,6 +60,6 @@ test("each line says where it shows, in LBD's words", () => {
   assert.deepEqual(lines("file_actions", { title: "Convert to .lbd…", suffixes: [".demo.txt"] }), ["A .demo.txt file's right-click → Convert to .lbd…"]);
   assert.match(lines("inspector_tabs").join(), /^The Inspector \(Figure\)/);
   assert.match(lines("operations").join(), /^Explore → Processing → \+ Add operation/);
-  assert.match(lines("plot_types").join(), /^Figure → Plot type/);
+  assert.match(lines("plot_types").join(), /^Figure and Explore → Plot type/);
   assert.match(lines("extractors").join(), /^Library columns/);
 });

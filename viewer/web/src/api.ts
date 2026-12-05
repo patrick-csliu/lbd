@@ -1487,6 +1487,9 @@ export interface PlotSpec {
   legend_box?: { box: [number, number, number, number]; corner: [number, number] };
   style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
+  /** answer (plan 35 §19a): the view's plot type is a plugin's that isn't here, drawn as its fallback
+   *  `kind` (`title`); `needs`: the plugin with its version; `words`: what is missing and where to get it. */
+  drawn_as?: { kind: string; title: string; type: string; type_title: string; needs: string; words: string };
 
 }
 
