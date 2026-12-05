@@ -409,6 +409,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Fixed**
 
 - MATLAB: closing an `lbd.Writer` could rarely fail with "Invalid timer object" when its flush timer fired at that moment; it closes normally now.
+- Library: several browser tabs opening a new Library index at once could update its tables twice, then log that the index "couldn't be read" and build it again (or fail to, with the file in use); the update now runs once (plan 35, P-8).
 
 ## 3.1.1 (2026-12-03)
 
