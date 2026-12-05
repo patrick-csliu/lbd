@@ -679,6 +679,12 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .op-list li.off { opacity: 0.55; }
 .op-row { display: flex; align-items: center; gap: 6px; }
 .op-name { font-weight: 600; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+/* the name takes the row's room (not shared with the spacer); in a narrow column a plugin's longer name keeps a
+   readable width and the move/remove buttons go below it (P-2) */
+.op-row:has(> .op-name) { flex-wrap: wrap; }
+.op-row > .op-name { flex: 1 1 7em; overflow-wrap: break-word; }
+.op-row > .op-name + .spacer { display: none; }
+.op-row > .op-name + .spacer + button { margin-left: auto; }
 .op-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; }
 .op-settings input[type="number"] { width: 5em; }
 .op-list li.complex { border-style: dashed; }
@@ -1398,6 +1404,21 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .style-group-body > .common-row { display: block; padding: 4px 0; }
 .style-group-body > .common-row > .common-row-title { display: block; padding: 2px 0; }
 .older-style { border: 1px solid var(--border); border-radius: 6px; padding: 8px 12px; background: var(--panel-2); }
+/* SchemaForm (a plugin's parameters and settings) in a narrow place, e.g. an Analysis card or a plugin
+   operation in Explore's controls (P-2): each name above its input, the inputs at the card's width */
+.schema-form { container-type: inline-size; container-name: schema-form; min-width: 0; }
+.schema-form .src-chip.schema-reset { padding: 0 4px; line-height: 1.2; }
+.schema-form .src-chip.schema-reset .icon-svg { margin-left: 0; }
+@container schema-form (max-width: 360px) {
+  .schema-form .style-form-body { padding-left: 0; padding-right: 0; }
+  .schema-form .style-field, .schema-form .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
+  .schema-form .style-field-name { white-space: normal; overflow-wrap: break-word; }
+  .schema-form .style-field-control { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; }
+  .schema-form .style-field-control > input, .schema-form .style-field-control > select { max-width: none; flex: 1 1 8em; }
+  .schema-form .style-pair { width: 100%; }
+  .schema-form .style-pair-item { flex: 1 1 7em; min-width: 0; }
+  .schema-form .style-pair-item input { flex: 1; min-width: 0; width: auto; }
+}
 @media (max-width: 560px) {
   .style-field, .style-field.wide { grid-template-columns: minmax(0, 1fr) auto; }
   .style-field-control { grid-column: 1 / -1; grid-row: 2; }

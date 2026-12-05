@@ -112,10 +112,22 @@ function SchemaFieldRow({ field, defs, title, description, path, value, onChange
       <span className="style-field-control">
         <SchemaControl id={id} field={field} defs={defs} label={title} value={value} below={fallback === undefined ? "not set" : fieldValueText(field, fallback)} placeholder={fallback === undefined ? "" : shownValue(fallback)} belowValue={fallback} effective={set ? value : fallback} onChange={onChange} unit={field.unitFrom && unitOf ? unitOf(field.unitFrom) : undefined} lists={lists} />
       </span>
-      <SourceChip src={{ from: set ? "changed" : fallback === undefined ? "not set" : "default", inherited: fallback, inheritedFrom: "default" }} label={label} onReset={() => onChange(undefined)} />
+      {set && <ResetMark fallback={fallback} label={label} onReset={() => onChange(undefined)} />}
       {field.kind === "json" && <small className="muted style-field-help">Written as JSON: {field.why}.</small>}
       {description && <small className="muted style-field-help">{description}</small>}
     </div>
+  );
+}
+
+/** A field of SchemaForm that is set: a small mark that takes the default again. A field not set
+ * has none: its placeholder (or first choice) already shows the default, and in a plugin's form
+ * there is no other layer a value could come from (P-2: the Styles page's chips took the room). */
+function ResetMark({ fallback, label, onReset }: { fallback: Json | undefined; label: string; onReset: () => void }) {
+  const back = fallback === undefined ? "not set" : `the default, ${shownValue(fallback)}`;
+  return (
+    <button type="button" className="src-chip changed schema-reset" title={`Set by ${label}; click to take ${back} again`} aria-label={`Take ${back} again`} onClick={onReset}>
+      <Icon name="reset" />
+    </button>
   );
 }
 

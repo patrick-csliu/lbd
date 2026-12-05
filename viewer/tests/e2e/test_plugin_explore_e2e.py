@@ -159,3 +159,41 @@ def test_a_plugin_value_form_is_in_explores_complex_values(demo_viewer, new_page
     frames(page, lambda: choice.select_option(label="Demo |value|²"))   # drawn with the plugin's numbers
     expect(choice).to_have_value("lbd-demo:magnitude_squared")
     expect(explore(page).locator(".explore-error, .plot-problem")).to_have_count(0)
+
+
+def sideways(locator) -> list:
+    """The elements in `locator` (itself included) whose content is wider than they are."""
+    return locator.evaluate("""el => [el, ...el.querySelectorAll('*')]
+        .filter(e => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflowX !== 'visible')
+        .map(e => e.className || e.tagName)""")
+
+
+def test_plugin_forms_fit_the_controls_at_their_narrowest_and_widest(demo_viewer, sweep, new_page):
+    """A plugin's form (LBD's SchemaForm) in the Analysis cards and in a plugin operation fits the
+    controls column at its narrowest and widest: no sideways scroll; narrow, each name is above its
+    input and the inputs take the card's width (P-2)."""
+    page = new_page("Explore")
+    for width in ("200", "2000"):                                       # the column's least; the most it gets
+        page.set_viewport_size({"width": 1280 if width == "200" else 1900, "height": 900})
+        page.evaluate(f"localStorage.setItem('lbd-explore-ctl-w', '{width}')")
+        page.reload()
+        page.get_by_role("tab", name="Explore", exact=True).click()
+        frames(page, lambda: row(page, "sweep.lbd").dblclick())
+        if not ops(page).locator(".op-list li").count():
+            ops(page).get_by_role("button", name="+ Add operation ▾").click()
+            with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
+                page.locator(".context-menu").get_by_role("menuitem", name="Demo offset (LBD Demo)").click()
+        op = ops(page).locator(".op-list li").first
+        expect(op.get_by_role("textbox", name="Offset")).to_be_visible()
+        fit = processing(page).get_by_role("group", name="Demo peak fit")
+        expect(fit.get_by_label("Fit range from")).to_be_visible()
+        for part in (fit, processing(page).get_by_role("group", name="Demo slow count"), op):
+            assert sideways(part) == [], (width, sideways(part))
+        assert sideways(explore(page).locator(".explore-controls")) == [], width
+        name, box = fit.locator('[data-field="background"] .style-field-name'), fit.locator('[data-field="background"] select')
+        n, b, card = name.bounding_box(), box.bounding_box(), fit.bounding_box()
+        if width == "200":
+            assert n["y"] + n["height"] <= b["y"] + 1, (n, b)            # the name above its input
+            assert b["width"] > card["width"] * 0.7, (b, card)            # the input at the card's width
+        else:
+            assert abs(n["y"] - b["y"]) < b["height"], (n, b)             # wide: side by side, as before

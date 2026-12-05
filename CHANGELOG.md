@@ -11,6 +11,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **`lbd plugin dev` beside a running viewer** (plan 30g): a development viewer never takes over or removes the running viewer's record, so files you double-click keep going to your viewer; `lbd plugin dev` doesn't start one on the same settings as a running viewer (two viewers on one Library), and says how to use scratch settings.
 - **Plugin tools without matplotlib** (plan 30g): `lbd plugin check` and `lbd.plugins.testing` say that LBD's `plot` extra is needed (a plugin's process loads it as LBD Viewer's does) instead of failing while starting.
+- **Plugin forms in narrow places** (plan 30h, P-2): a plugin's parameters in Explore's Analysis cards and plugin operations fit the controls at any width, with no sideways scroll: in a narrow card each name is above its input and the inputs take the card's width; a value you set has a small mark that takes the default again (the grey "default" / "not set" chips are gone from plugin forms); a plugin operation's longer name wraps by words.
 - **LBD's log** (`viewer.log`, next to LBD's database) holds LBD's own lines (started, settings
   read, folder opened) besides errors, each line with its time, level, LBD's version, its cause and
   where it was seen; a traceback continues on indented lines.
