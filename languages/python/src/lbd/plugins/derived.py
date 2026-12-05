@@ -82,7 +82,7 @@ def note(*, plugin: str, plugin_version: str, contribution: str, parameters: Map
          sources: Sequence[Mapping[str, Any]], steps: Optional[Sequence[Any]] = None,
          errors: Optional[Mapping[str, str]] = None, seed: Optional[int] = None,
          made: Optional[str] = None, program: Optional[str] = None) -> Dict[str, Any]:
-    """`/meta/derived_from` of a new file (the layout above). `sources`: one dict per source with
+    """`/meta/derived_from` of a new file (its layout: this module's description). `sources`: one dict per source with
     `file` and `id` (`lbd_source`), and for one that isn't an `.lbd` file also `sha256`, `size`,
     `modified` (`converting.source_record`): all sources alike. `steps`: Explore's processing record
     (written as JSON text). `program`: the writer's name (default `lbd.io.program_name()`)."""

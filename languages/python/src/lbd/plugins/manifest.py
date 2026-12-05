@@ -269,7 +269,7 @@ class Analysis(WithParameters):
     input: Literal["shown", "complex"] = Field("shown", description='`"shown"` or `"complex"`, as for operations.')
     accepts: List[str] = Field(default_factory=list, description="The complex forms it accepts (empty: all).")
     along: List[Along] = Field(default_factory=lambda: ["x"], description="Along which direction it works.")
-    traces: Literal["shown", "cursor1", "chosen"] = Field("shown", description="Which traces it takes.")
+    traces: Literal["shown", "cursor1"] = Field("shown", description="Which traces it takes: the ones shown (those chosen in the panel), or the one at cursor 1.")
     results: List[Result] = Field(default_factory=list, description="The numbers it returns, declared so LBD can make the table first.")
     min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs.")
     max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes.")
