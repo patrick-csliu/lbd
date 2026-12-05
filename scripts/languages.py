@@ -27,7 +27,7 @@ SECTION_KEYS = {
     "docs": {"pages"},
     "test": {"requires", "command"},
     "crosslang": {"requires", "write", "check", "read_live", "write_heartbeat", "write_style",
-                  "big_meta"},
+                  "big_meta", "read"},
     "sdk": {"requires", "build", "fallback_copy", "copy"},
 }
 INSTALL_KEYS = {"where", "if_exists", "steps", "upgrade", "uninstall"}
@@ -160,7 +160,7 @@ def load(lang_dir: Path) -> Language:
         if "requires" in data[sec]:
             text(data[sec]["requires"], f"[{sec}].requires")
     for sec, key in (("test", "command"), ("crosslang", "write"), ("crosslang", "check"), ("crosslang", "read_live"), ("crosslang", "write_heartbeat"),
-                     ("crosslang", "write_style"), ("crosslang", "big_meta"),
+                     ("crosslang", "write_style"), ("crosslang", "big_meta"), ("crosslang", "read"),
                      ("sdk", "build")):
         cmd = data.get(sec, {}).get(key)
         if cmd is not None:

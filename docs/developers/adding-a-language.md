@@ -78,6 +78,9 @@ Folders whose names start with `_` (like `languages/_template/`) are ignored.
    - `big_meta` (optional): refuse a 100 000-number metadata array on a dataset and on the
      Writer, printing each message after `refused: `, and load the older writer's file `{file}`,
      change its title and save it as `<out>/bigmeta.lbd`, keeping that array (spec §1.4).
+   - `read` (optional): read any `.lbd` file `{file}` whole and print one line per value,
+     `<name> <shape>`; a file it can't read ends with a non-zero exit code. `lbd plugin check`
+     reads a plugin's converted files with it, so a converter's output is read in every language.
 
    The existing scripts in `python/crosslang/` are the reference.
 5. **Write `example.<ext>`**, the same example as the other languages, and `README.md`.
@@ -165,6 +168,7 @@ read_live = ["julia", "--project=.", "crosslang/read_live.jl", "{file}"]   # opt
 write_heartbeat = ["julia", "--project=.", "crosslang/write_heartbeat.jl", "{out}"]   # optional
 write_style = ["julia", "--project=.", "crosslang/write_style.jl", "{file}", "{out}"]   # optional
 big_meta = ["julia", "--project=.", "crosslang/big_meta.jl", "{file}", "{out}"]   # optional
+read = ["julia", "--project=.", "crosslang/read.jl", "{file}"]   # optional
 
 [sdk]
 requires = "matlab"        # needed by `build`
@@ -183,7 +187,7 @@ first element is looked up on `PATH`. These placeholders are replaced:
 | `{lang_dir}` | this language folder | `LBD_LANG_DIR` |
 | `{out}` | `[crosslang].write`: folder to write `fixture.lbd` into | `LBD_OUT` |
 | `{root}` | `[crosslang]`: folder holding every language's fixture folder | `LBD_ROOT` |
-| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file; `big_meta`: the older writer's file | `LBD_FILE` |
+| `{file}` | `[crosslang].read_live`: the file being measured; `write_style`: the style file; `big_meta`: the older writer's file; `read`: the file to read | `LBD_FILE` |
 | `{dest}` | `[sdk].build`: this language's folder in the SDK | `LBD_DEST` |
 | `{version}` | `[sdk].build`: release version | `LBD_VERSION` |
 

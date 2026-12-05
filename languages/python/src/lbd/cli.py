@@ -1,7 +1,8 @@
-"""The `lbd` command: `lbd convert` (plan 30e, 3b).
+"""The `lbd` command: `lbd convert` (plan 30e, 3b) and `lbd plugin` (plan 30g).
 
     lbd convert FILE... [--with PLUGIN:CONVERTER] [--to FOLDER] [--set NAME=VALUE]... [--again]
                         [--plugin-dev FOLDER]...
+    lbd plugin new|check|dev|bundle ...     tools for writing a plugin (lbd.plugins.cli)
 
 Converts foreign files (another program's data) into new `.lbd` files with a plugin's converter,
 as LBD Viewer's **Convert to .lbd…** does: the plugin reads, LBD writes (a temporary name, read
@@ -48,6 +49,9 @@ def _parser() -> argparse.ArgumentParser:
     c.add_argument("--again", action="store_true", help="convert files converted before again, as new files")
     c.add_argument("--plugin-dev", action="append", default=[], type=Path, metavar="FOLDER",
                    help="also use the plugin project in FOLDER (for writing a plugin)")
+    from .plugins import cli as plugin_cli
+
+    plugin_cli.add_parser(sub)
     return ap
 
 
@@ -131,6 +135,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = ap.parse_args(argv)
     if args.command == "convert":
         return convert(args)
+    if args.command == "plugin":
+        from .plugins import cli as plugin_cli
+
+        return plugin_cli.run(args)
     ap.print_help()
     return 2
 

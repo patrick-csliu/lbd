@@ -349,6 +349,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its arguments
   and answer crossing as JSON values and arrays, with the kind's time limit; a `PluginError` comes
   back with its words, any other failure as `CallFailed` saying what went wrong.
+- **`lbd plugin check FOLDER`** (plan 30g) checks a plugin as LBD will use it and prints one line
+  per check (`ok`, `FAILED`, `skipped`), exit status 1 when one failed, for a plugin's CI: its
+  manifest and how LBD found it, `requires_lbd`, the files the manifest names, each module imported
+  without side effects, each contribution called on LBD's sample data in the plugin's own process
+  (operations and analyses must not read settings; a file it is given must stay unchanged; no
+  undeclared internet use), drawing parts drawn with `lbd.plot`, and a converter's files read in
+  every programming language whose module is there (`[crosslang] read` in a language's
+  `language.toml`; a language that isn't installed is skipped). A converter's or reader's sample
+  file comes from the project's `tests/` folder or `--sample`.
 
 ## 3.1.1 (2026-12-03)
 
