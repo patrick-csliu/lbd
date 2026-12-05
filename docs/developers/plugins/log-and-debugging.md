@@ -71,7 +71,7 @@ LBD's own lines never hold data values: a call's parameters are named, not shown
 only by type and shape. What a plugin writes itself is the plugin's responsibility: don't log
 values of the user's data.
 
-**The call id** ties the lines of one call together: the lines the plugin writes while a call runs
+The call id ties the lines of one call together: the lines the plugin writes while a call runs
 carry that call's id, also those written after **Stop** asked it to end. A line written between
 calls (from a thread of the plugin's own) carries none.
 
@@ -89,12 +89,13 @@ The panel's **Levels** ▾ then chooses which of the written lines show.
 ## `--plugin-dev`: the log in the terminal
 
 ```bash
-LBD_CONFIG_DIR=scratch/config LBD_RUNTIME_DIR=scratch/run \
-  lbd-view --dev --plugin-dev examples/plugins/lbd-hello
+lbd plugin dev examples/plugins/lbd-hello
 ```
 
-A viewer started with `--plugin-dev` (see [Your first plugin](first-plugin.md#6-load-it-into-a-viewer))
-also prints the lines of the plugins given there to the terminal it was started from, Debug and
+(or `lbd-view --plugin-dev examples/plugins/lbd-hello`; with scratch settings folders, in bash or
+PowerShell: [Your first plugin](first-plugin.md#6-load-it-into-a-viewer)).
+
+A viewer started with `--plugin-dev` also prints the lines of the plugins given there to the terminal it was started from, Debug and
 Trace included, in the log's format (the lines of other plugins stay in their logs). A change to the plugin's code is used when its process starts again: turn
 the plugin off and on (or wait for its process to end after 10 minutes without calls).
 
