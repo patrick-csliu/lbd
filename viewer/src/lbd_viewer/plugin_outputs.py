@@ -170,25 +170,24 @@ def default_name(source: Path, suffix: str, extra: Optional[str] = None) -> str:
 # ---- a summary file (ctx.save_summary; research 05-A15) --------------------------------------------
 
 
-def derived_note(found: Any, contribution: str, parameters: Dict[str, Any], files: List[Any],
-                 seed: Optional[int] = None) -> Dict[str, Any]:
-    """Where a file made from a plugin's results came from, its `/meta/derived_from` (the one
+def derived_note(found: Any, contribution: str, parameters: Dict[str, Any], files: List[Any]) -> Dict[str, Any]:
+    """Where a summary made from a plugin's results came from, its `/meta/derived_from` (the one
     layout, `lbd.plugins.derived`): the plugin, its version, the contribution (`"<kind>/<name>"`),
-    its parameters, the files (names and LBD ids), the seed (`random = true`)."""
+    its parameters, the files (names and LBD ids). No seed: only operations and analyses take
+    `random = true`, and they save no summaries."""
     from lbd.plugins import derived
 
     return derived.note(plugin=found.id, plugin_version=found.version, contribution=contribution,
-                        parameters=parameters, sources=[derived.lbd_source(Path(f)) for f in files], seed=seed)
+                        parameters=parameters, sources=[derived.lbd_source(Path(f)) for f in files])
 
 
 def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parameters: Dict[str, Any],
-                  given: List[str], folder: Optional[Path] = None, seed: Optional[int] = None) -> Path:
+                  given: List[str], folder: Optional[Path] = None) -> Path:
     """Write a plugin's summary (`ctx.save_summary`: {"name", "rows"}) as a new `.lbd` file: an
     axis `file` whose elements are the files' names, a value per key (`<key>_error` beside it when
     errors were given; a `Number`'s unit kept), and `/meta/derived_from` (`derived_note`: the plugin,
-    the files' names and ids, `errors` pairing each `<key>_error` with its key; `seed`: a
-    `random = true` call's). `given`: the files the call was given (a row may name only
-    those); `folder`: where it goes (default: the first row's file's folder). Never over another
+    the files' names and ids, `errors` pairing each `<key>_error` with its key). `given`: the files
+    the call was given (a row may name only those); `folder`: where it goes (default: the first row's file's folder). Never over another
     file. Raises OutputRefused saying what is wrong (nothing is written then)."""
     import lbd
     from lbd.plugins import converting
@@ -235,7 +234,7 @@ def write_summary(summary: Dict[str, Any], found: Any, contribution: str, parame
         if not np.all(np.isnan(errors)):
             d.add_value(f"{key}_error", np.asarray(errors), axes="file", unit=unit, label=f"{key} error")
             errors_of[key] = f"{key}_error"
-    note = derived_note(found, contribution, parameters, files, seed)
+    note = derived_note(found, contribution, parameters, files)
     if errors_of:
         note["errors"] = errors_of
     d.meta = {"derived_from": note}

@@ -299,7 +299,7 @@ def call(plugins: Any, jobs: jobs_.Jobs, plugin_id: str, kind: str, name: str, a
         for summary in getattr(result, "summaries", None) or []:    # each on its own: one failing keeps the others
             try:
                 result.saved.append(str(plugin_outputs.write_summary(summary, found, f"{kind}/{name}", params, given,
-                                                                     summary_folder, getattr(result, "seed", None))))
+                                                                     summary_folder)))
             except (plugin_outputs.OutputRefused, OSError, lbd.io.LBDError) as e:
                 failed.append(e)
         if getattr(result, "summaries", None):
