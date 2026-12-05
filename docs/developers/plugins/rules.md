@@ -12,14 +12,15 @@ and which rules LBD enforces while it runs. What a plugin adds and how it is fou
 
 Never in the viewer's server, and never in LBD's own drawing and preview workers. LBD starts:
 
-- **the plugin's own process**, on the first use of anything the plugin adds, one per plugin.
+- the plugin's own process, on the first use of anything the plugin adds, one per plugin.
   Every call of that plugin runs there: a command, an analysis, a converter, a view's items. Long
-  work (calls without a time limit: converters, exporters, commands, actions) runs in a second
-  process of the same plugin, so a conversion never blocks Explore. Two plugins never share a
+  work (calls without a time limit: converters, exporters, commands, file actions, actions on
+  several files, automations) runs in a second process of the same plugin, so a conversion never
+  blocks Explore. Two plugins never share a
   process. A process without calls for 10 minutes ends; turning the plugin off ends its processes
   at once, and so does a change of its files (it is turned off; see the
   [overview](index.md)).
-- **a drawing process** for a figure whose saved view uses a plugin's drawing parts (plot types,
+- a drawing process for a figure whose saved view uses a plugin's drawing parts (plot types,
   drawing additions, axis formats, plot options). It loads exactly the plugins the view names. A
   figure is one matplotlib drawing, so these plugins meet in one process: their drawing parts are
   functions with a fixed signature, never free code. Previews never load a plugin: such a file is
@@ -32,7 +33,7 @@ memory, which both processes read, so a large grid isn't copied through the pipe
 is refused (its mask would be lost): fill it (`a.filled(np.nan)`) or pass the mask as an array of
 its own.
 
-**No Python worker processes, for now.** A plugin's process ends with LBD and takes everything it
+No Python worker processes, for now: a plugin's process ends with LBD and takes everything it
 started along, so Python doesn't let it start Python worker processes of its own:
 `multiprocessing` (`Process`, `Pool`) and `concurrent.futures.ProcessPoolExecutor` are refused
 with "LBD Demo 0.1.0 tried to start a Python worker process (multiprocessing,
@@ -75,7 +76,8 @@ except Cancelled:
 ```
 
 What it returns are JSON values (numbers, text, lists, dicts), numpy arrays and the types of
-`lbd.plugins` (`Grid`, `Quantity`, `Number`, `Curve`, `Mark`, `Analysis`). Anything else (a set, an open file,
+`lbd.plugins` (`Grid`, `Quantity`, `Number`, `Curve`, `Mark`, `Analysis`, `FileResults`,
+`MetaProposal`; a converter's `lbd.Dataset` or `Output`). Anything else (a set, an open file,
 an object of the plugin's own) is refused: "LBD Demo 0.1.0 (Lorentz fit) gave an answer LBD can't
 take: the result['fit'] is a lbd_demo.Model …".
 
@@ -90,8 +92,9 @@ line with the call it belongs to; so do its own lines through `lbd.plugins.log`.
 | An operation | 10 s (the manifest's `seconds`, at most 60) | "LBD Demo 0.1.0 (Lorentz fit) took longer than 10 s and was stopped. LBD is fine and your data is unchanged; try again with less data, or turn the plugin off in Settings → Plugins."; its process is ended, the next call starts a new one, and the crash question below is asked |
 | An analysis | 30 s (`seconds`, at most 300) | the same |
 | A plot type, a drawing part | 60 s | "Drawing the figure of sweep.lbd with LBD Demo 0.1.0 took longer than 60 s and was stopped. …" |
-| A view's items, a status item, an inspector tab | 10 s | the same as an operation |
-| A converter, exporter, command, action | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s". While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
+| A reader | 60 s | the same as an operation |
+| A view's items, a Library section, a status item, an inspector tab, a value form, a Library column's extractor | 10 s | the same as an operation |
+| A converter, exporter, command, file action, action on several files, automation | none | runs in the plugin's second process until it ends or is stopped (**Stop**, below). It should report progress (`ctx.progress`) at least every 30 s: where LBD shows the call's progress, a call quiet for longer is said "LBD Demo hasn't reported progress for 30 s". While one runs, another of the same plugin is refused at once: "… is busy with other long work. Wait for it to end, or stop it, then try again." |
 
 A call over its limit has its process ended: Python can't stop a function in the middle, and
 ending the process always works. Ending a plugin's process (a time limit, **Stop**, turned off,
@@ -104,7 +107,7 @@ this way (a launcher that ends at once, a program that makes itself a daemon) ma
 
 **Stop** (for a call the page made: `POST /api/plugins/{id}/stop` with the call's number, see
 [the HTTP API](../http-api-plugins.md)) sets the call's cancel flag: the plugin's next
-`ctx.progress()` or `ctx.check_cancel()` raises `lbd.plugins.Cancelled`. Let it pass (it is a
+`ctx.progress()`, `ctx.check_cancel()` or `ctx.row()` raises `lbd.plugins.Cancelled`. Let it pass (it is a
 `BaseException`, so `except Exception` doesn't catch it by mistake). A call still running 5 s
 after Stop has its process ended. Either way the call ends as *stopped*, not as a failure; so
 does a call whose process LBD ended for its own reasons (a newer copy of the plugin, idle).
@@ -139,7 +142,7 @@ your data", and their warnings beside the figure. Every picture or export drawn 
 part is a call in that plugin's log (asked, warnings, worked or failed with the traceback); when a
 figure uses parts of several plugins, it is in each of their logs.
 
-**The crash question.** After a crash or a time limit LBD asks "*LBD Demo stopped working*":
+The crash question: after a crash or a time limit LBD asks "*LBD Demo stopped working*":
 **Keep it on** or **Turn it off**, with **Don't ask again for this plugin**. A plugin whose
 question is turned off this way still has its crashes counted and logged; the question comes back
 when you undo it in Settings → Plugins. A crash in a drawing process names every plugin loaded
@@ -147,14 +150,18 @@ there, since any of them may be the cause.
 
 ## The data rules
 
-- **Measured data never changes.** A plugin gets no writable handle to a data file: it hands
-  results, LBD writes them (a new `.lbd` file, or the plugin's own part `/plugins/<plugin-id>/` of
-  a file after you confirm).
-- **The labels, the Library, views, presets and settings: an agreement.** LBD gives a plugin no
-  way to change them, but the file watcher below doesn't watch LBD's settings and database
-  folders: a plugin must not write there.
+What LBD enforces, what it guards against and what is the author's agreement (the same three
+lists as in the [overview](index.md#what-a-plugin-may-do) and on the users' page):
 
-- **The file watcher.** Before a plugin's code is imported, its process watches what it does with
+- Measured data: LBD hands a plugin paths and data, never a file opened for writing; the plugin
+  hands results and LBD writes them (a new `.lbd` file, or the plugin's own part
+  `/plugins/<plugin-id>/` of a file after you confirm). That a plugin doesn't change a data file
+  itself is guarded by the file watcher below: against mistakes, not a lock.
+- The labels, the Library, views, presets and settings: an agreement. LBD hands a plugin no way
+  to change them, but the file watcher below doesn't watch LBD's settings and database folders: a
+  plugin must not write there.
+
+- The file watcher. Before a plugin's code is imported, its process watches what it does with
   files. A measurement file (`.lbd`, also one being measured, `.lbd.writing`, wherever it is) or
   anything in your data folders can't be changed:
 
@@ -199,9 +206,11 @@ there, since any of them may be the cause.
     (Python worker processes can't be started at all, see [Where the code runs](#where-the-code-runs));
   - changes through a file opened earlier for reading only (there are none in Python's own
     functions, but compiled code can make them).
-- **Internet only if declared** (`[declares] network`). A connection a plugin didn't declare is
-  written in its log as a Warning, with the address.
-- **Files it reads:** only those LBD hands it, unless it declares more (`[declares] files`). An
+- Internet only if declared (`[declares] network`): an agreement. A connection of a plugin
+  without `uses = true` is let through and written in its log as a Warning, with the address. The
+  `hosts` a plugin names are shown on its card, not checked: a connection to another host isn't
+  noticed.
+- Files it reads: only those LBD hands it, unless it declares more (`[declares] files`). An
   agreement, not checked.
-- **No plugin needs another**, for now: a plugin never calls, imports or reads another plugin
+- No plugin needs another, for now: a plugin never calls, imports or reads another plugin
   (`requires_plugins` is refused).

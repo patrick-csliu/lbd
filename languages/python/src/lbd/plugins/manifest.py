@@ -284,7 +284,7 @@ class PlotType(Called):
     projection: Optional[str] = Field(None, description='A matplotlib projection (`"polar"`) or `"module:AxesClass"`.')
     values: PlotValues = Field(default_factory=PlotValues, description="Which values it draws (checked by LBD).")
     set_by_plot_type: Dict[str, str] = Field(default_factory=dict, description="Settings it sets itself, each with why.")
-    options: Schemas = Field(default_factory=dict, description="What the user sets: JSON Schemas, as parameters.")
+    options: Schemas = Field(default_factory=dict, description="Its options: JSON Schemas, as parameters. Set in the view (Figure → View as JSON…, or a script); the Figure page has no form for them yet.")
 
 
 class Exporter(WithParameters):
@@ -407,18 +407,17 @@ class ValueForm(Called):
 class DrawingAddition(Called):
     """Something drawn after the plot (error bars, marks, bands), saved in the figure's view."""
     offered_on: List[PlotKindName] = Field(default_factory=lambda: ["curve"], description="The plot types it is offered on.")
-    options: Schemas = Field(default_factory=dict, description="What the user sets.")
+    options: Schemas = Field(default_factory=dict, description="Its options: JSON Schemas. Set in the view's `drawings` (Figure → View as JSON…, or a script); the Figure page has no form for them yet.")
 
 
 class AxisFormat(Called):
-    """A way to write an axis's tick labels (dates, angles, …)."""
-    options: Schemas = Field(default_factory=dict, description="What the user sets.")
+    """A way to write an axis's tick labels (dates, angles, …): chosen per axis in the Figure page's axis settings, **Labels**."""
 
 
 class PlotOption(Called):
     """New options on LBD's own plot types."""
     kinds: List[PlotKindName] = Field(description="The plot types it adds options to.")
-    options: Schemas = Field(description="The options: JSON Schemas.")
+    options: Schemas = Field(description="The options: JSON Schemas. Set in the view (Figure → View as JSON…, or a script); the Figure page has no form for them yet.")
 
 
 class Automation(WithParameters):

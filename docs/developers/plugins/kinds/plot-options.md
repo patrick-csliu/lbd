@@ -1,9 +1,21 @@
+---
+search:
+  boost: 0.3
+---
 # Plot options
 
 New options on LBD's own plot types: something more a curve or a heat map draws, set by the user
 and saved in the view at `lbd.<plot type>.plugins."<plugin id>:<name>"`.
 
-## The manifest
+The Figure page has no form for plot options yet. A user turns them on and sets them in the view:
+Figure → **View as JSON…**, `"lbd": {"curve": {"plugins": {"<plugin id>:<name>": {…}}}}`, or the
+same in a script (`lp.plot(path, lbd={"curve": {"plugins": {…}}})` after `lbd.plugins.use`). **Save view** keeps them in the
+file.
+
+(The manifest part and the code on this page are included from LBD's test plugin: they are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
+## The manifest part
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:plot_options"

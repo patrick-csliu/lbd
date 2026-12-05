@@ -23,8 +23,9 @@ What LBD does to keep you in charge:
 - You see what it says it does before you add it: what it adds, and what it declares (whether
   it uses the internet, reads other files than those LBD gives it, asks to keep results in data
   files). These are its author's statements; LBD checks some of them, not all.
-- It runs apart from LBD, in a process of its own: a plugin that crashes or hangs doesn't take
-  LBD with it, and LBD asks what to do.
+- It runs apart from LBD, in processes of its own (one more for its long work), never shared
+  with another plugin: a plugin that crashes or hangs doesn't take LBD with it, and LBD asks what
+  to do.
 - It hands its results to LBD, and LBD writes them: new files, never over another file; a
   change to a data file only after you confirm it, and never to the measured data.
 - A plugin whose files change is turned off until you turn it on again.
@@ -73,8 +74,8 @@ Add a plugin only if you trust where it comes from ([Trust](#trust-a-plugin-is-a
 
 Turn a plugin on with **On** on its card, or by its name in ☰ → **Plugins**. It stays on when LBD
 starts again. Nothing of it runs until you first use one of its parts (open its view, run its
-command, pick its plot type); then it runs in a process of its own, which ends after 10 minutes
-without work.
+command, pick its plot type); then it runs in a process of its own (and a second one for long
+work, such as a conversion), which ends after 10 minutes without work.
 
 Turned off, all its parts leave every page at once, in every browser tab, and its process ends.
 What it made stays: files it saved, results you let it keep in a file. A figure saved with its plot
@@ -90,9 +91,9 @@ type is drawn without it (and says so) until it is on again.
   where it comes from: a project folder, LBD's plugin folder or LBD's Python.
 - **What it adds**: each part and where it shows (the ☰ menu's **Tools**, a side bar, the Library,
   a file's right-click menu, the file panel, the status bar…).
-- **What it declares**: whether it uses the internet, reads files besides those LBD gives it, and
-  asks LBD to save results into data files. These are the author's statements; LBD checks some of
-  them, not all.
+- **What it declares**: whether it uses the internet (and the hosts it says it connects to),
+  reads files besides those LBD gives it, and asks LBD to save results into data files. These are
+  the author's statements; LBD checks some of them, not all (the hosts it doesn't check).
 - **Its settings**, when it has some: a form like LBD's own. A value you set is marked; emptied,
   the setting goes back to the plugin's default. The plugin gets the new value at its next call.
 - **Check** reads the plugin again from disk and says whether this LBD and its Python can use it,
@@ -100,10 +101,10 @@ type is drawn without it (and says so) until it is on again.
 - **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
   version, your system and the last lines of its log. Nothing is sent: copy it into your report.
 - **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
-  plugin folder is deleted from it, with the packages it installed there and its log. **Its
-  settings**: *Keep them* (adding the plugin again brings them back) or *Remove them too*. A
-  plugin given with `--plugin-dev` or installed in LBD's Python is removed where it came from
-  instead.
+  plugin folder is deleted from it, with the packages it installed there and its log. Its
+  settings: *Keep them* (adding the plugin again brings them back) or *Remove them too*. LBD
+  doesn't remove a plugin given with `--plugin-dev` (start the viewer without it) or one installed
+  in LBD's Python (uninstall it there: `pip uninstall <its package>`); it says so.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
   the files; turn it on again to use it as it is now.
 - How often it stopped working, and **Ask again** when you chose not to be asked
@@ -171,6 +172,11 @@ A plugin can add a plot type (in the Figure page's **Plot type** menu, after LBD
 parts a figure draws besides its data: drawing additions (marks, bands, notes), axis formats
 (another way to write an axis's tick numbers, in the axis settings' **Labels**) and options on
 LBD's own plot types.
+
+The Figure page has no form yet for a drawing addition, for options on LBD's plot types or for a
+plugin plot type's own options: you set them in the view, with **View as JSON…** on the Figure
+page (the plugin's documentation says what to write), or in a Python script. **Save view** keeps
+them in the file.
 
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.
@@ -304,16 +310,18 @@ From a terminal: [`lbd convert`](command-line.md#lbd-convert).
 
 ## What a plugin can and can't do
 
-LBD says plainly which of these it makes sure of, and which are promises the plugin's author makes.
+LBD says plainly which of these it makes sure of, which it guards against, and which are
+promises the plugin's author makes.
 
 ### What LBD makes sure of
 
 - A plugin is off until you turn it on, and never comes from a data file or a data folder.
-- It runs in a process of its own, never inside LBD's server or LBD's own drawing, so a plugin
-  that crashes or hangs doesn't take LBD with it; a call that takes too long is ended.
-- It hands results to LBD, and LBD writes them: new files never replace another file, and its
-  results or metadata go into a data file only after you confirm. It gets no way to change your
-  labels, the Library, saved views, presets or settings.
+- It runs in processes of its own, never inside LBD's server or LBD's own drawing, so a plugin
+  that crashes or hangs doesn't take LBD with it. A part that shows something (a view, an
+  analysis, a figure) is ended when it takes too long; long work (a conversion, a command, an
+  action on files) has no time limit and runs in **Jobs** until it ends or you press **Stop**.
+- What LBD writes for a plugin: new files never replace another file, and its results or
+  metadata go into a data file only after you confirm.
 - A plugin whose files changed since you turned it on is turned off.
 - It shows nothing of its own design, except on a page of its own (which can't connect anywhere
   or read LBD's page): LBD draws its parts, so they look like LBD's.
@@ -323,17 +331,21 @@ LBD says plainly which of these it makes sure of, and which are promises the plu
 LBD guards against mistakes here, but can't promise it against a plugin that sets out to get
 around it:
 
-- It can't change your measured data: it can't open a data file or anything in your data
-  folders for writing, nor delete, move or overwrite them. LBD stops such an attempt and says
-  which plugin tried. A plugin with compiled code, or a program it starts, could still get around
-  this check, as any program on your computer could.
+- It can't change your measured data: it can't open a data file (`.lbd`, or one being measured)
+  or anything in your data folders for writing, nor delete, move or overwrite them. LBD stops such
+  an attempt and says which plugin tried. A plugin with compiled code, or a program it starts,
+  could still get around this check, as any program on your computer could.
 
 ### What the plugin's author promises
 
-Shown under **What it declares**, and checked where LBD can:
+Shown under **What it declares** where it is a declaration, and checked where LBD can:
 
-- It reads only the files LBD gives it, unless it declares that it reads more, and why.
+- It doesn't change your labels, the Library, saved views, presets or settings. LBD gives a
+  plugin no way to change them, but doesn't watch its own settings and database folders: a plugin
+  that wrote there directly would break its author's promise.
+- It reads only the files LBD gives it, unless it declares that it reads more, and why. Not
+  checked.
 - It uses the internet only if it declares it, and why. A connection it didn't declare isn't
-  stopped, but it is written in its log as a warning.
+  stopped, but it is written in its log as a warning. The hosts it names aren't checked.
 
 So the plainest rule stays: add a plugin only from someone you trust, as with any program.

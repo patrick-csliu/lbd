@@ -12,7 +12,7 @@ In LBD Viewer it is **Convert to .lbd…**: on a file's right-click menu when a 
 the converter, and on the Library's status line ("1 file can be converted to .lbd. Convert…").
 From a terminal or a script it is [`lbd convert`](#lbd-convert).
 
-## In the manifest
+## The manifest part
 
 ```toml
 [[contributions.converters]]

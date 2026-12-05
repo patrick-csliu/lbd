@@ -24,18 +24,18 @@ step; the keys of its manifest are in the [manifest reference](manifest.md); its
 
 A plugin is an ordinary Python package named `lbd-<name>`, with:
 
-- a **manifest**, `lbd-plugin.toml`, inside the package: its id, name, the LBD it needs, what it
+- a manifest, `lbd-plugin.toml`, inside the package: its id, name, the LBD it needs, what it
   declares about itself, its settings and everything it adds;
-- an **entry point** in the group `lbd.plugins` that names the manifest
+- an entry point in the group `lbd.plugins` that names the manifest
   (`lbd-demo = "lbd_demo:lbd-plugin.toml"`);
-- the **functions** the manifest names (`function = "lbd_demo.analysis:peak_fit"`).
+- the functions the manifest names (`function = "lbd_demo.analysis:peak_fit"`).
 
 ```text
 lbd-demo/
 ├── pyproject.toml                name, version, licence, dependencies, the entry point
 ├── README.md
 └── src/lbd_demo/
-    ├── __init__.py               empty: importing the package does nothing
+    ├── __init__.py               importing the package does nothing (no work at import)
     ├── lbd-plugin.toml           the manifest
     └── analysis.py, commands.py  the functions the manifest names
 ```
@@ -56,7 +56,7 @@ automation, actions, its own page; a plot type, an axis format, a theme and a st
 
 ## Declare first, run later
 
-Everything a plugin adds is read from its manifest, **without running any of its code**: the
+Everything a plugin adds is read from its manifest, without running any of its code: the
 menus, forms and places are known before the plugin is imported. Its code runs on first use (when
 you start its command, add its analysis, pick its plot type) and never while LBD scans folders or
 draws previews.
@@ -69,6 +69,10 @@ The same holds for finding plugins. LBD looks in three places, and never in your
 | LBD's plugin folder | added in the app: `<local data>/plugins/<id>/<version>/` |
 | A development folder | `lbd-view --plugin-dev <folder>`: a plugin project, loaded from its source |
 
+When one id is in several places, the first in this order is used: a development folder, then
+LBD's plugin folder, then the Python environment. The others are listed with the reason, never
+loaded.
+
 Each plugin found is checked as far as possible without running it: the manifest (every key known,
 every setting and parameter a valid schema), its id, the plugin API, the LBD and Python it needs.
 One that fails is listed with the reason and never loaded. From Python:
@@ -80,24 +84,25 @@ for found in lbd.plugins.discover():
     print(found, found.source, found.error or "usable")
 ```
 
-`discover()` imports no plugin. Its options: `plugin_folder=` (LBD's plugin folder),
-`dev_folders=[…]` (development folders) and `data_folders=[…]` (never searched, even when on
-`sys.path`; the current folder never is either).
+`discover()` imports no plugin. Its options: `environment=False` (not the packages installed in
+this Python), `plugin_folder=` (LBD's plugin folder), `dev_folders=[…]` (development folders) and
+`data_folders=[…]` (never searched, even when on `sys.path`; the current folder never is either).
 
 ## Where a plugin's code runs
 
-- **Never in the viewer's server**, and never in LBD's own drawing and preview workers: a plugin
+- Never in the viewer's server, and never in LBD's own drawing and preview workers: a plugin
   can't break the built-in figures.
-- **In its own process**, one per plugin, started on first use and ended after 10 minutes without
-  work or when you turn the plugin off. A crash or hang is that plugin's alone; turning it off is
-  ending its process.
+- In processes of its own, never shared with another plugin: one for its calls, and a second for
+  its long work (converters, exporters, commands, actions), so a conversion never blocks Explore.
+  Each starts on first use and ends after 10 minutes without work, or when you turn the plugin
+  off. A crash or hang is that plugin's alone; turning it off ends its processes.
 - A figure that uses a plugin's plot type is drawn in a separate drawing process that loads exactly
   the plugins the figure names.
 
 Time limits, **Stop**, how failures are said and the file watcher: [How they run, and the
 rules](rules.md).
 
-A plugin is **off until you turn it on**, and a data file can name a plugin but never bring or turn
+A plugin is off until you turn it on, and a data file can name a plugin but never bring or turn
 one on.
 
 ## What LBD draws from a plugin
@@ -109,7 +114,7 @@ function when the part is shown, and again when the plugins change, and draws wh
 
 | Place (manifest kind) | The function returns | LBD shows |
 |---|---|---|
-| a side bar's view (`views`), a Library section (`library_sections`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label) | one row per item |
+| a side bar's view (`views`), a Library section (`library_sections`) | a list of `{"label": …, "count": …, "detail": …}` (`count` and `detail` optional; a plain value is a label); a Library section's item may also have `"search"`, the Library search its row starts ([Places](places.md)) | one row per item |
 | a tab of the file panel (`inspector_tabs`) | a list of `[name, value]` pairs | a two-column table |
 | the status bar (`status_items`) | a short text | the text, with the item's `title` as its tip |
 | ☰ → Tools (`commands`, `actions`), a file's actions (`file_actions`) | a text (or nothing) | a message named by the plugin |
@@ -119,28 +124,39 @@ A failure is said where the part is, naming the plugin, with **Show in Output** 
 ## What a plugin may do
 
 A plugin's code runs with your rights on your computer: Python can't seal it off. LBD says plainly
-which rules it enforces and which are agreements a plugin's author makes.
+which rules it enforces, which it guards against mistakes, and which are agreements a plugin's
+author makes. The same three lists are on the users' page ([What a plugin can and can't
+do](../../viewer/plugins.md#what-a-plugin-can-and-cant-do)) and in detail in [the
+rules](rules.md#the-data-rules).
 
-**LBD enforces:**
+LBD enforces:
 
-- its own process per plugin, and time limits (a call that runs too long is ended);
 - off until turned on; never found in a data folder; turned off when its files change after it
   was turned on (checked before its process starts and, while it runs, before its calls; its
   processes end at once);
-- **plugins hand results, LBD writes**: a plugin gets no writable handle to a data file, the
-  labels, the Library, views, presets or settings; LBD writes its results (a new `.lbd` file, or
-  the plugin's own part `/plugins/<plugin-id>/` of a file after you confirm);
-- a tripwire in the plugin's process refuses changing a measurement file or anything in your data
-  folders (writing, deleting, moving, cutting short, linking; with `open`, `os`, `shutil` and
-  `h5py`). A tripwire for mistakes, not a lock: compiled code can get around it ([what it
-  doesn't see](rules.md#the-data-rules));
+- its own processes, never LBD's server or LBD's own drawing; the time limits of the kinds that
+  have one (a call over it has its process ended; long work has none, **Stop** ends it);
+- what LBD writes for a plugin: a plugin hands results, and LBD writes them, as new `.lbd` files
+  (never over another file) or into the plugin's own part `/plugins/<plugin-id>/` of a file after
+  the user confirms;
+- a plugin's own page runs sandboxed in the browser: it can't connect anywhere or read LBD's page;
 - unknown manifest keys and invalid settings are refused, never ignored.
 
-**Agreements (checked where LBD can, not enforced):**
+LBD guards against mistakes, but can't promise it against a plugin that sets out to get around it:
 
-- reading only the files LBD hands it, unless it declares more (`[declares] files`);
-- using the internet only if it declares it (`[declares] network`); undeclared use is logged as a
-  warning;
+- the file watcher in the plugin's process refuses changing a measurement file (`.lbd`, and
+  `.lbd.writing` being measured, wherever it is) or anything in your data folders (writing,
+  deleting, moving, cutting short, linking; with `open`, `os`, `shutil` and `h5py`). Compiled code
+  and programs the plugin starts can get around it ([what it doesn't
+  see](rules.md#the-data-rules)).
+
+Agreements (the author's; checked where LBD can, not enforced):
+
+- not changing the labels, the Library, saved views, presets or settings: LBD hands a plugin no
+  way to change them, but the file watcher doesn't watch LBD's own settings and database folders;
+- reading only the files LBD hands it, unless it declares more (`[declares] files`; not checked);
+- using the internet only if it declares it (`[declares] network`); use without `uses = true` is
+  logged as a warning, not stopped. The `hosts` it names are shown, not checked;
 - a plugin never calls, imports or reads another plugin: no plugin needs another, for now
   (`requires_plugins` is refused).
 
@@ -166,20 +182,34 @@ A plugin's function gets its data and parameters, and a `Context` if it asks for
 
 ```python
 import numpy as np
-from lbd.plugins import Grid, Number, PluginError, Quantity
+from lbd.plugins import Analysis, Grid, Mark, Number, PluginError, Quantity
 
 
 def mean_level(grid: Grid, *, skip_points: int = 0):
-    """An analysis: the mean of each trace, after its first points."""
-    a = grid.a[:, skip_points:]
-    if a.shape[1] == 0:
+    """An analysis with `per_trace = true`: the mean of one trace, after its first points."""
+    a = grid.a[0, skip_points:]
+    if np.isfinite(a).sum() == 0:
         raise PluginError(f"no points left after skipping {skip_points}; skip fewer")
-    return [Number("mean", float(np.nanmean(row)), unit=grid.value.unit) for row in a]
+    mean = float(np.nanmean(a))
+    return Analysis(numbers=[Number("mean", mean, unit=grid.value.unit)],
+                    marks=[Mark(y=mean, label="mean")])
 
 
 grid = Grid(a=np.array([[1.0, 2.0, 3.0]]), x=np.array([0.0, 1.0, 2.0]),
-            value=Quantity("voltage", "V"), xq=Quantity("time", "s"))
+            value=Quantity("signal", "V"), xq=Quantity("time", "s"))
 print(mean_level(grid, skip_points=1))
+```
+
+Its manifest part declares the number it returns, so LBD can make the results table first:
+
+```toml
+[[contributions.analyses]]
+name = "mean_level"
+title = "Mean level"
+function = "lbd_example.analysis:mean_level"
+per_trace = true
+results = [{ name = "mean", title = "Mean", unit_from = "value" }]
+parameters.skip_points = { type = "integer", title = "Points to skip", minimum = 0, default = 0 }
 ```
 
 ## In scripts: `lbd.plugins.use`

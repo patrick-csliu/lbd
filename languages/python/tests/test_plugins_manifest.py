@@ -92,6 +92,7 @@ def edit(path, value):
     (("contributions", "operations", 0, "max_traces"), 3, "[[contributions.operations]] 1: unknown key 'max_traces'"),
     (("contributions", "plot_types", 0, "fits"), "a:b", "[[contributions.plot_types]] 1: unknown key 'fits'"),
     (("declares", "extra", "layout"), "https://example.org", "[declares.extra]: unknown key 'layout'"),
+    (("contributions", "axis_formats", 0, "options"), {}, "[[contributions.axis_formats]] 1: unknown key 'options'"),
 ])
 def test_each_problem_is_refused_with_its_place(path, value, expected):
     found = problems(edit(path, value))

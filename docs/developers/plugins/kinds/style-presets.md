@@ -1,3 +1,7 @@
+---
+search:
+  boost: 0.3
+---
 # Style presets
 
 A named style for figures, shipped with the plugin. It is listed on the Styles page beside LBD's
@@ -5,7 +9,7 @@ own presets, with the plugin's name where LBD's say **built-in**, and can be use
 can: the Figure page, exports, and `lp.plot(..., style=...)` in a script after
 `lbd.plugins.use("<plugin id>")`. No code of the plugin runs for it: LBD reads the file.
 
-## The manifest
+## The manifest part
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:style_presets"

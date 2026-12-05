@@ -7,7 +7,7 @@ search:
 An exporter writes a file format LBD doesn't have. Its button is in Figure → **Export**, after
 LBD's own formats, and in Explore's Save as CSV dialog under **Other formats**.
 
-## The manifest
+## The manifest part
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:value_list"
