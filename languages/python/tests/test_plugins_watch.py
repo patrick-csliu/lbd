@@ -129,6 +129,63 @@ def test_external_storage_and_virtual_sources_cant_write_a_data_file(tmp_path):
     assert not (tmp_path / "data" / "new.bin").exists()
 
 
+def test_an_external_link_already_in_a_writable_file_never_writes_the_measurement_file(tmp_path):
+    """Recheck N2: a cache file that already holds external links into a measurement file (made
+    earlier, or copied in) is opened for writing. Changing anything through a link (a dataset, an
+    attribute, a deletion, a new object, a move), or an object reached through one, is refused;
+    reading through it works (HDF5 opens the linked file read-only); the cache file itself and the
+    link stay the plugin's."""
+    (tmp_path / "data").mkdir()
+    (tmp_path / "temp").mkdir()
+    target = tmp_path / "data" / "run.lbd"
+    with h5py.File(target, "w", libver=("v110", "v110")) as f:          # as LBD writes its files
+        f.create_group("values")["x"] = np.arange(4.0)
+        f.attrs["a"] = 1
+    before = target.read_bytes()
+    with h5py.File(tmp_path / "temp" / "cache.h5", "w") as f:            # made before the plugin ran
+        f["link"] = h5py.ExternalLink(str(target), "/")
+        f["rel"] = h5py.ExternalLink("../data/run.lbd", "/")
+    out, _ = run(tmp_path, r"""
+        import h5py, numpy as np
+        from h5py import h5o
+        cache = os.path.join(temp, "cache.h5")
+        def w(change):
+            def go():
+                with h5py.File(cache, "a") as f:
+                    change(f)
+            return go
+        def assign(f, name, value):
+            f[name][...] = value
+        attempt("dataset", w(lambda f: assign(f, "link/values/x", 0)))
+        attempt("relative", w(lambda f: assign(f, "rel/values/x", 0)))
+        attempt("attrs", w(lambda f: f["link"].attrs.__setitem__("k", 1)))
+        attempt("attrs of a dataset", w(lambda f: f["link/values/x"].attrs.__setitem__("k", 1)))
+        attempt("delete an attr", w(lambda f: f["link"].attrs.__delitem__("a")))
+        attempt("delete", w(lambda f: f.__delitem__("link/values/x")))
+        attempt("create", w(lambda f: f.create_dataset("link/new", data=[1])))
+        attempt("create in a group", w(lambda f: f["link/values"].create_dataset("new", data=[1])))
+        attempt("assign", w(lambda f: f.__setitem__("link/new2", np.arange(2))))
+        attempt("group", w(lambda f: f.create_group("link/g")))
+        attempt("move", w(lambda f: f.move("link/values/x", "link/values/y")))
+        attempt("resize", w(lambda f: f["link/values/x"].resize((8,))))
+        attempt("below h5py", w(lambda f: assign({"x": h5py.Dataset(h5o.open(f.id, b"link/values/x"))}, "x", 0)))
+        def read():
+            with h5py.File(cache, "a") as f:
+                out["value"] = float(f["link/values/x"][1])
+                out["there"] = "link/values/x" in f
+                f["mine"] = np.arange(3)                  # the cache file stays the plugin's
+        attempt("read", read)
+        attempt("unlink", w(lambda f: f.__delitem__("rel")))  # the link itself is in the cache file
+        """)
+    for name in ("dataset", "relative", "attrs", "attrs of a dataset", "delete an attr", "delete", "create",
+                 "create in a group", "assign", "group", "move", "resize", "below h5py"):
+        assert out[name].startswith("refused: Attack 0.1.0 tried to write into run.lbd. Plugins may not change "
+                                    "measurement files;"), (name, out[name])
+    assert out["read"] == "done" and out["value"] == 1.0 and out["there"] is True, out
+    assert out["unlink"] == "done"
+    assert target.read_bytes() == before
+
+
 def test_hdf5_ways_lbd_cant_check_are_refused_outright(tmp_path):
     (tmp_path / "data").mkdir()
     before = _measured(tmp_path / "data" / "target.lbd")

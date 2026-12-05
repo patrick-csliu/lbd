@@ -189,6 +189,7 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   | renaming or moving a folder that holds a measurement file, outside your data folders too | "… tried to rename or move run. Plugins may not change measurement files (the folder holds some); …" |
   | a temporary file or folder in a data folder: `tempfile.mkstemp`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` with `dir=` a data folder | "… tried to write into tmpab12cd34. …", once: no other name is tried |
   | the other files HDF5 opens for a call: the split driver's two files (`name` with `meta_ext` and `raw_ext`), a family driver's members, a dataset's external storage (`create_dataset(..., external=…)`, also when such a dataset is written), a virtual dataset's sources, an external link's file (HDF5 opens it for writing through a file open for writing) | "… tried to write into sweep.lbd. …" |
+  | through an external link already in a file open for writing (made earlier, or copied in): changing a dataset, an attribute, deleting, making, moving or resizing anything by a name that goes through the link, or in an object reached through it (reading through it works: LBD opens the linked file read-only) | "… tried to write into sweep.lbd. …" |
   | h5py's log driver (it writes a log file it names), and the split or family driver below `h5py.File` | "… opened an HDF5 file with h5py's log driver (it writes a log file of its own), which opens files LBD can't check; nothing was opened. …" |
 
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
@@ -209,28 +210,36 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   A call refused 1000 times ends there: "LBD Demo 0.1.0 was refused 1000 changes of measured data
   or of LBD's own files in one call, so LBD ended the call; nothing was changed. …"
   (`RefusedTooOften`, not an `Exception`, so a loop that catches everything and tries again ends
-  too). The first 50 refusals of a call are said one by one and the rest in one line; a warning
+  too). The first 50 refusals of a call are said one by one and the rest in one line (between
+  calls, refusals of a thread the plugin left running are lines of its log, the first 50 one by
+  one and the rest counted when the next call starts); a warning
   said more than 10 times in one call is kept 10 times, the last with "(and 17000 more like it)".
   What the file watcher refused in a call, and what LBD wrote into a data file for a plugin (its
   results, metadata you ticked, results you removed), are also written in LBD's own log, which a
-  plugin's lines never fill.
+  plugin's lines never fill. There they are LBD's records (`[a plugin] [record]` in `viewer.log`):
+  the Output panel shows them once, from the plugin's log, and counts them once.
 
 - LBD's own files and connection. The same watcher refuses reading or changing LBD's own files:
   its settings folder, its local data folder (the database, the plugins' folders and logs, other
   plugins' caches), the record of the running viewer (`server.json`, with the token that lets a
-  program act as you in LBD Viewer) and `lbd plugin dev`'s address file:
+  program act as you in LBD Viewer) and `lbd plugin dev`'s address file. A viewer with scratch
+  settings (`LBD_CONFIG_DIR`, `LBD_RUNTIME_DIR`) may run beside your own viewer, so LBD's default
+  settings, local data and runtime folders are refused too, wherever this viewer's are:
   "LBD Demo 0.1.0 tried to read server.json. Plugins may not read or change LBD's own files (its
   settings, its database, the plugins' folders and the record of the running viewer); nothing was
   read. For the plugin's author: a plugin gets its settings as ctx.settings; keep its own files in
   ctx.cache_dir." The plugin's own code folder, cache and temporary folder stay its own, and what
   `lbd.plot` reads there can be read: the style presets (`styles`) and the settings file, which
-  names your default preset. A connection from the plugin's process to LBD Viewer's own port is
-  refused: "… tried to connect to LBD Viewer itself (127.0.0.1:8765). Plugins may not use LBD's
-  own connection, which acts as you; nothing was sent. …". So the plugin's process can't confirm
+  names your default preset. A connection from the plugin's process to LBD Viewer's own port, or
+  to the port of any other LBD Viewer running on this computer (found, when the plugin connects, by
+  its record in this viewer's or the default runtime folder, or by its mark for these settings or
+  for LBD's default settings), is refused: "… tried to connect to LBD Viewer itself
+  (127.0.0.1:8765). Plugins may not use LBD's own connection, which acts as you; nothing was
+  sent. …". So the plugin's process can't confirm
   its own results or metadata changes, nor change labels, saved views, settings or another
   plugin's part, through LBD's connection. A plugin's drawing parts run in LBD's own drawing
-  processes, where LBD reads its settings to draw: there only the running viewer's record is
-  refused.
+  processes, where LBD reads its settings to draw: there the running viewers' records and ports
+  are refused, and with scratch settings LBD's default settings and local data folders too.
 
   Both are a tripwire for mistakes, not a lock. What they don't see:
 
@@ -248,8 +257,10 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
     functions, but compiled code can make them);
   - code that changes or works around the watcher itself: it binds its checks when it starts, so
     replacing the methods of `lbd.plugins.watch.Watch` doesn't reach it, but code that finds the
-    watcher in memory can; h5py's low-level calls on an HDF5 file the plugin wrote byte by byte
-    (external storage or external links already in it, written with `DatasetID.write`);
+    watcher in memory can; h5py's low-level calls (`h5py.h5o.open` through an external link
+    already in a file open for writing opens the linked file for writing; `DatasetID.write` and
+    `AttrID.write` then change it, and so do external storage and links in a file the plugin wrote
+    byte by byte);
   - LBD's token read some other way (compiled code, another program, the memory of LBD's
     process) and connections made from compiled code;
   - a folder renamed or moved outside your data folders that holds a measurement file only after

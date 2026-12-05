@@ -290,3 +290,27 @@ def test_a_short_window_the_closed_bar_keeps_its_tabs_inside(viewer, new_page):
     assert not page.evaluate("(el => el.scrollHeight > el.clientHeight + 1)([...document.querySelectorAll('.tab-body')].find(b => b.offsetParent))")
     panel.get_by_role("tab", name="Labels").click()                                   # scrolled into view
     expect(panel.get_by_role("tabpanel", name="Labels")).to_be_visible()
+
+
+def test_a_plugins_right_bar_isnt_counted_in_the_panels_rule(demo_viewer, new_page):
+    """Recheck N6: the panel's rule counts only the left bar, as the CSS width rules do (plan 32
+    item 1 ties them): with a plugin's right bar (LBD's test plugin has one on Figure) the panel is
+    at the right exactly when the page's area and the left bar are 1100 px wide or more."""
+    page = new_page("Figure")
+    page.set_viewport_size({"width": 1920, "height": 800})
+    rendered(page, lambda: row(page, "a.lbd").dblclick())
+    page.locator(".sidebar").get_by_role("button", name="Hide the sidebar").click()
+    expect(page.get_by_role("navigation", name="Right side bar views")).to_be_visible()
+    measure = """() => {
+      const body = [...document.querySelectorAll('main')].find(m => !m.hidden);
+      const frame = body.querySelector('.figure-frame');
+      return [frame.clientWidth, frame.classList.contains('side') ? 'side' : 'bottom'];
+    }"""
+    seen = set()
+    for width in (1200, 1180, 1160, 1150, 1140, 1120):
+        page.set_viewport_size({"width": width, "height": 800})
+        page.wait_for_timeout(400)
+        area, place = page.evaluate(measure)
+        assert place == ("side" if area + 40 >= 1100 else "bottom"), (width, area, place)
+        seen.add(place)
+    assert seen == {"side", "bottom"}                    # the rule was crossed with the right bar there

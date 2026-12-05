@@ -213,3 +213,16 @@ def test_a_bare_session_has_no_axes_colour_bar_legend_or_second_axis(data_dir, s
         assert s.kind == "heatmap" and s.image.colorbar is None and not s.ax.axison
     finally:
         s.close()
+
+
+def test_the_plugins_a_file_needs_survive_another_request_emptying_the_cache(data_dir, monkeypatch):
+    """Recheck N7: the needs-cache is emptied when full by whichever request comes; one emptied
+    between a request's own insert and its answer still answers (no KeyError, no 500)."""
+
+    class Emptied(dict):
+        def __setitem__(self, key, value):
+            super().__setitem__(key, value)
+            self.clear()                              # another request emptied it just now
+
+    monkeypatch.setattr(previews, "_NEEDS", Emptied())
+    assert previews.needs_plugins(str(data_dir / "curve.lbd")) == []

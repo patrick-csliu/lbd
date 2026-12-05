@@ -13,8 +13,8 @@ times, making a folder in a data folder, and deleting a folder that is or holds 
 the other files HDF5 opens for it: a split driver's two files, a family's members, a dataset's
 external storage, a virtual dataset's sources and an external link's file (review 30h #1). It
 also refuses reading or changing LBD's own files (its settings, its database, the record of the
-running viewer with its token; `set_lbd`) and connecting to the viewer's own port (review 30h #2,
-#7). The plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into
+running viewer with its token; `set_lbd`) and connecting to the viewer's own port or another
+running viewer's (review 30h #2, #7; recheck N1). The plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into
 <file> ..." (or delete, rename or move, cut short, read, ...). The same hook notes internet use a
 plugin didn't declare. It is a tripwire for mistakes, not a lock: compiled code can get around it.
 
@@ -27,6 +27,8 @@ import os
 import re
 import stat
 import sys
+import threading
+import time
 from typing import Any, Callable, List, Optional, Tuple
 
 from lbd.io import A_PLUGIN
@@ -321,7 +323,10 @@ class Watch:
     own folders in them (`own`: its code; its cache and temporary folder are `writable`) and what
     it may read there (`readable`: the style presets lbd.plot reads); the data folders and the
     files a call is given stay readable wherever they are. `port`: LBD Viewer's own port: a
-    connection to it on this computer is refused (the viewer's API is the user's).
+    connection to it on this computer is refused (the viewer's API is the user's), and so is one
+    to the port of any viewer in `records` (`server.json` files) or `marks` (folders of the marks of
+    running viewers, `lbd.plugins.cli.SettingsMark`), read when the plugin connects (recheck N1:
+    the user's own viewer may run beside a viewer with scratch settings).
 
     `limit`: refusals in one call before it is ended (`RefusedTooOften`; None: never, LBD's own
     cleanup). `new_call()` starts a call's counts."""
@@ -336,6 +341,10 @@ class Watch:
         self.lbd_own: List[str] = []         # the plugin's own folders in them (read and written)
         self.lbd_readable: List[str] = []    # what it may read there
         self.port: Optional[int] = None      # the viewer's own port
+        self.records: List[str] = []         # running viewers' records and marks folders: their ports
+        self.marks: List[str] = []
+        self._ports: Tuple[float, frozenset] = (-1e9, frozenset())   # when read, and the ports read
+        self._inner = threading.local()      # the watcher reading those itself: not judged
         self._real_folders: dict = {}        # a folder's real form, for reading (`_read_forms`)
         self.set_folders(list(folders), list(writable))
         self.network = network
@@ -362,13 +371,50 @@ class Watch:
         self._build()
 
     def set_lbd(self, places: List[str], own: List[str] = (), readable: List[str] = (),
-                port: Optional[int] = None) -> None:
+                port: Optional[int] = None, records: List[str] = (), marks: List[str] = ()) -> None:
         """LBD's own folders and files (`places`), the plugin's own folders in them (`own`), what it
-        may read there (`readable`), and the viewer's port."""
+        may read there (`readable`), the viewer's port, and where the other running viewers' ports
+        are (`records`: their `server.json`; `marks`: folders of their marks)."""
         forms = lambda paths: [f for p in paths if p for f in _forms(str(p))]     # noqa: E731
         self.lbd, self.lbd_own, self.lbd_readable = forms(places), forms(own), forms(readable)
         self.port = int(port) if port else None
+        self.records, self.marks = [str(r) for r in records], [str(m) for m in marks]
+        self._ports = (-1e9, frozenset())
         self._real_folders = {}
+
+    PORTS_FOR = 1.0     # seconds the ports read from the records and marks are used before reading again
+
+    def viewer_ports(self) -> frozenset:
+        """The ports of the running viewers named in `records` and `marks`, read again at most once
+        a second. Read by the watcher itself, so the hook doesn't judge it."""
+        import json
+
+        read_at, ports = self._ports
+        now = time.monotonic()
+        if now - read_at < self.PORTS_FOR or not (self.records or self.marks):
+            return ports
+        found = set()
+        self._inner.on = True
+        try:
+            files = list(self.records)
+            for folder in self.marks:
+                try:
+                    files += [e.path for e in os.scandir(folder) if e.name.endswith(".lock")]
+                except OSError:
+                    pass
+            for name in files:
+                try:
+                    with open(name, "rb") as f:
+                        info = json.loads(f.read(4096).decode() or "{}")
+                    port = info.get("port") if isinstance(info, dict) else None
+                    if isinstance(port, int) and not isinstance(port, bool):
+                        found.add(port)
+                except (OSError, ValueError):
+                    pass                                 # none there, or being written
+        finally:
+            self._inner.on = False
+        self._ports = (now, frozenset(found))
+        return self._ports[1]
 
     def _build(self) -> None:
         folders, writable = self._mine[0] + self._others, self._mine[1]
@@ -550,10 +596,11 @@ class Watch:
                 f"nothing was read. {READ_TO_DO}"))
 
     def _connecting(self, address: Any) -> None:
-        """A connection to `address`: refused when it is LBD Viewer itself (review 30h #2: its API
-        acts as the user), else said when it is the internet and undeclared."""
-        if (self.port is not None and isinstance(address, tuple) and len(address) >= 2
-                and isinstance(address[0], str) and _local(address[0]) and address[1] == self.port):
+        """A connection to `address`: refused when it is LBD Viewer itself or another running viewer
+        (review 30h #2, recheck N1: its API acts as the user), else said when it is the internet and
+        undeclared."""
+        if (isinstance(address, tuple) and len(address) >= 2 and isinstance(address[0], str)
+                and _local(address[0]) and (address[1] == self.port or address[1] in self.viewer_ports())):
             where = f"{address[0]}:{address[1]}"
             raise self.refuse(where, "socket.connect", raw=True, message=(
                 f"{self.name} tried to connect to LBD Viewer itself ({where}). Plugins may not use LBD's own "
@@ -564,6 +611,8 @@ class Watch:
     # the audit hook (sys.addaudithook): called for every audited event of this process. Deleting,
     # renaming or moving judges a link by its own place (follow=False): it changes the link only.
     def audit(self, event: str, args: tuple) -> None:
+        if getattr(self._inner, "on", False):            # the watcher reading the viewers' ports itself
+            return
         if event == "open":
             path, mode, flags = args
             if isinstance(flags, int) and flags & O_TEMPORARY:     # Windows: deleted when it is closed
@@ -664,14 +713,18 @@ class Watch:
         family's members, a dataset's external storage (`external=`) and a virtual dataset's
         sources (HDF5 writes into them when the dataset is written), both where the dataset is
         made (`h5py.h5d.create`) and written (`Dataset[...] = …`), and an external link's file
-        (HDF5 opens it for writing when the file holding the link is open for writing). h5py's log
+        (HDF5 opens it for writing when the file holding the link is open for writing); an external
+        link already in a file open for writing (recheck N2) is read through read-only, and a change
+        by a name through it, or of an object in a protected file (a dataset's data or size, its
+        attributes, a deletion, a new object, a move), is refused. h5py's log
         driver (it writes a log file it names) and the split or family driver below h5py.File are
         refused. Other libraries that open HDF5 in C (PyTables, netCDF4) are not watched."""
         import threading
 
         import h5py
-        from h5py import h5d, h5f, h5fd
-        from h5py._hl import dataset, files, group
+        from h5py import h5d, h5f, h5fd, h5g, h5i, h5l, h5p
+        from h5py._hl import attrs, dataset, files, group
+        from h5py._objects import ObjectID
 
         original = files.File.__init__
         if getattr(original, "_lbd_watched", False):
@@ -733,9 +786,93 @@ class Watch:
         def h5d_create(loc, name, tid, space, *args, **kwargs):
             dcpl = kwargs.get("dcpl", args[0] if args else None)
             dapl = kwargs.get("dapl", args[2] if len(args) > 2 else None)
+            where = _h5_file_name(h5f, loc)
+            if where:
+                watch._check(where, "h5py.h5d.create", "write")      # a group reached in a measurement file
             if dcpl is not None:
-                watch._dataset_files(dcpl, dapl, _h5_file_name(h5f, loc), "h5py.h5d.create")
+                watch._dataset_files(dcpl, dapl, where, "h5py.h5d.create")
             return d_create(loc, name, tid, space, *args, **kwargs)
+
+        # External links already in a file open for writing (recheck N2): HDF5 opens the file a link
+        # leads to with the same access, so a measurement file reached through one could be
+        # written. Reading through such a link opens it read-only; changing anything by a name that
+        # goes through one, or an object in it, is refused.
+        def _writable(obj) -> bool:
+            try:
+                return bool(h5i.get_file_id(obj.id).get_intent() & h5f.ACC_RDWR)
+            except Exception:                              # noqa: BLE001 - closed: h5py says so itself
+                return False
+
+        def _linked(grp, name, last: bool) -> Optional[str]:
+            """The protected file an external link on the way to `name` in `grp` leads to (`last`:
+            the name's last part counts too: it is opened), else None."""
+            if not isinstance(name, (str, bytes)):
+                return None
+            text = os.fsdecode(name)
+            parts = [p for p in text.split("/") if p and p != "."]
+            if not last:
+                parts = parts[:-1]
+            here = os.path.dirname(os.path.abspath(_h5_file_name(h5f, grp.id))) if _h5_file_name(h5f, grp.id) else os.getcwd()
+            prefix = os.environ.get("HDF5_EXT_PREFIX")
+            lead = "/" if text.startswith("/") else ""
+            for k in range(1, len(parts) + 1):
+                path = (lead + "/".join(parts[:k])).encode("utf-8")
+                try:
+                    if not grp.id.links.exists(path):
+                        return None
+                    if grp.id.links.get_info(path).type != h5l.TYPE_EXTERNAL:
+                        continue
+                    target = grp.id.links.get_val(path)[0]
+                except Exception:                          # noqa: BLE001 - not a group on the way: h5py says so
+                    return None
+                names = _candidates(target, here, [prefix] if prefix else [])
+                for candidate in names:
+                    if watch.protected(candidate) is not None or watch._lbd_place(candidate, True) is not None:
+                        return candidate
+                here = next((os.path.dirname(os.path.abspath(c)) for c in names if os.path.exists(c)), here)
+            return None
+
+        def _read_only():
+            lapl = h5p.create(h5p.LINK_ACCESS)
+            lapl.set_elink_acc_flags(h5f.ACC_RDONLY)
+            return lapl
+
+        g_get, g_contains = group.Group._get, group.Group.__contains__
+
+        def _get(self, name, lapl=None):
+            if (lapl is not None or _writable(self)) and _linked(self, name, True) is not None:
+                lapl = _read_only()                       # read through it, never written
+            return g_get(self, name, lapl)
+
+        def contains(self, name):
+            if _writable(self) and _linked(self, name, True) is not None and hasattr(h5g, "_path_valid"):
+                return h5g._path_valid(self.id, self._e(name), _read_only())
+            return g_contains(self, name)
+
+        def _into(obj, how: str) -> None:
+            """An object's own file, when it is changed (reached through a link, or below h5py)."""
+            oid = getattr(obj, "id", None)                 # an h5py object's; a low-level id's `id` is a number
+            where = _h5_file_name(h5f, oid if isinstance(oid, ObjectID) else obj)
+            if where:
+                watch._check(where, how, "write")
+
+        def by_name(method, how: str, names=(0,), own: bool = True):
+            def changed(self, *args, **kwargs):
+                if own:                                    # (copy reads from it: only where it copies to)
+                    _into(self, how)
+                for i in names:
+                    name = args[i] if i < len(args) else None
+                    shown = _linked(self, name, False)
+                    if shown is not None:
+                        raise watch.refuse(shown, how, "write")
+                return method(self, *args, **kwargs)
+            return changed
+
+        def on_attrs(method, how: str):
+            def changed(self, *args, **kwargs):
+                _into(self._id, how)
+                return method(self, *args, **kwargs)
+            return changed
 
         setitem, write_direct = dataset.Dataset.__setitem__, dataset.Dataset.write_direct
 
@@ -744,6 +881,7 @@ class Watch:
                 dcpl, dapl, where = ds.id.get_create_plist(), ds.id.get_access_plist(), ds.file.filename
             except Exception:                              # noqa: BLE001 - h5py says what is wrong when it writes
                 return
+            watch._check(where, how, "write")              # its own file: one reached through an external link (recheck N2)
             watch._dataset_files(dcpl, dapl, where, how)
 
         def ds_setitem(self, args, val):
@@ -754,9 +892,19 @@ class Watch:
             _written(self, "h5py Dataset.write_direct")
             return write_direct(self, *args, **kwargs)
 
+        resize = dataset.Dataset.resize
+
+        def ds_resize(self, *args, **kwargs):
+            _into(self, "h5py Dataset.resize")
+            return resize(self, *args, **kwargs)
+
         g_setitem = group.Group.__setitem__
 
         def group_setitem(self, name, obj):
+            _into(self, "h5py Group[...] = …")
+            shown = _linked(self, name, False)
+            if shown is not None:
+                raise watch.refuse(shown, "h5py Group[...] = …", "write")
             if isinstance(obj, h5py.ExternalLink):
                 here = os.path.dirname(os.path.abspath(self.file.filename))
                 prefix = os.environ.get("HDF5_EXT_PREFIX")
@@ -769,7 +917,19 @@ class Watch:
         files.File.__init__ = __init__
         h5f.open, h5f.create, h5d.create = h5f_open, h5f_create, h5d_create
         dataset.Dataset.__setitem__, dataset.Dataset.write_direct = ds_setitem, ds_write_direct
+        dataset.Dataset.resize = ds_resize
         group.Group.__setitem__ = group_setitem
+        group.Group._get, group.Group.__contains__ = _get, contains
+        G = group.Group
+        G.__delitem__ = by_name(G.__delitem__, "del h5py Group[...]")
+        G.create_group = by_name(G.create_group, "h5py Group.create_group")
+        G.create_dataset = by_name(G.create_dataset, "h5py Group.create_dataset")
+        G.create_virtual_dataset = by_name(G.create_virtual_dataset, "h5py Group.create_virtual_dataset")
+        G.move = by_name(G.move, "h5py Group.move", (0, 1))
+        G.copy = by_name(G.copy, "h5py Group.copy", (1,), own=False)
+        A = attrs.AttributeManager
+        for name in ("__setitem__", "__delitem__", "create", "modify"):
+            setattr(A, name, on_attrs(getattr(A, name), f"h5py attrs.{name}"))
         assert h5py.File is files.File
 
     def _family(self, name: str, how: str, writing: bool) -> None:

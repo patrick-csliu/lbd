@@ -88,3 +88,50 @@ def test_a_checkout_names_its_own_commit_not_an_old_stamp(monkeypatch):
     module.__package__ = "lbd_viewer"
     exec(compile(text, source, "exec"), module.__dict__)
     assert module.VERSION_SHOWN == "2.1.0-dev+ce9b233"
+
+
+def _exec_as(monkeypatch, source_file, frozen=False):
+    """lbd_viewer's __init__ run as a development version whose file is `source_file`; git, if
+    started, fails the test."""
+    def no_git(*a, **k):
+        raise AssertionError(f"git was started: {a}")
+
+    monkeypatch.setitem(sys.modules, "lbd_viewer._build", types.SimpleNamespace(COMMIT="abc1234"))
+    monkeypatch.setattr("subprocess.run", no_git)
+    if frozen:
+        monkeypatch.setattr(sys, "frozen", True, raising=False)
+    source = importlib.util.find_spec("lbd_viewer").origin
+    text = open(source, encoding="utf-8").read().replace(
+        f'__version__ = "{lbd_viewer.__version__}"', '__version__ = "2.1.0.dev0"')
+    module = types.ModuleType("lbd_viewer_test")
+    module.__file__ = str(source_file)
+    module.__package__ = "lbd_viewer"
+    exec(compile(text, str(source_file), "exec"), module.__dict__)
+    return module
+
+
+def test_a_packaged_app_or_an_installed_copy_never_runs_git(monkeypatch, tmp_path):
+    """Recheck N4: every process of the app imports lbd_viewer; a packaged app (sys.frozen) and a
+    copy outside a git checkout read _build.py and never start git (a console window would flash)."""
+    source = importlib.util.find_spec("lbd_viewer").origin
+    assert _exec_as(monkeypatch, source, frozen=True).VERSION_SHOWN == "2.1.0-dev+abc1234"
+    installed = tmp_path / "site-packages" / "lbd_viewer" / "__init__.py"
+    installed.parent.mkdir(parents=True)
+    assert _exec_as(monkeypatch, installed).VERSION_SHOWN == "2.1.0-dev+abc1234"
+
+
+def test_git_starts_without_a_console_window(monkeypatch):
+    """Recheck N4: in a checkout git is asked with CREATE_NO_WINDOW on Windows, as elsewhere in LBD."""
+    import os
+    import subprocess
+
+    seen = []
+
+    def git(args, **kw):
+        seen.append(kw.get("creationflags"))
+        return types.SimpleNamespace(returncode=0, stdout="abc1234\n" if args[1] == "rev-parse" else "")
+
+    monkeypatch.setattr("subprocess.run", git)
+    assert lbd_viewer._git_commit() == "abc1234"
+    if os.name == "nt":
+        assert seen == [subprocess.CREATE_NO_WINDOW] * 2
