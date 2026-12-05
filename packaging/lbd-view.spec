@@ -82,6 +82,15 @@ def stdlib_modules():
 PLUGIN_IMPORTS = stdlib_modules() + collect_submodules(
     "numpy", filter=lambda m: ".tests" not in m and "f2py" not in m and "distutils" not in m and "_pyinstaller" not in m)
 
+# what the app holds, from what was collected (not from requirements): _pins.txt, _modules.txt and
+# _extras.json beside plugin_install.py (plan 30f; review 30e-install #3). Only a package collected
+# whole is pinned (review 30f-2 #13): LBD's own requirements are collected whole (each top-level
+# module of theirs, e.g. matplotlib's pylab, pyyaml's _yaml, which nothing imports at build time).
+sys.path.insert(0, str(ROOT / "packaging"))
+import app_holds  # noqa: E402
+
+LBD_PACKAGES = lbd_packages()
+
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(VIEWER_SRC), str(LBD_SRC)],
@@ -96,16 +105,11 @@ a = Analysis(
         "matplotlib.backends.backend_agg",
         "matplotlib.backends.backend_svg",
         "matplotlib.backends.backend_pdf",
-    ] + PLUGIN_IMPORTS,
+    ] + PLUGIN_IMPORTS + app_holds.required_modules(LBD_PACKAGES),
     excludes=["IPython", "pytest", "PyQt5", "PyQt6", "PySide2", "PySide6", "notebook", "jupyter_client"],
     noarchive=False,
 )
-# what the app holds, from what was collected (not from requirements): _pins.txt, _modules.txt and
-# _extras.json beside plugin_install.py (plan 30f; review 30e-install #3)
-sys.path.insert(0, str(ROOT / "packaging"))
-import app_holds  # noqa: E402
-
-a.datas += app_holds.write(Path(workpath) / "plugin-lists", a.pure, a.binaries, lbd_packages())
+a.datas += app_holds.write(Path(workpath) / "plugin-lists", a.pure, a.binaries, LBD_PACKAGES)
 
 pyz = PYZ(a.pure)
 exe = EXE(

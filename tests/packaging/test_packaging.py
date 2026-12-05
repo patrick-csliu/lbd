@@ -703,12 +703,12 @@ def test_the_apps_lists_come_from_what_was_collected(load_module, tmp_path):
     holds = load_module("packaging/app_holds.py")
     assert (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE) == \
         (plugin_install.PINS_FILE, plugin_install.MODULES_FILE, plugin_install.EXTRAS_FILE)
-    pure = [("yaml", "x", "PYMODULE"), ("yaml.cyaml", "x", "PYMODULE"), ("jinja2.utils", "x", "PYMODULE"),
-            ("json.decoder", "x", "PYMODULE"), ("__future__", "x", "PYMODULE")]
+    pure = [("yaml", "x", "PYMODULE"), ("yaml.cyaml", "x", "PYMODULE"), ("_yaml", "x", "PYMODULE"),
+            ("jinja2.utils", "x", "PYMODULE"), ("json.decoder", "x", "PYMODULE"), ("__future__", "x", "PYMODULE")]
     binaries = [("numpy\\_core\\_multiarray_umath.cp312-win_amd64.pyd", "x", "EXTENSION"),
                 ("markupsafe/_speedups.cpython-312-x86_64-linux-gnu.so", "x", "EXTENSION"),
                 ("numpy.libs\\libscipy_openblas.dll", "x", "BINARY")]
-    assert holds.top_level(pure, binaries) == {"yaml", "jinja2", "json", "numpy", "markupsafe"}
+    assert holds.top_level(pure, binaries) == {"yaml", "_yaml", "jinja2", "json", "numpy", "markupsafe"}
     datas = holds.write(tmp_path, pure, binaries, {"lbd_viewer": "9.9"})
     assert [d[0] for d in datas] == [f"lbd_viewer/{n}" for n in (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE)]
     pins = dict(line.split("==") for line in (tmp_path / holds.PINS_FILE).read_text(encoding="utf-8").splitlines())
@@ -720,9 +720,10 @@ def test_the_apps_lists_come_from_what_was_collected(load_module, tmp_path):
 
 
 @pytest.mark.skipif(not os.environ.get("LBD_BUILT_APP"), reason="set LBD_BUILT_APP=<app>/lbd-view[.exe] to check a built app")
-def test_a_built_apps_pins_hold_every_package_it_collected():
+def test_a_built_apps_pins_hold_every_package_it_collected(load_module):
     """Review 30e-install #3, against a built app (LBD_BUILT_APP): every top-level module in the app's
-    archive is in `_modules.txt`, and the package of each (as this Python knows it) is pinned."""
+    archive is in `_modules.txt` (a namespace package by its parts), and the package of each (as this
+    Python knows it) is pinned when the app holds it whole (review 30f-2 #13)."""
     import importlib.metadata as md
     import re
     from pathlib import Path
@@ -737,8 +738,34 @@ def test_a_built_apps_pins_hold_every_package_it_collected():
     archive = CArchiveReader(str(exe))
     name = next(n for n in archive.toc if n.startswith("PYZ") and n.endswith(".pyz"))
     collected = {m.split(".")[0] for m in archive.open_embedded_archive(name).toc}
-    assert {m for m in collected if not m.startswith("__")} <= modules
+    tops = {m.split(".")[0] for m in modules}
+    assert {m for m in collected if not m.startswith("__")} <= tops
+    holds = load_module("packaging/app_holds.py")
     owners = md.packages_distributions()
-    missing = sorted({d for m in modules for d in owners.get(m, []) if re.sub(r"[-_.]+", "-", d).lower() not in pins})
+    missing = sorted({d for m in tops for d in owners.get(m, []) if re.sub(r"[-_.]+", "-", d).lower() not in pins
+                      and holds._tops(md.distribution(d)) <= tops})
     assert missing == [], missing
-    assert {"numpy", "matplotlib", "yaml", "jinja2"} <= modules
+    assert {"numpy", "matplotlib", "yaml", "jinja2"} <= modules and "matplotlib" in pins and "numpy" in pins
+
+
+def test_only_a_package_the_app_holds_whole_is_pinned(load_module):
+    """Review 30f-2 #13: a package of which only some top-level modules were collected (pytest:
+    `_pytest` without `pytest`; pyyaml: `yaml` without `_yaml`) isn't pinned, so a plugin listing it
+    isn't told the app has it; a namespace package is listed by the parts the app holds."""
+    import importlib.metadata as md
+    from pathlib import Path
+
+    holds = load_module("packaging/app_holds.py")
+    pure = [("_pytest", "x", "PYMODULE"), ("yaml", "x", "PYMODULE"), ("jinja2", "x", "PYMODULE"),
+            ("mpl_toolkits", "-", "PYMODULE"), ("mpl_toolkits.mplot3d", "x", "PYMODULE"),
+            ("mpl_toolkits.mplot3d.axes3d", "x", "PYMODULE")]
+    modules = holds.top_level(pure, [])
+    pins, listed, _ = holds.lists(modules, {}, holds.held_modules(pure, []))
+    assert "jinja2" in pins and "pytest" not in pins and "pyyaml" not in pins
+    assert listed == ["_pytest", "jinja2", "mpl_toolkits.mplot3d", "yaml"]
+    pins, _, _ = holds.lists(modules | {"pytest", "py", "_yaml"}, {})
+    assert pins["pytest"] == md.version("pytest") and pins["pyyaml"] == md.version("pyyaml")
+    # LBD's own requirements are collected whole by the spec (their every top-level module)
+    assert {"yaml", "_yaml"} <= set(holds.required_modules({"pyyaml": "x"}))
+    spec = (Path(__file__).resolve().parents[2] / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
+    assert "app_holds.required_modules(LBD_PACKAGES)" in spec
