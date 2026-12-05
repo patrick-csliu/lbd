@@ -338,14 +338,17 @@ around it:
   or anything in your data folders for writing, nor delete, move or overwrite them. LBD stops such
   an attempt and says which plugin tried. A plugin with compiled code, or a program it starts,
   could still get around this check, as any program on your computer could.
+- It can't read or change LBD's own files (its settings, its database, the running viewer's
+  token) nor use LBD Viewer's own connection, so it can't confirm its own changes for you. The
+  same check, with the same limits.
 
 ### What the plugin's author promises
 
 Shown under **What it declares** where it is a declaration, and checked where LBD can:
 
 - It doesn't change your labels, the Library, saved views, presets or settings. LBD gives a
-  plugin no way to change them, but doesn't watch its own settings and database folders: a plugin
-  that wrote there directly would break its author's promise.
+  plugin no way to change them and refuses it LBD's own folders and connection, but compiled code
+  could get around that: a plugin that did would break its author's promise.
 - It reads only the files LBD gives it, unless it declares that it reads more, and why. Not
   checked.
 - It uses the internet only if it declares it, and why. A connection it didn't declare isn't

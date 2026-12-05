@@ -147,14 +147,16 @@ LBD guards against mistakes, but can't promise it against a plugin that sets out
 
 - the file watcher in the plugin's process refuses changing a measurement file (`.lbd`, and
   `.lbd.writing` being measured, wherever it is) or anything in your data folders (writing,
-  deleting, moving, cutting short, linking; with `open`, `os`, `shutil` and `h5py`). Compiled code
-  and programs the plugin starts can get around it ([what it doesn't
-  see](rules.md#the-data-rules)).
+  deleting, moving, cutting short, linking; with `open`, `os`, `shutil` and `h5py`), and reading or
+  changing LBD's own files (its settings, its database, the running viewer's token) or connecting
+  to LBD Viewer itself. Compiled code and programs the plugin starts can get around it ([what it
+  doesn't see](rules.md#the-data-rules)).
 
 Agreements (the author's; checked where LBD can, not enforced):
 
 - not changing the labels, the Library, saved views, presets or settings: LBD hands a plugin no
-  way to change them, but the file watcher doesn't watch LBD's own settings and database folders;
+  way to change them, and the file watcher refuses LBD's own folders and connection, but compiled
+  code could get around that;
 - reading only the files LBD hands it, unless it declares more (`[declares] files`; not checked);
 - using the internet only if it declares it (`[declares] network`); use without `uses = true` is
   logged as a warning, not stopped. The `hosts` it names are shown, not checked;

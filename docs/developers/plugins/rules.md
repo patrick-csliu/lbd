@@ -162,7 +162,8 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
 - Measured data: LBD hands a plugin paths and data, never a file opened for writing; the plugin
   hands results and LBD writes them (a new `.lbd` file, never over another file, or the plugin's
   own part `/plugins/<plugin-id>/` of a file after you confirm). That a plugin doesn't change a
-  data file itself is guarded by the file watcher below: against mistakes, not a lock.
+  data file itself, and doesn't confirm for you through LBD's own connection, is guarded by the
+  file watcher below: against mistakes, not a lock.
 - A plugin's own page runs sandboxed in the browser: it can't fetch or connect (`fetch`,
   `XMLHttpRequest`, WebSocket), read LBD's page or load another site in its place
   ([Its own screen](kinds/own-screen.md)).
@@ -185,6 +186,10 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   | changing its permissions or times: `os.chmod` (a read-only file would keep LBD from writing its labels into it), `os.utime` | "… tried to change the permissions of sweep.lbd. …", "… tried to change the times of sweep.lbd. …" |
   | making a folder in a data folder: `os.mkdir`, `os.makedirs`, `Path.mkdir` (one that is there already is no change) | "… tried to make the folder …. Plugins may not change your data folders; nothing was made. …" |
   | deleting a data folder, or a folder that holds one: `os.rmdir`, `os.removedirs`, `shutil.rmtree` | "… tried to delete the folder …. Plugins may not change your data folders; nothing was deleted. …" |
+  | renaming or moving a folder that holds a measurement file, outside your data folders too | "… tried to rename or move run. Plugins may not change measurement files (the folder holds some); …" |
+  | a temporary file or folder in a data folder: `tempfile.mkstemp`, `NamedTemporaryFile`, `TemporaryFile`, `mkdtemp` with `dir=` a data folder | "… tried to write into tmpab12cd34. …", once: no other name is tried |
+  | the other files HDF5 opens for a call: the split driver's two files (`name` with `meta_ext` and `raw_ext`), a family driver's members, a dataset's external storage (`create_dataset(..., external=…)`, also when such a dataset is written), a virtual dataset's sources, an external link's file (HDF5 opens it for writing through a file open for writing) | "… tried to write into sweep.lbd. …" |
+  | h5py's log driver (it writes a log file it names), and the split or family driver below `h5py.File` | "… opened an HDF5 file with h5py's log driver (it writes a log file of its own), which opens files LBD can't check; nothing was opened. …" |
 
   A file in a data folder that isn't a measurement file is said as "files in your data folders".
   Each is refused before anything happens, with `lbd.plugins.watch.WriteRefused` (a
@@ -201,7 +206,33 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   deleting there work. What a call is given is read-only in both of the plugin's processes (its
   long work and its other calls) while the call runs, and what it could write ends with it.
 
-  It is a tripwire for mistakes, not a lock. What it doesn't see:
+  A call refused 1000 times ends there: "LBD Demo 0.1.0 was refused 1000 changes of measured data
+  or of LBD's own files in one call, so LBD ended the call; nothing was changed. …"
+  (`RefusedTooOften`, not an `Exception`, so a loop that catches everything and tries again ends
+  too). The first 50 refusals of a call are said one by one and the rest in one line; a warning
+  said more than 10 times in one call is kept 10 times, the last with "(and 17000 more like it)".
+  What the file watcher refused in a call, and what LBD wrote into a data file for a plugin (its
+  results, metadata you ticked, results you removed), are also written in LBD's own log, which a
+  plugin's lines never fill.
+
+- LBD's own files and connection. The same watcher refuses reading or changing LBD's own files:
+  its settings folder, its local data folder (the database, the plugins' folders and logs, other
+  plugins' caches), the record of the running viewer (`server.json`, with the token that lets a
+  program act as you in LBD Viewer) and `lbd plugin dev`'s address file:
+  "LBD Demo 0.1.0 tried to read server.json. Plugins may not read or change LBD's own files (its
+  settings, its database, the plugins' folders and the record of the running viewer); nothing was
+  read. For the plugin's author: a plugin gets its settings as ctx.settings; keep its own files in
+  ctx.cache_dir." The plugin's own code folder, cache and temporary folder stay its own, and what
+  `lbd.plot` reads there can be read: the style presets (`styles`) and the settings file, which
+  names your default preset. A connection from the plugin's process to LBD Viewer's own port is
+  refused: "… tried to connect to LBD Viewer itself (127.0.0.1:8765). Plugins may not use LBD's
+  own connection, which acts as you; nothing was sent. …". So the plugin's process can't confirm
+  its own results or metadata changes, nor change labels, saved views, settings or another
+  plugin's part, through LBD's connection. A plugin's drawing parts run in LBD's own drawing
+  processes, where LBD reads its settings to draw: there only the running viewer's record is
+  refused.
+
+  Both are a tripwire for mistakes, not a lock. What they don't see:
 
   - code that writes files from C or another compiled language without Python's own functions:
     other libraries that open HDF5 files in C (PyTables, netCDF4), `sqlite3` (making or changing
@@ -214,13 +245,21 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   - other programs the plugin starts (`subprocess`, `os.system`): they run without the watcher
     (Python worker processes can't be started at all, see [Where the code runs](#where-the-code-runs));
   - changes through a file opened earlier for reading only (there are none in Python's own
-    functions, but compiled code can make them).
+    functions, but compiled code can make them);
+  - code that changes or works around the watcher itself: it binds its checks when it starts, so
+    replacing the methods of `lbd.plugins.watch.Watch` doesn't reach it, but code that finds the
+    watcher in memory can; h5py's low-level calls on an HDF5 file the plugin wrote byte by byte
+    (external storage or external links already in it, written with `DatasetID.write`);
+  - LBD's token read some other way (compiled code, another program, the memory of LBD's
+    process) and connections made from compiled code;
+  - a folder renamed or moved outside your data folders that holds a measurement file only after
+    its first 5000 entries (the watcher looks no further).
 
 ### Agreements
 
 - The labels, the Library, views, presets and settings: LBD hands a plugin no way to change them,
-  but the file watcher above doesn't watch LBD's settings and database folders: a plugin must not
-  write there.
+  and the file watcher above refuses its process LBD's own folders and connection; compiled code
+  could still get around that, so a plugin must not try.
 - Internet only if declared (`[declares] network`): an agreement. A connection of a plugin
   without `uses = true` is let through and written in its log as a Warning, with the address. The
   `hosts` a plugin names are shown on its card, not checked: a connection to another host isn't
