@@ -477,7 +477,9 @@ export function PluginDataExports({ from, onSaved }: { from: ExportFrom; onSaved
 /** The plugins' items in the status bar: the text each one's function gives. */
 export function PluginStatusItems() {
   const { on } = usePlugins();
-  const items = contributions(on, "status_items");
+  // an item without a function has its words from `text` and LBD's counts (plan 35 §18, the
+  // status bar's box): not drawn until that is built, so nothing is called that isn't there
+  const items = contributions(on, "status_items").filter(({ part }) => !!part.function);
   if (items.length === 0) return null;
   return (
     <>

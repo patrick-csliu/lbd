@@ -31,7 +31,7 @@ from typing import Annotated, Any, Dict, List, Literal, Optional, Sequence, Tupl
 
 from lbd.io import A_PLUGIN
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, ValidationError, field_validator, model_validator
 
 from . import schema as _schema
 
@@ -47,6 +47,19 @@ COLOR_PATTERN = re.compile(r"^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 PAGES = ("library", "explore", "figure")
 FILE_KINDS = ("lbd", "style", "image")                       # LBD's kinds of file; else an ending
 ENDING_PATTERN = re.compile(r"^\.[A-Za-z0-9._-]+$")
+# LBD's own plot types, a plugin plot type's `fallback` (as lbd.plot's kinds registers them; a test
+# keeps the two the same, so reading a manifest needs no matplotlib)
+LBD_PLOT_TYPES = ("curve", "heatmap", "matrix", "bars", "bars3d", "histogram", "scatter")
+MAX_COUNTS = 20                       # counting rules per plugin, over all its status items (plan 35 §18)
+MIN_REFRESH = 10                      # seconds: the shortest `refresh` of a status item (plan 35 §2.2)
+WINDOW_DEFAULT = (420, 360)           # a window page's starting size, px (plan 35 §8)
+WINDOW_MIN, WINDOW_MAX = (240, 160), (4000, 4000)
+BUTTON_KINDS = ("commands", "file_actions", "pages")     # what a status item's box offers as a button
+LIBRARY_SECTIONS_GONE = ("'library_sections' is no longer a kind (plan 35): a plugin shows counts in its status item's "
+                         "box instead, each a title and a Library search that LBD counts "
+                         "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)")
+ONLY_USER_KEYS = ("a plugin can't name a key: only the user assigns keys (☰ → Help → Keyboard shortcuts…); "
+                  "write shortcut = true to let the user give it one")
 
 
 class ManifestError(ValueError):
@@ -118,6 +131,23 @@ def _page_ui(v: str) -> str:
     if not package_path(v).lower().endswith(".html"):
         raise ValueError(f"{v!r} should be the page's HTML file in the package, ending in .html (e.g. 'ui/index.html')")
     return v
+
+
+def _window_size(v: List[int]) -> List[int]:
+    if len(v) != 2:
+        raise ValueError(f"{v!r} should be [width, height] in pixels (e.g. [420, 360])")
+    (w, h), (w0, h0), (w1, h1) = v, WINDOW_MIN, WINDOW_MAX
+    if not (w0 <= w <= w1 and h0 <= h <= h1):
+        raise ValueError(f"[{w}, {h}]: a window is {w0} to {w1} pixels wide and {h0} to {h1} high, so its title bar "
+                         "and close button always fit")
+    return v
+
+
+def _copies(v: Union[int, str]) -> Union[int, str]:
+    if v == "any" or (isinstance(v, int) and not isinstance(v, bool) and v >= 1):
+        return v
+    raise ValueError(f"{v!r} should be how many copies may be open at once, a whole number from 1 (e.g. 2), "
+                     "or \"any\"")
 
 
 PluginId = Annotated[str, AfterValidator(_plugin_id)]
@@ -281,6 +311,8 @@ class PlotValues(_Model):
 
 class PlotType(Called):
     """A new way to draw a file: on the Figure page (Explore shows LBD's own plot types only), in exports and with `lp.plot`."""
+    fallback: Literal[LBD_PLOT_TYPES] = Field(description="One of LBD's own plot types: where the plugin isn't, a saved view of this type is drawn as that type (marked so), never blank.")
+    explore_cursors: bool = Field(False, description="True: its axes are plain data axes (x the swept axis, y the value), so Explore's cursors, cuts and max/min work on it; otherwise its picture in Explore has no cursors.")
     projection: Optional[str] = Field(None, description='A matplotlib projection (`"polar"`) or `"module:AxesClass"`.')
     values: PlotValues = Field(default_factory=PlotValues, description="Which values it draws (checked by LBD).")
     set_by_plot_type: Dict[str, str] = Field(default_factory=dict, description="Settings it sets itself, each with why.")
@@ -293,10 +325,38 @@ class Exporter(WithParameters):
     takes: Literal["file", "table", "figure"] = Field("file", description="What it is handed.")
 
 
+def _no_key_named(data: Any) -> Any:
+    """`keys` / `key` in a table: a plugin never names a key (plan 35 §1, only the user assigns keys)."""
+    if isinstance(data, dict):
+        for k in ("keys", "key"):
+            if k in data:
+                raise ValueError(f"'{k}': {ONLY_USER_KEYS}")
+    return data
+
+
+def _shortcut_flag(v: Any) -> Any:
+    """`shortcut` is true or false only; a key such as "Ctrl+K" is refused with the reason."""
+    if isinstance(v, str):
+        raise ValueError(f"{v!r}: {ONLY_USER_KEYS}")
+    return v
+
+
+SHORTCUT_HELP = ("True: the user may give it a key (☰ → Help → Keyboard shortcuts…); the key works on the pages where "
+                 "it is offered. A plugin never names the key itself.")
+
+
 class Command(WithParameters):
     """A command in ☰ → Tools → the plugin."""
     on: Literal["nothing", "folder", "selected_files"] = Field(
         "nothing", description="What it works on: `\"nothing\"` or `\"selected_files\"` (the Library's selection). `\"folder\"` is not supported yet: LBD refuses it.")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _no_shortcut(cls, data: Any) -> Any:
+        if isinstance(data, dict) and "shortcut" in data:
+            raise ValueError("'shortcut': a command can't have a key yet: keys belong to a page, and ☰ → Tools is on "
+                             "every page; give shortcut = true to an action or a file action instead")
+        return _no_key_named(data)
 
 
 class FileAction(Contribution):
@@ -305,6 +365,17 @@ class FileAction(Contribution):
     converter: Optional[Name] = Field(None, description="One of the plugin's converters to run instead of a function.")
     parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"file\"` gets the file's path (filled by LBD); the others are set in a form.")
     suffixes: List[str] = Field(default_factory=list, description="Only on files with these endings (empty: `.lbd` files; for a file action naming a converter, the converter's endings).")
+    shortcut: bool = Field(False, description=SHORTCUT_HELP)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keys(cls, data: Any) -> Any:
+        return _no_key_named(data)
+
+    @field_validator("shortcut", mode="before")
+    @classmethod
+    def _shortcut(cls, v: Any) -> Any:
+        return _shortcut_flag(v)
 
     @model_validator(mode="after")
     def _one_of(self):
@@ -316,6 +387,17 @@ class FileAction(Contribution):
 class Action(Called):
     """Work on several selected files (Library selection; ☰ → Tools)."""
     parameters: Schemas = Field(default_factory=dict, description="Its parameters: the one with `x-lbd-kind = \"files\"` gets the selected files' paths (filled by LBD); the others are set in a form.")
+    shortcut: bool = Field(False, description=SHORTCUT_HELP)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _keys(cls, data: Any) -> Any:
+        return _no_key_named(data)
+
+    @field_validator("shortcut", mode="before")
+    @classmethod
+    def _shortcut(cls, v: Any) -> Any:
+        return _shortcut_flag(v)
 
 
 class View(Called):
@@ -336,11 +418,64 @@ class InspectorTab(Called):
     parameters: Schemas = Field(default_factory=dict, description="At most one, with `x-lbd-kind = \"file\"`: the open file's path (filled by LBD; a tab has no form).")
 
 
+class CountRule(_Model):
+    """A counting rule of a status item: a title and a Library search; LBD counts the files it finds
+    in the whole Library and keeps the count current (the plugin never sees the files)."""
+    name: Name = Field(description="Its name, unique in its status item; `text` and `hide_when_zero` use it.")
+    title: Title = Field(description="The words shown in the item's box, with LBD's count beside them.")
+    search: Annotated[str, Field(min_length=1, max_length=200)] = Field(
+        description="A Library search, as typed in the Library's search box (e.g. `\"-tag:checked\"`); a click on the row opens the Library with it.")
+
+
 class StatusItem(_Model):
-    """An item in the status bar (its text from a call)."""
+    """An item in the status bar: its text from a call, or from `text` with LBD's counts. A click opens a small box with its counts, the function's rows and its buttons."""
     name: Name = Field(description="Its name.")
-    title: Optional[Title] = Field(None, description="Its tip.")
-    function: Function = Field(description="Gives its text.")
+    title: Optional[Title] = Field(None, description="Its tip, and the head of its box.")
+    function: Optional[Function] = Field(None, description="Gives its text (without `text`) and its box's rows: text rows `(name, value)` and counting rules `lbd.plugins.Count(title, search)`. Needed unless `text` is given.")
+    counts: List[CountRule] = Field(default_factory=list, description=f"Counting rules LBD counts in the Library (at most {MAX_COUNTS} per plugin, with the function's).")
+    text: Optional[Annotated[str, Field(min_length=1, max_length=80)]] = Field(
+        None, description='The item\'s text in the bar, with counts by name in braces: `"Not checked: {not_checked}"`. Without it, the function\'s text.')
+    hide_when_zero: Optional[Name] = Field(None, description="One of its counts: the item is hidden while that count is 0.")
+    buttons: List[str] = Field(default_factory=list, description='Buttons in its box: the plugin\'s own commands, file actions or pages, as `"<kind>/<name>"` (`"commands/rebuild"`, `"pages/queue"`), shown by their titles.')
+    refresh: Optional[Annotated[float, Field(ge=MIN_REFRESH)]] = Field(
+        None, description=f"Ask the function again every so many seconds (at least {MIN_REFRESH}) while the item is on screen. Without it, it is asked when shown, when the plugin's settings are saved, when plugins change, and when one of the plugin's jobs starts or ends.")
+
+    @model_validator(mode="after")
+    def _parts_fit(self):
+        if self.function is None and self.text is None:
+            raise ValueError("give 'function' (it gives the text) or 'text' (made from its counts), or both")
+        names = [c.name for c in self.counts]
+        twice = sorted({n for n in names if names.count(n) > 1})
+        if twice:
+            raise ValueError(f"counts: the name {twice[0]!r} is used twice; each count of an item has its own name")
+        if self.text is not None:
+            import string
+
+            try:
+                parsed = list(string.Formatter().parse(self.text))
+            except ValueError as e:
+                raise ValueError(f"text {self.text!r} isn't understood: {e} (write {{ and }} only around a count's name)") from None
+            for _, field, spec, conv in parsed:
+                if field is None:
+                    continue
+                if field not in names:
+                    raise ValueError(f"text {self.text!r}: {{{field}}} isn't one of its counts "
+                                     f"({', '.join(names) or 'it has none: add [[contributions.status_items.counts]]'})")
+                if spec or conv:
+                    raise ValueError(f"text {self.text!r}: write a count as {{{field}}} alone; LBD writes the number")
+        if self.hide_when_zero is not None and self.hide_when_zero not in names:
+            raise ValueError(f"hide_when_zero: {self.hide_when_zero!r} isn't one of its counts "
+                             f"({', '.join(names) or 'it has none'})")
+        seen = set()
+        for b in self.buttons:
+            kind, _, name = b.partition("/")
+            if kind not in BUTTON_KINDS or not NAME_PATTERN.match(name):
+                raise ValueError(f"buttons: {b!r} should be \"<kind>/<name>\" with kind one of "
+                                 f"{', '.join(BUTTON_KINDS)} (e.g. \"commands/rebuild\")")
+            if b in seen:
+                raise ValueError(f"buttons: {b!r} is listed twice")
+            seen.add(b)
+        return self
 
 
 class Column(_Model):
@@ -374,6 +509,23 @@ class Page(Contribution):
     files: bool = Field(False, description="True: it has LBD's Files view and the row of file tabs.")
     file_kinds: List[str] = Field(default_factory=lambda: ["lbd"], description='Files its Files view lists: `"lbd"`, `"style"`, `"image"` or its own endings (`".demo"`: a dot, then letters, digits, `.`, `_`, `-`).')
     icon: Optional[PackagePath] = Field(None, description="An SVG or PNG in the package.")
+    files_list: Literal["library", "folders"] = Field("library", description='The list its Files view opens on the first time (`files = true`): `"library"` (the Library selection) or `"folders"`; then the user\'s choice is kept.')
+    empty_folders: Literal["show", "hide"] = Field("show", description='Its Folders list (`files = true`): `"show"` every folder, or `"hide"` the folders that hold none of its `file_kinds`.')
+    size: Annotated[List[int], AfterValidator(_window_size)] = Field(
+        default_factory=lambda: list(WINDOW_DEFAULT), description=f"A window's starting size `[width, height]` in pixels (`opens = \"window\"`; {WINDOW_MIN[0]} × {WINDOW_MIN[1]} to {WINDOW_MAX[0]} × {WINDOW_MAX[1]}).")
+    resizable: bool = Field(True, description='False: a window of a fixed size (`opens = "window"`); it can still be moved.')
+    copies: Annotated[Union[int, str], BeforeValidator(_copies)] = Field(
+        "any", description='How many windows of this page may be open at once (`opens = "window"`): a whole number from 1, or `"any"`.')
+
+    @model_validator(mode="after")
+    def _keys_fit_the_page(self):
+        window = [k for k in ("size", "resizable", "copies") if k in self.model_fields_set]
+        if window and self.opens != "window":
+            raise ValueError(f"{', '.join(window)}: only for a page with opens = \"window\" (a floating window)")
+        files = [k for k in ("files_list", "empty_folders") if k in self.model_fields_set]
+        if files and not self.files:
+            raise ValueError(f"{', '.join(files)}: only for a page with files = true (it has LBD's Files view)")
+        return self
 
 
 def _template(*names: str):
@@ -632,6 +784,23 @@ def _place_problems(m: Manifest) -> List[str]:
     return problems
 
 
+def _status_item_problems(m: Manifest) -> List[str]:
+    """A status item's buttons name the plugin's own parts; at most MAX_COUNTS counting rules in all."""
+    problems: List[str] = []
+    for i, item in enumerate(m.contributions.status_items):
+        for b in item.buttons:
+            kind, _, name = b.partition("/")
+            own = [c.name for c in getattr(m.contributions, kind)]
+            if name not in own:
+                problems.append(f"[[contributions.status_items]] {i + 1}, buttons: {b!r} isn't one of this plugin's "
+                                f"{kind.replace('_', ' ')} ({', '.join(own) or 'it has none'})")
+    n = sum(len(item.counts) for item in m.contributions.status_items)
+    if n > MAX_COUNTS:
+        problems.append(f"[[contributions.status_items]]: {n} counting rules; a plugin has at most {MAX_COUNTS} "
+                        "(LBD counts each in the whole Library)")
+    return problems
+
+
 def check(m: Manifest) -> List[str]:
     """What the models can't check alone: every parameter and setting a valid schema, names
     unique per kind, references between contributions, at least one contribution."""
@@ -662,6 +831,7 @@ def check(m: Manifest) -> List[str]:
                             f"this plugin's converters ({', '.join(sorted(converters)) or 'it has none'})")
     problems += _file_parameter_problems(m)
     problems += _place_problems(m)
+    problems += _status_item_problems(m)
     if not m.contributions.items():
         problems.append("[contributions]: the plugin adds nothing; add at least one [[contributions.<kind>]]")
     if m.lbd_plugin_api != PLUGIN_API:

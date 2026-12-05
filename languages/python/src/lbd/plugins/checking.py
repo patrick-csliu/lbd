@@ -350,7 +350,9 @@ class Checker:
 
         what = f"{kind}/{c.name}"
         try:
-            if kind in CALLED_BY_LBD:
+            if kind == "status_items" and c.function is None:
+                text = "its text is made from its counts, which LBD counts (nothing to call)"
+            elif kind in CALLED_BY_LBD:
                 text = self._called_with_each_file(kind, c, what)
             elif kind in DRAWING:
                 text = self._drawn(kind, c, what)

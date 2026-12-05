@@ -436,3 +436,31 @@ def test_a_part_with_a_parameter_without_a_default_is_skipped_never_filled_with_
                                            "calls with the defaults only)")
     assert lines["commands/safe"].status == checking.OK, str(lines["commands/safe"])
     assert lines["analyses/within_view"].status == checking.OK, str(lines["analyses/within_view"])
+
+
+def test_plan_35s_keys_are_checked_by_lbd_plugin_check(tmp_path):
+    """A status item with counts and `text` alone (nothing to call) is ok; a key named by the
+    plugin is refused with the reason (only the user assigns keys)."""
+    counted = '''
+[[contributions.status_items]]
+name = "unchecked"
+title = "Checking"
+text = "Unchecked: {unchecked}"
+hide_when_zero = "unchecked"
+counts = [{ name = "unchecked", title = "Not checked yet", search = "-tag:checked" }]
+'''
+    lines = lines_of(odd(tmp_path / "a", more=counted))
+    assert lines["manifest"].status == checking.OK
+    assert lines["status_items/unchecked"].status == checking.OK
+    assert lines["status_items/unchecked"].text == "its text is made from its counts, which LBD counts (nothing to call)"
+    keyed = '''
+[[contributions.actions]]
+name = "tag"
+title = "Tag"
+function = "lbd_odd.calls:mean"
+shortcut = "Ctrl+K"
+parameters.paths = { x-lbd-kind = "files", title = "Files" }
+'''
+    (line,) = checking.check(odd(tmp_path / "b", more=keyed))
+    assert line.status == checking.FAILED and "[[contributions.actions]] 1, shortcut: 'Ctrl+K': a plugin can't name a " \
+        "key: only the user assigns keys" in line.text

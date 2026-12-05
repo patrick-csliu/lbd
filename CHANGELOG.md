@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Plugins** (plan 35)
+
+- **New manifest keys** (read and checked by `lbd plugin check`; what they do is built with the parts that use them): a status item's `counts` (a title and a Library search each, at most 20 per plugin), `text` with `{count}` placeholders, `hide_when_zero`, `buttons` and `refresh` (at least 10 s), and its `function` is optional with `text`; a page's `files_list`, `empty_folders`, and a window page's `size`, `resizable` and `copies`; a plot type's `fallback` (one of LBD's own plot types, required) and `explore_cursors`; `shortcut = true` on actions and file actions (a key named by the plugin, or a key on a command, is refused: only the user assigns keys). A development plugin's homepage is read from `[project.urls]` as an installed one's is.
+
 **Plugins** (plan 30)
 
 - **`lbd plugin dev` beside a running viewer** (plan 30g): a development viewer never takes over or removes the running viewer's record, so files you double-click keep going to your viewer; `lbd plugin dev`, `lbd-view --plugin-dev` and `lbd-view --no-plugins` don't start a viewer on the same settings as a running viewer, whichever runtime folder it uses (two viewers on one Library), and say how to use scratch settings.

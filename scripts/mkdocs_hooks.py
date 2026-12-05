@@ -251,14 +251,15 @@ def set_by_lbd_table() -> str:
 
 def _manifest_type(annotation, metadata=()) -> str:
     """Words for a manifest field's type (lbd.plugins.manifest's annotations)."""
-    from pydantic import AfterValidator, BaseModel
+    from pydantic import AfterValidator, BaseModel, BeforeValidator
 
     from lbd.plugins import manifest as mf
 
     named = {mf._plugin_id: "plugin id", mf._name: "name", mf._function: '`"module:function"`',
-             mf._color: 'colour `"#rrggbb"`', mf._requires_lbd: "version range"}
+             mf._color: 'colour `"#rrggbb"`', mf._requires_lbd: "version range",
+             mf._window_size: "`[width, height]`", mf._copies: 'whole number or `"any"`'}
     for m in metadata:
-        if isinstance(m, AfterValidator) and m.func in named:
+        if isinstance(m, (AfterValidator, BeforeValidator)) and m.func in named:
             return named[m.func]
     origin, args = typing.get_origin(annotation), typing.get_args(annotation)
     if origin is typing.Annotated:

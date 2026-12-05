@@ -72,6 +72,7 @@ name = "stacked"
 title = "Stacked areas"
 help = "The values stacked on each other as areas, over the first column"
 function = "lbd_textdata.drawing:stacked"
+fallback = "curve"          # drawn as curves where this plugin isn't
 values = { min = 1, swept_axes = 1 }
 
   [contributions.plot_types.options.baseline]

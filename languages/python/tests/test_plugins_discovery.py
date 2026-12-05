@@ -34,6 +34,7 @@ def test_the_test_plugins_found_as_development_folders():
     assert demo.usable and demo.found_by == "pyproject.toml"
     assert demo.path_entry == DEMO / "src" and demo.where == DEMO / "src" / "lbd_demo" / "lbd-plugin.toml"
     assert demo.name == "LBD Demo"
+    assert demo.metadata["homepage"] == "https://example.org/lbd-demo"      # [project.urls] Homepage (plan 35 §19a)
 
 
 def test_found_by_entry_point_through_record(site):
@@ -44,6 +45,7 @@ def test_found_by_entry_point_through_record(site):
     assert (f.source, f.found_by, f.path_entry) == ("environment", "RECORD", None)
     assert f.usable and f.where == site / "lbd_demo" / "lbd-plugin.toml"
     assert f.metadata["summary"].startswith("LBD's test plugin")
+    assert f.metadata["homepage"] == "https://example.org/lbd-demo"         # the package's Project-URL
 
 
 def test_an_editable_install_found_through_its_package_folder(site):

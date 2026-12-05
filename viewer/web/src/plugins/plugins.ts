@@ -36,6 +36,8 @@ export interface FileActionPart extends Contribution {
   converter?: string | null;
   /** only on files with these endings (empty: .lbd files; for a converter's, the converter's endings) */
   suffixes: string[];
+  /** the user may give it a key (plan 35 §1); the plugin never names the key */
+  shortcut?: boolean;
 }
 /** A converter or a reader (plan 30e): the file endings it takes (its signature is checked by LBD). */
 export interface FilesPart extends Contribution {
@@ -55,7 +57,19 @@ export interface InspectorTabPart extends Contribution {
 export interface StatusItemPart {
   name: string;
   title?: string | null;
-  function: string;
+  /** gives its text (without `text`) and its box's rows; absent when `text` alone gives the words */
+  function?: string | null;
+  // plan 35 §2.2/§18 (read by the manifest; drawn by the status bar's box)
+  /** counting rules LBD counts in the Library: a title and a Library search each */
+  counts?: { name: string; title: string; search: string }[];
+  /** the text in the bar, with {count name} placeholders */
+  text?: string | null;
+  /** one of its counts: hidden while that count is 0 */
+  hide_when_zero?: string | null;
+  /** buttons in its box: "commands/<name>", "file_actions/<name>", "pages/<name>" */
+  buttons?: string[];
+  /** seconds (at least 10) between askings while it is on screen */
+  refresh?: number | null;
 }
 export interface ExporterPart extends Contribution {
   suffix: string;
@@ -78,6 +92,14 @@ export interface PagePart extends Contribution {
   /** what its Files view lists: "lbd", "style", "image", or its own endings (".demo") */
   file_kinds: string[];
   icon?: string | null;
+  // plan 35 §11 (pages with `files`) and §8 (window pages); read by the manifest
+  files_list?: "library" | "folders";
+  empty_folders?: "show" | "hide";
+  /** a window's starting [width, height] in px */
+  size?: [number, number];
+  resizable?: boolean;
+  /** how many windows of this page may be open at once */
+  copies?: number | "any";
 }
 
 /** The kinds of contribution the page draws, by the manifest's names. */
@@ -114,6 +136,10 @@ export interface OfferedPart extends Contribution {
 /** A plot type or a drawing addition: its options (JSON Schema per option), set in a figure's view. */
 export interface OptionsPart extends OfferedPart {
   options?: Record<string, JsonObject>;
+  /** a plot type's: one of LBD's own plot types it is drawn as where the plugin isn't (plan 35 §19a) */
+  fallback?: string;
+  /** a plot type's: Explore's cursors work on it (plain data axes) */
+  explore_cursors?: boolean;
 }
 /** Options on LBD's own plot types (`kinds`), set at `lbd.<kind>.plugins."<id>:<name>"`. */
 export interface PlotOptionPart extends Contribution {

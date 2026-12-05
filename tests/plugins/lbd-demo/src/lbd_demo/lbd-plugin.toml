@@ -393,6 +393,7 @@ function = "lbd_demo.library_parts:propose_meta"
 name = "polar"
 title = "Polar (demo)"
 function = "lbd_demo.drawing:polar"
+fallback = "curve"
 projection = "polar"
 values = { min = 1, max = 2, complex = "allowed" }
 
