@@ -346,8 +346,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Explore). A file no plugin's reader takes is said as before.
 - **Testing a plugin** (plan 30g): `lbd.plugins.testing` holds the data LBD hands a plugin (grids
   of fixed numbers, a sample `.lbd` file, a `Context`) and `Plugin(folder).call("<kind>/<name>",
-  ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its arguments
-  and answer crossing as JSON values and arrays, with the kind's time limit; a `PluginError` comes
+  ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its parameters
+  checked against the manifest, its arguments and answer crossing as JSON values and arrays, with the
+  kind's time limit; a `PluginError` comes
   back with its words, any other failure as `CallFailed` saying what went wrong.
 - **`lbd plugin new lbd-<name>`** (plan 30g) makes a plugin project from LBD's template: its
   `pyproject.toml` (with the `lbd.plugins` entry point), its manifest, one analysis, tests with

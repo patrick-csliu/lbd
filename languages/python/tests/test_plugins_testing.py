@@ -96,6 +96,13 @@ def test_settings_are_the_defaults_or_those_given_and_operations_get_none(demo):
     assert op.settings_read == []
 
 
+def test_parameters_are_checked_against_the_manifest_and_get_its_defaults(demo):
+    with pytest.raises(ValueError, match="Demo offset wasn't called: .*offset"):
+        demo.call("operations/add_offset", grid=testing.traces(), offset="two")
+    np.testing.assert_allclose(demo.call("operations/add_offset", grid=testing.traces()).value.a,
+                               testing.traces().a + 1.0)          # the manifest's default
+
+
 def test_a_converters_datasets_come_back_as_lbd_files(demo, tmp_path):
     source = tmp_path / "t.demo.txt"
     source.write_text("# demo-table 1\n0 1.5\n1 2.5\n", encoding="utf-8")

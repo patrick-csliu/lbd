@@ -28,7 +28,8 @@ own (one per `Plugin`, started on the first call and started again after a crash
 the arguments and the answer crossing between the processes as JSON values and arrays (so an answer
 LBD can't take fails here too), the plugin's settings (its defaults, or those given) in the
 context, except for operations and analyses, which get none (anything that changes a result is a
-parameter). The kind's time limit applies (`LIMITS`; work without a limit must report progress at
+parameter). Its parameters are checked against the manifest as LBD checks them (a wrong value is a
+ValueError; one not given gets the manifest's default). The kind's time limit applies (`LIMITS`; work without a limit must report progress at
 least every 30 s). A `PluginError` the plugin raises is raised again here with its words; any other
 failure raises `CallFailed`, saying what went wrong. A converter's or reader's datasets come back
 as `.lbd` files LBD's writer made (`Called.files`) and the datasets read back from them.
@@ -671,6 +672,27 @@ def _draw(setup: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
 # ---- in the caller's process ---------------------------------------------------------------------
 
 
+def _parameters(contribution: Any, args: Mapping[str, Any]) -> Dict[str, Any]:
+    """The contribution's parameters (its manifest's `parameters`) as LBD Viewer hands them: each
+    given one checked against its JSON Schema, one not given its default (a range: None, all);
+    ValueError naming every problem. Other arguments (the grid, a path) are LBD's own."""
+    from .schema import validate
+
+    problems, out = [], {}
+    for key, schema in (getattr(contribution, "parameters", None) or {}).items():
+        if key in args:
+            problems += validate(args[key], schema, key)
+        elif "default" in schema:
+            out[key] = schema["default"]
+        elif schema.get("x-lbd-kind") == "range":
+            out[key] = None
+        else:
+            problems.append(f"'{key}' is needed ({schema.get('title', key)})")
+    if problems:
+        raise ValueError(f"{contribution.title} wasn't called: " + "; ".join(problems))
+    return out
+
+
 class CallFailed(Exception):
     """A call that didn't give an answer, other than the plugin's own `PluginError`: `kind` says
     how ("fault": an exception in the plugin, with its `traceback`; "load": importing its module
@@ -892,6 +914,7 @@ class Plugin:
             settings = {}
         elif settings is None:
             settings = self.manifest.default_settings()
+        args = {**args, **_parameters(c, args)} if run == "function" else args
         arrays: List[Any] = []
         encoded = encode(dict(args), arrays, "the arguments")
         request = {"what": "call", "kind": kind, "function": function, "args": encoded,
