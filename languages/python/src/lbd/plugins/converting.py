@@ -52,6 +52,13 @@ META_KEY = derived.META_KEY            # /meta/derived_from: where a converted f
 TEMP_MARK = ".tmp-convert-"            # <name>.lbd.tmp-convert-<n>.lbd: a converted file not yet checked
 HEAD_BYTES = 4096                      # at most this much of a file is read for `starts_with`
 _UNSAFE = re.compile(r'[\\/:*?"<>|\x00-\x1f]+')
+# Windows' reserved names (also with the superscript digits ¹ ² ³, which Windows reserves too): a
+# file "CON.lbd" is the console there; and the characters a name may not have: control and format
+# characters (a right-to-left mark makes "x‮txt.exe" look like "xexe.txt"), line and paragraph
+# separators. One rule for converters' names and summaries' names (plugin_outputs, review 30h #11)
+RESERVED_NAMES = frozenset({"con", "prn", "aux", "nul",
+                            *(f"{d}{i}" for d in ("com", "lpt") for i in (*range(1, 10), "¹", "²", "³"))})
+HIDDEN_CATEGORIES = ("Cc", "Cf", "Zl", "Zp")
 
 
 class ConvertFailed(LBDError):
@@ -235,9 +242,16 @@ def fresh(d: Any) -> Any:
 
 
 def clean_name(name: str) -> str:
-    """A name usable as a file name: no folder separators or characters Windows refuses."""
-    name = _UNSAFE.sub("-", name).strip(" .-")
-    return name[:150] or "converted"
+    """A name usable as a file name: no folder separators, characters Windows refuses or hidden
+    characters (each replaced by "-"), and not one of Windows' reserved names ("CON" → "CON-file")."""
+    import unicodedata
+
+    name = "".join("-" if unicodedata.category(c) in HIDDEN_CATEGORIES else c for c in name)
+    name = _UNSAFE.sub("-", name).strip(" .-")[:150].strip(" .-")
+    if name.split(".")[0].strip(" ").lower() in RESERVED_NAMES:
+        first, dot, rest = name.partition(".")
+        name = f"{first}-file{dot}{rest}"
+    return name or "converted"
 
 
 def stem_of(source: Path, suffix: Optional[str]) -> str:

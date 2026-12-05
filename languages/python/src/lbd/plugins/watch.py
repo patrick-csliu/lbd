@@ -9,10 +9,14 @@ it starts, so a plugin's own tests and its check are refused what LBD Viewer ref
 anything in a data folder: opening it for writing (or to be deleted when closed), deleting,
 renaming or moving it, cutting it short (truncate), a hard link to it, changing its permissions or
 times, making a folder in a data folder, and deleting a folder that is or holds one; and
-`h5py.File` wrapped the same way (HDF5 opens files in C, which the audit hook doesn't see). The
-plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into <file> ..."
-(or delete, rename or move, cut short, ...). The same hook notes internet use a plugin didn't
-declare. It is a tripwire for mistakes, not a lock: compiled code can get around it.
+`h5py.File` wrapped the same way (HDF5 opens files in C, which the audit hook doesn't see), with
+the other files HDF5 opens for it: a split driver's two files, a family's members, a dataset's
+external storage, a virtual dataset's sources and an external link's file (review 30h #1). It
+also refuses reading or changing LBD's own files (its settings, its database, the record of the
+running viewer with its token; `set_lbd`) and connecting to the viewer's own port (review 30h #2,
+#7). The plugin gets a PermissionError (`WriteRefused`); LBD shows "<plugin> tried to write into
+<file> ..." (or delete, rename or move, cut short, read, ...). The same hook notes internet use a
+plugin didn't declare. It is a tripwire for mistakes, not a lock: compiled code can get around it.
 
 It imports nothing beyond Python's own modules (h5py when it is wrapped).
 """
@@ -20,6 +24,7 @@ It imports nothing beyond Python's own modules (h5py when it is wrapped).
 from __future__ import annotations
 
 import os
+import re
 import stat
 import sys
 from typing import Any, Callable, List, Optional, Tuple
@@ -144,11 +149,24 @@ def _identities(path: str, follow: bool = True) -> Tuple[Optional[Identity], Lis
 
 class WriteRefused(PermissionError):
     """The file watcher refused a change of measured data (a plugin's mistake, told to it as a
-    PermissionError). `lbd_refused`: lbd's own error words let it pass as it is (lbd.io), so a
-    refused `lbd.open(path, "r+")` isn't said as a damaged file."""
+    PermissionError), or reading LBD's own files, or a connection to LBD Viewer itself.
+    `lbd_refused`: lbd's own error words let it pass as it is (lbd.io), so a refused
+    `lbd.open(path, "r+")` isn't said as a damaged file."""
 
     cause = A_PLUGIN
     lbd_refused = True
+
+
+class RefusedTooOften(BaseException):
+    """The file watcher refused `Watch.limit` things in one call (review 30h #5): the call ends.
+    Not an Exception (and not a PermissionError), so code that tries again on a PermissionError
+    (tempfile on Windows does, up to 2^31 times) or catches every Exception can't keep it going."""
+
+    cause = A_PLUGIN
+
+
+REFUSALS_MAX = 1000              # refusals in one call before it is ended (RefusedTooOften)
+SCAN_MAX = 5000                  # entries looked at in a folder renamed outside the data folders
 
 
 # What a refused change says (the rule of plan 30: measured data is never changed by a plugin):
@@ -160,6 +178,12 @@ ACTIONS = {"write": ("write into", "written"), "delete": ("delete", "deleted"),
            "make folder": ("make the folder", "made")}
 WHAT_TO_DO = ("For the plugin's author: write scratch files in ctx.temp_dir (or ctx.cache_dir), and return "
               "results to LBD, which saves them once the user confirms.")
+# LBD's own files (review 30h #2, #7): its settings, its database and plugin folder, the record of
+# the running viewer (with its token)
+LBD_FILES = "LBD's own files (its settings, its database, the plugins' folders and the record of the running viewer)"
+READ_TO_DO = "For the plugin's author: a plugin gets its settings as ctx.settings; keep its own files in ctx.cache_dir."
+API_TO_DO = ("For the plugin's author: hand results back to LBD from the plugin's functions; LBD asks the user "
+             "before it writes them.")
 
 
 def _program_name(executable: Any, args: Any) -> str:
@@ -231,8 +255,7 @@ def _watch_asyncio(watch: "Watch") -> None:
         connect, sendto = proactor.connect, proactor.sendto
 
         def watched_connect(self, conn, address):
-            if not watch.network:
-                watch._address("connected to", address)
+            watch._connecting(address)
             return connect(self, conn, address)
 
         def watched_sendto(self, conn, buf, flags=0, addr=None):
@@ -292,7 +315,16 @@ class Watch:
     on its disk (`_identities`: the target and every existing folder above it), so another
     spelling (a share of this computer, \\\\?\\UNC\\…, an earlier hard link) is judged the same;
     a named stream is judged as its file (`_main_stream`). `others`: what the calls of the
-    plugin's other process are given (`set_others`), protected here too while they run."""
+    plugin's other process are given (`set_others`), protected here too while they run.
+
+    LBD's own files (`set_lbd`, review 30h #2, #7): neither read nor changed, except the plugin's
+    own folders in them (`own`: its code; its cache and temporary folder are `writable`) and what
+    it may read there (`readable`: the style presets lbd.plot reads); the data folders and the
+    files a call is given stay readable wherever they are. `port`: LBD Viewer's own port: a
+    connection to it on this computer is refused (the viewer's API is the user's).
+
+    `limit`: refusals in one call before it is ended (`RefusedTooOften`; None: never, LBD's own
+    cleanup). `new_call()` starts a call's counts."""
 
     def __init__(self, name: str, folders: List[str] = (), writable: List[str] = (), network: bool = False,
                  on_refused: Optional[Callable[[str, str, str], None]] = None,
@@ -300,6 +332,11 @@ class Watch:
                  on_program: Optional[Callable[[str], None]] = None):
         self.name = name
         self._others: List[str] = []
+        self.lbd: List[str] = []             # LBD's own folders and files, each as written and as it is
+        self.lbd_own: List[str] = []         # the plugin's own folders in them (read and written)
+        self.lbd_readable: List[str] = []    # what it may read there
+        self.port: Optional[int] = None      # the viewer's own port
+        self._real_folders: dict = {}        # a folder's real form, for reading (`_read_forms`)
         self.set_folders(list(folders), list(writable))
         self.network = network
         self.on_refused = on_refused
@@ -307,6 +344,12 @@ class Watch:
         self.networked: set = set()          # addresses already said (once each per call)
         self.on_program = on_program
         self.programs: set = set()           # programs it started, said once each per call
+        self.refusals = 0                    # refusals in this call
+        self.limit: Optional[int] = None     # ... before the call is ended (RefusedTooOften)
+
+    def new_call(self, limit: Optional[int] = REFUSALS_MAX) -> None:
+        """A call starts: its addresses, programs and refusals are counted afresh."""
+        self.networked, self.programs, self.refusals, self.limit = set(), set(), 0, limit
 
     def set_folders(self, folders: List[str], writable: List[str]) -> None:
         self._mine = (list(folders), list(writable))
@@ -317,6 +360,15 @@ class Watch:
         here too until LBD says they ended (an empty list)."""
         self._others = list(protect)
         self._build()
+
+    def set_lbd(self, places: List[str], own: List[str] = (), readable: List[str] = (),
+                port: Optional[int] = None) -> None:
+        """LBD's own folders and files (`places`), the plugin's own folders in them (`own`), what it
+        may read there (`readable`), and the viewer's port."""
+        forms = lambda paths: [f for p in paths if p for f in _forms(str(p))]     # noqa: E731
+        self.lbd, self.lbd_own, self.lbd_readable = forms(places), forms(own), forms(readable)
+        self.port = int(port) if port else None
+        self._real_folders = {}
 
     def _build(self) -> None:
         folders, writable = self._mine[0] + self._others, self._mine[1]
@@ -386,28 +438,128 @@ class Watch:
         own = None if _device_path(main) else _identity(main, follow)
         return text if own is not None and own in self.around else None
 
-    def message(self, path: str, action: str = "write") -> str:
+    def _holds_measured(self, path: str) -> bool:
+        """A folder (not a link) outside the data folders holding a measurement file, looked for in
+        its first SCAN_MAX entries (review 30h #9): renaming or moving it takes the file along."""
+        try:
+            if not stat.S_ISDIR(os.lstat(path).st_mode) or self._free(_forms(path, follow=False)):
+                return False
+        except (OSError, ValueError):
+            return False
+        seen, todo = 0, [path]
+        while todo and seen < SCAN_MAX:
+            try:
+                with os.scandir(todo.pop()) as entries:
+                    for e in entries:
+                        seen += 1
+                        if e.name.lower().rstrip(". ").endswith(PROTECTED_SUFFIXES):
+                            return True
+                        if e.is_dir(follow_symlinks=False):
+                            todo.append(e.path)
+            except OSError:
+                continue
+        return False
+
+    def _lbd_place(self, path: Any, write: bool, follow: bool = True, whole: bool = False) -> Optional[str]:
+        """The file as said to the user, when it is one of LBD's own (`set_lbd`) that the plugin may
+        not read (`write` False) or change; else None. `whole`: a folder holding one counts too."""
+        if not self.lbd:
+            return None
+        text = self._text(path)
+        if text is None or _device_path(text):
+            return None
+        main = _main_stream(text)
+        forms = _forms(main, follow) if write else self._read_forms(main)
+        mine = self.lbd_own + (self.writable if write else self.writable + self.folders + self.lbd_readable)
+        if all(_inside(f, mine) for f in forms):
+            return None
+        if any(_inside(f, self.lbd) for f in forms):
+            return text
+        if whole and any(_inside(p, [f]) for p in self.lbd for f in forms):
+            return text
+        return None
+
+    def _read_forms(self, path: str) -> List[str]:
+        """`_forms` for reading, the real form of its folder kept (many files are read from one
+        folder; a realpath for each would cost more than the reading)."""
+        written = _norm(path)
+        folder, name = os.path.split(written)
+        real = self._real_folders.get(folder)
+        if real is None:
+            try:
+                real = os.path.normcase(_plain(os.path.realpath(folder)))
+            except (OSError, ValueError):
+                real = folder
+            if len(self._real_folders) > 2000:
+                self._real_folders = {}
+            self._real_folders[folder] = real
+        whole = os.path.join(real, name)
+        return [written] if whole == written else [written, whole]
+
+    def message(self, path: str, action: str = "write", what: Optional[str] = None) -> str:
         """The words of a refusal: the file (or folder) by its name; its full path goes to the
-        plugin's log (`refuse`)."""
+        plugin's log (`refuse`). A measurement file is known by its real name too (an 8.3 short
+        name, review 30h #9)."""
         verb, done = ACTIONS[action]
-        measured = _norm(path).lower().rstrip(". ").endswith(PROTECTED_SUFFIXES)
-        what = ("measurement files" if measured else
-                "your data folders" if action in ("delete folder", "make folder") else "files in your data folders")
+        if what is None:
+            measured = any(f.lower().rstrip(". ").endswith(PROTECTED_SUFFIXES) for f in _forms(path))
+            folder = action in ("delete folder", "make folder") or (action == "move" and os.path.isdir(path))
+            what = ("measurement files" if measured else
+                    "your data folders" if folder else "files in your data folders")
         return (f"{self.name} tried to {verb} {_file_name(path)}. Plugins may not change {what}; "
                 f"nothing was {done}. {WHAT_TO_DO}")
 
-    def refuse(self, path: str, how: str, action: str = "write") -> WriteRefused:
+    def refuse(self, path: str, how: str, action: str = "write", what: Optional[str] = None,
+               message: Optional[str] = None, raw: bool = False) -> BaseException:
         """The refusal raised in the plugin; `on_refused` gets the full path, spelled one way (the
-        system's separators), for the plugin's log."""
-        message = self.message(path, action)
+        system's separators; `raw`: not a path, as it is), for the plugin's log. Past `limit` refusals in one call, the call
+        ends (`RefusedTooOften`)."""
+        message = message or self.message(path, action, what)
+        self.refusals += 1
         if self.on_refused is not None:
-            self.on_refused(_full_path(path), how, message)
+            self.on_refused(path if raw else _full_path(path), how, message)
+        if self.limit is not None and self.refusals >= self.limit:
+            return RefusedTooOften(
+                f"{self.name} was refused {self.refusals} changes of measured data or of LBD's own files in one "
+                f"call, so LBD ended the call; nothing was changed. The last one: {message}")
         return WriteRefused(message)
 
     def _check(self, path: Any, how: str, action: str, whole: bool = False, follow: bool = True) -> None:
         shown = self.holds_protected(path, follow) if whole else self.protected(path, follow)
         if shown is not None:
             raise self.refuse(shown, how, action)
+        shown = self._lbd_place(path, True, follow, whole)
+        if shown is not None and action == "make folder" and self._on_the_way(shown):
+            shown = None                                  # a folder above the plugin's own (its cache, its temporary folder)
+        if shown is not None:
+            raise self.refuse(shown, how, action, LBD_FILES)
+        if action == "move" and whole:
+            text = self._text(path)
+            if text is not None and not _device_path(text) and self._holds_measured(text):
+                raise self.refuse(text, how, action, "measurement files (the folder holds some)")
+
+    def _on_the_way(self, path: str) -> bool:
+        forms = _forms(path, follow=False)
+        return any(_inside(w, [f]) for w in self.writable + self.lbd_own for f in forms)
+
+    def _check_read(self, path: Any, how: str) -> None:
+        shown = self._lbd_place(path, False)
+        if shown is not None:
+            raise self.refuse(shown, how, message=(
+                f"{self.name} tried to read {_file_name(shown)}. Plugins may not read or change {LBD_FILES}; "
+                f"nothing was read. {READ_TO_DO}"))
+
+    def _connecting(self, address: Any) -> None:
+        """A connection to `address`: refused when it is LBD Viewer itself (review 30h #2: its API
+        acts as the user), else said when it is the internet and undeclared."""
+        if (self.port is not None and isinstance(address, tuple) and len(address) >= 2
+                and isinstance(address[0], str) and _local(address[0]) and address[1] == self.port):
+            where = f"{address[0]}:{address[1]}"
+            raise self.refuse(where, "socket.connect", raw=True, message=(
+                f"{self.name} tried to connect to LBD Viewer itself ({where}). Plugins may not use LBD's own "
+                f"connection, which acts as you; nothing was sent. {API_TO_DO}"))
+        if not self.network:
+            self._address("connected to", address)
 
     # the audit hook (sys.addaudithook): called for every audited event of this process. Deleting,
     # renaming or moving judges a link by its own place (follow=False): it changes the link only.
@@ -418,6 +570,10 @@ class Watch:
                 self._check(path, "os.open(..., O_TEMPORARY)", "delete")
             if _writes(mode, flags):
                 self._check(path, f"open(..., {mode!r})" if mode else f"os.open(..., flags={flags})", "write")
+            elif self.lbd:
+                self._check_read(path, f"open(..., {mode!r})" if mode else "os.open(...)")
+        elif event in ("tempfile.mkstemp", "tempfile.mkdtemp"):   # before tempfile's own tries (review 30h #5)
+            self._check(args[0], event, "write" if event == "tempfile.mkstemp" else "make folder", follow=False)
         elif event == "os.remove":                       # os.remove, os.unlink, Path.unlink
             self._check(args[0], "os.remove", "delete", follow=False)
         elif event == "os.rename":                       # os.rename, os.replace, Path.rename/replace, shutil.move
@@ -441,6 +597,8 @@ class Watch:
             self._check(args[0], event, "times")
         elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
             self._check(args[1], "shutil.copy (CopyFile2)", "write")
+            if self.lbd:
+                self._check_read(args[0], "shutil.copy (CopyFile2)")
         elif event == "_winapi.CreateFile":              # Windows' own open (review 2 #9): what it asks to do
             name, access, _, disposition, flags = args
             if isinstance(name, str) and not _device_path(name):
@@ -448,10 +606,14 @@ class Watch:
                     self._check(name, "_winapi.CreateFile(..., FILE_FLAG_DELETE_ON_CLOSE)", "delete")
                 if (isinstance(access, int) and access & WRITE_ACCESS) or disposition in CREATING:
                     self._check(name, "_winapi.CreateFile(..., write access)", "write")
+                elif self.lbd:
+                    self._check_read(name, "_winapi.CreateFile")
         elif event == "_winapi.CreateJunction":          # a junction: a new name in a data folder
             self._check(args[1], event, "write", follow=False)
-        elif event in ("socket.connect", "socket.sendto", "socket.sendmsg") and not self.network:
-            self._address("connected to" if event == "socket.connect" else "sent data to", args[1])
+        elif event == "socket.connect":
+            self._connecting(args[1])
+        elif event in ("socket.sendto", "socket.sendmsg") and not self.network:
+            self._address("sent data to", args[1])
         elif event in ("socket.getaddrinfo", "socket.gethostbyname", "socket.gethostbyaddr") and not self.network:
             host = args[0]                               # a name looked up (DNS can carry data too)
             if isinstance(host, bytes):
@@ -486,49 +648,203 @@ class Watch:
             if self.on_network is not None:
                 self.on_network(what)
 
+    def _hdf5_refused(self, what: str, how: str) -> BaseException:
+        """An HDF5 way of opening files LBD can't check (h5py's log driver; a split or family file
+        made below h5py.File): refused outright."""
+        return self.refuse(how, how, raw=True, message=(
+            f"{self.name} {what}, which opens files LBD can't check; nothing was opened. For the plugin's author: "
+            f"use h5py.File(...) with its usual driver, in ctx.temp_dir (or ctx.cache_dir)."))
+
     def wrap_h5py(self) -> None:
         """h5py refuses to write protected files: `h5py.File` with a mode that writes (a, w, w-,
         x, r+; "r" is allowed), and below it `h5py.h5f.open` with ACC_RDWR or SWMR write and
         `h5py.h5f.create`, which `h5py.File` looks up when it is called. HDF5 opens files in C,
-        which the audit hook doesn't see; other libraries that open HDF5 in C (PyTables, netCDF4)
-        are not watched."""
+        which the audit hook doesn't see, so the other files it opens for a call are checked too
+        (review 30h #1): the split driver's two files (`name + meta_ext`, `name + raw_ext`), a
+        family's members, a dataset's external storage (`external=`) and a virtual dataset's
+        sources (HDF5 writes into them when the dataset is written), both where the dataset is
+        made (`h5py.h5d.create`) and written (`Dataset[...] = …`), and an external link's file
+        (HDF5 opens it for writing when the file holding the link is open for writing). h5py's log
+        driver (it writes a log file it names) and the split or family driver below h5py.File are
+        refused. Other libraries that open HDF5 in C (PyTables, netCDF4) are not watched."""
+        import threading
+
         import h5py
-        from h5py import h5f
-        from h5py._hl import files
+        from h5py import h5d, h5f, h5fd
+        from h5py._hl import dataset, files, group
 
         original = files.File.__init__
         if getattr(original, "_lbd_watched", False):
             return
         watch = self
+        vouched = threading.local()                       # h5py.File checked the split driver's files
 
         def __init__(self, name, mode=None, *args, **kwargs):
-            if isinstance(name, (str, bytes, os.PathLike)) and (mode or "r") != "r":
-                watch._check(name, f"h5py.File(..., {mode!r})", "write")
-            original(self, name, mode, *args, **kwargs)
+            driver = kwargs.get("driver", args[0] if args else None)
+            writes = (mode or "r") != "r"
+            checked = False
+            if isinstance(name, (str, bytes, os.PathLike)):
+                name = os.fspath(name)                     # once: what is checked is what h5py opens
+                text = os.fsdecode(name)
+                how = f"h5py.File(..., {mode!r}" + (f", driver={driver!r})" if driver else ")")
+                if writes:
+                    watch._check(name, how, "write")
+                if driver == "split" and writes:
+                    for key, default in (("meta_ext", "-m.h5"), ("raw_ext", "-r.h5")):
+                        watch._check(_member(text, kwargs.get(key, default)), how, "write")
+                    checked = True
+                elif driver == "family":
+                    watch._family(text, how, writes)
+            vouched.split = checked
+            try:
+                original(self, name, mode, *args, **kwargs)
+            finally:
+                vouched.split = False
 
         open_, create = h5f.open, h5f.create
         writes = h5f.ACC_RDWR | getattr(h5f, "ACC_SWMR_WRITE", 0)
 
+        def _driver(name, fapl, writing: bool, how: str) -> None:
+            if fapl is None:
+                return
+            driver = fapl.get_driver()
+            if driver == h5fd.LOG:
+                raise watch._hdf5_refused("opened an HDF5 file with h5py's log driver (it writes a log file of its "
+                                          "own)", how)
+            if driver == h5fd.MULTI and writing and not getattr(vouched, "split", False):
+                raise watch._hdf5_refused("wrote an HDF5 file with the split (multi) driver below h5py.File", how)
+            if driver == h5fd.FAMILY:
+                watch._family(os.fsdecode(name) if isinstance(name, (str, bytes)) else str(name), how, writing)
+
         def h5f_open(name, flags=h5f.ACC_RDWR, *args, **kwargs):
-            if flags & writes:
+            writing = bool(flags & writes)
+            if writing:
                 watch._check(name, "h5py.h5f.open(..., ACC_RDWR)", "write")
+            _driver(name, kwargs.get("fapl", args[0] if args else None), writing, "h5py.h5f.open")
             return open_(name, flags, *args, **kwargs)
 
         def h5f_create(name, *args, **kwargs):
             watch._check(name, "h5py.h5f.create", "write")
+            _driver(name, kwargs.get("fapl", args[2] if len(args) > 2 else None), True, "h5py.h5f.create")
             return create(name, *args, **kwargs)
+
+        d_create = h5d.create
+
+        def h5d_create(loc, name, tid, space, *args, **kwargs):
+            dcpl = kwargs.get("dcpl", args[0] if args else None)
+            dapl = kwargs.get("dapl", args[2] if len(args) > 2 else None)
+            if dcpl is not None:
+                watch._dataset_files(dcpl, dapl, _h5_file_name(h5f, loc), "h5py.h5d.create")
+            return d_create(loc, name, tid, space, *args, **kwargs)
+
+        setitem, write_direct = dataset.Dataset.__setitem__, dataset.Dataset.write_direct
+
+        def _written(ds, how: str) -> None:
+            try:
+                dcpl, dapl, where = ds.id.get_create_plist(), ds.id.get_access_plist(), ds.file.filename
+            except Exception:                              # noqa: BLE001 - h5py says what is wrong when it writes
+                return
+            watch._dataset_files(dcpl, dapl, where, how)
+
+        def ds_setitem(self, args, val):
+            _written(self, "h5py Dataset[...] = …")
+            return setitem(self, args, val)
+
+        def ds_write_direct(self, *args, **kwargs):
+            _written(self, "h5py Dataset.write_direct")
+            return write_direct(self, *args, **kwargs)
+
+        g_setitem = group.Group.__setitem__
+
+        def group_setitem(self, name, obj):
+            if isinstance(obj, h5py.ExternalLink):
+                here = os.path.dirname(os.path.abspath(self.file.filename))
+                prefix = os.environ.get("HDF5_EXT_PREFIX")
+                for candidate in _candidates(obj.filename, here, [prefix] if prefix else []):
+                    watch._check(candidate, "h5py ExternalLink", "write")
+            return g_setitem(self, name, obj)
 
         __init__._lbd_watched = True
         __init__.__wrapped__ = original
         files.File.__init__ = __init__
-        h5f.open, h5f.create = h5f_open, h5f_create
+        h5f.open, h5f.create, h5d.create = h5f_open, h5f_create, h5d_create
+        dataset.Dataset.__setitem__, dataset.Dataset.write_direct = ds_setitem, ds_write_direct
+        group.Group.__setitem__ = group_setitem
         assert h5py.File is files.File
 
+    def _family(self, name: str, how: str, writing: bool) -> None:
+        """A family driver's members (`name` % a number): in the same folder, unless `%` is in a
+        folder's name (refused: LBD can't say where they are)."""
+        if "%" in os.path.dirname(name):
+            raise self._hdf5_refused("named HDF5 family members with % in a folder's name", how)
+        if writing:
+            self._check(re.sub(r"%[-+ #0]*\d*(?:\.\d+)?[a-zA-Z]+", "0", name), how, "write")
+
+    def _dataset_files(self, dcpl: Any, dapl: Any, where: str, how: str) -> None:
+        """The files a dataset's data is in besides its HDF5 file: its external storage and a
+        virtual dataset's sources, each where HDF5 may find it (absolute; else beside the HDF5 file,
+        in the working folder, after the prefix of its access list or of HDF5's environment)."""
+        from h5py import h5d
+
+        here = os.path.dirname(os.path.abspath(where)) if where else os.getcwd()
+
+        def prefix(get: str, env: str) -> List[str]:
+            out = [os.environ.get(env)]
+            try:
+                out.append(os.fsdecode(getattr(dapl, get)()) if dapl is not None else None)
+            except Exception:                              # noqa: BLE001 - none set
+                pass
+            return [p.replace("${ORIGIN}", here) for p in out if p]
+
+        names: List[str] = []
+        count = dcpl.get_external_count()
+        if count:
+            prefixes = prefix("get_efile_prefix", "HDF5_EXTFILE_PREFIX")
+            for i in range(count):
+                names += _candidates(dcpl.get_external(i)[0], here, prefixes)
+        if dcpl.get_layout() == getattr(h5d, "VIRTUAL", -1):
+            prefixes = prefix("get_virtual_prefix", "HDF5_VDS_PREFIX")
+            for i in range(dcpl.get_virtual_count()):
+                source = dcpl.get_virtual_filename(i)
+                if source != ".":                          # "." is the dataset's own file
+                    names += _candidates(source, here, prefixes)
+        for name in names:
+            self._check(name, how, "write")
+
     def install(self) -> None:
-        """Watch this process from now on (an audit hook can't be removed: the process is the plugin's)."""
+        """Watch this process from now on (an audit hook can't be removed: the process is the plugin's).
+        The checks are bound to this watcher here (review 30h #8): replacing a method of the class
+        later doesn't change what this watcher does."""
+        import types
+
+        for name, value in vars(Watch).items():
+            if callable(value) and not isinstance(value, (staticmethod, classmethod)) and name != "__init__":
+                setattr(self, name, types.MethodType(value, self))
         self.wrap_h5py()
         _watch_asyncio(self)
         sys.addaudithook(self.audit)
+
+
+def _member(name: str, ext: Any) -> str:
+    """A split driver's member file: `name + ext`, or `ext` with `%s` replaced by `name` (HDF5's rule)."""
+    ext = os.fsdecode(ext) if isinstance(ext, (bytes, str)) else str(ext)
+    return ext.replace("%s", name) if "%s" in ext else name + ext
+
+
+def _candidates(name: Any, here: str, prefixes: List[str]) -> List[str]:
+    """Where HDF5 may find a file named in an HDF5 file: as it is when absolute; else after each
+    prefix, beside the HDF5 file (`here`) and in the working folder."""
+    text = os.fsdecode(name) if isinstance(name, (bytes, str)) else str(name)
+    if os.path.isabs(text):
+        return [text]
+    return [os.path.join(p, text) for p in prefixes] + [os.path.join(here, text), os.path.abspath(text)]
+
+
+def _h5_file_name(h5f: Any, loc: Any) -> str:
+    try:
+        return os.fsdecode(h5f.get_name(loc))
+    except Exception:                                      # noqa: BLE001 - an object without a file: the working folder
+        return ""
 
 
 def _writes(mode: Any, flags: Any) -> bool:

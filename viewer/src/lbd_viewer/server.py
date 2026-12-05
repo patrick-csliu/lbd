@@ -1830,7 +1830,7 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         plugin_results.Proposals.refuse_from_display(state, result, plugin_id, body.kind, body.name)  # only those kinds ask
         if isinstance(result, plugin_host.Result) and body.kind in plugin_results.ASKING_KINDS:
             value, proposals = plugin_results.for_state(state).collect(state, result, plugin_id, body.kind, body.name,
-                                                                      body.args)
+                                                                      body.args, screen=body.screen)
             if value is not result.value:
                 result = dataclasses.replace(result, value=value)
         answer = {"result": jsonable({**plugin_state.result_json(result), **extras})}
@@ -2379,7 +2379,7 @@ def create_app(state: AppState) -> FastAPI:
 
     if getattr(state, "plugins", None) is not None and getattr(state.plugins, "host_factory", 0) is None:
         def _told_host(plugins: Any) -> plugin_host.PluginHost:
-            host = plugin_host.PluginHost(plugins)
+            host = plugin_host.PluginHost(plugins, viewer_port=getattr(state, "port", None))   # review 30h #2
             host.tell(state.pages.broadcast)
             return host
 

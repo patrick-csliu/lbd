@@ -83,6 +83,9 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
                        on_network=lambda address: warnings.warn(
                            f"a plugin of this figure ({_names(plugins)}) connected to {address} without "
                            f"declaring internet use", PluginWarning))
+        # the record of the running viewer, with its token, isn't read here either (review 30h #2);
+        # LBD draws in this process with its settings, so only that record is refused
+        _watch.set_lbd([str(p) for p in ph.viewer_record()])
         _watch.install()
     else:
         _watch.set_folders(data_folders, [])
