@@ -41,10 +41,13 @@ command = ["mylang", "run-tests"]
 # Cross-language round trip (see tests/crosslang/README.md for the fixture).
 #   write: create {out}/fixture.lbd                         (env LBD_OUT)
 #   check: read every {root}/*/fixture.lbd, print one line per file, exit non-zero on mismatch (env LBD_ROOT)
+#   read (optional): read any .lbd file {file} whole, print `<name> <shape>` per value (env LBD_FILE);
+#         `lbd plugin check` reads a plugin's converted files with it
 [crosslang]
 requires = "mylang"
 write = ["mylang", "crosslang/write.ml", "{out}"]
 check = ["mylang", "crosslang/check.ml", "{root}"]
+read = ["mylang", "crosslang/read.ml", "{file}"]
 
 # What goes into the installed viewer's sdk/<id>/ folder (language.toml, LICENSE, the example
 # file and README.md are always copied).

@@ -18,8 +18,6 @@ manifest's keys: [the manifest reference](manifest.md). The helpers for a plugin
 Importing `lbd.plugins` loads no plugin and nothing heavy. Finding plugins and reading manifests
 need the extra `plugins` (`pip install "lbd[plugins]"`).
 
-<!-- After lane p30-5a's merge: add `::: lbd.plugins.testing` (its own section) on this page. -->
-
 ## The data a plugin gets
 
 ::: lbd.plugins.Grid
@@ -151,5 +149,45 @@ plugin without running it. A plugin's own code doesn't need them.
       heading_level: 3
 
 ::: lbd.plugins.derived.note_of
+    options:
+      heading_level: 3
+
+## For a plugin's tests: `lbd.plugins.testing`
+
+How to use them: [Tools for plugin authors](tools.md#lbdpluginstesting).
+
+::: lbd.plugins.testing.curve
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.traces
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.heatmap
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.complex_traces
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.sample_file
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.context
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.Plugin
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.Called
+    options:
+      heading_level: 3
+
+::: lbd.plugins.testing.CallFailed
     options:
       heading_level: 3

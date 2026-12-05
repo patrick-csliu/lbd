@@ -9,7 +9,7 @@ The suites (names for --only in brackets):
   2. the viewer's Python tests [viewer], the check-2 oracles over generated files, no browser
      (tests/oracles/) [oracles], the tests of scripts/ and packaging/ [tools], the web UI type
      check [web], and the plugins' tests [plugins] (lbd.plugins and the viewer's plugin host, with
-     the test plugins in tests/plugins/),
+     the test plugins in tests/plugins/, and `lbd plugin check` on the demo and every example),
   3. the documentation: strict site build [docs], every code example [examples], and the docs
      check (scripts/check_docs.py on a site of its own: what the code has is on a page, Help
      targets, UI names, language tabs, pictures) [docs-check],
@@ -219,6 +219,27 @@ PLUGIN_TESTS = ("languages/python/tests/test_plugins_*.py", "viewer/tests/test_p
                 "examples/plugins/*/tests/test_*.py")
 
 
+def plugin_projects() -> List[Path]:
+    """The plugins `lbd plugin check` runs on in the plugins suite: the demo and every example."""
+    return [REPO / "tests" / "plugins" / "lbd-demo"] + sorted(
+        p for p in (REPO / "examples" / "plugins").glob("*") if (p / "pyproject.toml").is_file())
+
+
+def plugin_checks():
+    """`lbd plugin check` on each plugin of plugin_projects(), side by side, with every language."""
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}             # its report as run() reads it
+
+    def check(folder: Path):
+        return folder, run([sys.executable, "-m", "lbd.cli", "plugin", "check", str(folder)], REPO, env)
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        done = list(pool.map(check, plugin_projects()))
+    ok = all(r.returncode == 0 for _, r in done)
+    out = "\n".join(f"lbd plugin check {folder.relative_to(REPO).as_posix()}:\n{r.stdout}{r.stderr}"
+                    for folder, r in done)
+    return ("passed" if ok else "FAILED", out)
+
+
 def is_plugin_code(path: str) -> bool:
     """lbd.plugins and the viewer's plugin modules (plugin_*.py): their changes run the plugins suite."""
     return (path.startswith("languages/python/src/lbd/plugins/")
@@ -385,7 +406,9 @@ def main(argv=None) -> int:
         files = sorted({str(f.relative_to(REPO)) for pattern in PLUGIN_TESTS for f in REPO.glob(pattern)})
         if not files:
             return ("skipped", "no plugin tests found")
-        return parallel_pytest(files, 1)
+        status, out = parallel_pytest(files, 1)
+        checked, said = plugin_checks()
+        return ("passed" if status == checked == "passed" else "FAILED", out + "\n" + said)
 
     def crosslang():
         r = run([sys.executable, "tests/crosslang/run_all.py"], REPO)

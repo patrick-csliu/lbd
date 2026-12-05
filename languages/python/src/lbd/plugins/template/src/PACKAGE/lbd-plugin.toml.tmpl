@@ -1,0 +1,36 @@
+# $id's manifest: everything the plugin adds and declares. LBD reads it without running any of
+# the plugin's code. Every key: the manifest reference in LBD's developer docs.
+
+lbd_plugin_api = 1                 # the plugin API it is written for
+id = "$id"                         # the package's name
+name = "$name"                     # the name LBD shows
+requires_lbd = "$requires_lbd"     # the LBD it needs
+
+# What it declares about itself, shown before it is turned on.
+[declares]
+network = { uses = false }         # it never connects to other computers
+files = { reads = "given" }        # it reads only what LBD hands it
+extra = { writes = false }         # it keeps no results inside measurement files
+
+# An analysis: Explore → Processing → Analysis. LBD calls it once per shown trace and shows one
+# row of numbers per trace.
+[[contributions.analyses]]
+name = "mean"
+title = "Mean and spread"
+help = "The mean of each trace and the standard deviation of its points"
+function = "$package.analysis:mean"
+per_trace = true
+offered_on = ["curve", "heatmap"]
+min_points = 2
+results = [
+  { name = "mean", title = "Mean", unit_from = "value" },
+  { name = "spread", title = "Spread", unit_from = "value" },
+]
+
+  # Its parameters: one JSON Schema each; LBD draws the form from them.
+  [contributions.analyses.parameters.within]
+  x-lbd-kind = "range"             # a range along x, chosen with the cursors or typed
+  title = "Within"
+  x-lbd-unit-from = "x"
+  x-lbd-default = "view"
+  x-lbd-crop = true                # LBD hands only the points in the range

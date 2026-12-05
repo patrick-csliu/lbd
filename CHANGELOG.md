@@ -354,6 +354,29 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   plugin reads it; nothing is written to it or next to it, and nothing is saved from it. LBD keeps
   what the plugin read in its own folder, at most 20 files and 2 GB together (never one open in
   Explore). A file no plugin's reader takes is said as before.
+- **Testing a plugin** (plan 30g): `lbd.plugins.testing` holds the data LBD hands a plugin (grids
+  of fixed numbers, a sample `.lbd` file, a `Context`) and `Plugin(folder).call("<kind>/<name>",
+  ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its parameters
+  checked against the manifest, its arguments and answer crossing as JSON values and arrays, with the
+  kind's time limit; a `PluginError` comes
+  back with its words, any other failure as `CallFailed` saying what went wrong.
+- **`lbd plugin new lbd-<name>`** (plan 30g) makes a plugin project from LBD's template: its
+  `pyproject.toml` (with the `lbd.plugins` entry point), its manifest, one analysis, tests with
+  `lbd.plugins.testing` and a README saying what to try next. It passes `lbd plugin check` and its
+  own tests as it is.
+- **`lbd plugin check FOLDER`** (plan 30g) checks a plugin as LBD will use it and prints one line
+  per check (`ok`, `FAILED`, `skipped`), exit status 1 when one failed, for a plugin's CI: its
+  manifest and how LBD found it, `requires_lbd`, the files the manifest names, each module imported
+  without side effects, each contribution called on LBD's sample data in the plugin's own process
+  (operations and analyses must not read settings; a file it is given must stay unchanged; no
+  undeclared internet use), drawing parts drawn with `lbd.plot`, and a converter's files read in
+  every programming language whose module is there (`[crosslang] read` in a language's
+  `language.toml`; a language that isn't installed is skipped). A converter's or reader's sample
+  file comes from the project's `tests/` folder or `--sample`.
+- **`lbd plugin bundle FOLDER`** (plan 30g) builds the plugin's wheel and writes it as one
+  `.lbdplugin` file (`dist/<id>-<version>.lbdplugin`) to add in LBD Viewer; with `--include-deps`
+  the packages it lists are in it too (LBD's own left out), for adding without the internet.
+  **`lbd plugin dev FOLDER`** starts LBD Viewer with the plugin from its folder (`--plugin-dev`).
 
 ## 3.1.1 (2026-12-03)
 
