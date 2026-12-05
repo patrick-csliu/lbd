@@ -14,7 +14,7 @@ view's icon closes it again. Styles and Language modules are settings pages and 
   time: a plugin's view takes the place of Files, and the Files icon brings Files back.
 - A plugin can also have views in a *right bar*, at the right edge of the window. It shows only
   when a plugin has a view for the page. A view there always lies over the page. On Explore and
-  Figure, the file panel then sits just inside the right bar's icons.
+  Figure, the Inspector then sits just inside the right bar's icons.
 
 The tooltip of each icon names its view and, for a plugin's view, the plugin.
 

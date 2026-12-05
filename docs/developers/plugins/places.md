@@ -98,14 +98,14 @@ said, as a file action does.
 
 Three selected files → **Count the selected files** shows *LBD Demo: 3 files*.
 
-## A tab in the file panel
+## A tab in the Inspector
 
-![Explore's file panel with the test plugin's tab](img/plugin-panel-tab.png)
+![Explore's Inspector with the test plugin's tab](img/plugin-panel-tab.png)
 
 1. The plugin's tab, after LBD's.
 2. What its function returned, drawn by LBD as a table.
 
-For facts about the open file: a tab in the file panel of Explore, Figure or both (`pages`),
+For facts about the open file: a tab in the Inspector of Explore, Figure or both (`pages`),
 after LBD's tabs. Its content is asked when the tab is shown, and again for another file or when
 the plugins change; the tab shown last is shown again next time, and a plugin turned off takes
 its tab away (the panel goes back to its first tab).

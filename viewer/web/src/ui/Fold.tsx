@@ -11,7 +11,7 @@ import type { ReactNode } from "react";
 import "./ui.css";
 
 /** Told to every `useFolds` of this browser tab when one of them changes its folds, so two parts
- * that share a key (a file panel's folds in Explore and Figure) show the same at once. */
+ * that share a key (the Inspector's folds in Explore and Figure) show the same at once. */
 const CHANGED = "lbd-folds-changed";
 
 function remembered(storageKey: string, openFirst: Record<string, boolean>): Record<string, boolean> {

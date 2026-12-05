@@ -243,9 +243,9 @@ export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuE
   return entries.length ? ["-", ...entries] : [];
 }
 
-// ---- Explore and Figure: the file panel's tabs, analyses, exporters ------------------------------------
+// ---- Explore and Figure: the Inspector's tabs, analyses, exporters ------------------------------------
 
-/** The plugins' tabs in the file panel of `page` (ids `plugin:<plugin id>/<tab name>`), about the
+/** The plugins' tabs in the Inspector of `page` (ids `plugin:<plugin id>/<tab name>`), about the
  *  open file `path` (a tab that declares the file gets it). */
 export function usePanelTabs(page: "explore" | "figure", path: string): { id: string; label: string; content: () => ReactNode }[] {
   const { on } = usePlugins();
@@ -256,7 +256,7 @@ export function usePanelTabs(page: "explore" | "figure", path: string): { id: st
 
 const MESSAGE_CELL = 300;     // a fact's value in a panel tab
 
-/** A plugin's tab in a file panel: the facts its function returns (pairs of name and value). */
+/** A plugin's tab in the Inspector: the facts its function returns (pairs of name and value). */
 function PanelTab({ plugin, tab, path }: { plugin: Plugin; tab: InspectorTabPart; path: string }) {
   const filled = filesArgs("inspector_tabs", tab, [path]);
   const answer = usePluginAnswer(plugin, "inspector_tabs", tab.name, typeof filled === "string" ? {} : filled);

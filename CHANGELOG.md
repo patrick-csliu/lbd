@@ -12,6 +12,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Plugins add no section to the Library any more**: `library_sections` is no longer a kind (a manifest
   that has it is refused, saying to use a status item's counts instead); counts a plugin wants shown are
   rules LBD counts in the Library, in its status item's box.
+- **The Inspector**: the panel beside the plot in Explore and Figure (About, Cursors, Values & axes, Metadata,
+  Labels) is called the Inspector in its tooltips, on a plugin's card and in the docs.
 - **New manifest keys** (read and checked by `lbd plugin check`; what they do is built with the parts that use them): a status item's `counts` (a title and a Library search each, at most 20 per plugin), `text` with `{count}` placeholders, `hide_when_zero`, `buttons` and `refresh` (at least 10 s), and its `function` is optional with `text`; a page's `files_list`, `empty_folders`, and a window page's `size`, `resizable` and `copies`; a plot type's `fallback` (one of LBD's own plot types, required) and `explore_cursors`; `shortcut = true` on actions and file actions (a key named by the plugin, or a key on a command, is refused: only the user assigns keys). A development plugin's homepage is read from `[project.urls]` as an installed one's is.
 
 **Plugins** (plan 30)
@@ -117,7 +119,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Inspector and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
   plugin on, every page looks as before.
-- **A plugin's tab in the file panel** of Explore, Figure or both (as its manifest says), after
+- **A plugin's tab in the Inspector** of Explore, Figure or both (as its manifest says), after
   LBD's tabs: what the plugin says about the open file (it gets the file's path through the
   parameter it declares). The tab shown last is shown again; turning the plugin off takes the tab
   away and the panel goes back to its first tab.
@@ -131,7 +133,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - The developer docs' Plugins part has a new page, **Places in the window**:
   file actions, actions on several files and the Inspector's tab, each with its manifest part and
   function from LBD's test plugin. The user docs say what a plugin may add to the Library, the
-  Files sidebar's right-click menu and the file panel.
+  Files sidebar's right-click menu and the Inspector.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
 - The developer docs' Plugins part is one guide, in reading order: overview, your first plugin,
   the manifest, the kinds (a new page lists every kind with its place, its function and its time
@@ -553,7 +555,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   new size is drawn (a second panel added, the window made smaller), the old one is shrunk to fit
   the panel, its proportions kept and centred; its cursors, cuts and the area you drag follow the
   picture as shown. Every plot type does so (a 3D one, slowest to draw, showed it most).
-- **One file panel on Explore and Figure, the inspector, with an About tab:** the Figure page's File
+- **One Inspector on Explore and Figure, with an About tab:** the Figure page's File
   contents became the same panel as Explore's inspector, with tabs (Explore: **About**,
   **Cursors**, **Values & axes**, **Metadata**, **Labels**; Figure: the same without Cursors), the
   same button to open and close it, Escape, and the same resize handle (drag, double-click for the
@@ -659,7 +661,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   reads and writes one, what LBD protects and what it can't. Save and read a file now says how
   saving once differs from writing while measuring.
 - **LBD Viewer shows Data edited** with a file whose measured data was changed on request (the
-  Library's file facts, the file panel's About tab), and now also who recovered a file after its
+  Library's file facts, the Inspector's About tab), and now also who recovered a file after its
   measurement stopped (*Written by …; recovered by …*: it was never shown before).
 
 **Changes to how things behave** (read these when upgrading)

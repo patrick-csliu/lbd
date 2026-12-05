@@ -409,7 +409,7 @@ class View(Called):
 
 
 class InspectorTab(Called):
-    """A tab in Explore's or Figure's file panel."""
+    """A tab in Explore's or Figure's Inspector."""
     pages: List[Literal["explore", "figure"]] = Field(default_factory=lambda: ["explore", "figure"], description="The pages it is on.")
     parameters: Schemas = Field(default_factory=dict, description="At most one, with `x-lbd-kind = \"file\"`: the open file's path (filled by LBD; a tab has no form).")
 

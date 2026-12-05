@@ -1135,7 +1135,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .tab-body:has(> .explore-tab) { overflow: hidden; }
 .explore-tab { height: 100%; display: flex; flex-direction: column; min-height: 0; container-type: inline-size; container-name: ex; }
 .explore-tab > .disk-note { margin: 0; padding: 4px 14px; }
-/* the file panel (ui/SidePanel) at the right of a wide Explore area, at the bottom of a narrow one
+/* the Inspector (ui/SidePanel) at the right of a wide Explore area, at the bottom of a narrow one
    (SIDE_FROM: the panel-side / panel-bottom class); it sizes itself */
 .explore-body { flex: 1; min-height: 0; position: relative; display: grid; grid-template-columns: var(--ctl-w, 260px) minmax(0, 1fr) auto;
   grid-template-rows: minmax(0, 1fr); grid-template-areas: "ctl main insp"; }
@@ -1471,7 +1471,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
   .figure-page .figure-col .figure.fit img { width: auto; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
   .figure-mode .figure-page .figure-col:has(> .figure.fit) { height: 45vh; }
 }
-/* The Figure page's file panel (ui/SidePanel): closed at first; at the right of a wide area, at the
+/* The Figure page's Inspector (ui/SidePanel): closed at first; at the right of a wide area, at the
    bottom of a narrow one. It scrolls on its own; the figure fits what is left. */
 /* The frame under the head reaches the window's left, right and bottom edges (it cancels the page's
    padding), so the panel lies along the right edge (or the bottom) from the head down, as Explore's;

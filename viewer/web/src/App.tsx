@@ -1716,7 +1716,7 @@ function Shell() {
         </div>
       )}
       {/* the right bar: plugins' views only, always floating over the page (plan 30 §3b 3a.6);
-          the file panel of Explore and Figure then sits just inside its icons */}
+          the Inspector of Explore and Figure then sits just inside its icons */}
       {rightPluginView && <SideBackdrop onClose={closeRightView} />}
       {rightPluginView && (
         <SideView side="right" title={rightPluginView.view.title} plugin={rightPluginView.plugin} place="float" onClose={closeRightView} container={frameRef}>

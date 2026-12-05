@@ -51,7 +51,7 @@ def test_its_command_runs_from_tools_and_its_tab_shows_in_explore(demo_viewer, n
     menu.get_by_role("menuitem", name="Say hello").click()
     expect(page.get_by_text("LBD Demo: command ran")).to_be_visible()
 
-    row(page, "a.lbd").dblclick()                                     # the file panel's tab, after LBD's
+    row(page, "a.lbd").dblclick()                                     # the Inspector's tab, after LBD's
     tabs = page.locator(".explore-inspector").get_by_role("tab")
     expect(tabs.last).to_have_text("Demo")
     tabs.last.click()

@@ -2,7 +2,7 @@
 // come from the server (/api/output: Your files and actions, LBD, All; plugins add theirs); the
 // lines are filtered by text (`!text` leaves out), level and cause. Opened from **≣ Output** at
 // the left of the status bar (which counts new warnings and errors) or ☰ → Help → Output; it lies
-// over the page's lower part (a bottom file panel included) and doesn't move the page.
+// over the page's lower part (the Inspector at the bottom included) and doesn't move the page.
 //
 // Plugins (plan 30c, 1d): each plugin with a log has a view of its own (its plugin.log, from the
 // server like the others); a plugin's line names who wrote it (the plugin, or LBD about it) and

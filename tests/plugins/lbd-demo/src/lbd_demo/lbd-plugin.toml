@@ -202,7 +202,7 @@ results = [
   oneOf = [{ const = "constant", title = "Constant" }, { const = "linear", title = "Linear" }, { const = "none", title = "None" }]
   default = "constant"
 
-# ---- the file panel: a tab on Explore and on Figure ----
+# ---- the Inspector: a tab on Explore and on Figure ----
 # --8<-- [start:inspector_tab]
 [[contributions.inspector_tabs]]
 name = "demo"
