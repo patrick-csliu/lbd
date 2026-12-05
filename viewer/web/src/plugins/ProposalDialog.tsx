@@ -18,19 +18,25 @@ export function PluginProposalDialog() {
 
 function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typeof applyProposal>[1] }) {
   const ticked = useRef<string[]>(p.kind === "meta" ? p.changes.map((c) => c.key) : []);
-  const request: ConfirmRequest = useMemo(
-    () =>
-      p.kind === "results"
+  const request: ConfirmRequest = useMemo(() => {
+    // a plugin's own screen asks without a menu action of yours: the dialog says so (review 30h #10)
+    const fromScreen = p.screen ? (
+      <p className="muted small">{`Asked by ${p.plugin_name}'s own screen, not by an action you chose in LBD's menus.`}</p>
+    ) : null;
+    return p.kind === "results"
         ? {
             title: `${p.plugin_name}: keep its results in ${p.name}?`,
             text: p.text || undefined,
             action: "Keep",
             body: (
-              <p className="muted small">
-                {`LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
-                {p.replaces ? `, in place of its results there now` : ""}
-                {". Its data, metadata, labels and saved views stay as they are. Remove takes them out again (the file's details)."}
-              </p>
+              <>
+                {fromScreen}
+                <p className="muted small">
+                  {`LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
+                  {p.replaces ? `, in place of its results there now` : ""}
+                  {". Its data, metadata, labels and saved views stay as they are. Remove takes them out again (the file's details)."}
+                </p>
+              </>
             ),
             onConfirm: () => applyProposal(p, toast),
           }
@@ -38,14 +44,18 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
             title: `${p.plugin_name}: change the metadata of ${p.name}?`,
             text: p.why || undefined,
             action: "Write ticked",
-            body: <Changes proposal={p} onChange={(keys) => (ticked.current = keys)} />,
+            body: (
+              <>
+                {fromScreen}
+                <Changes proposal={p} onChange={(keys) => (ticked.current = keys)} />
+              </>
+            ),
             onConfirm: () => {
               if (ticked.current.length === 0) throw new Error("Nothing is ticked: tick the changes to write, or Cancel.");
               return applyProposal(p, toast, ticked.current);
             },
-          },
-    [p, toast],
-  );
+          };
+  }, [p, toast]);
   return <ConfirmDialog request={request} onClose={() => dropProposal(p)} />;
 }
 

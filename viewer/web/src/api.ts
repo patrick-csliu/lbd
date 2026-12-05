@@ -347,6 +347,8 @@ export interface ProposalBase {
   /** the file, and its name */
   path: string;
   name: string;
+  /** asked by the plugin's own screen (lbd.call), not by an action chosen in LBD's menus */
+  screen?: boolean;
 }
 /** Results to keep in the file's /plugins/<plugin-id>/ part. */
 export interface ResultsProposal extends ProposalBase {

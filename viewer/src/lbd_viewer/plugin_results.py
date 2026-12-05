@@ -73,10 +73,12 @@ class Proposal:
     origin: Dict[str, Any] = field(default_factory=dict)       # `from`: what made the results
     olds: Dict[str, Any] = field(default_factory=dict)         # meta: each key's value now (or absent)
     writing: bool = False           # an answer is being written now (a second one waits its turn)
+    screen: bool = False            # asked by the plugin's own screen (lbd.call), not by a menu: said so (30h #10)
 
     def page(self) -> Dict[str, Any]:
         out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
-               "version": self.version, "path": str(self.path), "name": self.path.name}
+               "version": self.version, "path": str(self.path), "name": self.path.name,
+               **({"screen": True} if self.screen else {})}
         if self.kind == "results":
             return {**out, "text": self.text, "contents": contents_text(self.payload),
                     "replaces": bool(self.olds.get("replaces"))}
@@ -190,6 +192,12 @@ def _read(path: Path, read: Any) -> Any:
 def _meta_key_problem(key: Any) -> Optional[str]:
     if not isinstance(key, str) or not key or any(p in ("", ".", "..") for p in key.split("/")):
         return f"{key!r} isn't a metadata key (text; a nested key's parts joined by '/', e.g. \"fridge/T_mxc\")"
+    import unicodedata
+
+    hidden = next((c for c in key if unicodedata.category(c) in ("Cc", "Cf", "Zl", "Zp")), None)
+    if hidden is not None:                           # HDF5 cuts a name at NUL: it would write another key (review 30h #3)
+        return (f"the metadata key {key!r} has a control or hidden character (U+{ord(hidden):04X}); a key is "
+                "plain text")
     from lbd.plugins.derived import META_KEY
 
     if key.split("/")[0] == META_KEY:                # LBD's own note (lbd/plugins/derived.py)
@@ -310,10 +318,11 @@ class Proposals:
         raise PluginRefused(text, cause=lbd.io.A_PLUGIN)
 
     def collect(self, state: Any, result: Any, plugin_id: str, kind: str, name: str,
-                args: Dict[str, Any]) -> Tuple[Any, List[Dict[str, Any]]]:
+                args: Dict[str, Any], screen: bool = False) -> Tuple[Any, List[Dict[str, Any]]]:
         """(the call's value without its FileResults and MetaProposals, the page's entries: each
         proposal kept, or `{"kind": "refused", text}` for one LBD couldn't take, said with the
-        plugin's name, also in its log)."""
+        plugin's name, also in its log). `screen`: the call was the plugin's own screen's (lbd.call):
+        each proposal says so, as the dialog does (review 30h #10)."""
         from lbd.plugins.api import FileResults, MetaProposal
 
         value = result.value
@@ -343,10 +352,11 @@ class Proposals:
                 continue
             if p is None:
                 continue
+            p.screen = bool(screen)
             self._keep(p)
             _log(state, found, result.call_id, "Info",
                  f"handed back {'results to keep in' if p.kind == 'results' else 'metadata changes for'} "
-                 f"{p.path}: shown to the user (proposal {p.id})")
+                 f"{p.path}{' from its screen' if screen else ''}: shown to the user (proposal {p.id})")
             out.append(p.page())
         return rest, out
 
@@ -458,13 +468,14 @@ class Proposals:
                              expect=p.file_version)
         if p.kind == "results":
             _log_by_id(state, p, "Info", f"LBD wrote its results into {p.path} (/plugins/{p.plugin}: "
-                                         f"{contents_text(p.payload)}), as the user confirmed")
+                                         f"{contents_text(p.payload)}), as the user confirmed", record=True)
             written = [f"/plugins/{p.plugin}"]
         else:
             lines = [f"{k}: {value_text(p.olds[k]) if k in p.olds else '(none)'} → {value_text(p.payload[k])}"
                      for k in keys]
             _log_by_id(state, p, "Info", f"LBD wrote {len(keys)} metadata change{'s' if len(keys) != 1 else ''} "
-                                         f"into {p.path}, as the user ticked them", "\n".join(lines))
+                                         f"into {p.path}, as the user ticked them", "\n".join(lines),
+                       record=f" ({', '.join(keys)})")
             written = [f"/meta/{k}" for k in keys]
         _refresh(state, p.path)
         return {"path": str(p.path), "written": written, "plugin": found_name}
@@ -649,6 +660,8 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> No
         found = None
     if found is not None:
         _log(state, found, None, "Info", f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
+    _record(None, plugin_id, f"LBD removed the results of the plugin {plugin_id} from {path} (/plugins/{plugin_id}), "
+                             f"as the user asked")
     _refresh(state, path)
 
 
@@ -679,10 +692,30 @@ def _log(state: Any, found: Any, call_id: Optional[int], level: str, text: str, 
         logging.getLogger("lbd_viewer.plugins").warning("%s: %s", found.id, text)
 
 
-def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "") -> None:
+def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "", record: Any = False) -> None:
+    """A line in the plugin's log; `record`: LBD wrote into a data file for it, so the line goes
+    into LBD's own log too (a string: added there, e.g. the keys without their values)."""
     class _Named:
         id, version = p.plugin, p.version
     _log(state, _Named, p.call_id, level, text, detail)
+    if record:
+        _record(lbd.io.A_PLUGIN, p.plugin,
+                f"{p.plugin_name} {p.version}: {text}{record if isinstance(record, str) else ''}")
+
+
+def _record(cause: Optional[str], plugin_id: str, text: str) -> None:
+    """What LBD wrote into (or removed from) a data file for a plugin, in LBD's own log as well
+    (review 30h #6): the plugin's own log is the plugin's to fill, and a flood rotates it away in
+    seconds; LBD's log never holds a plugin's lines. `cause`: a plugin's results (A_PLUGIN), or
+    None: LBD's own act, as the user asked."""
+    from . import log
+
+    try:
+        log.write("Info", text, cause=cause)
+    except Exception:                                  # noqa: BLE001 - the plugin's log has it; the write is done
+        import logging
+
+        logging.getLogger("lbd_viewer.plugins").warning("%s: %s", plugin_id, text)
 
 
 def _refresh(state: Any, path: Path) -> None:
