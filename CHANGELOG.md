@@ -388,6 +388,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   installed app) with the plugin from its folder (`--plugin-dev`) and prints its address. The
   `lbd` command writes on any console, characters it can't show replaced.
 
+**Fixed**
+
+- MATLAB: closing an `lbd.Writer` could rarely fail with "Invalid timer object" when its flush timer fired at that moment; it closes normally now.
+
 ## 3.1.1 (2026-12-03)
 
 - The Styles preview keeps its size when **Show every part** opens or closes, and when **with this

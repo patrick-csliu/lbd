@@ -703,7 +703,13 @@ classdef Writer < handle
 
         function stopTimer(obj)
             if ~isempty(obj.FlushTimer) && isvalid(obj.FlushTimer)
-                stop(obj.FlushTimer);
+                % the one-off timer may fire and delete itself (its StopFcn) between isvalid and
+                % stop: then it is gone already, which is what stopping it wants
+                try
+                    stop(obj.FlushTimer);
+                catch e
+                    if isvalid(obj.FlushTimer), rethrow(e); end
+                end
             end
             obj.FlushTimer = [];
             if ~isempty(obj.BeatTimer) && isvalid(obj.BeatTimer)
