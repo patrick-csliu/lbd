@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Plugins** (plan 35)
+
+- **One viewer per Library, whatever its runtime folder** (plan 30g): `lbd-view` finds a viewer running on the same settings by its mark, also when that viewer keeps its record in another `LBD_RUNTIME_DIR` (or none, `--dev`), and hands it the files instead of starting a second viewer on the same Library; `lbd-view --stop` stops it too. The marks are this computer's own: in LBD's local data folder (with `LBD_CONFIG_DIR`, in a folder named after the computer), never carried to another computer by a roaming or synced settings folder.
+
 **Plugins** (plan 30)
 
 - **`lbd plugin dev` beside a running viewer** (plan 30g): a development viewer never takes over or removes the running viewer's record, so files you double-click keep going to your viewer; `lbd plugin dev`, `lbd-view --plugin-dev` and `lbd-view --no-plugins` don't start a viewer on the same settings as a running viewer, whichever runtime folder it uses (two viewers on one Library), and say how to use scratch settings.

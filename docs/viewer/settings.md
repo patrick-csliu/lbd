@@ -149,11 +149,14 @@ The Library's columns and the Files sidebar's layout are chosen where they are u
 | LBD's database: the remembered [Explore](explore.md#what-is-remembered-and-where) views (`catalog.sqlite`), the Library's index of your files (`library.sqlite`) and previews (`previews.sqlite`), both caches, and the log of unexpected errors (`viewer.log`) | `%LOCALAPPDATA%\lbd\` | `~/.local/share/lbd/` | `~/Library/Application Support/lbd/` |
 | Summaries of maps and curves larger than memory (`summaries/`, deleted when the file closes) | `%LOCALAPPDATA%\lbd\summaries\` | `~/.local/share/lbd/summaries/` | `~/Library/Application Support/lbd/summaries/` |
 | Running-viewer record (`server.json`) and the start lock (`start.lock`) | `%LOCALAPPDATA%\Temp\lbd\` | `$XDG_RUNTIME_DIR/lbd/` | `~/Library/Caches/TemporaryItems/lbd/` |
+| A mark of each viewer running on these settings on this computer (`running/<computer>/<process>.lock`; with `LBD_CONFIG_DIR`, in that folder) | `%LOCALAPPDATA%\lbd\` | `~/.local/share/lbd/` | `~/Library/Application Support/lbd/` |
 | Which folders are expanded in the Files sidebar's folder tree | the browser's site storage | the browser's site storage | the browser's site storage |
 
 Uninstalling the viewer asks whether to keep settings and presets (the default is to keep them).
 The environment variable `LBD_CONFIG_DIR` sets another settings folder (the database then goes
-there too), and `LBD_RUNTIME_DIR` another running-viewer record, for example to run a second,
-separate copy.
+there too), and `LBD_RUNTIME_DIR` another running-viewer record. A second, separate copy needs
+both: on the same settings, `lbd-view` finds the running viewer by its mark and hands it the files,
+whatever its `LBD_RUNTIME_DIR` (two viewers on one Library could both write its files and its
+database).
 
 Next: [Command line](command-line.md).

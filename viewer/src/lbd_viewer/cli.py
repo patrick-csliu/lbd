@@ -21,7 +21,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Callable, List, Optional, Sequence
+from typing import Any, Callable, List, Optional, Sequence
 
 import platformdirs
 
@@ -56,21 +56,32 @@ def _api(port: int, token: str, method: str, path: str, body: Optional[dict] = N
 def _running_server() -> Optional[dict]:
     """The lock file of a viewer that is running and answering, else None. A record that can't be
     used (missing, damaged, of another shape: F-406) means no viewer is running: a new one starts
-    and writes a good record."""
+    and writes a good record. A viewer on the same settings that keeps its record in another runtime
+    folder (LBD_RUNTIME_DIR) or none (`--dev`) is found by its mark (`SettingsMark`, plan 30g): two
+    viewers on one Library could both write its files and its database, so it gets the files too."""
     try:
         info = json.loads(lock_path().read_text(encoding="utf-8"))
     except (OSError, ValueError):
+        info = None
+    if _answering(info):
+        return info
+    try:
+        marks = plugin_cli.viewers_on(plugin_cli.settings_folder())
+    except OSError:
         return None
+    return next((m for m in marks if _answering(m)), None)
+
+
+def _answering(info: Any) -> bool:
+    """Whether `info` ({"port", "token", ...}) names an LBD Viewer that answers."""
     if not (isinstance(info, dict) and isinstance(info.get("port"), int) and not isinstance(info["port"], bool)
             and 0 < info["port"] <= 65535 and isinstance(info.get("token"), str) and info["token"].isascii()):
-        return None
+        return False
     try:
         pong = _api(info["port"], info["token"], "GET", "/api/ping", timeout=1.5)
     except Exception:                                  # noqa: BLE001 - whatever answers there (or not), it isn't ours
-        return None
-    if isinstance(pong, dict) and pong.get("app") == "lbd-viewer":
-        return info
-    return None
+        return False
+    return isinstance(pong, dict) and pong.get("app") == "lbd-viewer"
 
 
 START_WAIT = 60.0      # seconds a start waits for another lbd-view that is starting a viewer (F-405)
@@ -326,7 +337,7 @@ class Running:
     def run(self) -> None:
         mark = plugin_cli.SettingsMark(self.state.config.dir)    # so a --plugin-dev viewer finds this one
         try:
-            mark.hold(self.port)
+            mark.hold(self.port, self.state.token)
         except OSError as e:
             print(f"lbd-view: couldn't mark this viewer as running in the settings folder: {e}", file=sys.stderr)
         try:

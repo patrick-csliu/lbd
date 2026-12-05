@@ -266,8 +266,32 @@ def _same_folder(a: Optional[str], b: Path) -> bool:
         return os.path.normcase(a) == os.path.normcase(str(b))
 
 
-RUNNING_FOLDER = "running"   # in the settings folder: one locked mark per LBD Viewer running on them
+RUNNING_FOLDER = "running"   # one locked mark per LBD Viewer running on some settings, per computer
 _LOCK_AT = 1 << 20           # the byte locked (Windows locks a range; past the mark's words, so they can be read)
+
+
+def _computer() -> str:
+    """This computer's name, as a folder name."""
+    import platform
+    import re
+
+    return re.sub(r"[^A-Za-z0-9._-]", "_", platform.node()).strip(".") or "this-computer"
+
+
+def marks_folder(settings: Path) -> Path:
+    r"""Where this computer keeps the marks of the viewers running on the settings in `settings`
+    (review 30h N9): a folder of this computer's own, so a roaming or synced settings folder never
+    carries them to another computer, whose viewers would take and delete them. For LBD's own
+    settings, LBD's local data folder (`%LOCALAPPDATA%\lbd\running\<computer>`, which never roams,
+    as the Library's database); for settings moved on purpose (LBD_CONFIG_DIR), next to them as
+    the database is, in a folder named after this computer (`running/<computer>`)."""
+    import platformdirs
+
+    if _same_folder(str(settings), Path(platformdirs.user_config_dir("lbd", appauthor=False, roaming=True))):
+        base = Path(platformdirs.user_data_dir("lbd", appauthor=False, roaming=False))
+    else:
+        base = Path(settings)
+    return base / RUNNING_FOLDER / _computer()
 
 
 def _lock(f, block: bool = False) -> bool:
@@ -288,23 +312,26 @@ def _lock(f, block: bool = False) -> bool:
 
 
 class SettingsMark:
-    """LBD Viewer's mark in its settings folder while it runs: `running/<process id>.lock`, which
-    holds its process and port and is locked by it. It finds a viewer on the same settings that
-    keeps its "running viewer" record in another runtime folder (LBD_RUNTIME_DIR), or keeps none
-    (`--dev`). The lock ends with the process, so a viewer that crashed leaves no viewer behind:
-    its file is removed by the next look (`viewers_on`)."""
+    """LBD Viewer's mark while it runs: `<pid>.lock` in this computer's marks folder for its
+    settings (`marks_folder`), which holds its process, port and token and is locked by it. It finds
+    a viewer on the same settings that keeps its "running viewer" record in another runtime folder
+    (LBD_RUNTIME_DIR), or keeps none (`--dev`): lbd-view hands its files to that viewer, and
+    `--plugin-dev`, `--no-plugins` and `lbd plugin dev` refuse to start beside it. The lock ends
+    with the process, so a viewer that crashed leaves no viewer behind: its file is removed by the
+    next look (`viewers_on`)."""
 
     def __init__(self, folder: Path):
-        self.path = Path(folder) / RUNNING_FOLDER / f"{os.getpid()}.lock"
+        self.path = marks_folder(folder) / f"{os.getpid()}.lock"
         self._f = None
 
-    def hold(self, port: int) -> None:
+    def hold(self, port: int, token: Optional[str] = None) -> None:
         """Make and lock the mark; OSError when it can't be made (the caller says so)."""
         import json
 
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._f = open(self.path, "w+b")                  # noqa: SIM115 - held until release()
-        self._f.write(json.dumps({"pid": os.getpid(), "port": port}).encode())
+        info = {"pid": os.getpid(), "port": port, **({"token": token} if token else {})}
+        self._f.write(json.dumps(info).encode())
         self._f.flush()
         if not _lock(self._f):
             raise OSError(f"{self.path} is locked by another process")
@@ -321,12 +348,12 @@ class SettingsMark:
 
 
 def viewers_on(folder: Path) -> List[dict]:
-    """The marks ({"pid", "port"}) of the LBD Viewers running on the settings in `folder`; marks whose
-    viewer has ended (nothing holds their lock) are removed."""
+    """The marks ({"pid", "port", "token"}) of the LBD Viewers running on this computer on the
+    settings in `folder`; marks whose viewer has ended (nothing holds their lock) are removed."""
     import json
 
     found = []
-    for mark in sorted((Path(folder) / RUNNING_FOLDER).glob("*.lock")):
+    for mark in sorted(marks_folder(folder).glob("*.lock")):
         try:
             with open(mark, "r+b") as f:
                 if _lock(f):                             # nobody holds it: that viewer has ended

@@ -260,7 +260,7 @@ def test_a_viewers_mark_in_the_settings_folder_while_it_runs(tmp_path, monkeypat
     finally:
         mark.release()
     assert plugin_cli.viewers_on(folder) == [] and not plugin_cli.viewer_on_same_settings()
-    ended = folder / "running" / "4242.lock"                             # a viewer that crashed: nothing holds it
+    ended = plugin_cli.marks_folder(folder) / "4242.lock"                # a viewer that crashed: nothing holds it
     ended.write_text(json.dumps({"pid": 4242, "port": 1}), encoding="utf-8")
     assert plugin_cli.viewers_on(folder) == [] and not ended.exists()
 

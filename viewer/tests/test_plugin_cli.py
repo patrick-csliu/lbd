@@ -245,9 +245,9 @@ def test_a_viewer_on_another_runtime_folder_is_found_by_its_mark_in_the_settings
 
     state = AppState(Config(folder), token="tok")
     cli.Running(state, Server(), 8127, lock=None).run()
-    assert seen == [[{"pid": os.getpid(), "port": 8127}], 1]
+    assert seen == [[{"pid": os.getpid(), "port": 8127, "token": "tok"}], 1]
     assert "lbd-view: LBD Viewer is already running on the same settings and Library" in capsys.readouterr().err
-    assert plugin_cli.viewers_on(folder) == [] and not list((folder / "running").iterdir())   # gone when it stops
+    assert plugin_cli.viewers_on(folder) == [] and not list(plugin_cli.marks_folder(folder).iterdir())   # gone when it stops
 
 
 def test_no_plugins_refuses_beside_a_viewer_on_the_same_settings(monkeypatch, capsys):
@@ -273,3 +273,63 @@ def test_no_plugins_refuses_beside_a_viewer_on_the_same_settings(monkeypatch, ca
         assert f"process {os.getpid()}" in capsys.readouterr().err
     finally:
         mark.release()
+
+
+def test_a_viewers_marks_stay_on_this_computer(tmp_path, monkeypatch):
+    """The marks of running viewers are this computer's (review 30h N9): never in the roaming
+    settings folder, and, for settings moved on purpose (LBD_CONFIG_DIR, maybe in a synced
+    folder), in a folder named after this computer, so another computer never takes or deletes them."""
+    import platformdirs
+
+    from lbd.plugins import cli as plugin_cli
+
+    roaming, local = tmp_path / "roaming", tmp_path / "local"
+    monkeypatch.setattr(platformdirs, "user_config_dir", lambda *a, **k: str(roaming))
+    monkeypatch.setattr(platformdirs, "user_data_dir", lambda *a, **k: str(local))
+    monkeypatch.setattr("platform.node", lambda: "lab pc/1")
+    assert plugin_cli.marks_folder(roaming) == local / "running" / "lab_pc_1"     # LBD's own settings: local data
+    moved = tmp_path / "synced" / "settings"
+    assert plugin_cli.marks_folder(moved) == moved / "running" / "lab_pc_1"
+
+    mark = plugin_cli.SettingsMark(moved)
+    mark.hold(8127, "tok")
+    try:
+        assert mark.path.parent == moved / "running" / "lab_pc_1"
+        assert plugin_cli.viewers_on(moved) == [{"pid": os.getpid(), "port": 8127, "token": "tok"}]
+        monkeypatch.setattr("platform.node", lambda: "other-pc")                 # another computer looks
+        assert plugin_cli.viewers_on(moved) == [] and mark.path.exists()          # ... and neither sees nor deletes it
+    finally:
+        mark.release()
+    assert not mark.path.exists()
+
+
+def test_a_viewer_on_another_runtime_folder_gets_the_files_of_a_plain_start(monkeypatch, tmp_path):
+    """Plan 30g: a viewer on the same settings whose record is in another runtime folder is found by
+    its mark, and a plain `lbd-view file` hands it the file instead of starting a second viewer on
+    the same Library."""
+    from lbd.plugins import cli as plugin_cli
+
+    monkeypatch.setattr(cli, "start", lambda *a, **k: pytest.fail("started beside the running viewer"))
+    pinged, handed = [], []
+
+    def api(port, token, method, path, body=None, timeout=None):
+        if path == "/api/ping":
+            pinged.append((port, token))
+            return {"app": "lbd-viewer"}
+        handed.append((method, path, body))
+        return {}
+
+    monkeypatch.setattr(cli, "_api", api)
+    monkeypatch.setattr(cli, "_open_files_in", lambda port, token: "tabs")
+    monkeypatch.setattr(cli, "_open_tabs", lambda *a, **k: None)
+    f = tmp_path / "a.lbd"
+    f.write_bytes(b"")
+    assert cli._running_server() is None                                      # nothing runs: a new viewer starts
+    mark = plugin_cli.SettingsMark(plugin_cli.settings_folder())
+    mark.hold(8127, "tok")
+    try:
+        assert cli._running_server() == {"pid": os.getpid(), "port": 8127, "token": "tok"}
+        assert cli.main([str(f), "--no-browser"]) == 0
+    finally:
+        mark.release()
+    assert (8127, "tok") in pinged and ("POST", "/api/open", {"path": str(f)}) in handed
