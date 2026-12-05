@@ -40,7 +40,7 @@ def test_the_demo_passes_every_check(demo):
     failed = [str(line) for line in demo.values() if line.status == checking.FAILED]
     assert not failed, "\n".join(failed)
     assert "found through its project folder's pyproject.toml" in demo["manifest"].text
-    assert demo["requires_lbd"].text.startswith("needs LBD >=3.1; this is LBD ")
+    assert demo["requires_lbd"].text.startswith("needs LBD >=3.2; this is LBD ")
     assert demo["import lbd_demo.views"].text.endswith("no side effects")
 
 
@@ -348,3 +348,91 @@ def test_a_reader_that_cant_run_here_is_skipped_never_the_plugins_failure(tmp_pa
     monkeypatch.setattr(checking, "_language_modules", broken)
     checker._languages("converters/x", [bad])
     assert checker.lines[-1].status == checking.SKIPPED and "couldn't be listed" in checker.lines[-1].text
+
+
+def test_a_part_with_a_parameter_without_a_default_is_skipped_never_filled_with_a_guess(tmp_path):
+    """Review 2 of 30g, N5: a choice's first value, a const, a range or a point without a default
+    are never filled in: check runs nothing its author didn't give values for (a command that
+    deletes, say). A range or point with `x-lbd-default` starts where LBD's form starts it."""
+    more = textwrap.dedent("""
+        [[contributions.commands]]
+        name = "tidy"
+        title = "Tidy"
+        function = "lbd_odd.calls:tidy"
+          [contributions.commands.parameters.mode]
+          title = "It"
+          type = "string"
+          enum = ["delete", "dry run"]
+
+        [[contributions.commands]]
+        name = "only"
+        title = "Only"
+        function = "lbd_odd.calls:tidy"
+          [contributions.commands.parameters.mode]
+          title = "It"
+          const = "delete"
+
+        [[contributions.commands]]
+        name = "pick"
+        title = "Pick"
+        function = "lbd_odd.calls:tidy"
+          [contributions.commands.parameters.mode]
+          title = "It"
+          type = "string"
+          oneOf = [{ const = "delete" }, { const = "dry run" }]
+
+        [[contributions.commands]]
+        name = "safe"
+        title = "Safe"
+        function = "lbd_odd.calls:tidy"
+          [contributions.commands.parameters.mode]
+          title = "It"
+          type = "string"
+          enum = ["delete", "dry run"]
+          default = "dry run"
+
+        [[contributions.analyses]]
+        name = "within"
+        title = "Within"
+        function = "lbd_odd.calls:within"
+        results = [{ name = "low", title = "Low" }]
+          [contributions.analyses.parameters.span]
+          title = "It"
+          x-lbd-kind = "range"
+
+        [[contributions.analyses]]
+        name = "within_view"
+        title = "Within the view"
+        function = "lbd_odd.calls:within"
+        results = [{ name = "low", title = "Low" }]
+          [contributions.analyses.parameters.span]
+          title = "It"
+          x-lbd-kind = "range"
+          x-lbd-default = "view"
+
+        [[contributions.analyses]]
+        name = "at"
+        title = "At"
+        function = "lbd_odd.calls:within"
+        results = [{ name = "low", title = "Low" }]
+          [contributions.analyses.parameters.span]
+          title = "It"
+          x-lbd-kind = "point"
+        """)
+    calls = MEAN + textwrap.dedent("""
+        def tidy(mode, ctx=None):
+            if mode != "dry run":
+                raise RuntimeError("deleted everything")
+            return None
+
+        def within(grid, span=None, ctx=None):
+            return Analysis(numbers=[Number("low", 0.0)])
+        """)
+    lines = lines_of(odd(tmp_path, more=more, calls=calls), languages=False)
+    for what in ("commands/tidy", "commands/only", "commands/pick", "analyses/within", "analyses/at"):
+        assert lines[what].status == checking.SKIPPED, str(lines[what])
+        assert lines[what].text.startswith("needs "), str(lines[what])
+    assert lines["commands/tidy"].text == ("needs 'mode': it has no default, and check never fills one in (it "
+                                           "calls with the defaults only)")
+    assert lines["commands/safe"].status == checking.OK, str(lines["commands/safe"])
+    assert lines["analyses/within_view"].status == checking.OK, str(lines["analyses/within_view"])
