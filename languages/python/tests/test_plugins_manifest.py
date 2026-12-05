@@ -36,7 +36,14 @@ def test_the_demo_manifest_reads():
             "inspector_tabs", "exporters", "status_items", "pages", "themes"} <= kinds
     assert {(v.side, tuple(v.pages), v.prefers) for v in m.contributions.views} == {
         ("left", ("explore", "library", "demo_page"), "push"), ("right", ("figure",), "float")}
-    assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo"]
+    assert m.contributions.pages[0].file_kinds == ["lbd", "image", ".demo.txt"]     # plan 35 §13 F
+    # plan 35's keys, each used once by the demo
+    status = m.contribution("status_items", "status")
+    assert [(c.name, c.search) for c in status.counts] == [("starred", "is:starred"), ("untagged", "no:tag")]
+    assert (status.text, status.buttons) == ("Demo: {starred} starred", ["commands/say_hello", "pages/demo_window"])
+    assert m.contribution("pages", "demo_window").copies == 2
+    assert m.contribution("file_actions", "fit_file").shortcut is True
+    assert m.contribution("plot_types", "polar").fallback == "curve"
     assert m.default_settings() == {"decimals": 4, "start_from": "cursors", "notify": True}
     assert m.contribution("analyses", "peak_fit").parameters["fit_range"]["x-lbd-default"] == "view"
     with pytest.raises(KeyError):

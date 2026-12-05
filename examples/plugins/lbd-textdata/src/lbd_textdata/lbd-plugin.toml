@@ -39,6 +39,7 @@ converter = "text_table"            # offered on the converter's files (.table.t
 [[contributions.file_actions]]
 name = "describe"
 title = "Describe this table"
+shortcut = true                      # the user may give it a key (Help → Keyboard shortcuts…)
 function = "lbd_textdata.work:describe"
 suffixes = [".table.txt"]
 

@@ -221,14 +221,14 @@ title = "Demo page"
 ui = "ui/index.html"
 kind = "work"
 files = true
-file_kinds = ["lbd", "image", ".demo"]
+file_kinds = ["lbd", "image", ".demo.txt"]
 ```
 
 | Key | Means |
 |---|---|
 | `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
 | `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
-| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
+| `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo.txt"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
 | `ui` | the page's own content: an HTML file in the package, shown sandboxed ([A plugin's own screen](kinds/own-screen.md)) |
 | `opens` | `"page"` (default): in the top bar; `"window"`: a floating window, opened from ☰ → Tools → the plugin |
 
@@ -241,6 +241,6 @@ A work page with `files = true` follows LBD's rules for files:
 - Every file list's **Open in …** offers the page for the files it lists.
 - Without `"lbd"` in `file_kinds`, its Files view offers only **Folders** and its own **Recent**:
   the Library and Starred list data files.
-- A file of its own kinds (an ending such as `.demo`) added to a folder shows when the folder is
+- A file of its own kinds (an ending such as `.demo.txt`) added to a folder shows when the folder is
   opened again: LBD watches folders for the kinds of file it knows.
 - When its plugin is turned off, the page closes and its files are given back.

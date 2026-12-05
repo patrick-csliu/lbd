@@ -71,6 +71,7 @@ converter = "demo_table"
 name = "fit_file"
 title = "Fit this file…"
 function = "lbd_demo.commands:fit_file"
+shortcut = true                      # the user may give it a key (only the user names keys)
 
   [contributions.file_actions.parameters.path]
   x-lbd-kind = "file"                  # LBD fills it: the right-clicked or selected file
@@ -232,10 +233,24 @@ takes = "file"
 function = "lbd_demo.exporter:value_list"
 # --8<-- [end:value_list]
 
-# ---- the status bar ----
+# ---- the status bar: its text from the function; its box with counts LBD makes and buttons ----
+# --8<-- [start:status_item]
 [[contributions.status_items]]
 name = "status"
 function = "lbd_demo.views:status"
+text = "Demo: {starred} starred"          # one count in the bar (without `text`: the function's text)
+buttons = ["commands/say_hello", "pages/demo_window"]
+
+  [[contributions.status_items.counts]]   # a title and a Library search: LBD counts the files
+  name = "starred"
+  title = "Starred files"
+  search = "is:starred"
+
+  [[contributions.status_items.counts]]
+  name = "untagged"
+  title = "Files without a tag"
+  search = "no:tag"
+# --8<-- [end:status_item]
 
 # ---- a page of its own: a work page with the Files view and file tabs ----
 [[contributions.pages]]
@@ -244,7 +259,7 @@ title = "Demo page"
 ui = "ui/index.html"
 kind = "work"
 files = true
-file_kinds = ["lbd", "image", ".demo"]
+file_kinds = ["lbd", "image", ".demo.txt"]     # its converter's and reader's files too (plan 35 §13)
 
 # the same screen in a floating window (☰ → Tools → LBD Demo → Demo window)
 # --8<-- [start:demo_window]
@@ -253,6 +268,7 @@ name = "demo_window"
 title = "Demo window"
 ui = "ui/index.html"
 opens = "window"
+copies = 2                          # at most two of these windows open at once
 # --8<-- [end:demo_window]
 
 # ---- a colour theme (colours only) ----
