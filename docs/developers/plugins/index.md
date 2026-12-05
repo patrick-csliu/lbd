@@ -160,6 +160,8 @@ A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot
 | `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |
 | `log` (a `PluginLog`) | the plugin's own lines in its log: `log.info(...)`, Trace to Error |
 
+Every name, with its fields and methods: the [`lbd.plugins` reference](reference.md).
+
 A plugin's function gets its data and parameters, and a `Context` if it asks for one:
 
 ```python

@@ -124,6 +124,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the manifest, the kinds (a new page lists every kind with its place, its function and its time
   limit), places, the log, a new page "Testing a plugin", the authors' tools, packaging, the
   rules, versions. Extending LBD points to it.
+- The developer docs have a reference of `lbd.plugins`, generated from the code: every name a
+  plugin imports, and those for scripts and checks.
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
   it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
