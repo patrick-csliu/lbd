@@ -199,8 +199,10 @@ def test_malformed_explore_requests_are_refused_with_the_reason(cfg, data_dir):
 def test_dev_logs_every_refused_request_with_its_url(cfg, data_dir, dev):
     """F-614 (a page sent thousands of requests answered 422, their URL unknown): with --dev (the
     token "dev") each refused request is in the viewer's log with its URL and answer; the answer
-    itself is unchanged. Without --dev the refused requests aren't in the log (LBD's own lines are, since
-    plan 30a: started, the settings read, the folders opened)."""
+    itself is unchanged. Without --dev a 422 (a request of the wrong shape) and a 404 aren't in the
+    log, which this checks; other refusals are, as lines with their cause (an LBDError, RenderError
+    or ConfigError, an HTTPException other than 404: server.py's handlers), and so are LBD's own lines since plan 30a (started, the
+    settings read, the folders opened)."""
     from lbd_viewer.server import viewer_log
 
     token = "dev" if dev else "t"
