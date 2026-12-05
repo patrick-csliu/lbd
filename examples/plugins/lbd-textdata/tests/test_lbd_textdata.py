@@ -275,5 +275,6 @@ def test_in_the_viewer_the_plot_type_axis_format_theme_style_and_page(viewer, co
     (listed,) = [p for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "lbd-textdata"]
     (page,) = listed["manifest"]["contributions"]["pages"]
     assert page["file_kinds"] == ["lbd", ".table.txt"]
-    shown = client.get(listed["screen"] + "ui/index.html")          # the screen's folder, with this run's key
+    opening = client.post("/api/plugins/lbd-textdata/screen-opening").json()     # a key per opening
+    shown = client.get(opening["screen"] + "ui/index.html")
     assert shown.status_code == 200 and "Text tables" in shown.text
