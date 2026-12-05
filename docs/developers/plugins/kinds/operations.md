@@ -38,8 +38,10 @@ offered_on = ["curve", "heatmap"]
 
 ## The function
 
-`function(grid, **parameters) -> Grid`: it gets an `lbd.plugins.Grid` (`a`: traces × points, `x`,
-`value`, `xq`, `t`, `tq`) and returns one with the same traces, or one trace (an average: the plot
+`function(grid, **parameters, [ctx]) -> Grid`: it gets an `lbd.plugins.Grid` (`a`: traces × points,
+`x`, `value`, `xq`, `t`, `tq`) and, when it takes one, a `Context`: without settings here (anything
+that changes the result is a parameter), but with `ctx.rng` and `ctx.seed` for an operation with
+`random = true` ([the seed](seed.md)) and `ctx.check_cancel()`. It returns one with the same traces, or one trace (an average: the plot
 becomes one curve), made with `grid.with_values(...)` (other numbers, a label, a unit) or
 `grid.with_x(...)` (another horizontal axis):
 
@@ -84,8 +86,8 @@ def turn(grid: Grid) -> Grid:
     return grid.with_values(grid.a * 1j)
 
 
-grid = Grid(a=np.array([[1 + 2j, 3 + 0j]]), x=np.array([1e9, 2e9]),
-            value=Quantity("S21", ""), xq=Quantity("frequency", "Hz"))
+grid = Grid(a=np.array([[1 + 2j, 3 + 0j]]), x=np.array([1.0, 2.0]),
+            value=Quantity("response", ""), xq=Quantity("time", "s"))
 print(turn(grid).a)          # [[-2.+1.j  0.+3.j]]
 ```
 
@@ -108,7 +110,8 @@ print(turn(grid).a)          # [[-2.+1.j  0.+3.j]]
 ## In an example plugin
 
 `examples/plugins/lbd-peaks` in LBD's repository smooths each trace with scipy's Savitzky–Golay
-filter, leaving missing values missing:
+filter, leaving missing values missing. (The parts included from the test plugin and the example
+are shown on the docs site, `uv run mkdocs serve`, not in this page's source.)
 
 ```toml
 --8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:smooth"

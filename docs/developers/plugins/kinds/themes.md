@@ -1,3 +1,7 @@
+---
+search:
+  boost: 0.3
+---
 # Themes
 
 Colours for LBD's pages. A theme sets colours only: values for LBD's own colour names, light ones
@@ -5,7 +9,7 @@ and, if you like, dark ones. It is chosen in Settings → General → **Colours*
 **Theme** setting (System, Light, Dark). No code of the plugin runs for it: LBD reads it from the
 manifest.
 
-## The manifest
+## The manifest part
 
 ```toml
 [[contributions.themes]]

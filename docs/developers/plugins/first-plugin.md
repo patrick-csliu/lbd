@@ -13,6 +13,15 @@ file shown here is taken from there. What a plugin is and what it may do: the
 one setting, `name`. Each call writes a line into the plugin's log. And it declares internet
 use, to show how a declaration looks (it opens no connection).
 
+## Before you start
+
+- `lbd` with its plugin tools: `pip install "lbd[plugins]"`. It gives `lbd.plugins` and the
+  `lbd plugin` command (`new`, `check`, `dev`, `bundle`).
+- LBD Viewer, to load the plugin into a viewer (steps 6 and 7): LBD's installer, or
+  `pip install lbd-viewer` in the same Python (that gives the `lbd-view` command).
+- The example's files: `examples/plugins/lbd-hello` in LBD's repository. The commands below are
+  run from the repository's folder; with a plugin of your own, give its folder instead.
+
 !!! note "In the window, and from a script"
     In the viewer, the command is in ☰ → **Tools**, and the plugin with its setting in
     **Settings** → **Plugins**. This page tries each step through the viewer's HTTP API, so every
@@ -47,11 +56,14 @@ point's name is the plugin's id, the same as the package's name.
 --8<-- "examples/plugins/lbd-hello/pyproject.toml"
 ```
 
+(This file, and the manifest and code below, are included from the example: they are shown on the
+docs site, `uv run mkdocs serve`, not in this page's source.)
+
 The version, description and licence are written here only; the manifest never repeats them.
 
 ## 3. The manifest: `lbd-plugin.toml`
 
-Everything the plugin adds and declares. LBD reads it **without importing the plugin**, so the
+Everything the plugin adds and declares. LBD reads it without importing the plugin, so the
 command, its setting and the declaration are known before any of its code runs. Every key: the
 [manifest reference](manifest.md).
 
@@ -132,17 +144,36 @@ What it checks, and how to test a plugin beyond it: [Testing a plugin](testing.m
 
 `--plugin-dev` loads a plugin project from its source: no installing, and a change to its code is
 used when its process starts again. Such a plugin is on for that run and marked as a development
-plugin; give `--plugin-dev` again for more folders. It always starts a separate viewer (with
-`--dev`: port 8765, session code `dev`), and keeps its settings and state in scratch folders here
-so it doesn't touch your own viewer:
+plugin; give `--plugin-dev` again for more folders. It always starts a new viewer, beside one you
+may have running.
+
+The simplest way is `lbd plugin dev` ([Tools for plugin authors](tools.md)), which runs
+`lbd-view --plugin-dev <folder>` for you:
+
+```bash
+lbd plugin dev examples/plugins/lbd-hello
+```
+
+That viewer uses your own settings, data folders and Library, at an address of its own (a free
+port), and opens it in your browser; the address carries its session code. Options after the
+folder go to `lbd-view`: with `--no-browser` it prints the address instead.
+
+For the script below, start it with `--dev` (port 8765, session code `dev`, it doesn't stop by
+itself), and give it scratch folders for its settings and state, so it doesn't touch your own:
 
 ```bash
 LBD_CONFIG_DIR=scratch/config LBD_RUNTIME_DIR=scratch/run \
-  lbd-view --dev --plugin-dev examples/plugins/lbd-hello
+  lbd plugin dev examples/plugins/lbd-hello --dev
 ```
 
-`lbd plugin dev examples/plugins/lbd-hello` starts the same viewer for you, when LBD Viewer is
-installed ([Tools for plugin authors](tools.md)).
+In PowerShell (Windows):
+
+```text
+$env:LBD_CONFIG_DIR = "scratch\config"; $env:LBD_RUNTIME_DIR = "scratch\run"
+lbd plugin dev examples/plugins/lbd-hello --dev
+```
+
+(`lbd-view --dev --plugin-dev examples/plugins/lbd-hello` does the same without `lbd plugin`.)
 
 The viewer lists it (`GET /api/plugins`), and the command is called with `POST
 /api/plugins/lbd-hello/call` (the [HTTP API's plugin routes](../http-api-plugins.md)). From Python,
@@ -167,10 +198,10 @@ print(ask("POST", "/api/plugins/lbd-hello/call", {"kind": "commands", "name": "h
 # its result holds "Hello, Ada!"
 ```
 
-(Not run by the docs check: it needs a running viewer.) The command ran in the plugin's own
+(Not run by the docs check: it needs the viewer started with `--dev` above.) The command ran in the plugin's own
 process, not in the viewer; the plugin's log has `said hello to world` and `said hello to Ada`.
 A setting that doesn't fit is refused: `{"values": {"name": ""}}` answers 400 with
-`name should have at least 1 characters`.
+`name should have at least 1 character`.
 
 In the viewer's window the same command is **☰ → Tools → Hello → Say hello**: its answer shows as
 a message named by the plugin, and Settings → Plugins has its card with its setting.

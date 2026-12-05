@@ -4,15 +4,15 @@ search:
 ---
 # Converters
 
-A converter turns another program's data file into new `.lbd` files. **The plugin reads, LBD
-writes**: the converter hands LBD datasets; LBD writes each under a temporary name, reads it back,
+A converter turns another program's data file into new `.lbd` files. The plugin reads, LBD
+writes: the converter hands LBD datasets; LBD writes each under a temporary name, reads it back,
 and only then gives it its name, never over another file. The source file is never changed.
 
 In LBD Viewer it is **Convert to .lbd…**: on a file's right-click menu when a file action names
 the converter, and on the Library's status line ("1 file can be converted to .lbd. Convert…").
 From a terminal or a script it is [`lbd convert`](#lbd-convert).
 
-## In the manifest
+## The manifest part
 
 ```toml
 [[contributions.converters]]
@@ -25,12 +25,14 @@ function = "lbd_mytable.converter:convert"
 
 | Key | Meaning |
 |---|---|
-| `suffixes` | The file endings it converts (case doesn't matter; the longest that fits is the file's ending). |
+| `suffixes` | Required: the file endings it converts (case doesn't matter; the longest that fits is the file's ending). A converter takes files, not folders. |
 | `signature` | How its files are recognised without running the plugin: `starts_with` (the file's first bytes, as text) and/or `hdf5_has` (paths an HDF5 file must contain). A file whose ending fits but whose start doesn't isn't offered. |
 | `probe` | Optional: a quick check `"module:function"`, `probe(path) -> bool`, run when the conversion is asked (not in scans). It has 2 s; a slower one is said as "can't convert it: its check of the file took longer than 2 s". |
 | `parameters` | Its parameters (JSON Schema per name): a form in **Convert to .lbd…**, `--set NAME=VALUE` for `lbd convert`. |
 | `max_source_mb` | The largest file it takes; a larger one is said, not converted. |
-| `outputs` | `"one"` or `"many"` new files per source (what it declares; LBD writes what it hands back). |
+
+A converter returns one new file or several per source as it likes; LBD writes each one it hands
+back.
 
 The Library uses `suffixes` and `signature` to list the files a converter takes, without running
 plugin code (the signature only when the Library reads files' details). A file action can run the
@@ -49,7 +51,9 @@ converter = "my_table"
 `function(path, **parameters, [ctx])` gets the source file's path (a `pathlib.Path`), its
 parameters, and a [`Context`](../index.md#the-names-a-plugin-imports) when it takes one. It
 returns (or yields) `lbd.Dataset`s, or `lbd.plugins.Output(dataset, name="run 12")` to suggest
-the new file's name. A function that yields reports progress with `ctx.progress(done, total)` and
+the new file's name. Say when the data was made with `lbd.Dataset(title=…,
+created="2026-01-02T03:04:05+00:00")` (or `d.created = …`), from the source's own record of it;
+without it, LBD uses the source file's modification time and says so. A function that yields reports progress with `ctx.progress(done, total)` and
 lets **Stop** end it.
 
 ```python
@@ -88,19 +92,19 @@ source file's modification time, and LBD says so.
 
 ## What LBD does
 
-- **The new file's name** is the suggested name, else the source's name without its ending, plus
+- The new file's name is the suggested name, else the source's name without its ending, plus
   `.lbd`, next to the source (or in the folder asked). A name that is taken gets ` (2)`,
   ` (3)`, …: no file is ever overwritten. While it is written its name is
   `<name>.lbd.tmp-convert-…`, which the Library never lists.
-- **Where it came from** is written into the new file's metadata (below).
-- **Converted before**: a source an `.lbd` in the destination folder (or one the Library has
+- Where it came from is written into the new file's metadata (below).
+- Converted before: a source an `.lbd` in the destination folder (or one the Library has
   indexed) was converted from is said: "run 3.mytable.txt was converted before, as 'run 3.lbd'",
   or "… from an earlier version of this file (it has changed since)". It is never converted again
   silently: the dialog has **Convert it again** per file, `lbd convert` has `--again`. Again means
   new files beside the earlier ones; labels set on the earlier ones aren't carried over.
-- **Time**: a converter has no time limit; it runs as a job (status bar → **Jobs**: progress,
+- Time: a converter has no time limit; it runs as a job (status bar → **Jobs**: progress,
   **Stop**). Stop keeps the files already written and writes nothing of the file being converted.
-- **Failures**: one file's failure fails that file only, with the plugin's words and
+- Failures: one file's failure fails that file only, with the plugin's words and
   **Show in Output** for its call.
 
 ## The note of where it came from
@@ -110,7 +114,7 @@ Every converted file has `/meta/derived_from`, the layout of every file LBD writ
 reads. For a converted file: `contribution` is `"converters/<converter name>"`, `parameters` the
 parameters used (JSON text), and the source is described by `files` (its name, no folder), `ids`
 (`""`: it has no LBD id), `sha256`, `size` (bytes) and `modified` (its modification time), each a
-list of one. **Converted before** is found from `sha256` (the same file) and `files` (an earlier
+list of one. A file converted before is found from `sha256` (the same file) and `files` (an earlier
 version of it).
 
 ```python
@@ -146,7 +150,9 @@ converts nothing.
 ## In an example plugin
 
 `examples/plugins/lbd-textdata` in LBD's repository converts a text table; its reader, its exporter (which writes the same table back) and its
-other parts share the code that reads and writes the format (`table.py`):
+other parts share the code that reads and writes the format (`table.py`). (The two parts below are
+included from the example's files: they are shown on the docs site, `uv run mkdocs serve`, not in
+this page's source.)
 
 ```toml
 --8<-- "examples/plugins/lbd-textdata/src/lbd_textdata/lbd-plugin.toml:converter"

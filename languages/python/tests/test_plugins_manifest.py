@@ -82,6 +82,17 @@ def edit(path, value):
     (("contributions", "analyses", 0, "per_trace"), "yes", "[[contributions.analyses]] 1, per_trace:"),
     (("contributions", "themes", 0, "colors", "accent"), "orange", "[[contributions.themes]] 1, colors.accent: 'orange' is not a colour"),
     (("contributions", "views", 0, "side"), "top", "[[contributions.views]] 1, side:"),
+    # keys of a draft nothing used: refused as unknown, never accepted and ignored (plan 30g review)
+    (("contributions", "converters", 0, "folders"), True, "[[contributions.converters]] 1: unknown key 'folders'"),
+    (("contributions", "converters", 0, "contains"), ["a"], "[[contributions.converters]] 1: unknown key 'contains'"),
+    (("contributions", "converters", 0, "outputs"), "many", "[[contributions.converters]] 1: unknown key 'outputs'"),
+    (("contributions", "converters", 0, "suffixes"), None, "[[contributions.converters]] 1: missing key 'suffixes'"),
+    (("contributions", "operations", 0, "min_points"), 3, "[[contributions.operations]] 1: unknown key 'min_points'"),
+    (("contributions", "operations", 0, "max_points"), 3, "[[contributions.operations]] 1: unknown key 'max_points'"),
+    (("contributions", "operations", 0, "max_traces"), 3, "[[contributions.operations]] 1: unknown key 'max_traces'"),
+    (("contributions", "plot_types", 0, "fits"), "a:b", "[[contributions.plot_types]] 1: unknown key 'fits'"),
+    (("declares", "extra", "layout"), "https://example.org", "[declares.extra]: unknown key 'layout'"),
+    (("contributions", "axis_formats", 0, "options"), {}, "[[contributions.axis_formats]] 1: unknown key 'options'"),
 ])
 def test_each_problem_is_refused_with_its_place(path, value, expected):
     found = problems(edit(path, value))

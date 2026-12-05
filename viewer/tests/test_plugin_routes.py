@@ -177,7 +177,7 @@ def test_a_wrong_setting_is_refused_with_its_name(viewer):
     client.post("/api/plugins/add", json={"path": str(HELLO)})
     r = client.put("/api/plugins/lbd-hello/settings", json={"values": {"name": "", "colour": 1}})
     assert r.status_code == 400 and r.json()["cause"] == "your action"
-    assert r.json()["problems"] == ["name should have at least 1 characters",
+    assert r.json()["problems"] == ["name should have at least 1 character",
                                     "'colour' isn't a setting of Hello (its settings: name)"]
     assert client.get("/api/plugins/lbd-hello/settings").json() == {
         "values": {"name": "world"}, "notes": [],

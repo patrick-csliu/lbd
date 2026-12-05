@@ -48,6 +48,11 @@ TITLE_MAX = 60
 HELP_MAX = 200
 
 
+def _count(n: Any, word: str) -> str:
+    """'1 character', '2 characters'."""
+    return f"{n} {word}" + ("" if n == 1 else "s")
+
+
 def _is_number(v: Any) -> bool:
     return isinstance(v, (int, float)) and not isinstance(v, bool)
 
@@ -264,16 +269,16 @@ def validate(value: Any, schema: Mapping[str, Any], name: str = "the value") -> 
                 problems.append(f"{name} = {value!r} should be a multiple of {schema['multipleOf']!r}")
     if isinstance(value, str):
         if "minLength" in schema and len(value) < schema["minLength"]:
-            problems.append(f"{name} should have at least {schema['minLength']} characters")
+            problems.append(f"{name} should have at least {_count(schema['minLength'], 'character')}")
         if "maxLength" in schema and len(value) > schema["maxLength"]:
-            problems.append(f"{name} should have at most {schema['maxLength']} characters")
+            problems.append(f"{name} should have at most {_count(schema['maxLength'], 'character')}")
         if "pattern" in schema and not re.search(schema["pattern"], value):
             problems.append(f"{name} = {value!r} doesn't match the pattern {schema['pattern']!r}")
     if isinstance(value, (list, tuple)):
         if "minItems" in schema and len(value) < schema["minItems"]:
-            problems.append(f"{name} should have at least {schema['minItems']} items, not {len(value)}")
+            problems.append(f"{name} should have at least {_count(schema['minItems'], 'item')}, not {len(value)}")
         if "maxItems" in schema and len(value) > schema["maxItems"]:
-            problems.append(f"{name} should have at most {schema['maxItems']} items, not {len(value)}")
+            problems.append(f"{name} should have at most {_count(schema['maxItems'], 'item')}, not {len(value)}")
         if schema.get("uniqueItems") and len({repr(v) for v in value}) != len(value):
             problems.append(f"{name} should not repeat an item")
         prefix = schema.get("prefixItems", [])

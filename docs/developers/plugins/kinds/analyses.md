@@ -67,7 +67,8 @@ if it takes `ctx`: for `ctx.rng` with `random = true`, and `ctx.check_cancel()` 
 returns an
 `lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="")`, each a declared
 result), `curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
-`input = "complex"`, drawn in the form shown), `marks` (`Mark(x, y, label)`, at most 1000) and
+`input = "complex"`, drawn in the form shown), `marks` (`Mark(x=None, y=None, label="")`, at most
+1000: only `x` is a vertical line, only `y` a horizontal line, both a point; give at least one) and
 `notes` (words for the row). A `PluginError` is that row's error; the other rows go on.
 
 ```python
@@ -91,18 +92,18 @@ def peak_fit(grid: Grid, fit_range=None, background="constant") -> Analysis:
                     marks=[Mark(x=centre, label="centre")])
 
 
-f = np.linspace(4e9, 6e9, 201)
-trace = Grid(a=(np.exp(-((f - 5e9) / 1e8) ** 2))[None, :], x=f,
-             value=Quantity("|S21|", ""), xq=Quantity("Frequency", "Hz"))
+t = np.linspace(0.0, 2.0, 201)
+trace = Grid(a=(np.exp(-((t - 1.0) / 0.1) ** 2))[None, :], x=t,
+             value=Quantity("signal", "V"), xq=Quantity("time", "s"))
 result = peak_fit(trace)
-print(result.numbers[0])     # Number(name='centre', value=5000000000.0, error=1000000.0, unit='Hz')
+print(result.numbers[0])     # Number(name='centre', value=1.0, error=0.001, unit='s')
 ```
 
 (LBD's test plugin's `peak_fit` is this one: a stand-in whose results a test can know.)
 
 ## What LBD does with it
 
-- **Where its curves and marks are drawn** (dashed, in the trace's colour; **Hide on plot** takes
+- Where its curves and marks are drawn (dashed, in the trace's colour; **Hide on plot** takes
   them away):
 
 | Plot | Along x | Across the traces |
@@ -137,7 +138,8 @@ Every language reads such a file as any other `.lbd` file; the cross-language ch
 
 `examples/plugins/lbd-peaks` in LBD's repository finds peaks without fitting: one row per trace,
 as many peaks as its parameter `peaks` says (`count_from`), and errors from random noise whose
-seed LBD records (`random = true`):
+seed LBD records (`random = true`). (The two parts below are included from the example: shown on
+the docs site, `uv run mkdocs serve`, not in this page's source.)
 
 ```toml
 --8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:find_peaks"

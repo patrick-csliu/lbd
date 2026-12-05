@@ -1,4 +1,4 @@
-# The manifest of LBD's test plugin (plan 30). Read by LBD without importing the plugin's code.
+# The manifest of LBD's test plugin. Read by LBD without importing the plugin's code.
 # One item in every place a plugin can use. Its keys: the manifest reference
 # (docs/developers/plugins/manifest.md, made from lbd/plugins/manifest.py); settings and
 # parameters are JSON Schema with LBD's x-lbd-* keywords.

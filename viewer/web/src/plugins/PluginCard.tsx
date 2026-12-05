@@ -52,8 +52,10 @@ export function declaresOf(plugin: Plugin): string[] {
   const net = d.network;
   const files = d.files;
   const extra = d.extra;
+  const hosts = Array.isArray(net?.hosts) ? net.hosts.map((h) => valueText(h)) : [];
   return [
     `Internet: ${net?.uses ? `uses it${net.why ? ` (${valueText(net.why)})` : ""}` : "doesn't use it"}`,
+    ...(hosts.length ? [`Hosts it says it connects to: ${hosts.join(", ")} (LBD doesn't check these)`] : []),
     `Files: ${files?.reads === "more" ? `reads other files too${files.why ? ` (${valueText(files.why)})` : ""}` : "reads only the files LBD gives it"}`,
     `Data files: ${extra?.writes ? "asks LBD to save its results into them" : "writes nothing into them"}`,
   ];
@@ -117,7 +119,7 @@ export function PluginSettings({ version, platform }: { version: string; platfor
   return (
     <div className="plugin-settings">
       <div className="plugin-settings-top">
-        <button onClick={() => setAdding(true)} disabled={!store.enabled} title={store.enabled ? "Add a plugin from its project folder; it is off until you turn it on" : undefined}>
+        <button onClick={() => setAdding(true)} disabled={!store.enabled} title={store.enabled ? "Add a plugin from its file (.whl, .lbdplugin) or folder; it is off until you turn it on" : undefined}>
           Add a plugin…
         </button>
         <span className="spacer" />

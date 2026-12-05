@@ -1,9 +1,21 @@
+---
+search:
+  boost: 0.3
+---
 # Drawing additions
 
 Something drawn on a figure after its data (marks, bands, error bars, notes), saved in the view's
 `drawings` list with the plugin and its version. LBD has none of its own: the list is for plugins.
 
-## The manifest
+The Figure page has no form for drawing additions yet. A user adds one, with its options, in the
+view: Figure → **View as JSON…**, an entry in `"drawings"` (below), or in a script,
+`lp.plot(path, drawings=[{"type": "<plugin id>:<name>", "options": {…}}])` after
+`lbd.plugins.use`. **Save view** keeps it in the file.
+
+(The manifest parts and the code on this page are included from LBD's test plugin and an example
+plugin: they are shown on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
+## The manifest part
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:drawing_additions"
@@ -21,7 +33,7 @@ def draw(ax, data, **options) -> None: ...
 `ax` is the plot's axes, `data` the view's values as `lbd.plugins.PlotData` (the numbers shown),
 `options` the entry's options, checked and completed. A labelled artist joins the legend.
 
-`data` holds **only the values the view draws**, as it draws them: not the file's other values.
+`data` holds only the values the view draws, as it draws them: not the file's other values.
 An addition can't read a value the figure doesn't show (say an uncertainty stored as
 `<name>_error`); to draw one, the user adds that value to the figure, or your addition works from
 the numbers shown (as the example below does).

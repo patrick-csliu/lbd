@@ -10,6 +10,9 @@ pictures, fonts). `ui` is a plain path in the package, with `/`, ending in `.htm
 `\` or leading `/`; `lbd plugin check` says so). A page with `opens = "window"` is shown in a floating window, opened from ☰ →
 **Tools** → the plugin's name.
 
+(The manifest parts and code included on this page from LBD's test plugin or an example are shown
+on the docs site, `uv run mkdocs serve`, not in this page's source.)
+
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:demo_window"
 ```

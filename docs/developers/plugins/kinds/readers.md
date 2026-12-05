@@ -4,12 +4,12 @@ search:
 ---
 # Readers
 
-A reader opens another program's data file in Explore **read-only**, without converting it. The
+A reader opens another program's data file in Explore read-only, without converting it. The
 plugin reads the file and hands LBD one dataset; LBD keeps its own copy of it in its own folder
 and shows that. Nothing is written to the file or next to it, and nothing is saved from it: a cut
 or the numbers are saved from a converted `.lbd` file (see [Converters](converters.md)).
 
-## In the manifest
+## The manifest part
 
 ```toml
 [[contributions.readers]]
@@ -23,7 +23,7 @@ function = "lbd_mytable.reader:read"
 | Key | Meaning |
 |---|---|
 | `suffixes` | The file endings it reads (case doesn't matter). |
-| `signature` | How its files are recognised without running the plugin: `starts_with` and/or `hdf5_has`, as for [converters](converters.md#in-the-manifest). A file whose ending fits but whose start doesn't is not opened. |
+| `signature` | How its files are recognised without running the plugin: `starts_with` and/or `hdf5_has`, as for [converters](converters.md#the-manifest-part). A file whose ending fits but whose start doesn't is not opened. |
 
 A file a reader of a plugin that is on takes has **Open in Explore** in its right-click menu
 where the file is listed: in a plugin page's Files view when its `file_kinds` names the ending

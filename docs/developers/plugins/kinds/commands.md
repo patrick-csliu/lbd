@@ -21,6 +21,8 @@ def say_hello(ctx=None):
 
 - `on = "selected_files"`: the command works on the Library's selected files. A parameter with
   `x-lbd-kind = "files"` gets their paths, as for an [action on several files](file-and-batch-actions.md).
+- `on = "folder"` is refused for now ("not supported yet"): a command works on nothing or on the
+  selected files.
 - What it returns: a text is shown as it is; any other JSON value as JSON. A warning
   (`ctx.warn(...)`) is shown as a warning.
 - A summary file: `ctx.save_summary(rows, name)` (see [file and batch actions](file-and-batch-actions.md#a-summary-file)).

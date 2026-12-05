@@ -5,8 +5,8 @@ search:
 # Places in the window
 
 A plugin declares what it adds in its [manifest](manifest.md); LBD draws each part in LBD's own
-look, after LBD's own items, and only while the plugin is on: **turning a plugin off removes all
-its parts at once**, in every browser tab. A part whose content comes from the plugin calls its
+look, after LBD's own items, and only while the plugin is on: turning a plugin off removes all
+its parts at once, in every browser tab. A part whose content comes from the plugin calls its
 function when it is shown; the function runs in the plugin's own process ([How they run, and the
 rules](rules.md)). A failure is said where the part is, named by the plugin, with **Show in
 Output** for that call's lines in the plugin's [log](log-and-debugging.md).
@@ -19,20 +19,24 @@ most 300 (the whole text in the tooltip). An answer larger than 256 KB is refuse
 failure: return what a person reads, not data.
 
 The examples on this page are LBD's test plugin, `tests/plugins/lbd-demo`, which has one item in
-every place.
+every place. (They are included from its files: shown on the docs site, `uv run mkdocs serve`, not
+in this page's source.)
 
 ## Files reach a plugin through a declared parameter
 
-A plugin is handed a file only through a parameter its manifest declares for it, never as an
-undeclared argument:
+A command, a file action, an action on several files, a panel tab or an automation is handed a
+file only through a parameter its manifest declares for it, never as an undeclared argument.
+(Converters, readers and exporters get theirs by fixed argument names, `path`, or `target` with
+`source`, `table` or `figure`: see [their pages](kinds/index.md); a Library column's extractor gets each file's header.)
 
 | `x-lbd-kind` | Where | LBD fills it with |
 |---|---|---|
 | `"file"` | a file action, a panel tab | the path of the file it was chosen on (the right-clicked or selected file; the file open on the page) |
+| `"file"` | an automation | the path of the new file in the watched folder |
 | `"files"` | an action on several files, a command with `on = "selected_files"` | the paths of the selected files, as a list |
 
-Each of these has at most one such parameter, and an action on several files must have its
-`"files"`; `lbd.plugins` refuses anything else when it reads the manifest. Every other parameter
+Each of these has at most one such parameter; an action on several files must have its
+`"files"`, an automation its `"file"`; `lbd.plugins` refuses anything else when it reads the manifest. Every other parameter
 is asked in a form before the call (drawn from its JSON Schema, each field showing its `default`;
 **Run** or **Cancel**); a field left alone gets its default. Elsewhere a `"file"` parameter is typed in that
 form like any other.
@@ -148,7 +152,7 @@ is shown as its text.
 2. Its view, open (here beside the page, as it prefers): the list its function returned.
 3. Its [status item](#status-items).
 
-The **work pages** (Library, Explore, Figure, and a plugin's own work page) have a left bar of
+The work pages (Library, Explore, Figure, and a plugin's own work page) have a left bar of
 icons, and a right bar when a plugin has a view for the page. A view is a list drawn by LBD from
 what its function returns.
 
@@ -215,8 +219,8 @@ def count_slowly(ctx=None):
 ```
 
 The job shows the contribution's title, the plugin's name, the progress and its words, and
-**Stop**. Stop sets the call's cancel flag: the plugin's next `ctx.progress()` or
-`ctx.check_cancel()` raises `Cancelled`, and LBD ends the plugin's process if it goes on for 5 more
+**Stop**. Stop sets the call's cancel flag: the plugin's next `ctx.progress()`,
+`ctx.check_cancel()` or `ctx.row()` raises `Cancelled`, and LBD ends the plugin's process if it goes on for 5 more
 seconds. A failed job keeps the plugin's words, with **Show in Output**.
 
 ## Pages of its own
