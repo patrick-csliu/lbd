@@ -15,8 +15,9 @@ DEMO = TEST_PLUGINS / "lbd-demo"
 
 
 def screen(state, plugin="lbd-demo"):
-    """The folder a plugin's screen is served from (as /api/plugins gives it): with this run's key."""
-    return f"/plugin-ui/{plugin}/{state.screen_key}/"
+    """The folder a plugin's screen is served from (as /api/plugins/<id>/screen-opening gives it):
+    with the key of a new opening (review 2 #2)."""
+    return state.screen_openings.new(plugin)["screen"]
 
 
 @pytest.fixture()
@@ -30,12 +31,13 @@ def viewer(cfg):
 
 def test_the_screen_s_page_with_a_sandboxing_csp(viewer):
     client, state = viewer
-    r = client.get(screen(state) + "ui/index.html")
+    folder = screen(state)
+    r = client.get(folder + "ui/index.html")
     assert r.status_code == 200 and r.headers["content-type"].startswith("text/html")
     assert "LBD Demo: its own page." in r.text
     csp = r.headers["content-security-policy"]
     assert csp.startswith("sandbox allow-scripts;") and "default-src 'none'" in csp
-    assert (f"script-src http://127.0.0.1:8000/plugin-ui/lbd-demo/{state.screen_key}/ "
+    assert (f"script-src http://127.0.0.1:8000{folder} "
             "http://127.0.0.1:8000/plugin-ui/lbd-screen.js;") in csp
     assert "connect-src 'none'" in csp and "form-action 'none'" in csp and "frame-ancestors 'self'" in csp
     assert "allow-same-origin" not in csp and "unsafe-eval" not in csp
@@ -122,8 +124,11 @@ def test_the_plugin_list_gives_each_plugin_its_screen_folder(cfg):
     client = TestClient(create_app(state), base_url="http://127.0.0.1:8000", headers={"X-LBD-Token": "t"})
     try:
         (demo,) = [p for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "lbd-demo"]
-        assert demo["screen"] == f"/plugin-ui/lbd-demo/{state.screen_key}/"
-        assert len(state.screen_key) >= 16 and AppState(cfg, token="t").screen_key != state.screen_key
+        assert demo["screen"] == "/plugin-ui/lbd-demo/"                  # its key: one per opening (review 2 #2)
+        first, second = (client.post("/api/plugins/lbd-demo/screen-opening").json() for _ in range(2))
+        assert first["screen"].startswith("/plugin-ui/lbd-demo/") and len(first["screen"].split("/")[3]) >= 16
+        assert first["screen"] != second["screen"] and first["proof"] != second["proof"]
+        assert client.post("/api/plugins/lbd-nothing/screen-opening").status_code == 404
     finally:
         state.close()
 

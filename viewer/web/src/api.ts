@@ -235,7 +235,7 @@ export interface PluginAutomation {
   output: string;
   parameters: JsonObject;
   /** the last file it acted on and how that ended (null: none yet) */
-  last: { file: string; state: "done" | "failed"; text: string } | null;
+  last: { file: string; state: "done" | "skipped" | "failed"; text: string } | null;
 }
 export interface PluginAutomationBody {
   plugin: string;
@@ -281,7 +281,7 @@ export interface PluginInfo {
   manifest: JsonObject | null;
   /** the same id found elsewhere, not used */
   others: { version: string; source: string; where: string; error: string | null }[];
-  /** the folder its screen's files are served from: /plugin-ui/<id>/<this run's key>/ */
+  /** where its screens are served from: /plugin-ui/<id>/ (each opening adds a key of its own: pluginScreenOpening) */
   screen?: string;
 }
 
@@ -2359,6 +2359,14 @@ export const api = {
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */
   pluginStop: (id: string, callId: number) =>
     call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
+  /** A call a plugin's own screen asks for (lbd.call): as pluginCall, but it saves no files (review 2 #8). */
+  pluginScreenCall: (id: string, kind: string, name: string, args: JsonObject = {}) =>
+    call<{ result: PluginCallResult; proposals?: Proposal[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
+      { kind, name, args, screen: true }),
+  /** A new opening of a plugin's screen: the folder its files are served from (a key of its own)
+   *  and the proof its own document says in its hello (review 2 #2). */
+  pluginScreenOpening: (id: string) =>
+    call<{ screen: string; proof: string }>("POST", `/api/plugins/${encodeURIComponent(id)}/screen-opening`),
   /** A plugin's screen loaded another page in its place and was closed: logged as a Warning in its log. */
   pluginScreenLeft: (id: string, page: string) =>
     call<{ text: string }>("POST", `/api/plugins/${encodeURIComponent(id)}/screen-left`, { page }),

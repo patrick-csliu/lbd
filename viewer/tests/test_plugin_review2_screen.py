@@ -454,3 +454,53 @@ def test_summaries_a_plugin_sends_past_its_worker_are_refused_too():
 
     with pytest.raises(plugin_outputs.OutputRefused, match="a plugin's screen can't save files"):
         plugin_jobs.call(Plugins(), jobs_.Jobs(), "lbd-x", "actions", "act", {}, summaries=False)
+
+
+# ---- #2: a key per plugin and per opening; a proof only in the opening's own document --------------
+
+
+def test_an_opening_s_key_serves_only_its_own_plugin(viewer, monkeypatch):
+    """With one key for every plugin, plugin A's screen could load plugin B's screen under it (and
+    B's page then ran with A's lbd). Now a key names one opening of one plugin."""
+    client, state = viewer
+    demo = client.post("/api/plugins/lbd-demo/screen-opening").json()
+    key = demo["screen"].split("/")[3]
+    assert client.get(demo["screen"] + "ui/index.html").status_code == 200
+    looked = []
+    monkeypatch.setattr(state.plugins, "get_on", lambda pid: looked.append(pid))
+    other = client.get(f"/plugin-ui/lbd-rogue/{key}/ui/index.html")
+    assert other.status_code == 404 and other.json()["detail"] == "no such screen file" and looked == []
+
+
+def test_the_proof_is_written_into_the_first_html_of_an_opening_only(viewer):
+    """The page hands its channel only to the document whose hello carries the proof: a page the
+    screen loads in its place (even before its load event: race_probe.py) is served without it."""
+    client, _ = viewer
+    opening = client.post("/api/plugins/lbd-demo/screen-opening").json()
+    first = client.get(opening["screen"] + "ui/index.html").text
+    assert first.startswith(f'<!DOCTYPE html><meta name="lbd-proof" content="{opening["proof"]}">\n<html')
+    again = client.get(opening["screen"] + "ui/index.html").text
+    assert "lbd-proof" not in again and opening["proof"] not in again
+    assert opening["proof"] not in client.get(opening["screen"] + "ui/screen.js").text
+    js = client.get("/plugin-ui/lbd-screen.js").text
+    assert 'meta[name="lbd-proof"]' in js and "proof: proof ?" in js
+
+
+def test_with_proof_keeps_a_byte_order_mark_and_works_without_a_doctype():
+    from lbd_viewer.server import with_proof
+
+    assert with_proof(b"\xef\xbb\xbf<!doctype html><p>x", "P") == b'\xef\xbb\xbf<!doctype html><meta name="lbd-proof" content="P"><p>x'
+    assert with_proof(b"<p>x</p>", "P") == b'<meta name="lbd-proof" content="P"><p>x</p>'
+
+
+# ---- #3: LBD's page frames only its own addresses ----------------------------------------------------
+
+
+def test_the_page_s_security_header_lets_frames_show_only_this_server():
+    """What keeps a screen from loading another site in its place is the page's own CSP: said
+    explicitly (it was only implied by default-src)."""
+    from lbd_viewer.server import UI_CSP
+
+    parts = dict(p.strip().split(" ", 1) for p in UI_CSP.split(";"))
+    assert parts["frame-src"] == "'self'" and parts["default-src"] == "'self'"
+    assert "child-src" not in parts

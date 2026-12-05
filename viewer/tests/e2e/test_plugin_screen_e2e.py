@@ -35,7 +35,7 @@ def test_the_screen_calls_its_plugin_and_shows_the_answer(demo_viewer, new_page)
     frame.get_by_role("button", name="Selection").click()
     expect(frame.locator("#answer")).to_have_text("file: none; selected: 0")
     frame.get_by_role("button", name="Toast").click()
-    expect(page.get_by_text("LBD Demo: hello from the demo page")).to_be_visible()
+    expect(page.get_by_text("LBD Demo (plugin): hello from the demo page")).to_be_visible()
     # the theme: LBD's colours, and a change reaches the screen
     expect(frame.locator("body")).to_have_attribute("data-scheme", "light")
     page.evaluate("document.documentElement.dataset.theme = 'dark'")
