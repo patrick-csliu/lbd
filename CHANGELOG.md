@@ -20,6 +20,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **The Inspector**: the panel beside the plot in Explore and Figure (About, Cursors, Values & axes, Metadata,
   Labels) is called the Inspector in its tooltips, on a plugin's card and in the docs.
 - **New manifest keys** (read and checked by `lbd plugin check`; what they do is built with the parts that use them): a status item's `counts` (a title and a Library search each, at most 20 per plugin), `text` with `{count}` placeholders, `hide_when_zero`, `buttons` and `refresh` (at least 10 s), and its `function` is optional with `text`; a page's `files_list`, `empty_folders`, and a window page's `size`, `resizable` and `copies`; a plot type's `fallback` (one of LBD's own plot types, required) and `explore_cursors`; `shortcut = true` on actions and file actions (a key named by the plugin, or a key on a command, is refused: only the user assigns keys). A development plugin's homepage is read from `[project.urls]` as an installed one's is.
+- **The window never scrolls as a whole** (LBD's own): each part scrolls inside itself, so selecting text and dragging past the window's edge (with a translate extension's button beside the selection) no longer moves the whole window; the status bar's texts aren't selectable (an item's text is in its tooltip).
 
 **Plugins** (plan 30)
 
