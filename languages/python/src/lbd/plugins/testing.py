@@ -667,12 +667,17 @@ class Plugin:
     # -- its process
 
     def _start(self) -> None:
+        import importlib.util
         import multiprocessing
 
         from .version import lbd_version
 
         if self.found.error is not None:
             raise CallFailed("load", self.found.error)
+        if importlib.util.find_spec("matplotlib") is None:     # the process loads lbd.plot first, as LBD's worker
+            raise CallFailed("load", f"{self.found}: its process loads lbd.plot first, as LBD Viewer's does, and "
+                                     f"matplotlib isn't installed in this Python. Install lbd with both extras: "
+                                     f"pip install \"lbd-<version>-py3-none-any.whl[plot,plugins]\"")
         setup = {"id": self.found.id, "name": self.found.name, "version": self.found.version,
                  "lbd_version": lbd_version(),
                  "path_entry": str(self.found.path_entry) if self.found.path_entry else None,
