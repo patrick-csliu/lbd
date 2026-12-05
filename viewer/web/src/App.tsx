@@ -31,6 +31,7 @@ import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, menuAt, MenuEntry }
 import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
+import { statusCountsChanged } from "./plugins/statusCounts";
 import { filePages, openInPageEntries, pluginPages, pluginsChanged, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
@@ -941,6 +942,7 @@ function Shell() {
           } else if (data.event === "labels_changed") labelsChanged((data.paths as string[] | null) ?? null);
           else if (data.event === "roots_changed" || data.event === "settings_changed") await refreshState();
           else if (data.event === "jobs_changed") jobsChanged();
+          else if (data.event === "status_counts_changed") statusCountsChanged(); // plan 35 §18
           else if (data.event === "plugins_changed") {
             pluginsChanged(data.revision as number);
             void refreshState(); // a plugin's theme comes or goes with it (plan 30, 3c)
@@ -1753,7 +1755,10 @@ function Shell() {
           <PluginPageBody page={pluginPage} file={null} />
         </div>
       )}
-      <StatusBar />
+      <StatusBar onPage={(p) => goTo(p as Page)} onLibrarySearch={(q) => {
+        setLibraryQuery((old) => ({ ...old, q }));
+        goTo("library");
+      }} />
       <CrashQuestions />
       <PluginWindows on={plugins.on} />
       {handing && (

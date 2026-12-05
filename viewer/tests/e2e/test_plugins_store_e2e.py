@@ -24,7 +24,7 @@ def demo_card(page: Page):
 def test_turning_the_demo_off_and_on_in_one_tab_shows_in_another(demo_viewer, new_page):
     one = new_page("Explore")
     other = new_page("Explore")
-    expect(status_item(other)).to_have_text("Demo: 0 jobs")
+    expect(status_item(other)).to_have_text("Demo: 0 starred")
     left_view_button(other).click()                                   # its view, drawn from its answer
     view = other.get_by_role("complementary", name="Demo runs")
     expect(view).to_contain_text("Left view: group A")
@@ -39,7 +39,7 @@ def test_turning_the_demo_off_and_on_in_one_tab_shows_in_another(demo_viewer, ne
     expect(left_view_button(other)).to_have_count(0)
 
     card.get_by_role("switch", name="On", exact=True).click()
-    expect(status_item(other)).to_have_text("Demo: 0 jobs")
+    expect(status_item(other)).to_have_text("Demo: 0 starred")
     expect(left_view_button(other)).to_be_visible()
 
 

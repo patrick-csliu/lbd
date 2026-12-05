@@ -35,7 +35,7 @@ def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new
     expect(on).not_to_be_checked()
     expect(page.locator(".status-bar .plugin-status")).to_have_count(0)  # off means gone
     on.click()
-    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs")
+    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 starred")
 
     demo.get_by_text("Its settings", exact=True).click()
     digits = demo.get_by_label("Digits shown in results")
@@ -69,7 +69,7 @@ def test_check_report_and_remove(demo_viewer, new_page):
 def test_its_crashes_and_dont_ask_again_undone(demo_viewer, new_page):
     plugins = demo_viewer.state.plugins
     page = new_page("Explore")
-    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs")  # the plugins were read
+    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 starred")  # the plugins were read
     plugins.state.record_crash("lbd-demo")
     plugins.state.set_muted("lbd-demo", True)                           # as the crash question's answer does
     demo = card(page, "LBD Demo")                                       # opened: read again
@@ -126,7 +126,7 @@ def test_a_folder_that_isnt_a_plugin_says_why(viewer, new_page, tmp_path):
 def test_start_without_plugins(demo_viewer, new_page):
     page = new_page("Explore")
     other = new_page("Explore")
-    expect(other.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs")
+    expect(other.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 starred")
     app_menu(page).get_by_role("menuitem", name="Start without plugins…").click()
     page.locator("dialog.confirm-dialog").get_by_role("button", name="Start without plugins").click()
     expect(toast(page, "LBD runs without plugins until it is started again")).to_be_visible()

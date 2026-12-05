@@ -162,7 +162,9 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
   actions on several selected files; its columns.
 - A file's right-click menu: its file actions, at the end, behind a line.
 - Explore's and Figure's Inspector: a tab after LBD's.
-- The status bar: a short text of its own, and its long work in **Jobs**.
+- The status bar: a short text of its own, and its long work in **Jobs**. A click on its text
+  opens a small box with its counts (a click on one opens the Library with that search), what
+  it says about its state, and its buttons.
 - The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
   ☰ → **Tools**).
 
@@ -272,7 +274,7 @@ A plugin may offer columns for the Library's list, made from what the Library kn
 (its title, date, metadata, axes and values; nothing is read from the file for them). Right-click
 the column titles: they are listed under **From plugins**, each with the plugin's name; tick one
 to show it after LBD's own columns. It sorts, can be moved among the other plugin columns and made
-wider like any column, and the search finds by it (`plugins.<plugin-id>.<column>:`, see
+wider like any column, and the search finds by it (`col.<plugin-id>.<column>:`, see
 [Searching the Library](search.md#columns-from-plugins)).
 
 - Its values are made in the background while it is shown, and made again only when a file

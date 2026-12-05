@@ -167,18 +167,68 @@ naming the plugin, with **Show in Output**.
 
 ## Status items
 
-An item in the status bar at the bottom of every page: the text its function returns.
+An item in the status bar at the bottom of every page. Its text is either made by LBD from its
+counts (`text`) or the text its function returns. A click opens its box, a small box above the
+item (▴ on the item while it is open; Esc, a click outside it or a second click closes it):
+
+- its head: the item's `title` and the plugin;
+- **Files in the Library:** its counts, one row each, with the number LBD counted; a click opens
+  the Library with that search;
+- the state its function gives: rows of name and value;
+- its buttons: the plugin's own commands, file actions or pages, by their titles.
+
+Each part shows only when it has rows. The test plugin's item:
 
 ```toml
-[[contributions.status_items]]
-name = "status"
-function = "lbd_demo.views:status"
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:status_item"
 ```
 
-`title` (optional) is its tooltip. The function is called when the item is shown, when the plugins
-change, and when one of the plugin's jobs starts or ends, so it can say how many are running. A
-failure shows the plugin's name with ⚠; its tooltip says what happened, and a click shows the
-plugin's log for that call in the Output panel.
+- `text`: the words in the bar, with one or more counts by name in braces (at most 80
+  characters). Without it, the bar shows the text the function returns.
+- `hide_when_zero`: one of its counts; the item is hidden while that count is 0 ("nothing to do").
+- `buttons`: `"commands/<name>"`, `"file_actions/<name>"` or `"pages/<name>"`, each one of the
+  plugin's own parts. A command runs as from the ☰ menu (its form first, if it has parameters), a
+  file action on the file selected in the Library, a page opens (or its floating window).
+- `title`: the tooltip, and the head of the box.
+- `refresh`: ask the function again every so many seconds, at least 10. Only while LBD's window is
+  shown and the item is on screen; for a text that changes by itself. After a failure it isn't
+  asked on the timer again until one of the times below.
+- `function`: optional when `text` is given. It is called when the item is shown, when the
+  plugin's settings are saved, when the plugins change, when one of the plugin's jobs starts or
+  ends, and on `refresh`.
+
+### Counts: LBD counts, the plugin never sees the files
+
+A count is a title and a Library search, written as in the Library's search box
+([Search](../../viewer/search.md)). LBD runs the search over the whole Library, shows how many
+files it finds, and keeps the number current as files are added, changed, starred or labelled:
+the same number the Library lists for that search. The plugin is never given the file list and
+its code doesn't run for it.
+
+Counts come from two places:
+
+- **The manifest**, `[[contributions.status_items.counts]]` as above: fixed, counted without
+  running the plugin. Each has a `name`, which `text` and `hide_when_zero` use.
+- **The function**, for counts that depend on the plugin's settings: `lbd.plugins.Count(title,
+  search)` items in its answer, beside its state rows (plain `(name, value)` pairs). They are
+  shown after the manifest's and change when the function is asked again.
+
+```python
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/views.py:status"
+```
+
+A plugin's Library columns ([Library columns](kinds/library-columns.md)) are searched with
+`col.<plugin-id>.<column>:`, so a count can find files by them: `Count("Fit quality below 0.9",
+"col.lbd-fit.quality:<0.9")`. Results a plugin keeps in a file aren't searchable; a column, or
+a metadata entry the plugin proposes, is.
+
+A search with a mistake the Library would read as plain text (an unknown field, an unclosed
+quote, a bad pattern) is refused: it isn't counted, and the plugin's card in Settings → Plugins
+and its log say which count and why. `lbd plugin check` checks the manifest's searches, and those
+of the `Count`s the function returns, the same way. A plugin has at most 20 counts in all.
+
+A function that fails shows the plugin's name with ⚠ in place of the item; its tooltip says what
+happened, and a click shows the plugin's log for that call in the Output panel.
 
 ## Long work in Jobs
 

@@ -350,10 +350,11 @@ class Checker:
 
         what = f"{kind}/{c.name}"
         try:
+            searches = _count_searches(c) if kind == "status_items" else ""
             if kind == "status_items" and c.function is None:
-                text = "its text is made from its counts, which LBD counts (nothing to call)"
+                text = "its text is made from its counts, which LBD counts (nothing to call)" + searches
             elif kind in CALLED_BY_LBD:
-                text = self._called_with_each_file(kind, c, what)
+                text = self._called_with_each_file(kind, c, what) + searches
             elif kind in DRAWING:
                 text = self._drawn(kind, c, what)
             elif kind == "style_presets":
@@ -579,6 +580,14 @@ class Checker:
             if unknown:
                 raise _Wrong(f"it gave columns its manifest doesn't declare: {', '.join(unknown)}")
             return f"columns {', '.join(sorted(v[0] or {})) or 'none'} for the sample file"
+        if kind == "status_items":                       # its Count rules: Library searches LBD can run
+            from .api import Count
+
+            for item in v if isinstance(v, (list, tuple)) else []:
+                why = _search_refused(item.search) if isinstance(item, Count) else None
+                if why:
+                    raise _Wrong(f"its Count “{item.title}” has the search {item.search!r}, which LBD Viewer refuses: "
+                                 f"{why}. Write it as in the Library's search box.")
         if kind in DISPLAY_KINDS:
             size = display_size(v)                       # as LBD Viewer measures it
             if size > DISPLAY_MAX:
@@ -686,6 +695,34 @@ class Checker:
 class _Wrong(Exception):
     """An answer that isn't what its kind returns (a failed check, said in words)."""
     cause = A_PLUGIN
+
+
+def _search_refused(q: str) -> Optional[str]:
+    """Why LBD Viewer refuses `q` as a counting rule's Library search (plan 35 §18), or None. Its
+    search rules live in LBD Viewer (lbd_viewer.search); without it here, None ("" from
+    `_count_searches` says so)."""
+    try:
+        from lbd_viewer.search import refused
+    except ImportError:
+        return None
+    return refused(q)
+
+
+def _count_searches(c: Any) -> str:
+    """A status item's counting rules in the manifest, their searches checked as LBD Viewer
+    reads them; a refused one fails the check (_Wrong). The words added to the item's line."""
+    if not c.counts:
+        return ""
+    try:
+        import lbd_viewer.search  # noqa: F401
+    except ImportError:
+        return f"; its {len(c.counts)} count(s)' searches not checked (LBD Viewer isn't installed here)"
+    for r in c.counts:
+        why = _search_refused(r.search)
+        if why:
+            raise _Wrong(f"its count {r.name!r} has the search {r.search!r}, which LBD Viewer refuses: {why}. "
+                         f"Write it as in the Library's search box.")
+    return f"; its {len(c.counts)} count(s)' searches are valid"
 
 
 def _indent(text: str) -> str:

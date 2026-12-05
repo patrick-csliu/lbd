@@ -58,7 +58,7 @@ FILE_KINDS = ("converters", "readers")         # their datasets come back as .lb
 DISPLAY_KINDS = ("views", "inspector_tabs", "status_items")
 DISPLAY_MAX = 256 * 1024
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal")
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal", "Count")
 SMALL = 1 << 20          # arrays up to 1 MB go through the pipe; bigger ones by shared memory
 
 

@@ -452,7 +452,8 @@ counts = [{ name = "unchecked", title = "Not checked yet", search = "-tag:checke
     lines = lines_of(odd(tmp_path / "a", more=counted))
     assert lines["manifest"].status == checking.OK
     assert lines["status_items/unchecked"].status == checking.OK
-    assert lines["status_items/unchecked"].text == "its text is made from its counts, which LBD counts (nothing to call)"
+    assert lines["status_items/unchecked"].text == ("its text is made from its counts, which LBD counts (nothing to call); "
+                                                     "its 1 count(s)' searches are valid")
     keyed = '''
 [[contributions.actions]]
 name = "tag"
@@ -464,3 +465,28 @@ parameters.paths = { x-lbd-kind = "files", title = "Files" }
     (line,) = checking.check(odd(tmp_path / "b", more=keyed))
     assert line.status == checking.FAILED and "[[contributions.actions]] 1, shortcut: 'Ctrl+K': a plugin can't name a " \
         "key: only the user assigns keys" in line.text
+
+
+def test_a_status_items_count_searches_are_checked_as_lbd_viewer_reads_them(tmp_path):
+    """Plan 35 §18: a count whose Library search LBD Viewer would refuse (an unknown field) fails
+    the check, naming the count and the reason; so does a `Count` the function returns."""
+    pytest.importorskip("lbd_viewer.search")
+    bad = '''
+[[contributions.status_items]]
+name = "unchecked"
+text = "Unchecked: {unchecked}"
+counts = [{ name = "unchecked", title = "Not checked yet", search = "colour:red" }]
+'''
+    lines = lines_of(odd(tmp_path / "a", more=bad))
+    line = lines["status_items/unchecked"]
+    assert line.status == checking.FAILED
+    assert line.text.startswith("its count 'unchecked' has the search 'colour:red', which LBD Viewer refuses: no field 'colour'")
+    counted = '''
+[[contributions.status_items]]
+name = "state"
+function = "lbd_odd.calls:state"
+'''
+    calls = MEAN + "\n\ndef state(ctx=None):\n    from lbd.plugins import Count\n    return [('Rows', 1), Count('Bad one', 'colour:red')]\n"
+    line = lines_of(odd(tmp_path / "b", more=counted, calls=calls))["status_items/state"]
+    assert line.status == checking.FAILED
+    assert line.text.startswith("its Count “Bad one” has the search 'colour:red', which LBD Viewer refuses: no field 'colour'")

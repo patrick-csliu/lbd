@@ -16,7 +16,9 @@ import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
 import { Problem } from "../ui/messages";
 import { askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
-import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, ViewPart } from "./plugins";
+import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, StatusItemPart, ViewPart } from "./plugins";
+import { openPluginWindow } from "./PluginScreen";
+import { countedText, useStatusCountProblems, useStatusCounts } from "./statusCounts";
 import type { PluginCallResult, PluginExportBody } from "../api";
 
 // ---- a plugin's function's answer, while a part is shown -------------------------------------------
@@ -50,8 +52,9 @@ function askFor(plugin: Plugin, kind: PartKind, name: string, args: JsonObject, 
 
 /** Call the plugin's contribution while the part is shown; again when the plugins change, the
  *  arguments LBD fills (a panel tab's file), or `again` (a status item: when the plugin's jobs
- *  start or end). Not while it is hidden (PartShown): then the last answer stays. */
-function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}, again = ""): Answer {
+ *  start or end, or its `refresh`). Not while it is hidden (PartShown): then the last answer
+ *  stays. `ask` false: nothing is asked (a status item without a function). */
+function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: JsonObject = {}, again = "", ask = true): Answer {
   const { revision } = usePlugins();
   const shown = useContext(PartShown);
   // the answer with what it was asked for: an answer about another file is never shown
@@ -60,7 +63,7 @@ function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: Jso
   const about = JSON.stringify([plugin.id, kind, name, argsKey]);
   const key = JSON.stringify([about, revision, again]);
   useEffect(() => {
-    if (!shown || answer.key === key) return;
+    if (!ask || !shown || answer.key === key) return;
     let live = true;
     askFor(plugin, kind, name, JSON.parse(argsKey) as JsonObject, key).then(
       (r) => live && setAnswer({ key, about, answer: { value: r.value, error: null } }),
@@ -72,7 +75,7 @@ function usePluginAnswer(plugin: Plugin, kind: PartKind, name: string, args: Jso
     // `key` says what is asked (the plugin object is new at each read of the list); `answer.key`
     // is read only to skip asking again what is answered already
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, shown]);
+  }, [key, shown, ask]);
   // an answer about the same file (and plugin, part) stays shown while a newer one is asked for
   return answer.about === about ? answer.answer : null;
 }
@@ -365,35 +368,103 @@ export function PluginDataExports({ from, onSaved }: { from: ExportFrom; onSaved
   );
 }
 
-// ---- the status bar ------------------------------------------------------------------------------------
+// ---- the status bar (plan 35 §2.2, §18) ------------------------------------------------------------
 
-/** The plugins' items in the status bar: the text each one's function gives. */
-export function PluginStatusItems() {
+/** What a status item's box does on a click: open a page (LBD's or a plugin's), or the Library
+ *  with a search. */
+export interface StatusActions {
+  onPage: (page: string) => void;
+  onLibrarySearch: (q: string) => void;
+}
+
+/** The plugins' items in the status bar: each one's text (from `text` and LBD's counts, or what its
+ *  function returns); a click opens its box. */
+export function PluginStatusItems(props: StatusActions) {
   const { on } = usePlugins();
-  // an item without a function has its words from `text` and LBD's counts (plan 35 §18, the
-  // status bar's box): not drawn until that is built, so nothing is called that isn't there
-  const items = contributions(on, "status_items").filter(({ part }) => !!part.function);
+  const items = contributions(on, "status_items");
   if (items.length === 0) return null;
   return (
     <>
       <span className="spacer" />
       {items.map(({ plugin, part }) => (
-        <StatusItem key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} />
+        <StatusItem key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} {...props} />
       ))}
     </>
   );
 }
 
-function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; title?: string | null } }) {
-  // asked again when one of the plugin's jobs starts or ends ("2 fits running")
+/** Whether the element is on screen (in the window, not hidden) and the window is shown: a status
+ *  item's `refresh` asks only then. */
+function useOnScreen(el: HTMLElement | null): boolean {
+  const [seen, setSeen] = useState(true);
+  const [shown, setShown] = useState(() => document.visibilityState === "visible");
+  useEffect(() => {
+    const changed = () => setShown(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", changed);
+    return () => document.removeEventListener("visibilitychange", changed);
+  }, []);
+  useEffect(() => {
+    if (!el || typeof IntersectionObserver === "undefined") return;
+    const o = new IntersectionObserver((entries) => setSeen(entries.some((e) => e.isIntersecting)));
+    o.observe(el);
+    return () => o.disconnect();
+  }, [el]);
+  return !!el && seen && shown;
+}
+
+/** One `(name, value)` row of a status item's answer; any other item of a list is a row of its own
+ *  text; a `Count` (title and search) is LBD's to count, so not a row here. */
+type StateRow = { name: string | null; value: string };
+function stateRows(value: Json): StateRow[] {
+  const items = Array.isArray(value) ? value : [value];
+  return items.flatMap((v): StateRow[] => {
+    if (Array.isArray(v) && v.length === 2) return [{ name: valueText(v[0]), value: valueText(v[1]) }];
+    if (v !== null && typeof v === "object" && !Array.isArray(v) && Object.keys(v).sort().join() === "search,title") return [];
+    return [{ name: null, value: valueText(v) }];
+  });
+}
+
+function StatusItem({ plugin, part, onPage, onLibrarySearch }: { plugin: Plugin; part: StatusItemPart } & StatusActions) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [el, setEl] = useState<HTMLDivElement | null>(null);
+  const [tick, setTick] = useState(0);
+  // asked again when one of the plugin's jobs starts or ends ("2 fits running"), and on `refresh`
   const jobs = useJobs()
     .filter((j) => j.owner === plugin.id)
     .map((j) => `${j.id}:${j.state}`)
     .join(" ");
-  const answer = usePluginAnswer(plugin, "status_items", part.name, {}, jobs);
-  if (answer === null) return null;
-  if (answer.error !== null) {
-    // the failure, said in the tooltip; a click shows the plugin's log for it (Show in Output)
+  const answer = usePluginAnswer(plugin, "status_items", part.name, {}, `${jobs}|${tick}`, !!part.function);
+  const { counts, problem } = useStatusCounts(plugin.id, part.name);
+  const zero = part.hide_when_zero ? counts?.find((c) => c.name === part.hide_when_zero) : undefined;
+  const hidden = zero !== undefined && zero.refused === null && zero.count === 0;
+  const onScreen = useOnScreen(hidden ? null : el);
+  // `refresh`: asked again so many seconds after its last answer, while the item is on screen and
+  // the window shown; not after a failure (or a time limit): then only at the next event
+  useEffect(() => {
+    if (!part.refresh || !part.function || answer === null || answer.error !== null || !onScreen) return;
+    const id = window.setTimeout(() => setTick((t) => t + 1), part.refresh * 1000);
+    return () => window.clearTimeout(id);
+  }, [answer, onScreen, part.refresh, part.function]);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (el && !el.contains(e.target as Node)) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open, el]);
+  if (hidden) return null;
+
+  const who = part.title ? `${part.title} (${plugin.name})` : plugin.name;
+  if (!part.text && answer?.error) {
+    // its text is the function's, which failed: said in the tooltip; a click shows the plugin's
+    // log for it (Show in Output)
     const p = answer.error instanceof ApiError ? answer.error.plugin : undefined;
     return (
       <button
@@ -405,12 +476,141 @@ function StatusItem({ plugin, part }: { plugin: Plugin; part: { name: string; ti
       </button>
     );
   }
-  const text = valueText(answer.value);
-  const who = part.title ? `${part.title} (${plugin.name})` : plugin.name;
+  let text: string;
+  if (part.text) text = countedText(part.text, counts);
+  else if (answer === null) return null; // not answered yet
+  else if (Array.isArray(answer.value)) text = part.title ?? plugin.name; // rows: the box holds them
+  else text = valueText(answer.value);
+
+  const rules = counts ?? [];
+  const rows = answer && answer.error === null ? stateRows(answer.value) : [];
+  // without `text`, a plain text answer is the item's words, not a row of its box
+  const state = !part.text && !Array.isArray(answer?.value) ? [] : rows;
+  const buttons = (part.buttons ?? []).flatMap((b) => statusButton(plugin, b, toast, onPage));
+  const close = () => setOpen(false);
   return (
-    <span className="plugin-status small" title={text.length > STATUS_MAX ? `${text}\n${who}` : who}>
-      {cut(text, STATUS_MAX)}
-    </span>
+    <div className="plugin-status-item" ref={setEl}>
+      <button
+        className="link plugin-status small"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        title={`${text}\n${who} · Click: its box`}
+        onClick={() => setOpen(!open)}
+      >
+        {cut(text, STATUS_MAX)}
+        {open ? " ▴" : ""}
+      </button>
+      {open && (
+        <div className="plugin-status-box" role="dialog" aria-label={part.title ?? plugin.name}>
+          <div className="plugin-box-head">
+            <strong>{part.title ?? plugin.name}</strong>
+            <span className="muted small">plugin · {plugin.id}</span>
+          </div>
+          {problem && <p className="small job-error">{problem}</p>}
+          {rules.length > 0 && (
+            <section aria-label="Files in the Library">
+              <div className="plugin-status-part muted small">Files in the Library</div>
+              {rules.map((r, i) => (
+                <div key={i} className="plugin-status-row">
+                  {r.refused ? (
+                    <span className="muted" title={`Not counted: its search ${r.search} is refused: ${r.refused}`}>
+                      {r.title}
+                    </span>
+                  ) : (
+                    <button
+                      className="link"
+                      title={`Open the Library with the search ${r.search}`}
+                      onClick={() => {
+                        close();
+                        onLibrarySearch(r.search);
+                      }}
+                    >
+                      {r.title}
+                    </button>
+                  )}
+                  <span className="plugin-status-count">{r.refused ? "⚠" : r.count === null ? "…" : r.count}</span>
+                </div>
+              ))}
+            </section>
+          )}
+          {part.function && answer === null && <Asking plugin={plugin} />}
+          {part.function && answer?.error ? (
+            <PartFailure plugin={plugin} part={part} error={answer.error} />
+          ) : (
+            state.length > 0 && (
+              <section aria-label="State">
+                <table className="plugin-facts">
+                  <tbody>
+                    {firstRows(state).map((r, i) => (
+                      <tr key={i}>
+                        {r.name === null ? <td colSpan={2}>{cut(r.value, MESSAGE_CELL)}</td> : (
+                          <>
+                            <th>{cut(r.name, STATUS_MAX)}</th>
+                            <td>{cut(r.value, MESSAGE_CELL)}</td>
+                          </>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <MoreRows total={state.length} />
+              </section>
+            )
+          )}
+          {buttons.length > 0 && (
+            <div className="plugin-box-actions">
+              {buttons.map((b) => (
+                <button
+                  key={b.key}
+                  title={b.tip}
+                  onClick={() => {
+                    close();
+                    b.run();
+                  }}
+                >
+                  {b.title}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
+/** A plugin's counting rules that LBD refused (plan 35 §18), on its card: which rule and why. */
+export function StatusCountProblems({ pluginId }: { pluginId: string }) {
+  const problems = useStatusCountProblems(pluginId);
+  return (
+    <>
+      {problems.map((p) => (
+        <Problem key={p}>{p}</Problem>
+      ))}
+    </>
+  );
+}
+
+/** A button of a status item's box: one of the plugin's own commands, file actions or pages
+ *  ("<kind>/<name>", checked by the manifest), by its title; the tooltip says what it does. */
+function statusButton(plugin: Plugin, button: string, toast: Toast, onPage: (page: string) => void): { key: string; title: string; tip: string; run: () => void }[] {
+  const [kind, name] = button.split("/", 2);
+  if (kind === "commands" || kind === "file_actions") {
+    const part = (plugin.parts[kind] as Contribution[]).find((p) => p.name === name);
+    if (!part) return [];
+    const tip = kind === "commands" ? `Runs “${part.title}”` : `Runs “${part.title}” on the file selected in the Library`;
+    return [{ key: button, title: part.title, tip: part.help ? `${tip}: ${part.help}` : tip, run: () => void runAndSay(toast, plugin, kind, part) }];
+  }
+  if (kind === "pages") {
+    const page = plugin.parts.pages.find((p) => p.name === name);
+    if (!page) return [];
+    const window = page.opens === "window";
+    return [{
+      key: button,
+      title: page.title,
+      tip: window ? `Opens the window “${page.title}”` : `Opens the page “${page.title}”`,
+      run: () => (window ? openPluginWindow(plugin, page) : onPage(`plugin:${plugin.id}/${page.name}`)),
+    }];
+  }
+  return [];
+}

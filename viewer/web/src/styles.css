@@ -80,9 +80,9 @@ html, body, #root { height: 100%; margin: 0; }
    placed past the window's edge (a browser extension's button beside a selection) can scroll it */
 html, body { overflow: hidden; }
 /* the status bar is app chrome, as the tab bar: its texts aren't selectable (an item's text is in
-   its tooltip); what opens from it (Output, the Jobs list) is */
+   its tooltip); what opens from it (Output, the Jobs list, a status item's box) is */
 .status-bar { user-select: none; }
-.status-bar .output-panel, .status-bar .jobs-popover { user-select: text; }
+.status-bar .output-panel, .status-bar .jobs-popover, .status-bar .plugin-status-box { user-select: text; }
 body { background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
 h1 { font-size: 20px; margin: 0 0 4px; }
 h2 { font-size: 15px; margin: 18px 0 8px; }

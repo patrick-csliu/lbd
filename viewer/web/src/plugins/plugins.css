@@ -112,9 +112,21 @@
 .plugin-inspector { padding: 2px 0; }
 .plugin-wait { margin: 4px 0; }
 
-/* the status bar's plugin items: plain text, as the bar's own */
+/* the status bar's plugin items: plain text, as the bar's own; a click opens its box (plan 35 §18) */
 .plugin-status { color: var(--muted); padding: 0 6px; white-space: nowrap; }
-.plugin-status.failed { color: var(--warn); }
+button.link.plugin-status { color: var(--muted); }
+.plugin-status.failed, button.link.plugin-status.failed { color: var(--warn); }
+.plugin-status-item { position: relative; display: inline-flex; }
+/* above the item, kept inside the window (its right edge at the item's) */
+.plugin-status-box { position: absolute; right: 0; bottom: 22px; z-index: var(--z-popup); width: 300px; max-width: calc(100vw - 16px);
+  max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 8px 10px; display: grid; gap: 6px; font-size: 13px; }
+.plugin-status-box .plugin-box-head { margin-bottom: 0; }
+.plugin-status-box .plugin-box-actions { margin-top: 2px; }
+.plugin-status-part { margin-bottom: 2px; }
+.plugin-status-row { display: flex; align-items: baseline; gap: 8px; }
+.plugin-status-row > :first-child { flex: 1; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.plugin-status-count { font-variant-numeric: tabular-nums; }
 
 /* ---- Settings → Plugins ---- */
 .plugin-settings { display: grid; gap: 10px; }

@@ -36,7 +36,7 @@ shown below (`path`, `target`, `source`).
 | [`automations`](automation.md) | Settings → Plugins → the plugin's card → **Background automation** | `f(file, **parameters, [ctx])`, once per new file in a folder | none (a job) |
 | [`views`](../places.md#views-in-the-side-bars) | the left or right bar of work pages | `f([ctx])` returns a list of rows | 10 s |
 | [`inspector_tabs`](../places.md#a-tab-in-the-inspector) | a tab of Explore's or Figure's Inspector | `f([file], [ctx])` returns `[name, value]` pairs | 10 s |
-| [`status_items`](../places.md#status-items) | the status bar | `f([ctx])` returns a short text | 10 s |
+| [`status_items`](../places.md#status-items) | the status bar; a click opens its box | `f([ctx])` returns a short text, or `[name, value]` rows and `Count`s (optional with `text` and counts from the manifest) | 10 s |
 | [`extractors`](library-columns.md) | the Library's columns, under **From plugins** | `f(files, [ctx])`, `files` the files' headers, returns one value per file | 10 s per 50 files |
 | [`pages`](own-screen.md) | a page in the top bar, or a floating window | no function: an HTML file shown sandboxed, which calls the plugin's other parts | |
 | [`themes`](themes.md) | Settings → General → **Colours** | no function: colours in the manifest | |

@@ -16,8 +16,9 @@ The rules (docs/viewer/search.md says them for users):
   or `YYYY-MM-DDTHH:MM[:SS][zone]`.
 - `meta.<key>:` one metadata entry; nested keys joined by `.`; a part of the key with `.`, `:`, a
   space or `"` is quoted (`meta."run id":42`, `meta.fridge."T mxc":<20mK`).
-- `plugins.<plugin-id>.<column>:` one Library column from a plugin (plan 30e, 3d), as `meta.`: its
-  text, number (with its unit) or date (`plugins.lbd-demo.points:>100`). It finds by the values
+- `col.<plugin-id>.<column>:` one Library column from a plugin (plan 35 §18; written
+  `plugins.<plugin-id>.<column>:` before, plan 30e, 3d, which still works), as `meta.`: its
+  text, number (with its unit) or date (`col.lbd-demo.points:>100`). It finds by the values
   last made for the column (made while it is shown): kept, and found, after the column is hidden or
   its plugin turned off or removed, until the file changes.
 - `/pattern/` is a regular expression (Python's, case-insensitive unless `(?-i)`; `\\/` for a
@@ -62,7 +63,7 @@ FIELD_HELP: Dict[str, str] = {
     "folder": "the folder path (any part)", "in": "one folder and the folders inside it",
     "value": "value names and labels", "axis": "axis names and labels", "unit": "a value's or axis's unit",
     "meta": "metadata keys and values as text", "meta.": "one metadata entry (meta.<key>:)",
-    "plugins.": "a Library column from a plugin (plugins.<plugin-id>.<column>:)",
+    "col.": "a Library column from a plugin (col.<plugin-id>.<column>:)",
     "project": "project label", "user": "user label", "tag": "tag label", "comment": "the comment label",
     "id": "the file's id (whole, its start or its end)", "from": "files made from that id", "date": "the file's date",
     "points": "the sweep's number of points", "size": "file size (KB, MB, GB)",
@@ -283,6 +284,19 @@ def parse(text: str) -> Query:
     """The search text as a tree, with its mistakes (Query)."""
     p = _Parser(text)
     return Query(text, p.parse(), sorted(p.problems, key=lambda pr: (pr.start, pr.end)))
+
+
+def refused(text: str) -> Optional[str]:
+    """Why the search text can't be a plugin's counting rule (plan 35 §18), or None: a mistake
+    that makes part of it plain text (the Library still searches it, but not as written: an
+    unknown field, an unclosed quote, a bad pattern). Notes that don't change what it finds (a
+    number without a unit) aren't reasons. `lbd plugin check` asks it too."""
+    if not text.strip():
+        return "the search is empty"
+    for p in parse(text).problems:
+        if p.as_text:
+            return f"{p.message} (at “{text[p.start:p.end]}”)"
+    return None
 
 
 def _suggest(name: str, choices) -> Optional[str]:
@@ -516,10 +530,16 @@ class _Parser:
         if lead is not None:
             key, after = lead
             return self._value(start, "meta", key, after)
-        lead = _meta_key(s, start, PLUGINS_PREFIX)        # plugins.<plugin-id>.<column>: (plan 30e, 3d)
+        lead = _column_key(s, start)                  # col.<plugin-id>.<column>: (plan 35 §18)
         if lead is not None and len(lead[0]) == 2:
             key, after = lead
             return self._value(start, "plugins", key, after)
+        if lead is not None:                          # not two parts: said, searched as text
+            end = self._read_bare(start)
+            self.i = end
+            self._problem(start, end, f"{COLUMN_PREFIX}<plugin-id>.<column>: names a plugin and one of its "
+                                      f"Library columns (e.g. {COLUMN_PREFIX}lbd-demo.points:>100)")
+            return self._as_text(start, end)
         m = _FIELD_NAME.match(s, start)
         if m:
             name = m.group(0).lower()
@@ -683,7 +703,13 @@ def _and_with(a: Node, b: Node) -> Node:
     return And([a, b])
 
 
-PLUGINS_PREFIX = "plugins."     # plugins.<plugin-id>.<column>: a Library column from a plugin (3d)
+COLUMN_PREFIX = "col."          # col.<plugin-id>.<column>: a Library column from a plugin (plan 35 §18)
+PLUGINS_PREFIX = "plugins."     # its spelling before (plan 30e, 3d), still read
+
+
+def _column_key(s: str, start: int) -> Optional[Tuple[List[str], int]]:
+    """`col.<plugin-id>.<column>:` (or `plugins.…`, as written before) at s[start], as `_meta_key`."""
+    return _meta_key(s, start, COLUMN_PREFIX) or _meta_key(s, start, PLUGINS_PREFIX)
 
 
 def _meta_key(s: str, start: int, prefix: str = "meta.") -> Optional[Tuple[List[str], int]]:
@@ -752,7 +778,7 @@ def quote_value(value: str) -> str:
 def _field_text(name: str, key: Optional[List[str]]) -> str:
     if key is None:
         return name
-    return ("plugins." if name == "plugins" else "meta.") + ".".join(quote_key_part(p) for p in key)
+    return (COLUMN_PREFIX if name == "plugins" else "meta.") + ".".join(quote_key_part(p) for p in key)
 
 
 def term_text(t: Term) -> str:
@@ -945,6 +971,8 @@ def suggest_at(text: str, at: int) -> SuggestAt:
         return _value_at(start, end, word, after, "meta", key)
     if word.lower().startswith("meta.") and ":" not in word:
         return SuggestAt(start + 5, end, "meta.", word[5:].strip('"'))
+    if word.lower().startswith(COLUMN_PREFIX) and ":" not in word:     # a plugin's column (plan 35 §18)
+        return SuggestAt(start, end, COLUMN_PREFIX, word[len(COLUMN_PREFIX):].strip('"'))
     m = _FIELD_NAME.match(word)
     if m:
         name = ALIASES.get(m.group(0).lower(), m.group(0).lower())

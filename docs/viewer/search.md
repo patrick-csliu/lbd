@@ -43,6 +43,7 @@ back on one line, ending in "…". A search is one line of text: Enter makes no 
 | `unit:` | any value's or axis's unit | `unit:Hz` |
 | `meta:` | metadata keys and values, as text | `meta:sample` |
 | `meta.<key>:` | one metadata entry (see [Metadata](#metadata)) | `meta.sample:A12` |
+| `col.<plugin-id>.<column>:` | one Library column from a plugin (see [Columns from plugins](#columns-from-plugins)) | `col.lbd-demo.values:>2` |
 | `project:`, `user:`, `tag:` | labels (see [Labels](#labels)) | `tag:paper -user:alex` |
 | `comment:` | the comment label | `comment:check` |
 | `id:` / `from:` | the file's id / the files made from that id: the whole id, its start, or its end (the last 8 characters or more) | `from:9348c47b47da` |
@@ -107,7 +108,8 @@ unit written on one side of a range is the other side's too).
 ## Columns from plugins
 
 A column a plugin adds to the Library ([Plugins](plugins.md#columns-from-plugins)) is searched as
-a metadata entry is: `plugins.<plugin-id>.<column>:`, e.g. `plugins.lbd-demo.values:>2`. Numbers
+a metadata entry is: `col.<plugin-id>.<column>:`, e.g. `col.lbd-demo.values:>2` (`plugins.` in
+place of `col.`, as written before, still works). Numbers
 compare (with the column's unit, when it has one), text is found inside, `*` finds every file
 with a value. Its values are made while the column is shown; the search finds by the values
 last made, so they are still found after the column is hidden or its plugin is turned off or
