@@ -234,7 +234,8 @@ Where things are kept, per computer:
 [Settings → Where things are stored](../../viewer/settings.md#where-things-are-stored).
 
 To check that a problem comes from a plugin, start the viewer with `--no-plugins`: no plugin is
-looked for, listed or run.
+looked for, listed or run. Like `--plugin-dev`, it isn't started while another viewer runs on the
+same settings: stop that one first (`lbd-view --stop`), or use scratch settings.
 
 ## Next
 

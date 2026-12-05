@@ -248,3 +248,28 @@ def test_a_viewer_on_another_runtime_folder_is_found_by_its_mark_in_the_settings
     assert seen == [[{"pid": os.getpid(), "port": 8127}], 1]
     assert "lbd-view: LBD Viewer is already running on the same settings and Library" in capsys.readouterr().err
     assert plugin_cli.viewers_on(folder) == [] and not list((folder / "running").iterdir())   # gone when it stops
+
+
+def test_no_plugins_refuses_beside_a_viewer_on_the_same_settings(monkeypatch, capsys):
+    """`lbd-view --no-plugins` starts a new viewer too, so it refuses as --plugin-dev does (30h,
+    finding 8): found by the "running viewer" record, and by a viewer's mark in the settings folder
+    (one whose record is in another LBD_RUNTIME_DIR)."""
+    from lbd.plugins import cli as plugin_cli
+
+    monkeypatch.setattr(cli, "start", lambda *a, **k: pytest.fail("started beside the running viewer"))
+    folder = plugin_cli.settings_folder()
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: {"port": 1, "token": "t", "pid": 4242, "settings": str(folder)})
+    assert cli.main(["--no-plugins", "--no-browser"]) == 1
+    err = capsys.readouterr().err
+    assert err.startswith("lbd-view: LBD Viewer is already running on the same settings and Library")
+    assert "so the --no-plugins viewer isn't started" in err
+    assert "process 4242" in err and "`lbd-view --stop`" in err and "LBD_CONFIG_DIR" in err
+
+    monkeypatch.setattr(plugin_cli, "running_viewer", lambda: None)
+    mark = plugin_cli.SettingsMark(folder)
+    mark.hold(8127)
+    try:
+        assert cli.main(["--no-plugins", "--no-browser"]) == 1
+        assert f"process {os.getpid()}" in capsys.readouterr().err
+    finally:
+        mark.release()

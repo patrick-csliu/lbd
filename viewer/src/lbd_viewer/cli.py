@@ -459,6 +459,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 2
     if args.plugin_dev and plugin_cli.viewer_on_same_settings("lbd-view"):
         return 1                                 # two viewers on one Library: said, as `lbd plugin dev` says it
+    if args.no_plugins and plugin_cli.viewer_on_same_settings("lbd-view", "the --no-plugins viewer"):
+        return 1                                 # the same rule: a --no-plugins viewer is a new one too
 
     # Reuse a running viewer: hand it the files and folders. Files open in the viewer page that is
     # already open (setting "open_files_in": "viewer"), else in new browser tabs. Without files

@@ -146,7 +146,9 @@ To find out more, or to tell the plugin's author:
 **Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is
 started again, as `lbd-view --no-plugins` does: their parts leave every page and their processes
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
-them back. Use it to see whether a problem comes from a plugin.
+them back. Use it to see whether a problem comes from a plugin. `lbd-view --no-plugins` starts a
+separate viewer, so it isn't started while LBD Viewer runs on the same settings (two viewers on one
+Library): stop that one first (`lbd-view --stop`), or use **Start without plugins…** in it.
 
 ## Where a plugin's parts show
 

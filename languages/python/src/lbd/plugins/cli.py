@@ -341,11 +341,12 @@ def viewers_on(folder: Path) -> List[dict]:
     return found
 
 
-def viewer_on_same_settings(program: str = "lbd plugin dev") -> bool:
+def viewer_on_same_settings(program: str = "lbd plugin dev", what: str = "the development viewer") -> bool:
     """Say so when LBD Viewer already runs on these settings (and so on the same Library): two
     viewers on one Library could both write its files' labels and the Library's database, so the
     development viewer doesn't start beside it. Found by the "running viewer" record, or by the
-    viewer's mark in the settings folder (SettingsMark). `program` begins the message. True when it
+    viewer's mark in the settings folder (SettingsMark). `program` begins the message, `what` names
+    the viewer that isn't started (`lbd-view --no-plugins` is refused the same way). True when it
     was said."""
     folder = settings_folder()
     other = running_viewer()
@@ -354,7 +355,7 @@ def viewer_on_same_settings(program: str = "lbd plugin dev") -> bool:
     if other is None:
         return False
     print(f"{program}: LBD Viewer is already running on the same settings and Library ({folder}; process "
-          f"{other.get('pid')}), so the development viewer isn't started: two viewers on one Library could both "
+          f"{other.get('pid')}), so {what} isn't started: two viewers on one Library could both "
           f"write its files and its database. Stop that viewer first (`lbd-view --stop`), or give this one scratch "
           f"settings by setting LBD_CONFIG_DIR to a new folder.",
           file=sys.stderr, flush=True)
