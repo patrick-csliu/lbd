@@ -406,3 +406,28 @@ def test_a_drawing_part_cant_read_the_running_viewers_record(tmp_path, monkeypat
             w.run([peeker], call_hook, "drawing_additions/lbd-peek:peek", limit=60)
     finally:
         w.close()
+
+
+# ---- recheck N8: refusals made between calls by a thread the plugin left running
+
+
+def test_refusals_between_calls_past_the_first_50_are_counted_in_the_plugins_log():
+    """A thread the plugin left running is refused between calls: the first 50 are lines of its log
+    (there is no call to warn), the rest are counted and said in its log when the next call starts;
+    a call's own count never carries over into the time after it."""
+    from types import SimpleNamespace
+
+    from lbd_viewer import plugin_worker as pw
+
+    worker = pw._Worker(None, {"name": "Left", "version": "0.1.0"})
+    sent = []
+    worker.notify = lambda method, **params: sent.append((method, params))
+    worker.watch = SimpleNamespace(refusals=0)
+    for _ in range(60):                                  # as Watch.refuse counts, then tells the worker
+        worker.watch.refusals += 1
+        worker.refused("C:/data/notes.txt", "open(..., 'w')", "Left 0.1.0 tried to write into notes.txt. …")
+    assert [m for m, _ in sent] == ["log"] * 50          # no call to warn: its log only
+    worker.said_between()                                # the next call starts
+    assert sent[-1] == ("log", {"call": None, "level": "Warning", "text": (
+        "The file watcher refused 10 more changes by Left 0.1.0 between calls (the first 50 are said one by one).")})
+    assert worker.refusals_more == 0

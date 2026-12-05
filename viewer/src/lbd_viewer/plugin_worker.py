@@ -126,7 +126,8 @@ class _Worker:
         if self.watch is not None and self.watch.refusals > REFUSALS_SAID:   # counted, said once at the call's end
             self.refusals_more += 1
             return
-        self.warn(message, named=True, refused=True)
+        if self.call is not None:                        # between calls there is no call to warn: its log only
+            self.warn(message, named=True, refused=True)
         self.log("Warning", f"the file watcher refused {how} on {path}")
 
     def said_counts(self) -> None:
@@ -145,6 +146,15 @@ class _Worker:
                     f"call (the first {REFUSALS_SAID} are said one by one).")
             self.warn(text, named=True, refused=True, more=more)
             self.log("Warning", text)
+
+    def said_between(self) -> None:
+        """Before a call starts: the refusals made since the last call ended by a thread the plugin
+        left running, past the first REFUSALS_SAID (each of those is a line in its log): their count
+        in its log (recheck N8)."""
+        if self.refusals_more:
+            more, self.refusals_more = self.refusals_more, 0
+            self.log("Warning", f"The file watcher refused {more} more change{'s' if more != 1 else ''} by "
+                                f"{self.name} between calls (the first {REFUSALS_SAID} are said one by one).")
 
     def notify(self, method: str, **params: Any) -> None:
         with self.lock:
@@ -410,6 +420,7 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
     p = request["params"]
     worker.call = p["call"]
     worker.cancelled.clear()
+    worker.said_between()                                # what a thread of the plugin did since the last call
     worker.warned, worker.named, worker.refusals_more = {}, set(), 0
     worker.watch.new_call()                              # its addresses, programs and refusals counted afresh
     wire.free(worker.kept)                               # the last result's memory: copied long ago
@@ -496,6 +507,8 @@ def _run_call(worker: _Worker, request: Dict[str, Any], arrays: List[Any]) -> No
         finally:
             worker.cleaning = False
             worker.call = None
+            # from now on refusals are between calls, counted afresh (recheck N8)
+            worker.watch.refusals, worker.refusals_more = 0, 0
             # what this call was given and could write ends with it (review 2 #10): a thread the
             # plugin left running can't write an exporter's temporary name later
             worker.watch.set_folders(folders, own)

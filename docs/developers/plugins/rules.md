@@ -210,7 +210,9 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   A call refused 1000 times ends there: "LBD Demo 0.1.0 was refused 1000 changes of measured data
   or of LBD's own files in one call, so LBD ended the call; nothing was changed. …"
   (`RefusedTooOften`, not an `Exception`, so a loop that catches everything and tries again ends
-  too). The first 50 refusals of a call are said one by one and the rest in one line; a warning
+  too). The first 50 refusals of a call are said one by one and the rest in one line (between
+  calls, refusals of a thread the plugin left running are lines of its log, the first 50 one by
+  one and the rest counted when the next call starts); a warning
   said more than 10 times in one call is kept 10 times, the last with "(and 17000 more like it)".
   What the file watcher refused in a call, and what LBD wrote into a data file for a plugin (its
   results, metadata you ticked, results you removed), are also written in LBD's own log, which a
