@@ -357,27 +357,34 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   Explore). A file no plugin's reader takes is said as before.
 - **Testing a plugin** (plan 30g): `lbd.plugins.testing` holds the data LBD hands a plugin (grids
   of fixed numbers, a sample `.lbd` file, a `Context`) and `Plugin(folder).call("<kind>/<name>",
-  ...)`, which calls a contribution as LBD Viewer does: in the plugin's own process, its parameters
-  checked against the manifest, its arguments and answer crossing as JSON values and arrays, with the
-  kind's time limit; a `PluginError` comes
-  back with its words, any other failure as `CallFailed` saying what went wrong.
+  ...)`, which calls a contribution with LBD Viewer's own call code: in the plugin's own process,
+  its parameters checked against the manifest, an analysis's grid cut as Explore cuts it, its
+  arguments and answer crossing as JSON values and read-only arrays, LBD's file watcher on, the
+  same time limits (long work has none); a `PluginError` comes back with its words, any other
+  failure as `CallFailed` saying what went wrong. `Plugin(folder, out=...)` keeps a converter's
+  files.
 - **`lbd plugin new lbd-<name>`** (plan 30g) makes a plugin project from LBD's template: its
   `pyproject.toml` (with the `lbd.plugins` entry point), its manifest, one analysis, tests with
-  `lbd.plugins.testing` and a README saying what to try next. It passes `lbd plugin check` and its
-  own tests as it is.
+  `lbd.plugins.testing` and a README saying what to try next, for the Pythons LBD Viewer runs on.
+  It passes `lbd plugin check` and its own tests as it is.
 - **`lbd plugin check FOLDER`** (plan 30g) checks a plugin as LBD will use it and prints one line
   per check (`ok`, `FAILED`, `skipped`), exit status 1 when one failed, for a plugin's CI: its
-  manifest and how LBD found it, `requires_lbd`, the files the manifest names, each module imported
-  without side effects, each contribution called on LBD's sample data in the plugin's own process
-  (operations and analyses must not read settings; a file it is given must stay unchanged; no
-  undeclared internet use), drawing parts drawn with `lbd.plot`, and a converter's files read in
-  every programming language whose module is there (`[crosslang] read` in a language's
-  `language.toml`; a language that isn't installed is skipped). A converter's or reader's sample
-  file comes from the project's `tests/` folder or `--sample`.
+  manifest and how LBD found it, `requires_lbd`, the files the manifest names, the packages it
+  lists (by LBD Viewer's rules for adding a plugin), each module imported without side effects,
+  each contribution called on LBD's sample data in the plugin's own process with LBD's file watcher
+  (operations and analyses must not read settings; no undeclared internet use), drawing parts drawn
+  with `lbd.plot`, and a converter's files read in every programming language whose module is
+  there (`[crosslang] read` in a language's `language.toml`; a language whose reader can't start
+  is skipped, saying why). It really runs each part once; long work has no time limit unless
+  `--timeout` caps it. A converter's or reader's sample file comes from the project's `tests/`
+  folder or `--sample`.
 - **`lbd plugin bundle FOLDER`** (plan 30g) builds the plugin's wheel and writes it as one
   `.lbdplugin` file (`dist/<id>-<version>.lbdplugin`) to add in LBD Viewer; with `--include-deps`
-  the packages it lists are in it too (LBD's own left out), for adding without the internet.
-  **`lbd plugin dev FOLDER`** starts LBD Viewer with the plugin from its folder (`--plugin-dev`).
+  the packages it lists are in it too (LBD's own left out, the rest in versions that fit LBD's,
+  as wheels for LBD Viewer's Python on this system; `--platform` adds other systems), for adding
+  without the internet. **`lbd plugin dev FOLDER`** starts LBD Viewer (this Python's, or the
+  installed app) with the plugin from its folder (`--plugin-dev`) and prints its address. The
+  `lbd` command writes on any console, characters it can't show replaced.
 
 ## 3.1.1 (2026-12-03)
 

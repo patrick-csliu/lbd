@@ -23,20 +23,31 @@ file actions, exporters, drawing).
 **`context`** makes the `Context` a call gets (settings, a temporary and a cache folder, a seed);
 outside LBD its progress reports and rows do nothing and its warnings are Python warnings.
 
-**`Plugin(...).call(...)`** runs one contribution as LBD's worker does: in a Python process of its
-own (one per `Plugin`, started on the first call and started again after a crash or a time limit),
-the arguments and the answer crossing between the processes as JSON values and arrays (so an answer
-LBD can't take fails here too), the plugin's settings (its defaults, or those given) in the
-context, except for operations and analyses, which get none (anything that changes a result is a
-parameter). Its parameters are checked against the manifest as LBD checks them (a wrong value is a
-ValueError; one not given gets the manifest's default). The kind's time limit applies (`LIMITS`;
-work without a limit must report progress at least every 30 s). A `PluginError` the plugin raises is raised again here with its words; any other
-failure raises `CallFailed`, saying what went wrong. A converter's or reader's datasets come back
-as `.lbd` files LBD's writer made (`Called.files`) and the datasets read back from them.
+**`Plugin(...).call(...)`** runs one contribution as LBD's worker does, with the same code
+(`lbd.plugins.calling`, `lbd.plugins.watch`): in a Python process of its own (one per `Plugin`,
+started on the first call and started again after a crash or a time limit), the plugin's folder
+last on its import path. Before the call LBD prepares it: a `Path` argument is sent as text (a
+converter's or reader's `path` arrives as a `Path`), the parameters are checked against the
+manifest (a wrong value is a ValueError; one not given gets the manifest's default), and an
+analysis's grid is cut to each range with `x-lbd-crop` (and refused when too few or too many
+points are left, as Explore refuses the row). The arguments and the answer cross between the
+processes as JSON values and arrays, the arrays arriving read-only (so an answer LBD can't take,
+or a change of the input in place, fails here too). The plugin's settings (its defaults, or those
+given) are in the context, except for operations and analyses, which get none (anything that
+changes a result is a parameter). The function's module is first imported with LBD's limit for a
+first import (`IMPORT_LIMIT`, 20 s), then the call has its kind's time limit (`LIMITS`; long work
+has none, as in LBD). LBD's file watcher is installed in the process: a write into a file the
+call was given, or into its folder (a data folder to LBD), is refused with a PermissionError and
+noted (`Called.refused`). A `PluginError` the plugin raises is raised again here with its words;
+any other failure raises `CallFailed`, saying what went wrong. A converter's or reader's datasets
+come back as `.lbd` files LBD's writer made (`Called.files`: removed when the `Plugin` ends, unless
+it was given `out=`, a folder to keep them in) and the datasets read back from them.
 
-What LBD Viewer adds that this doesn't: its file watcher (a plugin may not change a measurement
-file; `lbd plugin check` looks at the files it gave instead), its log and its Jobs. The call's own
-log lines and printed lines come back in `Called.lines`.
+What LBD Viewer adds that this doesn't: its log and its Jobs. The call's own log lines and
+printed lines come back in `Called.lines`.
+
+`Plugin` starts its process with `multiprocessing`'s spawn, which imports the script that made it
+again: in a script (not a test), make the `Plugin` under `if __name__ == "__main__":`.
 
 This module imports nothing heavy until it is used; a plugin's process imports `lbd.plugins.api`,
 numpy and matplotlib before the plugin, as LBD's worker does.
@@ -44,38 +55,23 @@ numpy and matplotlib before the plugin, as LBD's worker does.
 
 from __future__ import annotations
 
-import json
 import os
 import sys
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 from lbd.io import A_PLUGIN
 
 from .api import Context, Grid, PluginError, Quantity
+from .calling import (FILE_KINDS, IMPORT_LIMIT, LIMITS, NO_SETTINGS, START_LIMIT, SUMMARY_KINDS, Unsendable, decode,
+                      encode)
 
-# The time limit of a call by its contribution's kind, in seconds, as LBD Viewer's (None: no limit,
-# but the call must report progress at least every QUIET seconds). An operation or analysis may
-# declare its own (`seconds`).
-LIMITS: Dict[str, Optional[float]] = {
-    "operations": 10.0, "analyses": 30.0, "plot_types": 60.0, "converters": None, "exporters": None,
-    "actions": None, "commands": None, "file_actions": None, "automations": None, "readers": 60.0,
-    "views": 10.0, "library_sections": 10.0, "inspector_tabs": 10.0, "status_items": 10.0,
-    "extractors": 10.0, "value_forms": 10.0, "drawing_additions": 60.0, "axis_formats": 60.0,
-    "plot_options": 60.0,
-}
-QUIET = 30.0                    # seconds a call without a limit may go without reporting progress
-START_LIMIT = 60.0              # seconds the plugin's process may take to start
-NO_SETTINGS = ("operations", "analyses")       # they never read settings (05-A5)
-SUMMARY_KINDS = ("commands", "file_actions", "actions", "automations")   # may ask for a summary file
-FILE_KINDS = ("converters", "readers")         # their datasets come back as .lbd files
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal")
-LOCAL_NAMES = ("localhost", "127.0.0.1", "::1", "0.0.0.0")
+# LIMITS, IMPORT_LIMIT, START_LIMIT and the kinds' rules are lbd.plugins.calling's: LBD Viewer's own.
 
-__all__ = ["Plugin", "Called", "CallFailed", "context", "curve", "traces", "heatmap", "complex_traces",
-           "sample_file", "LIMITS"]
+__all__ = ["Plugin", "Called", "CallFailed", "Unsendable", "context", "curve", "traces", "heatmap",
+           "complex_traces", "sample_file", "LIMITS", "IMPORT_LIMIT"]
 
 
 # ---- the data a plugin is handed -----------------------------------------------------------------
@@ -161,114 +157,35 @@ def sample_file(folder: Union[str, Path], name: str = "sample.lbd") -> Path:
 
 def context(plugin_id: str = "lbd-test", plugin_version: str = "0.0.0", *, settings: Optional[Mapping[str, Any]] = None,
             seed: Optional[int] = None, temp_dir: Optional[Union[str, Path]] = None,
-            cache_dir: Optional[Union[str, Path]] = None) -> Context:
+            cache_dir: Optional[Union[str, Path]] = None,
+            on_summary: Optional[Callable[[list, str], None]] = None) -> Context:
     """A `Context` as LBD makes one for a call: the plugin's id and version, this LBD's version,
     its `settings` (read-only), `seed` (for `ctx.rng`), a temporary and a cache folder. Progress
-    reports and rows do nothing; `ctx.warn` gives a Python warning (a `PluginWarning`)."""
+    reports and rows do nothing; `ctx.warn` gives a Python warning (a `PluginWarning`).
+    `on_summary(rows, name)` is given each `ctx.save_summary` (checked rows, name), as LBD writes
+    them after the call; without it `ctx.save_summary` is refused, as for the kinds that can't save
+    one (`Plugin.call` hands them back as `Called.summaries`)."""
     from .version import lbd_version
 
     return Context(plugin_id=plugin_id, plugin_version=plugin_version, lbd_version=lbd_version(),
                    settings=settings, seed=seed, temp_dir=None if temp_dir is None else Path(temp_dir),
-                   cache_dir=None if cache_dir is None else Path(cache_dir))
+                   cache_dir=None if cache_dir is None else Path(cache_dir), on_summary=on_summary)
 
 
-# ---- values across the pipe: JSON values and arrays, as LBD's worker sends them -------------------
-
-
-class Unsendable(TypeError):
-    """A value that can't cross between LBD and the plugin's process: only JSON values (numbers,
-    text, lists, dicts with text keys), numpy arrays and lbd.plugins' types."""
-    cause = A_PLUGIN
-
-
-def encode(value: Any, arrays: List[Any], where: str = "the value") -> Any:
-    """`value` as JSON values, its numpy arrays appended to `arrays` (named {"$array": i}), as LBD's
-    worker does it. Raises Unsendable naming where the value was found."""
-    import dataclasses
-
-    import numpy as np
-
-    if value is None or isinstance(value, (bool, str, int, float)):
-        return value
-    if isinstance(value, complex):
-        return {"$complex": [value.real, value.imag]}
-    if isinstance(value, np.ndarray):
-        if isinstance(value, np.ma.MaskedArray):
-            raise Unsendable(f"{where} is a masked array, whose mask LBD can't take: fill it (a.filled(np.nan)) "
-                             f"or pass the mask as an array of its own")
-        if value.dtype.hasobject:
-            raise Unsendable(f"{where} is an array of Python objects; only arrays of numbers, booleans or text can "
-                             f"be passed")
-        arrays.append(value)
-        return {"$array": len(arrays) - 1}
-    if isinstance(value, np.generic):
-        return encode(value.item(), arrays, where)
-    if isinstance(value, dict):
-        out = {}
-        for k, v in value.items():
-            if not isinstance(k, str):
-                raise Unsendable(f"{where} has the key {k!r}; keys must be text")
-            out[k] = encode(v, arrays, f"{where}[{k!r}]")
-        return {"$dict": out} if any(k.startswith("$") for k in out) else out
-    if isinstance(value, (list, tuple)):
-        return [encode(v, arrays, f"{where}[{i}]") for i, v in enumerate(value)]
-    name = type(value).__name__
-    if name in TYPES and type(value).__module__ == "lbd.plugins.api":
-        return {"$type": name, "fields": {f.name: encode(getattr(value, f.name), arrays, f"{where}.{f.name}")
-                                          for f in dataclasses.fields(value)}}
-    if isinstance(value, Path):
-        raise Unsendable(f"{where} is a path ({value}); pass it as text: str(path)")
-    raise Unsendable(f"{where} is a {type(value).__module__}.{name}, which LBD can't take: use JSON values "
-                     f"(numbers, text, lists, dicts), numpy arrays or lbd.plugins' types")
-
-
-def decode(value: Any, arrays: List[Any]) -> Any:
-    """The value `encode` made, with its arrays put back."""
-    from . import api
-
-    if isinstance(value, list):
-        return [decode(v, arrays) for v in value]
-    if not isinstance(value, dict):
-        return value
-    if set(value) == {"$array"}:
-        return arrays[value["$array"]]
-    if set(value) == {"$complex"}:
-        return complex(*value["$complex"])
-    if set(value) == {"$dict"}:
-        return {k: decode(v, arrays) for k, v in value["$dict"].items()}
-    if set(value) == {"$type", "fields"}:
-        if value["$type"] not in TYPES:
-            raise Unsendable(f"unknown type {value['$type']!r}")
-        fields = {k: decode(v, arrays) for k, v in value["fields"].items()}
-        if isinstance(fields.get("labels"), list):
-            fields["labels"] = tuple(fields["labels"])
-        return getattr(api, value["$type"])(**fields)
-    return {k: decode(v, arrays) for k, v in value.items()}
+# ---- values across the pipe: lbd.plugins.calling's, as LBD's worker sends them ---------------------
 
 
 def _send(conn: Any, message: Dict[str, Any], arrays: Sequence[Any] = ()) -> None:
-    """One message as a JSON frame, then each array's bytes (its dtype and shape in the message)."""
-    import numpy as np
+    """One message as a JSON frame, then each array's bytes (LBD's own way; never shared memory)."""
+    from .calling import send
 
-    plain = [np.ascontiguousarray(a).reshape(np.shape(a)) for a in arrays]
-    message = dict(message, arrays=[{"dtype": np.lib.format.dtype_to_descr(a.dtype), "shape": list(a.shape)}
-                                    for a in plain])
-    conn.send_bytes(json.dumps(message, allow_nan=True).encode("utf-8"))
-    for a in plain:
-        conn.send_bytes(a.reshape(-1).view(np.uint8).tobytes() if a.nbytes else b"")
+    send(conn, message, list(arrays), None)
 
 
-def _receive(conn: Any) -> Tuple[Dict[str, Any], List[Any]]:
-    import numpy as np
+def _receive(conn: Any, readonly: bool = False) -> Tuple[Dict[str, Any], List[Any]]:
+    from .calling import receive
 
-    message = json.loads(conn.recv_bytes().decode("utf-8"))
-    arrays = []
-    for desc in message.pop("arrays", []):
-        descr = desc["dtype"]
-        if isinstance(descr, list):                      # a structured dtype: JSON made its tuples lists
-            descr = [tuple(tuple(x) if isinstance(x, list) and i == 0 else x for i, x in enumerate(f)) for f in descr]
-        dtype = np.lib.format.descr_to_dtype(descr)
-        arrays.append(np.frombuffer(conn.recv_bytes(), dtype=dtype).reshape(desc["shape"]).copy())
+    message, arrays, _ = receive(conn, readonly=readonly)
     return message, arrays
 
 
@@ -276,17 +193,10 @@ def _receive(conn: Any) -> Tuple[Dict[str, Any], List[Any]]:
 
 
 def _local(host: Any) -> bool:
-    """This computer (loopback, localhost): never the internet."""
-    import ipaddress
+    """This computer (loopback, localhost): never the internet (the file watcher's rule)."""
+    from .watch import _local as local
 
-    name = str(host).lower().strip("[]")
-    if name in LOCAL_NAMES or name.endswith(".localhost"):
-        return True
-    try:
-        address = ipaddress.ip_address(name.split("%", 1)[0])
-    except ValueError:
-        return False
-    return address.is_loopback or address.is_unspecified
+    return local(str(host))
 
 
 class _Seen:
@@ -378,36 +288,11 @@ class _Lines:
         return False
 
 
-def _takes_ctx(function: Any) -> bool:
-    import inspect
-
-    try:
-        params = inspect.signature(function).parameters.values()
-    except (TypeError, ValueError):
-        return False
-    return any(p.name == "ctx" or p.kind is inspect.Parameter.VAR_KEYWORD for p in params)
-
-
-def _import(ref: str) -> Any:
-    import importlib
-
-    module, _, attr = ref.partition(":")
-    obj: Any = importlib.import_module(module)
-    for part in attr.split("."):
-        obj = getattr(obj, part)
-    if not callable(obj):
-        raise TypeError(f"{ref} is not a function")
-    return obj
-
-
 def _traceback(e: BaseException) -> str:
-    """The traceback without this module's own frames."""
-    import traceback
+    """The traceback without LBD's own frames (this module's, lbd.plugins.calling's)."""
+    from .calling import plugin_traceback
 
-    tb = e.__traceback__
-    while tb is not None and tb.tb_frame.f_code.co_filename == __file__:
-        tb = tb.tb_next
-    return "".join(traceback.format_exception(type(e), e, tb)).rstrip()
+    return plugin_traceback(e, __file__)
 
 
 def _found_in_child(setup: Dict[str, Any]) -> Any:
@@ -419,10 +304,11 @@ def _found_in_child(setup: Dict[str, Any]) -> Any:
 
 
 def _serve(conn: Any, setup: Dict[str, Any]) -> None:
-    """The plugin's process: LBD's usual modules loaded first (as the worker's warm-up), then each
-    request answered: "call" (a contribution's function), "import" (the modules its manifest names,
-    one by one, noting what each did when imported) and "draw" (a figure using one of its drawing
-    parts, drawn with lbd.plot)."""
+    """The plugin's process: LBD's usual modules loaded first (as the worker's warm-up), LBD's file
+    watcher installed, the plugin's folder put last on the import path (as the worker does), then
+    each request answered: "call" (a contribution's function), "import" (the modules its manifest
+    names, one by one, noting what each did when imported) and "draw" (a figure using one of its
+    drawing parts, drawn with lbd.plot)."""
     import logging
     import warnings
 
@@ -433,10 +319,17 @@ def _serve(conn: Any, setup: Dict[str, Any]) -> None:
 
     import lbd.plot.render  # noqa: F401
 
+    from .watch import Watch
+
     seen = _Seen()
     sys.addaudithook(seen.audit)
+    refused: List[str] = []
+    # LBD's file watcher (the worker's): what a call may not change. Internet use is noted by `seen`.
+    watch = Watch(f"{setup['name']} {setup['version']}", network=True,
+                  on_refused=lambda path, how, message: refused.append(message))
+    watch.install()
     if setup.get("path_entry"):
-        sys.path.insert(0, setup["path_entry"])
+        sys.path.append(setup["path_entry"])             # last, as LBD's worker puts it (review 30g #8)
     try:
         os.chdir(setup["scratch"])                       # never the folder `lbd plugin check` was started in
     except OSError:
@@ -451,13 +344,14 @@ def _serve(conn: Any, setup: Dict[str, Any]) -> None:
     _send(conn, {"ready": True})
     while True:
         try:
-            request, arrays = _receive(conn)
+            request, arrays = _receive(conn, readonly=True)  # read-only, as the plugin gets them in LBD
         except (EOFError, OSError):
             return
         if request.get("end"):
             return
         lines.clear()
         seen.clear()
+        refused.clear()
         settings_read: List[str] = []
         caught: List[Any] = []
         sys.stdout, sys.stderr = _Lines(lines, "printed"), _Lines(lines, "printed to stderr")
@@ -476,11 +370,12 @@ def _serve(conn: Any, setup: Dict[str, Any]) -> None:
                     finally:
                         seen.on = False
             else:
-                answer, answer_arrays, caught = _call(conn, setup, request, arrays, seen, settings_read)
+                answer, answer_arrays, caught = _call(conn, setup, request, arrays, seen, settings_read, watch)
         except BaseException as e:                       # noqa: BLE001 - said to the caller, named
             answer = {"error": "fault", "message": f"{type(e).__name__}: {e}", "traceback": _traceback(e)}
         finally:
             seen.on = False
+            watch.set_folders([], [])
             for s in (sys.stdout, sys.stderr):
                 if isinstance(s, _Lines):
                     s.flush()
@@ -488,10 +383,10 @@ def _serve(conn: Any, setup: Dict[str, Any]) -> None:
         from .api import PluginWarning
 
         answer.update(lines=list(lines), written=seen.written, hosts=sorted(set(seen.hosts)),
-                      programs=seen.programs, settings_read=settings_read,
+                      programs=seen.programs, settings_read=settings_read, refused=list(refused),
                       settings_file=[p for p in seen.opened if _is_settings_file(p, setup["id"])],
-                      warnings=[str(w.message) if issubclass(w.category, PluginWarning)
-                                else f"{w.category.__name__}: {w.message}" for w in caught]
+                      warnings=list(refused) + [str(w.message) if issubclass(w.category, PluginWarning)
+                                                else f"{w.category.__name__}: {w.message}" for w in caught]
                       + answer.get("warnings", []), done=True)
         try:
             _send(conn, answer, answer_arrays)
@@ -506,20 +401,29 @@ def _is_settings_file(path: str, plugin_id: str) -> bool:
 
 
 def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: List[Any], seen: _Seen,
-          settings_read: List[str]) -> Tuple[Dict[str, Any], List[Any], List[Any]]:
+          settings_read: List[str], watch: Any) -> Tuple[Dict[str, Any], List[Any], List[Any]]:
+    """A contribution's call, as LBD's worker makes it (plugin_worker._run_call): its module
+    imported first ("started" said then: the call's own time limit starts), the call's files
+    protected by the file watcher, the arguments as they arrive in LBD."""
     import shutil
     import tempfile
     import warnings
 
     from . import api
+    from .calling import BadOutput, arrived, as_lbd_files, import_function, takes_ctx
 
     kind = request["kind"]
     try:
-        function = _import(request["function"])
+        function = import_function(request["function"])
     except BaseException as e:                           # noqa: BLE001 - its failure to load, named
         return ({"error": "load", "message": f"importing {request['function']} failed: {type(e).__name__}: {e}",
                  "traceback": _traceback(e)}, [], [])
+    _send(conn, {"started": True})
     temp = tempfile.mkdtemp(prefix="call-", dir=setup["scratch"])
+    # the data folders and the files the call is given: read-only for it, as in LBD Viewer; its
+    # temporary and cache folders, and what LBD lets it write (an exporter's target), are its own
+    watch.set_folders([*request.get("folders", []), *request.get("protect", [])],
+                      [temp, setup["cache"], *request.get("writable", [])])
 
     def progress(done: float, total: float, text: str) -> None:
         _send(conn, {"progress": [done, total, text]})
@@ -536,10 +440,8 @@ def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: Lis
                       seed=request.get("seed"))
     if kind in NO_SETTINGS:
         ctx.settings = _WatchedSettings(settings_read)
-    kwargs = decode(request.get("args") or {}, arrays)
-    if kind in FILE_KINDS and isinstance(kwargs.get("path"), str):
-        kwargs["path"] = Path(kwargs["path"])
-    if _takes_ctx(function):
+    kwargs = arrived(kind, decode(request.get("args") or {}, arrays))
+    if takes_ctx(function):
         kwargs["ctx"] = ctx
     out_arrays: List[Any] = []
     with warnings.catch_warnings(record=True) as caught:
@@ -548,11 +450,9 @@ def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: Lis
         try:
             value = function(**kwargs)
             if kind in FILE_KINDS and request.get("files", True):
-                value = _as_lbd_files(value, temp, kwargs.get("path"), kind)
+                value = as_lbd_files(value, temp, kwargs.get("path"), kind)
             answer: Dict[str, Any] = {"value": encode(value, out_arrays, "its answer")}
-        except Unsendable as e:
-            answer = {"error": "bad result", "message": str(e)}
-        except _BadOutput as e:
+        except (Unsendable, BadOutput) as e:
             answer = {"error": "bad result", "message": str(e)}
         except api.PluginError as e:
             answer = {"error": "error", "message": str(e)}
@@ -562,6 +462,7 @@ def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: Lis
             answer = {"error": "fault", "message": f"{type(e).__name__}: {e}", "traceback": _traceback(e)}
         finally:
             seen.on = False
+            watch.set_folders([], [])
             shutil.rmtree(temp, ignore_errors=True)
     if "error" not in answer:
         try:
@@ -570,43 +471,6 @@ def _call(conn: Any, setup: Dict[str, Any], request: Dict[str, Any], arrays: Lis
             answer = {"error": "bad result", "message": str(e)}
     answer.update(rows=rows, warnings=warned)
     return answer, out_arrays, list(caught)
-
-
-class _BadOutput(Exception):
-    """A converter's or reader's answer LBD can't save."""
-    cause = A_PLUGIN
-
-
-def _as_lbd_files(value: Any, temp: str, source: Any, kind: str) -> List[Dict[str, Any]]:
-    """A converter's or reader's datasets, each saved by LBD's writer and handed back as the file's
-    bytes, as LBD's worker does: [{"name": suggested name or None, "lbd": bytes as a uint8 array}]."""
-    import datetime
-
-    import numpy as np
-
-    from . import converting as cv
-
-    try:
-        outputs = cv.outputs_of(value, "it", advice=False)
-        if kind == "readers" and len(outputs) != 1:
-            raise cv.ConvertFailed(f"a reader hands back one dataset, not {len(outputs)}")
-        for d, _ in outputs:
-            cv.check_dataset(d, "it", advice=False)
-    except cv.ConvertFailed as e:
-        raise _BadOutput(str(e)) from None
-    out = []
-    for k, (d, name) in enumerate(outputs):
-        if d.created is None and source is not None and os.path.isfile(source):
-            d.created = datetime.datetime.fromtimestamp(os.stat(source).st_mtime, datetime.timezone.utc).astimezone()
-        path = os.path.join(temp, f"output-{k + 1}.lbd")
-        try:
-            d.save(path)
-        except Exception as e:                           # noqa: BLE001 - the plugin's dataset that can't make a file
-            raise _BadOutput(f"its dataset {k + 1} can't be saved as an .lbd file: {e}") from None
-        with open(path, "rb") as f:
-            out.append({"name": name, "lbd": np.frombuffer(f.read(), dtype=np.uint8)})
-        os.unlink(path)
-    return out
 
 
 def _import_modules(modules: Sequence[str], seen: _Seen, lines: List[str]) -> Dict[str, Any]:
@@ -676,32 +540,11 @@ def _draw(setup: Dict[str, Any], request: Dict[str, Any]) -> Dict[str, Any]:
 # ---- in the caller's process ---------------------------------------------------------------------
 
 
-def _parameters(contribution: Any, args: Mapping[str, Any]) -> Dict[str, Any]:
-    """The contribution's parameters (its manifest's `parameters`) as LBD Viewer hands them: each
-    given one checked against its JSON Schema, one not given its default (a range: None, all);
-    ValueError naming every problem. Other arguments (the grid, a path) are LBD's own."""
-    from .schema import validate
-
-    problems, out = [], {}
-    for key, schema in (getattr(contribution, "parameters", None) or {}).items():
-        if key in args:
-            problems += validate(args[key], schema, key)
-        elif "default" in schema:
-            out[key] = schema["default"]
-        elif schema.get("x-lbd-kind") == "range":
-            out[key] = None
-        else:
-            problems.append(f"'{key}' is needed ({schema.get('title', key)})")
-    if problems:
-        raise ValueError(f"{contribution.title} wasn't called: " + "; ".join(problems))
-    return out
-
-
 class CallFailed(Exception):
     """A call that didn't give an answer, other than the plugin's own `PluginError`: `kind` says
     how ("fault": an exception in the plugin, with its `traceback`; "load": importing its module
-    failed; "timeout"; "crash": its process ended; "bad result": an answer LBD can't take;
-    "cancelled"), the message says what happened."""
+    failed, or took longer than `IMPORT_LIMIT`; "timeout"; "crash": its process ended; "bad
+    result": an answer LBD can't take; "cancelled"), the message says what happened."""
     cause = A_PLUGIN
 
     def __init__(self, kind: str, message: str, traceback: str = "", lines: Sequence[str] = ()):
@@ -717,16 +560,18 @@ class Called:
 
     - `value`: what the function returned, after the trip between the processes (a converter's or
       reader's: the datasets read back from `files`);
-    - `files`: a converter's or reader's `.lbd` files, written by LBD's writer (kept until the
-      `Plugin` is closed);
-    - `warnings`: its `ctx.warn` texts and the warnings raised while it ran;
+    - `files`: a converter's or reader's `.lbd` files, written by LBD's writer (removed when the
+      `Plugin` ends, unless it was given `out=`: then they are in that folder);
+    - `warnings`: its `ctx.warn` texts, the file watcher's refusals and the warnings raised while
+      it ran;
     - `lines`: its log lines (`log.info(...)`, as "Info: …") and what it printed;
     - `progress`: its progress reports `(done, total, text)`; `rows`: its `ctx.row` items;
     - `summaries`: the summary files it asked for (`ctx.save_summary`), not written;
-    - `seconds`: how long it took;
-    - what LBD looks at: `settings_read` (settings an operation or analysis looked at: it gets none),
-      `settings_file` (a settings file it opened), `hosts` (other computers it connected to),
-      `programs` (programs it started), `written` (files it opened for writing).
+    - `seconds`: how long it took (its module's import left out);
+    - what LBD looks at: `refused` (what LBD's file watcher refused it: a write into a file it was
+      given, or into that file's folder), `settings_read` (settings an operation or analysis looked
+      at: it gets none), `settings_file` (a settings file it opened), `hosts` (other computers it
+      connected to), `programs` (programs it started), `written` (files it opened for writing).
     """
     value: Any = None
     files: List[Path] = field(default_factory=list)
@@ -736,6 +581,7 @@ class Called:
     rows: List[Tuple[str, str, str]] = field(default_factory=list)
     summaries: List[Dict[str, Any]] = field(default_factory=list)
     seconds: float = 0.0
+    refused: List[str] = field(default_factory=list)
     settings_read: List[str] = field(default_factory=list)
     settings_file: List[str] = field(default_factory=list)
     hosts: List[str] = field(default_factory=list)
@@ -749,15 +595,33 @@ def _file_name(name: Any) -> str:
     return text or "converted"
 
 
+def _given_files(args: Mapping[str, Any]) -> Tuple[List[str], List[str]]:
+    """(the files a call is given, what it may write) among its arguments: each existing file named
+    by an argument (text or a list of texts, as LBD sends files), and an exporter's `target`."""
+    given, writable = [], []
+    for key, value in args.items():
+        if key == "target":
+            if isinstance(value, str) and value:
+                writable.append(os.path.abspath(value))
+            continue
+        for v in (value if isinstance(value, list) else [value]):
+            if isinstance(v, str) and v and os.path.isfile(v):
+                given.append(os.path.abspath(v))
+    return given, writable
+
+
 class Plugin:
     """A plugin to call as LBD calls it: `where` is its project folder (with `pyproject.toml`, the
     way `lbd-view --plugin-dev` loads it) or the id of a plugin installed in this Python. Its calls
     run in a process of its own, started on the first call; close it (or use `with`) to end it.
+    `out`: a folder to keep a converter's or reader's `.lbd` files in (they are removed when the
+    `Plugin` ends otherwise); `cache_dir`: its cache folder (default: a temporary one).
 
     `found` is what LBD found (`lbd.plugins.Found`: id, version, manifest, and `error` when it
     can't be used: then `call` raises CallFailed with that reason)."""
 
-    def __init__(self, where: Union[str, Path], *, cache_dir: Optional[Union[str, Path]] = None):
+    def __init__(self, where: Union[str, Path], *, cache_dir: Optional[Union[str, Path]] = None,
+                 out: Optional[Union[str, Path]] = None):
         import tempfile
 
         from .discovery import in_development_folder, in_environment
@@ -765,6 +629,9 @@ class Plugin:
         if isinstance(where, Path) or os.path.isdir(str(where)) or not str(where).startswith("lbd-"):
             folder = Path(where).resolve()
             candidates = in_development_folder(folder)
+            if len(candidates) > 1:
+                raise LookupError(f"{folder} holds {len(candidates)} plugins ({', '.join(f.id for f in candidates)}); "
+                                  f"give a project with one, or the id of one installed in this Python")
             self.source, self.folder = "development", folder
         else:
             candidates = [f for f in in_environment() if f.id == str(where)]
@@ -776,6 +643,7 @@ class Plugin:
         self._scratch = Path(tempfile.mkdtemp(prefix=f"lbd-plugin-test-{self.found.id}-"))
         self._cache = Path(cache_dir) if cache_dir is not None else self._scratch / "cache"
         self._cache.mkdir(parents=True, exist_ok=True)
+        self._out = Path(out) if out is not None else None
         self._process: Any = None
         self._conn: Any = None
         self._outputs = 0
@@ -805,7 +673,8 @@ class Plugin:
 
         if self.found.error is not None:
             raise CallFailed("load", self.found.error)
-        setup = {"id": self.found.id, "version": self.found.version, "lbd_version": lbd_version(),
+        setup = {"id": self.found.id, "name": self.found.name, "version": self.found.version,
+                 "lbd_version": lbd_version(),
                  "path_entry": str(self.found.path_entry) if self.found.path_entry else None,
                  "source": self.source, "folder": str(self.folder) if self.folder else None,
                  "scratch": str(self._scratch), "cache": str(self._cache)}
@@ -842,7 +711,8 @@ class Plugin:
         return p.exitcode
 
     def close(self) -> None:
-        """End its process and delete what its calls left (a converter's files included)."""
+        """End its process and delete what its calls left (a converter's files too, unless they
+        were kept in `out`)."""
         import shutil
 
         if self._conn is not None and self._process is not None and self._process.is_alive():
@@ -855,35 +725,50 @@ class Plugin:
         shutil.rmtree(self._scratch, ignore_errors=True)
 
     def _ask(self, request: Dict[str, Any], arrays: Sequence[Any], limit: Optional[float], what: str,
-             on_progress: Any = None) -> Tuple[Dict[str, Any], List[Any]]:
-        """Send a request and wait for its answer: at most `limit` seconds (None: as long as it
-        reports progress at least every QUIET seconds)."""
+             on_progress: Any = None, imports: bool = False) -> Tuple[Dict[str, Any], List[Any], float]:
+        """Send a request and wait for its answer, as LBD's host does: with `imports`, first at most
+        IMPORT_LIMIT seconds until the function's module is imported ("started"), then at most
+        `limit` seconds (None: no limit: long work, as long as it runs). The answer, its arrays and
+        the seconds since it started (the import left out)."""
         if self._process is None or not self._process.is_alive():
             self._end()
             self._start()
         _send(self._conn, request, arrays)
-        deadline = None if limit is None else time.monotonic() + limit
-        last = time.monotonic()
+        started = time.monotonic()
+        importing = imports
+        deadline = started + (IMPORT_LIMIT if importing else (limit if limit is not None else float("inf")))
         while True:
-            left = (deadline if deadline is not None else last + QUIET) - time.monotonic()
-            if not self._conn.poll(max(0.0, left)):
-                self._end()
-                if limit is None:
-                    raise CallFailed("timeout", f"{what}: said nothing for {QUIET:g} s (long work reports progress with "
-                                                f"ctx.progress at least every {QUIET:g} s); its process was ended")
-                raise CallFailed("timeout", f"{what}: took longer than its time limit of {limit:g} s; its process was "
-                                            f"ended")
+            left = deadline - time.monotonic()
+            try:
+                ready = self._conn.poll(min(max(0.0, left), 1.0))
+            except (EOFError, OSError):
+                ready = True                             # the pipe is gone: said by receiving below
+            if not ready:
+                if time.monotonic() < deadline and self._process is not None and self._process.is_alive():
+                    continue
+                if time.monotonic() >= deadline:
+                    self._end()
+                    if importing:
+                        raise CallFailed("load", f"{what}: importing its module took longer than {IMPORT_LIMIT:g} s "
+                                                 f"(LBD gives a module's first import {IMPORT_LIMIT:g} s); its process "
+                                                 f"was ended")
+                    raise CallFailed("timeout", f"{what}: took longer than its time limit of {limit:g} s; its process "
+                                                f"was ended")
             try:
                 message, answer_arrays = _receive(self._conn)
             except (EOFError, OSError):
                 code = self._end()
                 raise CallFailed("crash", f"{what}: the plugin's process ended unexpectedly (exit code {code})") from None
+            if message.get("started"):                   # imported: the call's own limit starts now
+                importing = False
+                started = time.monotonic()
+                deadline = started + (limit if limit is not None else float("inf"))
+                continue
             if "progress" in message:
-                last = time.monotonic()
                 if on_progress is not None:
                     on_progress(tuple(message["progress"]))
                 continue
-            return message, answer_arrays
+            return message, answer_arrays, time.monotonic() - started
 
     # -- calls
 
@@ -891,15 +776,21 @@ class Plugin:
              limit: Any = "kind", run: str = "function", **args: Any) -> Called:
         """Run the contribution `"<kind>/<name>"` (e.g. `"analyses/peak_fit"`) with `args` as its
         keyword arguments, in the plugin's own process, and return what it answered (`Called`).
+        A file may be given as a `Path` or as text (a converter's or reader's `path` arrives as a
+        `Path`, as in LBD). The call is prepared as LBD prepares it (`lbd.plugins.calling.prepare`):
+        its parameters checked and given their defaults, an analysis's grid cut to its
+        `x-lbd-crop` ranges; a call LBD wouldn't make raises ValueError saying why.
 
         - `settings`: the plugin's settings (default: its manifest's defaults); operations and
           analyses get none, as in LBD;
         - `seed`: for a contribution that declares `random = true` (default: 1);
         - `limit`: seconds (default: the kind's, `LIMITS`, or the contribution's `seconds`; None:
-          as long as it reports progress at least every 30 s);
+          no limit, as LBD's long work);
         - `run`: `"probe"` runs a converter's probe instead of its function (with `path`).
 
         Raises the plugin's `PluginError` (its words) or `CallFailed`."""
+        from .calling import limit_of, paths_as_text, prepare
+
         kind, _, name = contribution.partition("/")
         try:
             c = self.manifest.contribution(kind, name)
@@ -910,7 +801,7 @@ class Plugin:
         if not function:
             raise LookupError(f"{self.found} {contribution} runs no {run} of its own")
         if limit == "kind":
-            limit = getattr(c, "seconds", None) or LIMITS.get(kind, 10.0)
+            limit = limit_of(kind, c)
         if getattr(c, "random", False):
             seed = 1 if seed is None else seed
         elif seed is not None:
@@ -919,21 +810,23 @@ class Plugin:
             settings = {}
         elif settings is None:
             settings = self.manifest.default_settings()
-        args = {**args, **_parameters(c, args)} if run == "function" else args
+        args = prepare(kind, c, args) if run == "function" else paths_as_text(args)
+        given, writable = _given_files(args)
         arrays: List[Any] = []
         encoded = encode(dict(args), arrays, "the arguments")
+        # the folder of each file it is given is a data folder (where a user's files are, to LBD)
         request = {"what": "call", "kind": kind, "function": function, "args": encoded,
-                   "settings": dict(settings), "seed": seed, "files": run == "function"}
+                   "settings": dict(settings), "seed": seed, "files": run == "function",
+                   "folders": sorted({os.path.dirname(f) for f in given}), "protect": given, "writable": writable}
         progress: List[Tuple[float, float, str]] = []
         what = f"{self.found} {contribution}"
-        started = time.monotonic()
-        message, answer_arrays = self._ask(request, arrays, limit, what, progress.append)
-        called = Called(seconds=time.monotonic() - started, progress=progress,
+        message, answer_arrays, seconds = self._ask(request, arrays, limit, what, progress.append, imports=True)
+        called = Called(seconds=seconds, progress=progress,
                         warnings=list(message.get("warnings", [])), lines=list(message.get("lines", [])),
                         rows=[tuple(r) for r in message.get("rows", [])], summaries=decode(message.get("summaries", []), answer_arrays),
-                        settings_read=message.get("settings_read", []), settings_file=message.get("settings_file", []),
-                        hosts=message.get("hosts", []), programs=message.get("programs", []),
-                        written=message.get("written", []))
+                        refused=message.get("refused", []), settings_read=message.get("settings_read", []),
+                        settings_file=message.get("settings_file", []), hosts=message.get("hosts", []),
+                        programs=message.get("programs", []), written=message.get("written", []))
         error = message.get("error")
         if error == "error":
             raise PluginError(message["message"])
@@ -954,9 +847,17 @@ class Plugin:
         datasets = []
         for item in outputs:
             self._outputs += 1
-            folder = self._scratch / "outputs" / str(self._outputs)        # a folder each: names may repeat
-            folder.mkdir(parents=True)
-            path = folder / f"{_file_name(item['name'])}.lbd"
+            if self._out is not None:                    # kept: a new name beside the files there
+                self._out.mkdir(parents=True, exist_ok=True)
+                base = _file_name(item["name"])
+                path, k = self._out / f"{base}.lbd", 1
+                while path.exists():
+                    k += 1
+                    path = self._out / f"{base}-{k}.lbd"
+            else:
+                folder = self._scratch / "outputs" / str(self._outputs)    # a folder each: names may repeat
+                folder.mkdir(parents=True)
+                path = folder / f"{_file_name(item['name'])}.lbd"
             path.write_bytes(item["lbd"].tobytes())
             called.files.append(path)
             datasets.append(lbd.load(path))
@@ -967,8 +868,8 @@ class Plugin:
         did while importing: [{"module", "seconds", "error", "printed", "written", "hosts",
         "programs", "threads"}]. Used by `lbd plugin check`."""
         self._end()                                      # a fresh process: nothing of the plugin imported yet
-        message, _ = self._ask({"what": "import", "modules": list(modules)}, [], 20.0 * max(1, len(modules)),
-                               f"{self.found}: importing its modules")
+        message, _, _ = self._ask({"what": "import", "modules": list(modules)}, [],
+                                  IMPORT_LIMIT * max(1, len(modules)), f"{self.found}: importing its modules")
         if message.get("error"):
             raise CallFailed(message["error"], message["message"], message.get("traceback", ""))
         return message["value"]
@@ -977,10 +878,9 @@ class Plugin:
         """Draw the `.lbd` file `file` with the saved view `view` (which uses the plugin's drawing
         parts) as `lp.plot` does after `lbd.plugins.use`, in the plugin's process. Raises
         CallFailed when drawing fails; the warnings said while drawing are in the answer."""
-        started = time.monotonic()
-        message, _ = self._ask({"what": "draw", "view": dict(view), "file": str(file)}, [], LIMITS["plot_types"],
-                               what)
-        called = Called(seconds=time.monotonic() - started, warnings=list(message.get("warnings", [])),
+        message, _, seconds = self._ask({"what": "draw", "view": dict(view), "file": str(file)}, [],
+                                        LIMITS["plot_types"], what)
+        called = Called(seconds=seconds, warnings=list(message.get("warnings", [])),
                         lines=list(message.get("lines", [])), hosts=message.get("hosts", []),
                         programs=message.get("programs", []), written=message.get("written", []))
         if message.get("error"):
@@ -988,4 +888,3 @@ class Plugin:
                              called.lines)
         called.value = message.get("value")
         return called
-

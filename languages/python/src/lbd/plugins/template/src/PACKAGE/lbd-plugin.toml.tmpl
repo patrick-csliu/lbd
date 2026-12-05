@@ -1,10 +1,12 @@
 # $id's manifest: everything the plugin adds and declares. LBD reads it without running any of
 # the plugin's code. Every key: the manifest reference in LBD's developer docs.
 
-lbd_plugin_api = 1                 # the plugin API it is written for
-id = "$id"                         # the package's name
-name = "$name"                     # the name LBD shows
-requires_lbd = "$requires_lbd"     # the LBD it needs
+# The plugin API it is written for, its id (the package's name), the name LBD shows, and the LBD
+# it needs.
+lbd_plugin_api = 1
+id = "$id"
+name = "$name"
+requires_lbd = "$requires_lbd"
 
 # What it declares about itself, shown before it is turned on.
 [declares]

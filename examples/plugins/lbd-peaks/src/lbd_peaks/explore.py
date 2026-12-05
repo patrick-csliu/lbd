@@ -3,6 +3,7 @@
 LBD draws them and keeps the file as it is."""
 
 import numpy as np
+from scipy.signal import savgol_filter     # at the top: loaded with the plugin, not in its first call
 
 from lbd.plugins import Analysis, Curve, Mark, Number, PluginError, log
 
@@ -14,8 +15,6 @@ def smooth(grid, *, window=11, order=2):
     """An operation: each trace smoothed with a Savitzky–Golay filter (a polynomial of `order`
     fitted to each `window` points). Missing values stay missing; the points between them are
     smoothed as if the gaps were bridged by straight lines."""
-    from scipy.signal import savgol_filter
-
     if window % 2 == 0:
         raise PluginError(f"the window should be an odd number of points (3, 5, 7 …), not {window}")
     if order >= window:

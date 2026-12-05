@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import List, Optional
 
 import numpy as np
+from scipy.signal import find_peaks, peak_widths
 
 
 @dataclass(frozen=True)
@@ -35,8 +36,6 @@ def find(x, y, *, prominence: float = 0.1, look_for: str = "peaks", count: Optio
     `prominence`: the smallest prominence a peak needs, as a fraction of the trace's span
     (largest − smallest value). Missing values (NaN) are bridged by a straight line before the
     search; a trace with fewer than 3 values, or with one value everywhere, has no peaks."""
-    from scipy.signal import find_peaks, peak_widths
-
     x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
     sign = -1.0 if look_for == "dips" else 1.0
     ok = np.isfinite(y) & np.isfinite(x)

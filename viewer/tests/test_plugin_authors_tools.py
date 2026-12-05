@@ -4,9 +4,11 @@ plugin works; with --include-deps the packages it lists are in the bundle, LBD's
 starts lbd-view --plugin-dev, or says plainly that LBD Viewer isn't installed."""
 
 import json
+import os
 import sys
 import textwrap
 import zipfile
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
@@ -43,6 +45,9 @@ def test_a_bundle_of_lbd_hello_adds_in_the_viewer_and_works(viewer, tmp_path, ca
     assert "Settings → Plugins → Add a plugin…" in said
     with zipfile.ZipFile(out) as zf:
         assert zf.namelist() == ["lbd_hello-0.1.0-py3-none-any.whl"]
+    assert cli.main(["plugin", "bundle", str(HELLO), "--out", str(tmp_path / "Hello.LBDPLUGIN")]) == 0  # any case
+    assert cli.main(["plugin", "bundle", str(HELLO), "--out", str(tmp_path / "hello.zip")]) == 1
+    capsys.readouterr()
     shown = client.post("/api/plugins/preview", json={"path": str(out)}).json()
     assert shown["kind"] == "bundle" and [(p["id"], p["usable"]) for p in shown["plugins"]] == [("lbd-hello", True)]
     r = add_shown(client, out)
@@ -54,45 +59,92 @@ def test_a_bundle_of_lbd_hello_adds_in_the_viewer_and_works(viewer, tmp_path, ca
 
 
 FAKE_PIP = textwrap.dedent("""
-    # pip download, as a test stands it in: every wheel of FAKE_PIP_WHEELS copied to --dest (the
-    # packages asked for and those they need), the arguments kept in FAKE_PIP_ARGS
+    # pip, as a test stands it in: `install --dry-run --report` chooses every wheel of FAKE_PIP_WHEELS
+    # (the packages asked for and those they need), `download --no-deps NAME==VERSION...` copies those
+    # wheels to --dest; each call's arguments are kept in FAKE_PIP_ARGS
     import json, os, shutil, sys
     args = sys.argv[1:]
-    json.dump(args, open(os.environ["FAKE_PIP_ARGS"], "w"))
-    dest = args[args.index("--dest") + 1]
-    for name in os.listdir(os.environ["FAKE_PIP_WHEELS"]):
-        shutil.copy(os.path.join(os.environ["FAKE_PIP_WHEELS"], name), dest)
+    calls = json.load(open(os.environ["FAKE_PIP_ARGS"])) if os.path.exists(os.environ["FAKE_PIP_ARGS"]) else []
+    json.dump(calls + [args], open(os.environ["FAKE_PIP_ARGS"], "w"))
+    wheels = os.listdir(os.environ["FAKE_PIP_WHEELS"])
+    if args[0] == "install":
+        install = [{"metadata": {"name": w.split("-")[0], "version": w.split("-")[1]}} for w in wheels]
+        json.dump({"install": install}, open(args[args.index("--report") + 1], "w"))
+    else:
+        dest = args[args.index("--dest") + 1]
+        asked = {a.split("==")[0].replace("-", "_"): a.split("==")[1] for a in args if "==" in a}
+        for w in wheels:
+            if asked.get(w.split("-")[0]) == w.split("-")[1]:
+                shutil.copy(os.path.join(os.environ["FAKE_PIP_WHEELS"], w), dest)
     """)
 
 
 def test_include_deps_puts_the_packages_it_lists_in_the_bundle_and_leaves_lbds_own_out(viewer, tmp_path, monkeypatch,
                                                                                        capsys):
+    from lbd.plugins import packages
+
     client, state = viewer
+    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])     # this Python's versions
     assert cli.main(["plugin", "new", "lbd-with-dep", "--in", str(tmp_path)]) == 0
     project = tmp_path / "lbd-with-dep"
     text = (project / "pyproject.toml").read_text(encoding="utf-8")
-    (project / "pyproject.toml").write_text(text.replace("dependencies = []", 'dependencies = ["lbd-test-dep>=1"]'),
+    (project / "pyproject.toml").write_text(text.replace("dependencies = []",
+                                                         'dependencies = ["lbd-test-dep>=1", "numpy>=1", "lbd>=3"]'),
                                             encoding="utf-8")
     wheels = tmp_path / "index"
     dep = package_wheel(wheels, "lbd-test-dep", "1.0", value="7", requires=["numpy"])
-    package_wheel(wheels, "numpy", "1.0")                                 # LBD's own: never bundled
+    package_wheel(wheels, "numpy", "1.0")                                 # LBD's own: never fetched
     (tmp_path / "fake_pip.py").write_text(FAKE_PIP, encoding="utf-8")
     monkeypatch.setenv("FAKE_PIP_WHEELS", str(wheels))
     monkeypatch.setenv("FAKE_PIP_ARGS", str(tmp_path / "args.json"))
     monkeypatch.setattr(bundling, "pip_command", lambda: [sys.executable, str(tmp_path / "fake_pip.py")])
     capsys.readouterr()
-    assert cli.main(["plugin", "bundle", str(project), "--include-deps"]) == 0
+    assert cli.main(["plugin", "bundle", str(project), "--include-deps", "--platform", "macosx_11_0_arm64"]) == 0
+    said = capsys.readouterr().out
+    assert "Left out, LBD has them: lbd>=3, numpy>=1" in said and "for Python 3.12 (LBD Viewer's)" in said
     out = project / "dist" / "lbd-with-dep-0.1.0.lbdplugin"
     with zipfile.ZipFile(out) as zf:
         assert sorted(zf.namelist()) == [dep.name, "lbd_with_dep-0.1.0-py3-none-any.whl"]
-    args = json.loads((tmp_path / "args.json").read_text())
-    assert args[0] == "download" and "--only-binary=:all:" in args and args[-1] == "lbd-test-dep>=1"
-    assert args[args.index("--python-version") + 1] == f"{sys.version_info[0]}.{sys.version_info[1]}"
+    calls = json.loads((tmp_path / "args.json").read_text())
+    resolved, other_system = calls[0], calls[1]
+    assert resolved[:2] == ["install", "--dry-run"] and resolved[-1] == "lbd-test-dep>=1"      # LBD's own taken out
+    constraints = (Path(resolved[resolved.index("-c") + 1])).name
+    assert constraints == "lbd-constraints.txt" and "--platform" not in resolved
+    assert other_system[other_system.index("--platform") + 1] == "macosx_11_0_arm64"
+    downloads = [c for c in calls if c[0] == "download"]
+    assert all("--no-deps" in c and "numpy==1.0" not in c and c[c.index("--python-version") + 1] == "3.12"
+               for c in downloads) and [any(a.replace("_", "-") == "lbd-test-dep==1.0" for a in c) for c in downloads] == [True, True]
     shown = client.post("/api/plugins/preview", json={"path": str(out)}).json()
     [p] = shown["plugins"]
     assert p["usable"] and [(x["name"], x["source"]) for x in p["packages"]] == [("lbd-test-dep", "included")]
     assert add_shown(client, out).status_code == 200
     assert (state.plugins.folder / "lbd-with-dep" / "0.1.0" / "lbd_test_dep" / "__init__.py").is_file()
+
+
+def test_include_deps_refuses_a_package_lbd_has_in_a_version_it_doesnt_accept(tmp_path, monkeypatch, capsys):
+    from lbd.plugins import packages
+
+    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])
+    monkeypatch.setattr(bundling, "pip_command", lambda: pytest.fail("pip isn't run"))
+    assert cli.main(["plugin", "new", "lbd-old-numpy", "--in", str(tmp_path)]) == 0
+    project = tmp_path / "lbd-old-numpy"
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    (project / "pyproject.toml").write_text(text.replace("dependencies = []", 'dependencies = ["numpy<1.0"]'),
+                                            encoding="utf-8")
+    assert cli.main(["plugin", "bundle", str(project), "--include-deps"]) == 1
+    err = capsys.readouterr().err
+    assert "lbd-old-numpy 0.1.0 needs numpy<1.0, and LBD has numpy " in err and "never replaced" in err
+    assert cli.main(["plugin", "bundle", str(project), "--platform", "win_amd64"]) == 2
+
+
+def test_the_wheels_entry_point_and_version_are_read_as_python_reads_them(tmp_path):
+    assert bundling._entry_point_names("[lbd.plugins]\nlbd-fit2 = lbd_fit2:lbd-plugin.toml\n") == ["lbd-fit2"]
+    assert "lbd-fit" not in bundling._entry_point_names("[lbd.plugins]\nlbd-fit2 = x:y\n")
+    assert bundling._same_version("1.0-beta", "1.0b0") and not bundling._same_version("1.0", "1.1")
+    with pytest.raises(bundling.BundleFailed, match="a package by its address"):
+        bundling.leave_out_lbds_own(["pkg @ https://example.org/pkg.whl"], {}, "x 1.0")
+    keep, left = bundling.leave_out_lbds_own(["lbd-test-dep>=1", "NumPy>=1", "lbd"], {"numpy": "2.0"}, "x 1.0")
+    assert keep == ["lbd-test-dep>=1"] and left == ["NumPy>=1", "lbd"]
 
 
 def test_without_include_deps_the_listed_packages_are_said(tmp_path, capsys):
@@ -125,26 +177,66 @@ def test_a_project_lbd_cant_use_or_a_wheel_without_its_manifest_is_refused(tmp_p
     assert not (project / "dist").exists()
 
 
+class Started:
+    """subprocess.Popen as a test stands it in: the command kept, ended at once with exit status 0."""
+    commands = []
+
+    def __init__(self, command, env):
+        Started.commands.append(command)
+
+    def poll(self):
+        return 0
+
+    def wait(self):
+        return 0
+
+
 def test_dev_starts_lbd_view_with_the_plugin_folder(tmp_path, monkeypatch, capsys):
-    started = []
-    monkeypatch.setattr(plugin_cli.subprocess, "call", lambda command, env: started.append(command) or 0)
+    Started.commands = started = []
+    monkeypatch.setattr(plugin_cli.subprocess, "Popen", Started)
     assert cli.main(["plugin", "dev", str(HELLO), "--port", "8799"]) == 0
     assert started == [[sys.executable, "-m", "lbd_viewer", "--plugin-dev", str(HELLO.resolve()), "--port", "8799"]]
+    assert cli.main(["plugin", "dev", str(HELLO), "--dev", str(tmp_path)]) == 0          # lbd-view's own options
+    assert started[-1][-2:] == ["--dev", str(tmp_path)]
     monkeypatch.chdir(HELLO)                                              # the folder you are in
     assert cli.main(["plugin", "dev"]) == 0 and started[-1][-1] == str(HELLO.resolve())
+    assert cli.main(["plugin", "dev", "--dev"]) == 0 and started[-1][-2:] == [str(HELLO.resolve()), "--dev"]
     assert cli.main(["plugin", "dev", str(tmp_path)]) == 2
     assert "isn't a plugin's project folder (no pyproject.toml there)" in capsys.readouterr().err
 
 
-def test_dev_without_lbd_viewer_says_how_to_get_it(monkeypatch, capsys):
+def test_dev_prints_the_viewers_address_with_its_session_code(tmp_path, monkeypatch):
+    import time
+
+    monkeypatch.setenv("LBD_RUNTIME_DIR", str(tmp_path))
+    (tmp_path / "server.json").write_text(json.dumps({"port": 8799, "token": "abc", "pid": 1}), encoding="utf-8")
+
+    class Running:
+        def poll(self):
+            return None
+
+    assert plugin_cli.address_of(Running(), time.time()) == "http://127.0.0.1:8799/?token=abc"
+    assert plugin_cli.address_of(Running(), time.time() + 60, wait=0.5) is None          # an older viewer's record
+
+
+def test_dev_without_lbd_viewer_says_how_to_get_it(monkeypatch, capsys, tmp_path):
     import importlib.util
 
     real = importlib.util.find_spec
     monkeypatch.setattr(importlib.util, "find_spec", lambda name, *a: None if name == "lbd_viewer" else real(name, *a))
     monkeypatch.setattr(plugin_cli.shutil, "which", lambda name: None)
+    from lbd.plugins import packages
+
+    app = tmp_path / "Programs" / "LBDViewer"
+    monkeypatch.setattr(packages, "app_folders", lambda: [app])
     assert plugin_cli.viewer_command() is None
     assert cli.main(["plugin", "dev", str(HELLO)]) == 1
     err = capsys.readouterr().err
     assert "LBD Viewer isn't installed here" in err and f"lbd-view --plugin-dev {HELLO}" in err
+    assert "LBD's installer" in err and "uv tool install --python 3.12" in err and "pip install lbd-viewer" not in err
+    exe = app / ("lbd-view.exe" if os.name == "nt" else "lbd-view")         # the app LBD's installer put here
+    exe.parent.mkdir(parents=True)
+    exe.write_bytes(b"")
+    assert plugin_cli.viewer_command() == [str(exe)]
     monkeypatch.setattr(plugin_cli.shutil, "which", lambda name: "C:/LBD/lbd-view.exe" if name == "lbd-view" else None)
     assert plugin_cli.viewer_command() == ["C:/LBD/lbd-view.exe"]

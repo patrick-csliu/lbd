@@ -73,12 +73,14 @@ def test_lbd_crashs_failures_are_each_named():
     lines = lines_of(CRASH, timeout=3, languages=False)
     expected = {
         "commands/crash": "a fault in the plugin: ValueError: crash on purpose",
-        "commands/hang": "too slow: took longer than its time limit of 3 s",
-        "commands/slow": "too slow: took longer than its time limit of 3 s",
+        # commands are long work (no limit in LBD): --timeout is the author's own cap, said as such
+        "commands/hang": "stopped by --timeout 3 s (LBD's own limit: none, long work)",
+        "commands/slow": "stopped by --timeout 3 s (LBD's own limit: none, long work)",
         "commands/exit": "its process ended: the plugin's process ended unexpectedly (exit code 3)",
-        "commands/write_data": "it changed or removed the file it was given (sample.lbd)",
-        "commands/change_data": "it changed or removed the file it was given (sample.lbd)",
-        "commands/overwrite_data": "it changed or removed the file it was given (sample.lbd)",
+        # LBD's file watcher is in the plugin's process (review 30g #3): each is refused, as in LBD Viewer
+        "commands/write_data": "LBD's file watcher refused it: LBD crash (failures) 0.1.0 tried to write into sample.lbd",
+        "commands/change_data": "LBD's file watcher refused it: LBD crash (failures) 0.1.0 tried to",
+        "commands/overwrite_data": "LBD's file watcher refused it: LBD crash (failures) 0.1.0 tried to",
         "commands/net": "it connected to 192.0.2.7, but the manifest declares no internet use",
     }
     for what, said in expected.items():
@@ -200,8 +202,149 @@ def test_the_command_prints_one_line_per_check_and_exits_1_on_a_failure(tmp_path
     assert cli.main(["plugin", "check", str(odd(tmp_path)), "--no-languages"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("lbd plugin check: ") and "  ok      analyses/mean: an Analysis with mean" in out
-    assert "LBD Viewer's worker itself wasn't started" in out and "0 failed, " in out
+    assert "with LBD's file watcher; LBD Viewer itself wasn't started" in out and "0 failed, " in out
     assert cli.main(["plugin", "check", str(odd(tmp_path / "2", calls="print(1)\n" + MEAN))]) == 1
     assert "  FAILED  import lbd_odd.calls: " in capsys.readouterr().out
     assert cli.main(["plugin", "check", str(tmp_path / "nothing-here")]) == 1
     assert "not a folder, nor a plugin's id" in capsys.readouterr().out
+
+
+# ---- review 30g: check sees what LBD Viewer sees ------------------------------------------------------
+
+def test_an_analysis_changing_its_input_in_place_fails_as_in_lbd(tmp_path):
+    changes = MEAN.replace("def mean(grid, ctx=None):\n", "def mean(grid, ctx=None):\n    grid.a[0] -= 0.0\n")
+    line = lines_of(odd(tmp_path, calls=changes))["analyses/mean"]
+    assert line.status == checking.FAILED and "output array is read-only" in line.text
+
+
+CONVERTER = textwrap.dedent("""
+    [[contributions.converters]]
+    name = "table"
+    title = "Table"
+    suffixes = [".odd"]
+    function = "lbd_odd.calls:convert"
+    probe = "lbd_odd.calls:probe"
+    """)
+CONVERT = MEAN + textwrap.dedent("""
+    import os
+    import lbd
+    def convert(path, ctx=None):
+        {beside}
+        d = lbd.Dataset(title="odd")
+        d.add_axis("x", [0.0, 1.0])
+        d.add_value("y", [1.0, 2.0], axes="x")
+        return d
+    def probe(path):
+        {probe}
+        return True
+    """)
+
+
+def converter(tmp_path, beside="pass", probe="pass"):
+    project = odd(tmp_path, more=CONVERTER, calls=CONVERT.format(beside=beside, probe=probe))
+    (project / "tests").mkdir()
+    (project / "tests" / "one.odd").write_text("odd", encoding="utf-8")
+    return project
+
+
+def test_a_converter_writing_beside_its_file_fails(tmp_path):
+    assert lines_of(converter(tmp_path / "1"), languages=False)["converters/table"].status == checking.OK
+    beside = ('open(os.path.join(os.path.dirname(path), "results.csv"), "w").close()')
+    line = lines_of(converter(tmp_path / "2", beside=beside), languages=False)["converters/table"]
+    assert line.status == checking.FAILED and "tried to write into results.csv" in line.text
+
+
+def test_a_probe_that_changes_its_file_fails(tmp_path):
+    probe = 'try:\n        open(path, "a").close()\n    except PermissionError:\n        pass'
+    line = lines_of(converter(tmp_path, probe=probe), languages=False)["converters/table"]
+    assert line.status == checking.FAILED and "LBD's file watcher refused it" in line.text and "one.odd" in line.text
+
+
+def with_dependencies(project, *listed):
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    deps = ", ".join(f'"{d}"' for d in listed)
+    (project / "pyproject.toml").write_text(text.replace('requires-python = ">=3.9"\n',
+                                                         f'requires-python = ">=3.9"\ndependencies = [{deps}]\n'),
+                                            encoding="utf-8")
+    return project
+
+
+def test_the_packages_it_lists_are_checked_as_lbd_viewer_adds_them(tmp_path, monkeypatch):
+    from lbd.plugins import packages
+
+    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])     # this Python's versions
+    assert lines_of(odd(tmp_path / "0"), languages=False)["packages"].text == "it lists none"
+    ok = lines_of(with_dependencies(odd(tmp_path / "1"), "numpy>=1", "lbd-some-dep>=2"), languages=False)["packages"]
+    assert ok.status == checking.OK and ok.text.startswith("numpy>=1, lbd-some-dep>=2; LBD has numpy")
+    old = lines_of(with_dependencies(odd(tmp_path / "2"), "numpy<1.0"), languages=False)["packages"]
+    assert old.status == checking.FAILED and "lbd-odd 1.0.0 needs numpy<1.0, and LBD has numpy " in old.text
+    url = lines_of(with_dependencies(odd(tmp_path / "3"), "pkg @ https://example.org/pkg-1.0-py3-none-any.whl"),
+                   languages=False)["packages"]
+    assert url.status == checking.FAILED and "a package by its address" in url.text
+
+
+def test_an_answer_too_large_to_show_fails_as_lbd_measures_it(tmp_path):
+    more = textwrap.dedent("""
+        [[contributions.status_items]]
+        name = "big"
+        title = "Big"
+        function = "lbd_odd.calls:big"
+        """)
+    line = lines_of(odd(tmp_path, more=more, calls=MEAN + "\ndef big():\n    return 'x' * 300000\n"),
+                    languages=False)["status_items/big"]
+    assert line.status == checking.FAILED and "LBD shows at most 256 KB" in line.text
+
+
+def test_a_project_with_several_plugins_fails_in_words(tmp_path):
+    project = odd(tmp_path)
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    (project / "pyproject.toml").write_text(text + 'lbd-odd2 = "lbd_odd:lbd-plugin.toml"\n', encoding="utf-8")
+    (line,) = checking.check(project)
+    assert line.status == checking.FAILED and "holds 2 plugins (lbd-odd, lbd-odd2)" in line.text
+
+
+class Reader:
+    """A language whose reader is a Python one-liner (`code`), as scripts/languages.py describes one."""
+
+    def __init__(self, code, lang_id="slow"):
+        import sys
+
+        self.id, self.dir, self.code, self.python = lang_id, Path("."), code, sys.executable
+
+    def section(self, name):
+        return {"read": ["{python}", "-c", self.code, "{file}"]}
+
+    def missing_tool(self, section):
+        return None
+
+    def command(self, cmd, file):
+        return [self.python, "-c", self.code, file]
+
+    def env(self, file):
+        import os
+
+        return dict(os.environ)
+
+
+def test_a_reader_that_cant_run_here_is_skipped_never_the_plugins_failure(tmp_path, monkeypatch):
+    from lbd.plugins.testing import sample_file
+
+    checker = checking.Checker(tmp_path)
+    checker.sample = sample_file(tmp_path)
+    monkeypatch.setattr(checking, "READ_LIMIT", 1.0)
+    monkeypatch.setattr(checking, "_language_modules", lambda: ([Reader("import time; time.sleep(30)")], ""))
+    checker._languages("converters/x", [checker.sample])
+    assert checker.lines[-1].status == checking.SKIPPED
+    assert "slow (its reader can't read LBD's own sample file here: it took longer than 1 s)" in checker.lines[-1].text
+    fails = "import sys; sys.exit('no' if 'bad' in sys.argv[1] else 0)"
+    monkeypatch.setattr(checking, "_language_modules", lambda: ([Reader(fails, "picky")], ""))
+    bad = sample_file(tmp_path, "bad.lbd")
+    checker._languages("converters/x", [bad])
+    assert checker.lines[-1].status == checking.FAILED and "picky couldn't read bad.lbd: no" in checker.lines[-1].text
+
+    def broken():
+        raise ValueError("a manifest that can't be read")
+
+    monkeypatch.setattr(checking, "_language_modules", broken)
+    checker._languages("converters/x", [bad])
+    assert checker.lines[-1].status == checking.SKIPPED and "couldn't be listed" in checker.lines[-1].text

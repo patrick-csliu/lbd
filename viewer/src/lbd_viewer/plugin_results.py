@@ -300,7 +300,8 @@ class Proposals:
             title = found.manifest.contribution(kind, name).title or name
         except (KeyError, AttributeError):
             title = name
-        text = (f"{found.name} {found.version} ({title}) handed back results to keep in a file or metadata changes; "
+        from lbd.plugins.calling import who
+        text = (f"{who(found.name, found.version, title)} handed back results to keep in a file or metadata changes; "
                 f"only commands, file actions and actions can propose them, so nothing was proposed or written. "
                 f"Tell the plugin's author.")
         _log(state, found, getattr(result, "call_id", None), "Warning", text)
@@ -334,7 +335,8 @@ class Proposals:
             try:
                 p = self._proposal(state, found, item, given, kind, name, args, contribution, result.call_id)
             except Refused as e:
-                text = f"{found.name} {found.version} ({title}): {e}"
+                from lbd.plugins.calling import who
+                text = f"{who(found.name, found.version, title)}: {e}"
                 _log(state, found, result.call_id, "Warning", f"LBD didn't take what it handed back: {e}")
                 out.append({"kind": "refused", "plugin": found.id, "version": found.version, "text": text,
                             "call": result.call_id})

@@ -595,7 +595,9 @@ def convert_here(source: Path, match: Match, *, to: Optional[Path] = None, param
         out.skipped = before.words(source.name)
         return out
     function = _import(found, part.function)
-    who = f"{found.name} {found.version} ({part.title})"
+    from .calling import who as _who
+
+    who = _who(found.name, found.version, part.title)
     with tempfile.TemporaryDirectory(prefix="lbd-convert-") as temp:
         ctx = Context(plugin_id=found.id, plugin_version=found.version, lbd_version=__version__,
                       settings=found.manifest.default_settings(), temp_dir=Path(temp), on_progress=on_progress)

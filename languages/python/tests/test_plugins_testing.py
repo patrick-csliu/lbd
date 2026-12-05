@@ -49,6 +49,16 @@ def test_a_context_as_lbd_makes_one(tmp_path):
         ctx.warn("careful")
 
 
+def test_a_context_hands_on_the_summaries_a_call_saves(tmp_path):
+    with pytest.raises(RuntimeError, match="ctx.save_summary is only for commands"):
+        testing.context("lbd-fit").save_summary([{"file": "a.lbd", "width": 1.0}])
+    saved = []
+    ctx = testing.context("lbd-fit", on_summary=lambda rows, name: saved.append((name, rows)))
+    ctx.save_summary([{"file": "a.lbd", "width": 1.0}], "widths")
+    [(name, rows)] = saved
+    assert name == "widths" and rows[0]["width"] == 1.0
+
+
 # ---- values across the pipe ---------------------------------------------------------------------------
 
 def test_values_cross_as_lbd_sends_them():
@@ -248,3 +258,116 @@ def test_an_installed_plugin_by_its_id_and_a_plugin_that_cant_be_used(tmp_path, 
 def test_number_and_grid_types_are_the_plugin_apis(demo):
     called = demo.call("analyses/mean_point", grid=testing.complex_traces())
     assert all(isinstance(n, Number) for n in called.value.numbers)
+
+
+# ---- as LBD Viewer makes the call (review 30g; the usability test) ----------------------------------
+
+def sweep_trace():
+    """One trace over 4–6 GHz: a line of 2 dB/GHz with a peak at 5 GHz (viewer/tests/test_plugin_explore.py's)."""
+    f = np.linspace(4e9, 6e9, 201)
+    a = 2e-9 * (f - 4e9)
+    a[100] += 50
+    from lbd.plugins import Quantity
+
+    return Grid(a=a[None, :], x=f, value=Quantity("S21", "dB"), xq=Quantity("Frequency", "Hz"))
+
+
+def test_an_analysis_is_cut_to_its_crop_range_as_explore_cuts_it(demo):
+    called = demo.call("analyses/peak_fit", grid=sweep_trace(), fit_range=[4.2e9, 4.8e9])
+    numbers = {n.name: n.value for n in called.value.numbers}
+    assert numbers["centre"] == pytest.approx(4.8e9)                    # the largest value in the range
+    assert len(called.value.curves[0].x) == 61                          # 4.2–4.8 GHz in steps of 10 MHz
+    with pytest.raises(ValueError, match="Demo peak fit wasn't called: .* points to work on; Demo peak fit needs "
+                                         "at least 6"):
+        demo.call("analyses/peak_fit", grid=sweep_trace(), fit_range=[4.0e9, 4.03e9])
+
+
+def test_a_converter_takes_a_path_and_its_files_are_kept_in_out(tmp_path):
+    source = tmp_path / "t.demo.txt"
+    source.write_text("# demo-table 1\n0 1.5\n1 2.5\n", encoding="utf-8")
+    with Plugin(DEMO, out=tmp_path / "out") as plugin:
+        called = plugin.call("converters/demo_table", path=source)       # a Path, as LBD hands it on
+        again = plugin.call("converters/demo_table", path=source)
+    assert [f.parent for f in called.files + again.files] == [tmp_path / "out"] * 2
+    assert called.files[0] != again.files[0] and all(f.is_file() for f in called.files + again.files)
+    with Plugin(DEMO) as plugin:
+        gone = plugin.call("converters/demo_table", path=source).files
+        assert gone[0].is_file()
+    assert not gone[0].exists()                                         # removed when the Plugin ends
+
+
+def test_arrays_arrive_read_only_and_paths_as_lbd_sends_them(tmp_path, made):
+    project = made(textwrap.dedent("""
+        def change(a):
+            a[0] = 1.0
+            return "changed"
+        def kind_of(path):
+            return type(path).__name__
+        def where():
+            import sys
+            return sys.path[-1]
+        """))
+    with Plugin(project) as plugin:
+        with pytest.raises(CallFailed, match="read-only") as e:
+            plugin.call("commands/change", a=np.zeros(3))
+        assert e.value.kind == "fault"
+        assert plugin.call("commands/kind_of", path=tmp_path).value == "str"    # a command's file: text, as in LBD
+        assert plugin.call("commands/where").value == str(project / "src")    # the plugin's folder: last, as in LBD
+    assert "Unsendable" in testing.__all__
+
+
+def test_a_write_beside_a_given_file_is_refused_as_lbd_refuses_it(tmp_path, made):
+    project = made(textwrap.dedent("""
+        import os
+        def beside(path):
+            try:
+                with open(os.path.join(os.path.dirname(path), "results.csv"), "w") as f:
+                    f.write("1,2")
+            except PermissionError:
+                return "refused"
+            return "written"
+        def scratch(path, ctx):
+            with open(os.path.join(ctx.temp_dir, "notes.txt"), "w") as f:
+                f.write("mine")
+            return "written"
+        """))
+    data = tmp_path / "data"
+    given = testing.sample_file(data)
+    with Plugin(project) as plugin:
+        called = plugin.call("commands/beside", path=given)
+        assert called.value == "refused" and not (data / "results.csv").exists()
+        assert called.refused and "tried to write into results.csv" in called.refused[0]
+        assert called.refused[0] in called.warnings
+        assert plugin.call("commands/scratch", path=given).refused == []
+
+
+def test_a_modules_first_import_has_its_own_limit(tmp_path, monkeypatch):
+    project = plugin_project(tmp_path / "p", textwrap.dedent("""
+        lbd_plugin_api = 1
+        id = "lbd-slowimport"
+        name = "Slow import"
+        requires_lbd = ">=3.0"
+        [declares]
+        network = { uses = false }
+        files = { reads = "given" }
+        extra = { writes = false }
+        [[contributions.views]]
+        name = "a"
+        title = "A"
+        function = "lbd_slowimport.calls:a"
+        """), name="lbd-slowimport", modules={"calls.py": "import time\ntime.sleep(2)\ndef a():\n    return 'ok'\n"})
+    with Plugin(project) as plugin:
+        called = plugin.call("views/a", limit=1)                         # the import isn't the call's time
+        assert called.value == "ok" and called.seconds < 1
+    monkeypatch.setattr(testing, "IMPORT_LIMIT", 1.0)
+    with Plugin(project) as plugin, pytest.raises(CallFailed, match="importing its module took longer than 1 s") as e:
+        plugin.call("views/a")
+    assert e.value.kind == "load"
+
+
+def test_a_project_with_several_plugins_is_refused_in_words(tmp_path):
+    project = plugin_project(tmp_path / "pack", "", name="lbd-pack")
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    (project / "pyproject.toml").write_text(text + 'lbd-pack2 = "lbd_pack:lbd-plugin.toml"\n', encoding="utf-8")
+    with pytest.raises(LookupError, match=r"holds 2 plugins \(lbd-pack, lbd-pack2\)"):
+        Plugin(project)

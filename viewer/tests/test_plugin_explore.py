@@ -626,3 +626,28 @@ def test_a_page_never_says_done_without_its_last_rows():
     first = big.page(0)
     assert len(first["rows"]) == pe.ROWS_SENT_MAX and first["done"] == 5000      # the page asks on for the rest
     assert len(big.page(4000)["rows"]) == 1000
+
+
+def test_testing_calls_the_analysis_with_what_explore_hands_it(viewer, sweep):
+    """lbd.plugins.testing prepares a call as Explore does (one code, lbd.plugins.calling: review 30g
+    #15, the usability test's #1): the same trace and range give the same answer, and the same refusal."""
+    from lbd.plugins import Grid, Quantity
+    from lbd.plugins.testing import Plugin
+
+    client, _ = viewer
+    o = open_view(client, sweep)
+    render(client, o, {})
+    shown = finished(client, o, start(client, o, "peak_fit", {"fit_range": [4.2e9, 4.8e9]}))["rows"][0]
+    d = lbd.load(sweep)
+    trace = Grid(a=np.asarray(d["S21"].data)[:1], x=np.asarray(d.axes["f"].data), value=Quantity("S21", "dB"),
+                 xq=Quantity("Frequency", "Hz"))
+    with Plugin(DEMO) as plugin:
+        called = plugin.call("analyses/peak_fit", grid=trace, fit_range=[4.2e9, 4.8e9])
+        numbers = {n.name: [n.value, n.error] for n in called.value.numbers}
+        assert numbers["centre"] == pytest.approx(shown["numbers"]["centre"])
+        assert numbers["width"] == pytest.approx(shown["numbers"]["width"])
+        assert len(called.value.curves[0].x) == len(shown["curves"][0]["x"]) == shown["points"] == 61
+        few = finished(client, o, start(client, o, "peak_fit", {"fit_range": [4.0e9, 4.03e9]}))["rows"][0]["error"]
+        with pytest.raises(ValueError) as refused:
+            plugin.call("analyses/peak_fit", grid=trace, fit_range=[4.0e9, 4.03e9])
+        assert str(refused.value) == f"Demo peak fit wasn't called: {few}"
