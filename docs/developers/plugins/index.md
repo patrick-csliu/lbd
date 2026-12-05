@@ -10,14 +10,15 @@ is, how LBD finds it and what it may do. [Your first plugin](first-plugin.md) bu
 step; the keys of its manifest are in the [manifest reference](manifest.md); its versions in
 [Versions](versioning.md).
 
-!!! note "What this LBD has"
-    Every kind of contribution is built, each with a page of its own under Kinds in this section:
-    what it is for, its manifest part, its function, what LBD does with it and its time limit. LBD Viewer
-    runs a plugin's calls in its own process, with the rules of [How they run](rules.md), keeps
-    which plugins are on, their settings and logs (each in the Output panel), draws each part in
-    its place, and answers [the plugin routes of its HTTP API](../http-api-plugins.md). Scripts use
-    `lbd.plugins` and `lbd.plugins.use`. Sharing a plugin as a file (a wheel or a bundle):
-    [Packaging](packaging.md).
+!!! note "Where to start"
+    [Your first plugin](first-plugin.md) makes a small plugin and loads it into a viewer. Then, in
+    the order of this section: the [manifest reference](manifest.md); [every kind at a
+    glance](kinds/index.md), each with a page of its own (its manifest part, its function, what
+    LBD does with it, its time limit); the [places in the window](places.md); [the log, and
+    debugging](log-and-debugging.md); [testing](testing.md) and the [tools for plugin
+    authors](tools.md) (`lbd plugin new`, `check`, `dev`, `bundle`); [packaging](packaging.md),
+    to share it as a file; [how plugins run, and the rules](rules.md); [versions](versioning.md).
+    LBD Viewer's side of it: [the plugin routes of its HTTP API](../http-api-plugins.md).
 
 ## What a plugin is
 
@@ -45,9 +46,10 @@ lbd-demo = "lbd_demo:lbd-plugin.toml"     # the plugin's id = its package : its 
 ```
 
 The version, description, author and licence come from `pyproject.toml`; the manifest never
-repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind. Two example
-plugins in LBD's repository use the kinds together, each with a README and tests:
-`examples/plugins/lbd-peaks` (Explore: an operation, an analysis with a seed, a value form; error
+repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind. Three example
+plugins are in LBD's repository, each with a README: `examples/plugins/lbd-hello` (one command
+and one setting, built in [Your first plugin](first-plugin.md)), and two that use the kinds
+together, with tests: `examples/plugins/lbd-peaks` (Explore: an operation, an analysis with a seed, a value form; error
 bars on figures; results kept in a file; a metadata proposal; a package it needs, scipy) and
 `examples/plugins/lbd-textdata` (a file format: converter, reader, exporter, Library column,
 automation, actions, its own page; a plot type, an axis format, a theme and a style preset).
@@ -149,12 +151,14 @@ A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot
 | Name | What it is |
 |---|---|
 | `Grid`, `Quantity` | data as Explore shows it: traces × points, with labels and units |
-| `Number`, `Curve`, `Mark` | an analysis's results: numbers, curves and marks LBD draws |
+| `PlotData` | what a drawing part gets: each value the view draws, as a `Grid` by name |
+| `Analysis`, `Number`, `Curve`, `Mark` | an analysis's results: numbers, curves and marks LBD draws, and notes |
 | `Output` | a converter's new file: a dataset LBD saves, with a suggested name |
-| `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings |
+| `FileResults`, `MetaProposal` | results to keep in a file, changes to its metadata: LBD writes them after the user confirms |
+| `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings, the seed |
 | `PluginError` | a failure for the user to read; any other exception is a fault in the plugin |
 | `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |
-| `log` | the plugin's own lines in its log: `log.info(...)`, Trace to Error |
+| `log` (a `PluginLog`) | the plugin's own lines in its log: `log.info(...)`, Trace to Error |
 
 A plugin's function gets its data and parameters, and a `Context` if it asks for one:
 

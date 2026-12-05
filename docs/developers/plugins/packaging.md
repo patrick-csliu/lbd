@@ -121,9 +121,21 @@ lbd-peaks-0.1.0.lbdplugin
   more than LBD can write while leaving 200 MB free on the disk.
 
 A folder holding such wheels (an unpacked bundle) is added the same way; its wheels are copied, the
-folder stays as it is. A wheel's `.whl` may be in any capitals. `lbd plugin bundle` will make a bundle from a plugin's project; until
-then, a bundle is a zip of the wheels. The wheels of the packages it needs are fetched with pip,
-one system at a time (`--platform` and `--python-version` for a system other than your own):
+folder stays as it is. A wheel's `.whl` may be in any capitals.
+
+### Making a bundle
+
+`lbd plugin bundle` makes the bundle from the plugin's project folder: it builds the plugin's
+wheel and puts it in a `.lbdplugin` file; with `--include-deps` it also includes the wheels of the
+packages the plugin needs, for use offline ([Tools for plugin authors](tools.md)):
+
+```bash
+lbd plugin bundle                     # in the plugin's project folder: the plugin's wheel alone
+lbd plugin bundle --include-deps      # with the packages it needs, for offline use
+```
+
+By hand, a bundle is a zip of the wheels. The wheels of the packages it needs are fetched with
+pip, one system at a time (`--platform` and `--python-version` for a system other than your own):
 
 ```text
 uv build --wheel                                                   # the plugin: dist/lbd_peaks-0.1.0-py3-none-any.whl

@@ -230,35 +230,43 @@ nav:
           - developers/plugins/index.md
           - Your first plugin: developers/plugins/first-plugin.md
           - The manifest: developers/plugins/manifest.md
-          - Places in the window: developers/plugins/places.md
-          - Versions: developers/plugins/versioning.md
-          - How they run, and the rules: developers/plugins/rules.md
-          - The log, and debugging: developers/plugins/log-and-debugging.md
-          - Where a file came from: developers/plugins/derived-from.md
-          - Packaging and packages: developers/plugins/packaging.md
           - Kinds:
-              - "Analyses": developers/plugins/kinds/analyses.md
-              - "Axis formats": developers/plugins/kinds/axis-formats.md
-              - "Background automation": developers/plugins/kinds/automation.md
-              - "Commands": developers/plugins/kinds/commands.md
+              - developers/plugins/kinds/index.md
+              # other programs' files
               - "Converters": developers/plugins/kinds/converters.md
-              - "Drawing additions": developers/plugins/kinds/drawing-additions.md
-              - "Exporters": developers/plugins/kinds/exporters.md
-              - "File actions and actions on several files": developers/plugins/kinds/file-and-batch-actions.md
-              - "Internet": developers/plugins/kinds/internet.md
-              - "Jobs": developers/plugins/kinds/jobs.md
-              - "Library columns": developers/plugins/kinds/library-columns.md
-              - "Metadata proposals": developers/plugins/kinds/metadata-proposals.md
-              - "Operations": developers/plugins/kinds/operations.md
-              - "Own screen": developers/plugins/kinds/own-screen.md
-              - "Plot options": developers/plugins/kinds/plot-options.md
-              - "Plot types": developers/plugins/kinds/plot-types.md
-              - "Random numbers: the seed": developers/plugins/kinds/seed.md
               - "Readers": developers/plugins/kinds/readers.md
-              - "Results in the file": developers/plugins/kinds/results-in-the-file.md
+              - "Exporters": developers/plugins/kinds/exporters.md
+              # Explore
+              - "Operations": developers/plugins/kinds/operations.md
+              - "Analyses": developers/plugins/kinds/analyses.md
+              - "Value forms": developers/plugins/kinds/value-forms.md
+              # figures and looks
+              - "Plot types": developers/plugins/kinds/plot-types.md
+              - "Drawing additions": developers/plugins/kinds/drawing-additions.md
+              - "Axis formats": developers/plugins/kinds/axis-formats.md
+              - "Plot options": developers/plugins/kinds/plot-options.md
               - "Style presets": developers/plugins/kinds/style-presets.md
               - "Themes": developers/plugins/kinds/themes.md
-              - "Value forms": developers/plugins/kinds/value-forms.md
+              # work on files
+              - "Commands": developers/plugins/kinds/commands.md
+              - "File actions and actions on several files": developers/plugins/kinds/file-and-batch-actions.md
+              - "Jobs": developers/plugins/kinds/jobs.md
+              - "Background automation": developers/plugins/kinds/automation.md
+              - "Library columns": developers/plugins/kinds/library-columns.md
+              - "Results in the file": developers/plugins/kinds/results-in-the-file.md
+              - "Metadata proposals": developers/plugins/kinds/metadata-proposals.md
+              # a page of its own, and what every kind may use
+              - "Own screen": developers/plugins/kinds/own-screen.md
+              - "Random numbers: the seed": developers/plugins/kinds/seed.md
+              - "Internet": developers/plugins/kinds/internet.md
+          - Places in the window: developers/plugins/places.md
+          - The log, and debugging: developers/plugins/log-and-debugging.md
+          - Testing a plugin: developers/plugins/testing.md
+          - Tools for plugin authors: developers/plugins/tools.md
+          - Packaging and packages: developers/plugins/packaging.md
+          - How they run, and the rules: developers/plugins/rules.md
+          - Versions: developers/plugins/versioning.md
+          - Where a file came from: developers/plugins/derived-from.md
       - Adding a language: developers/adding-a-language.md
       - Releases: developers/releases.md
       - Build LBD yourself: developers/build-yourself.md

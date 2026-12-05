@@ -64,8 +64,8 @@ with one row per file:
   it when errors were given), and `/meta/derived_from` in the layout of every file LBD writes for a
   plugin ([Where a file came from](../derived-from.md)): the plugin, its version, the contribution
   (`actions/summarize`), its parameters (the files LBD filled in left out), the files' names and
-  LBD ids as lists in the axis's order, `errors` (each key → its `<key>_error`), the seed of a
-  `random = true` call, when, and the program.
+  LBD ids as lists in the axis's order, `errors` (each key → its `<key>_error`), when, and the
+  program.
 - The page says where it was saved. Only commands, file actions, actions on several files and
   automations may ask for one.
 

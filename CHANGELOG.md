@@ -120,6 +120,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   function from LBD's test plugin. The user docs say what a plugin may add to the Library, the
   Files sidebar's right-click menu and the file panel.
 - An example plugin, `examples/plugins/lbd-hello`, and the developer docs' "Your first plugin".
+- The developer docs' Plugins part is one guide, in reading order: overview, your first plugin,
+  the manifest, the kinds (a new page lists every kind with its place, its function and its time
+  limit), places, the log, a new page "Testing a plugin", the authors' tools, packaging, the
+  rules, versions. Extending LBD points to it.
 - **A log per plugin**, written by LBD: each call (what was asked, how long it took, worked or
   failed with the traceback), what the plugin printed and wrote through `lbd.plugins.log`, and when
   it was added, turned on or off; at most 1 MB plus one older file, removed with the plugin. The
