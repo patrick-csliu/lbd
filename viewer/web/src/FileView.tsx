@@ -7,6 +7,7 @@ import { ADD, callFrom } from "./AnnotationsSection";
 import type { Placing } from "./AnnotationsSection";
 import { FigureControls, ViewLine } from "./FigureControls";
 import { StyleDiffers, withLegendAt } from "./StyleCommon";
+import { JsonWindow } from "./JsonWindow";
 import { MemoryAsk, memoryAsk, MemoryQuestion } from "./MemoryQuestion";
 import { changesAnything, leftOut, NO_CHANGES, pathClass, pathNames, rebase, redo, same, shownSpec, step, styleChanges, styleWith, tidy, undo, viewAt, viewChanges, viewWith, withPatch, withPaths, without } from "./figureState";
 import type { Changes, History } from "./figureState";
@@ -141,6 +142,11 @@ export default function FileView(props: Props) {
   const [renderCause, setRenderCause] = useState<Cause | undefined>(undefined);
   // a plugin's failure (its plugin and call): Show in Output beside the words (plan 30 §3b)
   const [renderPlugin, setRenderPlugin] = useState<{ id: string; call: number | null } | undefined>(undefined);
+  // the refusal came with a plugin turned on or off, not with a change of yours (30h recheck N3): the
+  // same settings drew before, so it says so, with no Undo (which would take back your last change)
+  const [renderByPlugin, setRenderByPlugin] = useState(false);
+  // the plugins' revision the last figure was drawn with
+  const lastGoodPlugins = useRef(0);
   const [busy, setBusy] = useState(false);
   const [zoom, setZoom] = useState("fit");
   const printScale = usePrintScale();
@@ -170,6 +176,8 @@ export default function FileView(props: Props) {
   const renderSeq = useRef(0);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [showDiffers, setShowDiffers] = useState(false);
+  // View as JSON… (plan 35 §10: at the View line's end)
+  const [jsonView, setJsonView] = useState(false);
 
   const loadInfo = useCallback(async () => {
     try {
@@ -341,11 +349,13 @@ export default function FileView(props: Props) {
           if (!("kind" in sent.spec) && !("x" in sent.spec) && !("values" in sent.spec) && typeof r.spec.x === "string") savedX.current = r.spec.x;
           if (!Object.keys(sent.spec).length && sent.preset === null && isEmptyObject(sent.override)) savedDrawn.current = { version: info.version, spec: r.spec };
           lastGood.current = sent;
+          lastGoodPlugins.current = pluginsDrawn;
           refused.current = null;
           setRefusedNow(null);
           setDrawnFrom({ spec: wholeSpec, style: wholeStyle, preset: changes.preset });
           setResult(r);
           setRenderError(null);
+          setRenderByPlugin(false);
           setMemoryAsk(null);
         }
       } catch (e) {
@@ -363,6 +373,7 @@ export default function FileView(props: Props) {
           refused.current = sent;
           setRefusedNow(sent);
           setRenderError((e as Error).message);
+          setRenderByPlugin(sent === lastGood.current && pluginsDrawn !== lastGoodPlugins.current);
           setRenderCause(e instanceof ApiError ? e.cause : undefined);
           setRenderPlugin(e instanceof ApiError && e.plugin ? { id: e.plugin.id, call: e.plugin.call } : undefined);
         }
@@ -840,7 +851,13 @@ export default function FileView(props: Props) {
   const fromShown = handedIn && changed ? from.current!.label : null;
   // why Save view can't save now (the button's state; Ctrl+S waits while the figure is drawn)
   const waiting = !renderError && (!result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset);
-  const saveBlocked = renderError ? "This change can't be drawn: undo it or change the setting first" : waiting ? "Wait for the figure" : locked ?? null;
+  const saveBlocked = renderError
+    ? renderByPlugin
+      ? "This figure can't be drawn now: a plugin it uses was turned off"
+      : "This change can't be drawn: undo it or change the setting first"
+    : waiting
+      ? "Wait for the figure"
+      : locked ?? null;
   saveState.current = {
     wait: waiting || busy,
     why: saveBlocked ?? (changed || fromShown || !info.plot ? null : "nothing to save: this is the view saved in the file"),
@@ -862,7 +879,17 @@ export default function FileView(props: Props) {
   ].map((w) => ({ text: withoutFileName(inPageWords(w, labels), info.name), cause: causes[w] }));
   // a change that can't be drawn while the last figure stays: over the figure, until undone or
   // closed (it asks you to do something, so it doesn't count down); the server wrote it in the log
-  if (renderError && history.past.length > 0) {
+  if (renderError && renderByPlugin) {
+    // nothing of yours changed: a plugin it uses went (30h recheck N3); no Undo, your changes stay
+    notes.unshift({
+      text: `A plugin this figure uses was turned off: ${inPageWords(renderError, labels)}`,
+      cause: renderCause,
+      level: "error",
+      logged: true,
+      plugin: renderPlugin,
+      action: <span className="muted small">The figure shown is the last one that could be drawn; it is drawn again when the plugin is on.</span>,
+    });
+  } else if (renderError && history.past.length > 0) {
     notes.unshift({
       text: `This change can't be drawn: ${inPageWords(renderError, labels)}`,
       cause: renderCause,
@@ -882,7 +909,7 @@ export default function FileView(props: Props) {
   // bottom of a narrow one under the figure (its state lives in `panel`, so moving it keeps it)
   const inspector = (
     <SidePanel
-      name="the inspector"
+      name="the Inspector"
       storageKey={PANEL_KEY}
       state={panel}
       place={place}
@@ -985,13 +1012,26 @@ export default function FileView(props: Props) {
             onSave={() => saveToFile()}
             onRemove={clearSaved}
             saveDisabled={saveBlocked}
-            differs={
-              info.style_name && info.style_base && ((result?.style_saved && (result.style_differences ?? []).length > 0) || changes.preset === info.style_name)
-                ? info.style_name
-                : null
-            }
+            // the differences are known whichever of the two draws (plan 35 §17)
+            differs={info.style_name && result?.style_in_file && (result.style_differences ?? []).length > 0 ? info.style_name : null}
             onDiffers={() => setShowDiffers(true)}
+            onJson={() => setJsonView(true)}
           />
+          {jsonView && (
+            <JsonWindow
+              id="file-view-json"
+              title="This view as JSON"
+              holds="view"
+              value={{ lbd_view: 2, ...wholeSpec }}
+              check={(v) => {
+                if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The view must be a JSON object { … }"));
+                return checkView(v as PlotSpec);
+              }}
+              onApply={(v) => setView(v as PlotSpec)}
+              onClose={() => setJsonView(false)}
+              hint="The view saved in the file (lbd_view 2): LBD's data choices and matplotlib's settings, numbers in the file's numbers. The controls edit the same settings. Ctrl+Space suggests calls."
+            />
+          )}
           {showDiffers && info.style_name && (
             <StyleDiffers
               name={info.style_name}
@@ -1013,8 +1053,6 @@ export default function FileView(props: Props) {
               resolved={resolved}
               update={update}
               view={wholeSpec}
-              setView={setView}
-              checkView={checkView}
               styles={styles}
               defaultStyle={defaultStyle}
               preset={changes.preset}
@@ -1087,7 +1125,7 @@ export default function FileView(props: Props) {
               )}
               <div className={"figure" + (zoom === "fit" ? " fit" : "") + (placing ? " placing" : "")} aria-busy={busy} ref={setFigEl}>
                 {/* nothing to draw: said in the figure's place (plan 30 §3d.1) */}
-                {renderError && history.past.length === 0 && (
+                {renderError && history.past.length === 0 && !renderByPlugin && (
                   <PlotProblem className="figure-problem">
                     This figure can't be drawn: {inPageWords(renderError, labels)}
                     {renderCause === "your file" && <ReportIt path={path} message={renderError} />}

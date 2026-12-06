@@ -31,9 +31,11 @@ BUILTIN_PRESETS: Dict[str, Dict[str, Any]] = {
 
 # Presets a plugin brings (plan 30, 3c; choice A20), "<plugin id>.<name>": given as the built-in ones
 # are (changed here, they are a file; Reset goes back). Filled by lbd.plot.plugin_parts from the
-# manifests of the plugins in use, with the plugin's name for each; empty without plugins.
+# manifests of the plugins in use, with the plugin's name for each and the title its manifest gives
+# it (shown in place of the name, plan 35 §16); empty without plugins.
 PLUGIN_PRESETS: Dict[str, Dict[str, Any]] = {}
 PLUGIN_PRESET_OF: Dict[str, str] = {}
+PLUGIN_PRESET_TITLE: Dict[str, str] = {}
 
 
 def _given() -> Dict[str, Dict[str, Any]]:
@@ -228,6 +230,10 @@ class PresetStore:
     def plugin_of(self, name: str) -> Optional[str]:
         """The name of the plugin that brings the preset `name` (plan 30), or None."""
         return PLUGIN_PRESET_OF.get(check_name(name))
+
+    def title_of(self, name: str) -> Optional[str]:
+        """The title a plugin gives its preset `name` (plan 35 §16), or None (LBD's and yours: the name)."""
+        return PLUGIN_PRESET_TITLE.get(check_name(name))
 
     def is_customized(self, name: str) -> bool:
         """Whether a preset file exists for `name`: a user preset, or a built-in one that was changed.

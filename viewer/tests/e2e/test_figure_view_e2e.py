@@ -159,7 +159,7 @@ def test_view_as_json_and_the_controls_edit_the_same_view(viewer, new_page):
     page, fig, path, _ = open_figure(viewer, new_page)
     title = section(fig, "Axes").get_by_label("Title")
     rendered(page, lambda: (title.fill("From the form"), title.press("Enter")))
-    fig.get_by_role("button", name="View as JSON…").click()
+    view_line(fig).get_by_role("button", name="View as JSON…").click()         # at the View line's end (plan 35 §10)
     w = page.get_by_role("dialog", name="This view as JSON")
     expect(w.locator(".cm-content")).to_contain_text('"title": "From the form"')
     expect(w.locator(".cm-content")).to_contain_text('"lbd_view": 2')
@@ -176,3 +176,18 @@ def test_view_as_json_and_the_controls_edit_the_same_view(viewer, new_page):
     view_line(fig).get_by_role("button", name="Save view").click()
     expect(toast(page, "Saved this view into the file")).to_be_visible()
     assert lbd.load(path).plot["axes"] == {"title": "From JSON", "xlim": [0.2, 0.8]}
+
+
+def test_view_as_json_is_at_the_view_lines_end_and_short_when_narrow(viewer, new_page):
+    """Plan 35 §10: View as JSON… is the View line's last button (the link above the sections is
+    gone); in a narrow page it reads "JSON…", its full name the tooltip."""
+    page, fig, _, _ = open_figure(viewer, new_page)
+    button = view_line(fig).get_by_role("button", name="View as JSON…")
+    expect(button).to_have_text("View as JSON…", use_inner_text=True)
+    assert view_line(fig).locator("button").last.get_attribute("aria-label") == "View as JSON…"
+    expect(fig.locator(".figure-controls").get_by_role("button", name="View as JSON…")).to_have_count(0)
+    page.set_viewport_size({"width": 760, "height": 800})
+    expect(button).to_have_text("JSON…", use_inner_text=True)
+    assert button.get_attribute("title").startswith("View as JSON…")
+    button.click()
+    expect(page.get_by_role("dialog", name="This view as JSON")).to_be_visible()

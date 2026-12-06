@@ -34,7 +34,7 @@ For working on LBD itself: in the [HTTP API](http-api.md), the routes of the run
 
 | Method and path | Body / query | Response |
 |---|---|---|
-| `GET /api/styles` | | `[{name, builtin, customized, default, renamed_from}]`; `default` first, then alphabetical; `renamed_from`: each preset's old names (a page showing an old name finds the new one) |
+| `GET /api/styles` | | `[{name, builtin, customized, default, renamed_from, plugin?, title?}]`; `default` first, then alphabetical; `renamed_from`: each preset's old names (a page showing an old name finds the new one); `plugin` and `title`: a plugin's preset, the plugin's name and the title its manifest gives (pages show the title, the name as its tooltip) |
 | `GET /api/fonts` | | `{installed, generic}`: the font families installed on this computer (sorted) and the generic ones; the Styles page offers these |
 | `GET /api/style-defaults` | | `{defaults, schema}`: the built-in style and the JSON schema of `Style` (LBD's own parts; the forms use `/api/style-catalogue`) |
 | `GET /api/style-preview` | | `{samples: [{name, title, shows}]}`: the built-in sample figures of the Styles page's preview (`lbd.plot.samples`) |

@@ -215,10 +215,10 @@ its dark ones in Dark, and System picks as your system does; figures keep their 
 the plugin turned off or removed, LBD's own colours come back with a note, and the plugin's come
 back when it is on again.
 
-A plugin's style presets are listed on the Styles page with the plugin's name where LBD's own say
-**built-in**, named `<plugin id>.<name>`. Change one and it is saved as yours (**<plugin>,
-changed**); **Reset** goes back to the plugin's. With the plugin turned off they are not listed
-(one you changed stays, as a preset of yours).
+A plugin's style presets are listed on the Styles page by their titles, with the plugin's name where
+LBD's own say **built-in**; their names, `<plugin id>.<name>`, show as the tooltip. Change one
+and it is saved as yours (**<plugin>, changed**); **Reset** goes back to the plugin's. With the
+plugin turned off they are not listed (one you changed stays, as a preset of yours).
 
 ## In Explore: operations, value forms, analyses
 

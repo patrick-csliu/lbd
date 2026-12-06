@@ -36,8 +36,10 @@ def test_without_plugins_show_every_part_lists_lbds_parts_only(viewer, new_page)
 
 def test_the_demos_preset_is_labelled_with_the_plugin(demo_viewer, new_page, cfg):
     page = new_page()
-    open_styles(page, "lbd-demo.print")
-    entry = page.locator(".style-list").get_by_role("button", name=re.compile(r"^lbd-demo\.print"))
+    open_styles(page, "lbd-demo.print", shown="Demo print")
+    # its title, the name views and scripts use as the tooltip (plan 35 §16)
+    entry = page.locator(".style-list").get_by_role("button", name=re.compile(r"^Demo print"))
+    expect(entry).to_have_attribute("title", "lbd-demo.print")
     expect(entry.locator(".badge")).to_have_text("LBD Demo")
     expect(page.locator(".style-list").get_by_role("button", name=re.compile(r"^default")).locator(".badge", has_text="built-in")).to_have_count(1)
     expect(page.get_by_role("button", name="Rename…")).to_have_count(0)            # given, as a built-in one
@@ -45,7 +47,7 @@ def test_the_demos_preset_is_labelled_with_the_plugin(demo_viewer, new_page, cfg
 
     cfg.save_preset("lbd-demo.print", {"rcparams": {"font.size": 9}})              # changed here
     page.reload()
-    open_styles(page, "lbd-demo.print")
+    open_styles(page, "lbd-demo.print", shown="Demo print")
     expect(entry.locator(".badge")).to_have_text("LBD Demo, changed")
     page.get_by_role("button", name="Reset", exact=True).click()
     dialog = page.get_by_role("dialog")

@@ -54,10 +54,15 @@ def test_a_saved_style_draws_the_same_after_the_preset_changes_and_says_how_it_d
     assert width(body) == 160                                   # as saved in the file
     assert [(x["setting"], round(x["file"][0] / MM), round(x["computer"][0] / MM)) for x in body["style_differences"]] \
         == [("rcparams.figure.figsize", 160, 120)]
-    assert width(render(client, p, preset="talk")) == 120       # chosen now: this computer's
+    chosen = render(client, p, preset="talk")
+    assert width(chosen) == 120                                 # chosen now: this computer's
+    # the differences are known whichever is drawn, so Figure's style choice reads the same (plan 35 §17)
+    assert not chosen["style_saved"] and chosen["style_in_file"]
+    assert [x["setting"] for x in chosen["style_differences"]] == ["rcparams.figure.figsize"]
     client.delete("/api/styles/talk").raise_for_status()
     body = render(client, p)
     assert width(body) == 160 and body["style_differences"] == [] and not body["warnings"]
+    assert body["style_in_file"]                                # saved, with no preset of its name here
 
 
 def test_a_description_only_change_is_no_difference(client, data_dir):
@@ -99,7 +104,7 @@ def test_an_older_saved_style_is_not_read_and_said_in_words(client, data_dir):
     info = client.get("/api/file", params={"path": str(p)}).json()
     assert info["style_base"] is None and "older LBD" in info["style_older"]
     body = render(client, p)
-    assert width(body) == 160 and not body["style_saved"]
+    assert width(body) == 160 and not body["style_saved"] and not body["style_in_file"]
     assert any("older LBD" in w for w in body["warnings"])
     client.put("/api/file/plot", json={"path": str(p), "spec": {"kind": "curve"}}).raise_for_status()
     assert saved_width(p) == 160 and lbd.load(p).style_base["lbd_style"] == 4

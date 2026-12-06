@@ -3265,15 +3265,17 @@ def create_app(state: AppState) -> FastAPI:
             header = lbd.info(p)
         warns = _merged(warns, drawn)
         spec = {**spec, "style_grid": bool(style.rc("axes.grid"))}   # where the Grid tick starts (16.32)
-        # drawn with the style saved in the file, and how it differs from the preset of that name here
+        # drawn with the style saved in the file, and how that style differs from the preset of its
+        # name here: whichever is drawn, so Figure's style choice reads the same either way (plan 35 §17)
         with leave_out_warnings():                     # said above, while drawing
-            from_file = not body.preset and not body.style_file and saved_style(header) is not None
-            differences = saved_differences(header, cfg.store) if from_file else []
+            in_file = saved_style(header) is not None
+            from_file = not body.preset and not body.style_file and in_file
+            differences = saved_differences(header, cfg.store) if in_file else []
         # the preset's version as drawn: Save view sends it back (F-2004); none for a style file
         preset_version = cfg.store.version(preset) if preset and not body.style_file and preset in cfg.style_names() else None
         return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
                 "size_mm": list(style.size_mm), "warnings": notes + warns, "causes": log.causes_of(warns),
-                "style_saved": from_file,
+                "style_saved": from_file, "style_in_file": in_file,
                 "style_differences": differences}
 
     # -- Explore view (explore.py): a session per Explore tab, pictures of its current view
@@ -3981,7 +3983,8 @@ def create_app(state: AppState) -> FastAPI:
         plugin_draw.declare()                # the presets of the plugins that are on (plan 30, 3c)
         return [{"name": n, "builtin": cfg.is_builtin(n), "customized": cfg.is_customized(n),
                  "default": n == default, "renamed_from": cfg.store.renamed_from(n),
-                 **({"plugin": p} if (p := cfg.store.plugin_of(n)) else {})} for n in cfg.style_names()]
+                 **({"plugin": p} if (p := cfg.store.plugin_of(n)) else {}),
+                 **({"title": t} if (t := cfg.store.title_of(n)) else {})} for n in cfg.style_names()]
 
     @app.get("/api/fonts")
     def fonts():

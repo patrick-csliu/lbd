@@ -17,6 +17,7 @@ import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { StyleForm, TargetLine } from "./StyleForm";
+import { presetShown } from "./StyleCommon";
 import { PREVIEW_PARTS, viewParts, viewWithParts, withParts } from "./previewParts";
 import type { ViewPart } from "./previewParts";
 import { usePlugins } from "./plugins/plugins";
@@ -705,9 +706,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
       <ul>
         {list.map((s) => (
           <li key={s.name}>
-            <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
+            <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)} title={s.title ? s.name : undefined}>
               <span>
-                {s.name}
+                {presetShown(s)}
                 {s.name === selected && dirty ? " •" : ""}
               </span>
               {s.default && <span className="badge accent">default</span>}
@@ -737,8 +738,8 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         title="Presets are for figures: the Figure page, its exports and lbd.plot in Python."
       >
         {list.map((s) => (
-          <option key={s.name} value={s.name}>
-            {s.name}
+          <option key={s.name} value={s.name} title={s.title ? s.name : undefined}>
+            {presetShown(s)}
             {s.default ? " (default)" : ""}
             {s.builtin ? (s.customized ? ` · ${givenBy(s)}, changed` : ` · ${givenBy(s)}`) : ""}
             {isOlderOnly(s) ? " · older LBD, not used" : ""}

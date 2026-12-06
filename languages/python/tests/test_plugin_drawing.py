@@ -281,6 +281,7 @@ def test_a_plugins_style_preset_after_use(demo, tmp_path):
     assert store.names()[0] == "default" and "lbd-demo.print" in store.names()
     assert store.is_builtin("lbd-demo.print") and store.plugin_of("lbd-demo.print") == "LBD Demo"
     assert store.plugin_of("default") is None
+    assert store.title_of("lbd-demo.print") == "Demo print" and store.title_of("default") is None
     s = store.style("lbd-demo.print")
     assert s.rc("font.size") == 7 and s.description.startswith("The demo's preset")
     store.save("lbd-demo.print", {"rcparams": {"font.size": 9}})
@@ -291,6 +292,7 @@ def test_a_plugins_style_preset_after_use(demo, tmp_path):
         store.delete("lbd-demo.print")
     plugin_parts.remove("lbd-demo")
     assert "lbd-demo.print" not in store.names()
+    assert store.title_of("lbd-demo.print") is None
 
 
 def test_a_preset_file_that_cant_be_used_is_a_note(tmp_path):

@@ -1569,7 +1569,10 @@ export interface RenderResult {
   causes?: Record<string, Cause>;
   /** Drawn with the style saved whole in the file (`style_base`, plan 20a §11.11). */
   style_saved: boolean;
-  /** How that saved style differs from the preset of the same name on this computer. */
+  /** The file carries such a style, whichever is drawn (plan 35 §17). */
+  style_in_file?: boolean;
+  /** How the style saved in the file differs from the preset of the same name on this computer,
+   *  whichever is drawn (empty: the same, or no preset of that name here). */
   style_differences: { setting: string; file: unknown; computer: unknown }[];
   /** The version of the preset drawn with (none for a built-in or the file's saved style): Save view sends it (F-2004). */
   preset_version?: string | null;
@@ -1591,6 +1594,8 @@ export interface StyleEntry {
   renamed_from: string[];
   /** A plugin's preset (plan 30): the plugin's name, shown where "built-in" shows. */
   plugin?: string;
+  /** A plugin's preset: the title its manifest gives, shown in place of the name (plan 35 §16). */
+  title?: string;
 }
 
 export interface StyleDetail {

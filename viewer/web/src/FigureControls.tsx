@@ -2,7 +2,8 @@
 // five folding sections — Data, Axes, Curves, Annotations, Style — and the View line above them.
 // Data and Axes open by default; the others remember whether they are open (in this browser). Each
 // field is bound to one stored setting of the view (lbd_view 2) or of the file's style (lbd_style
-// 4); View as JSON… shows the same view, and an edit in either is an edit of both.
+// 4); View as JSON… (at the View line's end, plan 35 §10) shows the same view, and an edit in
+// either is an edit of both.
 
 import { useMemo, useRef, useState } from "react";
 import { applyOnEnter } from "./overlay";
@@ -21,7 +22,7 @@ import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { kindOf } from "./plotKinds";
 import { FigurePluginOptions } from "./plugins/FigureOptions";
 import type { StyleLook } from "./plotOwn";
-import { StyleCommon } from "./StyleCommon";
+import { differsWords, StyleChoice, StyleCommon, useStyleEntries } from "./StyleCommon";
 import { matplotlibLayer, setByLbd } from "./styleFields";
 import { sourceOf } from "./styleLayers";
 import { StyleWindow, useBaseLayers } from "./StyleWindow";
@@ -39,10 +40,6 @@ export interface FigureControlsProps {
   update: (p: PlotSpec) => void;
   /** The view as shown (the saved one with this page's changes, what is left out left out). */
   view: PlotSpec;
-  /** Replace the view as shown (View as JSON…). */
-  setView: (v: PlotSpec) => void;
-  /** Check a whole view before View as JSON… applies it (refused: why). */
-  checkView: (v: PlotSpec) => Promise<unknown>;
   styles: string[];
   defaultStyle: string;
   /** The preset picked here, or null: the file's own look. */
@@ -68,7 +65,7 @@ const LABELS: { path: string; label: string; axis: string | null }[] = [
   { path: "kwargs.colorbar.label", label: "Colour bar label", axis: "color" },
 ];
 
-export function FigureControls({ info, resolved, update, view, setView, checkView, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
+export function FigureControls({ info, resolved, update, view, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
   const [open, setOpen] = useFolds(SECTIONS_KEY, OPEN_FIRST);
   const controlsRef = useRef<HTMLDivElement>(null);
   // the Curves section's link to where the legend is placed and shown: open Style, show its Legend row
@@ -78,9 +75,9 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
   };
   const [jsonStyle, setJsonStyle] = useState(false);
   const [jsonCalls, setJsonCalls] = useState(false);
-  const [jsonView, setJsonView] = useState(false);
   const [allStyle, setAllStyle] = useState(false);
   const words = useEditorWords();
+  const entries = useStyleEntries(styles);
   const { catalogue, problem: noCatalogue } = useStyleCatalogue();
   const { layers } = useBaseLayers(preset, defaultStyle, info.style_name, info.style_base ?? null);
   const all = useMemo(() => (catalogue ? [matplotlibLayer(catalogue), ...layers] : layers), [catalogue, layers]);
@@ -106,12 +103,6 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
 
   return (
     <div className="controls figure-controls" ref={controlsRef}>
-      <div className="row view-json-row">
-        <span className="spacer" />
-        <button className="link small" onClick={() => setJsonView(true)} title="Every setting of this view as JSON: the same settings the controls edit">
-          View as JSON…
-        </button>
-      </div>
       <Fold kind="card" name="data" title="Data" help={<HelpLink page="viewer/plotting.html" topic="plot controls" />} open={!!open.data} onToggle={setOpen}>
         <DataForm page="figure" info={info} kind={kind} spec={resolved} update={update} scales kindProps={{ look }} />
         {KindDisplay && (
@@ -142,18 +133,7 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
       </Fold>
 
       <Fold kind="card" name="style" title="Style" help={<HelpLink page="styles/settings.html" topic="style settings" />} badge={look_} open={!!open.style} onToggle={setOpen}>
-        <label className="field">
-          <span>Preset or the file's style</span>
-          <select value={preset ?? ""} onChange={(e) => setPreset(e.target.value || null)}>
-            <option value="">{result?.style_saved ? `${info.style_name ?? "the style"} (saved in the file)` : `${info.style_name ?? defaultStyle} (${info.style_name ? "the file's" : "default"})`}</option>
-            {styles.map((s) => (
-              <option key={s} value={s}>
-                {s}
-                {s === defaultStyle ? " (default)" : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+        <StyleChoice entries={entries} defaultStyle={defaultStyle} fileName={info.style_name} result={result} fallbackInFile={!!info.style_base} preset={preset} setPreset={setPreset} />
         {noCatalogue && <div className="error-text small" role="alert">{noCatalogue}</div>}
         {catalogue ? (
           <StyleCommon kind={kind} catalogue={catalogue} style={style} layers={layers} lists={words?.words ?? null} setStyle={setStyle} />
@@ -211,21 +191,6 @@ export function FigureControls({ info, resolved, update, view, setView, checkVie
           hint="matplotlib calls on the plot, their numbers in the file's numbers (Hz, not GHz). Ctrl+Space suggests."
         />
       )}
-      {jsonView && (
-        <JsonWindow
-          id="file-view-json"
-          title="This view as JSON"
-          holds="view"
-          value={{ lbd_view: 2, ...view }}
-          check={(v) => {
-            if (typeof v !== "object" || v === null || Array.isArray(v)) return Promise.reject(new Error("The view must be a JSON object { … }"));
-            return checkView(v as PlotSpec);
-          }}
-          onApply={(v) => setView(v as PlotSpec)}
-          onClose={() => setJsonView(false)}
-          hint="The view saved in the file (lbd_view 2): LBD's data choices and matplotlib's settings, numbers in the file's numbers. The controls edit the same settings. Ctrl+Space suggests calls."
-        />
-      )}
     </div>
   );
 }
@@ -274,6 +239,8 @@ export interface ViewLineProps {
   /** The style saved in the file differs from the preset of that name here (20a §11.11). */
   differs?: string | null;
   onDiffers?: () => void;
+  /** View as JSON… (plan 35 §10): the whole view, at the line's end. */
+  onJson: () => void;
 }
 
 /** Save view's key (FileView.tsx): ⌘S on macOS, Ctrl+S elsewhere. */
@@ -294,7 +261,7 @@ export function ViewLine(p: ViewLineProps) {
       <span className="muted small view-look">Look: {p.look}</span>
       {p.differs && (
         <button className="link warn-link" onClick={p.onDiffers} title="See how they differ, and choose which one draws">
-          ⚠ '{p.differs}' saved in this file differs from '{p.differs}' on this computer
+          ⚠ {differsWords(p.differs)}
         </button>
       )}
       <span className="spacer" />
@@ -325,6 +292,11 @@ export function ViewLine(p: ViewLineProps) {
         title={!somethingToSave ? "Nothing to save: this is the view saved in the file" : p.saveDisabled ?? `Store what is shown in the .lbd file: it opens like this everywhere (${SAVE_KEY})`}
       >
         Save view
+      </button>
+      {/* the whole view as JSON (plan 35 §10): "JSON…" where the line is narrow, its full name the tooltip */}
+      <button className="link small view-json" aria-label="View as JSON…" onClick={p.onJson} title="View as JSON…: every setting of this view, the same settings the controls edit">
+        <span className="long">View as JSON…</span>
+        <span className="short">JSON…</span>
       </button>
     </div>
   );

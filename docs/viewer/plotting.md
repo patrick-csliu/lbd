@@ -8,7 +8,7 @@ settings, matplotlib's own wherever matplotlib has one.
 
 The page has the file's line at the top, as in Explore (name, path, **Open in Explore**, 📂 show
 in folder, **ⓘ** the file's contents, **⋯** the tab's menu),
-then [the View line](#the-view-line), **View as JSON…**, the controls in folding sections on
+then [the View line](#the-view-line) (with **View as JSON…** at its end), the controls in folding sections on
 the left (**Data**, **Axes**, **Curves**, **Annotations**, **Style**) and the figure on the right. Only the controls
 scroll; in a narrow page (below 900 px, when Explore's controls become a drawer) the figure is on
 top and the controls scroll under it. **Data** and
@@ -16,7 +16,7 @@ top and the controls scroll under it. **Data** and
 *Drawing…* shows on it; notes about the plot are under it, each once, in a box that folds
 (*⚠ N notes about this plot*; it stays folded for that file until its notes change).
 
-[The inspector](#the-inspector) (the file's description and details, its values, axes, metadata
+[The Inspector](#the-inspector) (the file's description and details, its values, axes, metadata
 and labels) is a panel of its own beside or under the figure, the same as Explore's.
 
 ## The controls
@@ -180,7 +180,7 @@ file's numbers.
 
 | Control | Meaning |
 |---|---|
-| **Preset or the file's style** | What the figure's look starts from: the style saved in the file (or the preset it names, or the default), or a preset you pick. Edit presets on [Styles](styles-page.md). |
+| **Preset or the file's style** | What the figure's look starts from: the style saved in the file (or the preset it names, or your default), or a preset you pick. Each style name is listed once; your default is marked *(default)*, the style saved in the file *· saved in the file*. Only when the file's saved style differs from the preset of that name here are there two of that name: *· saved in the file* and *· your preset now* (or *· LBD's*, or the plugin's), with the same words as the View line's ⚠ under the list. When the preset the file names isn't here, the list says so (*No preset 'thesis' here.*). A plugin's preset shows its title, the name views and scripts use (`lbd-demo.print`) as its tooltip. Edit presets on [Styles](styles-page.md). |
 | **Width (mm)**, **Height (mm)**, **Font**, **Font size (pt)**, **Title size**, **Axis label size**, **Line width (pt)**, **Markers**, **Marker size (pt)**, **Point size (pt)**, **Frame width (pt)**, **Ticks**, **Grid**, **Colour map**, **Property cycle**, **DPI (PNG/JPG)** | The settings most figures change, for this file only, in LBD's words and units over matplotlib's settings (the Width field writes `figure.figsize` in inches; **Point size** is the diameter of scatter's `s`, an area): the same fields as the Styles page's **Common** group; only those of the plot type are shown. Each says where its value comes from: **this file**, the **preset**, the style **saved in file**, or **matplotlib**; an empty field takes the value in grey. A number applies when you leave the field or press Enter (Esc puts it back); one outside its range is marked red and isn't used. A stored value a field can't show is shown as *set in JSON* and kept until you change the field. DPI is the resolution of PNG and JPG exports. |
 | **Legend**: **Show**, **Where**, **Frame**, **Text size**, **Position** | See [Legend](#legend). |
 | **All style settings…** | Every [style setting](../styles/settings.md), in a window over the page: **Common** first, then every [matplotlib setting](../styles/rcparams.md) by group, the arguments of LBD's calls (`kwargs`), LBD's own choices and the fixed scales. Each has its help (matplotlib's words, or LBD's where matplotlib has none) and where its value comes from (**matplotlib**, **built-in**, the **preset**, the style **saved in file**, or **this file**); a setting a style can't set shows *not allowed* or *set by LBD*, with why. **Find a setting** keeps the matching settings; **Only changed** lists this file's; clicking **this file** takes the value below again. |
@@ -220,7 +220,7 @@ button asks is in [Explore and Figure](explore.md#explore-and-figure).
 
 ### View as JSON…
 
-**View as JSON…** (above the sections) opens the whole view in a [JSON window](#json-windows):
+**View as JSON…** (at the View line's end; *JSON…* in a narrow page) opens the whole view in a [JSON window](#json-windows):
 `"lbd_view": 2`, LBD's data choices and matplotlib's settings, every number in the file's numbers
 ([Plot settings](../styles/plot-settings.md)). It is the same view the controls edit: an edit in
 either changes both, and **Apply** checks the whole view by drawing it. Use it for what no control
@@ -231,9 +231,9 @@ changes asks first (the browser's own question); a reloaded page shows the same 
 open tabs. Closing such a Figure tab (its ×, **Close**, **Close others**, **Close all**) asks too:
 **Close without saving** or **Cancel**.
 
-## The inspector
+## The Inspector
 
-The inspector shows the file's contents in tabs, the same panel as Explore's (without its
+The Inspector shows the file's contents in tabs, the same panel as Explore's (without its
 **Cursors**):
 
 - **About:** the whole description (*No description* when there is none), then when it was
@@ -250,9 +250,9 @@ The inspector shows the file's contents in tabs, the same panel as Explore's (wi
 - A plugin that is on may add a tab after these, here, in Explore or both: what the plugin says
   about the open file. Turning the plugin off removes the tab.
 
-![The inspector beside the figure](img/file-contents.png)
+![The Inspector beside the figure](img/file-contents.png)
 
-1. *The inspector* beside the figure, on its **About** tab: drag its left edge to widen it.
+1. *The Inspector* beside the figure, on its **About** tab: drag its left edge to widen it.
 2. **›** closes it.
 
 - It starts closed, so the figure has the room; **ⓘ** in the file's head opens it on **About**,
@@ -339,12 +339,15 @@ and says afterwards what it replaced.
 - **This change can't be drawn**, with **Undo it**: the change you just made can't be drawn. The
   figure and the controls stay as the last figure that could be, and your next change starts from
   there.
+- **A plugin this figure uses was turned off**: the figure can't be drawn without a plugin you
+  turned off meanwhile. The last figure stays, your unsaved changes too (there is nothing to undo),
+  and it is drawn again when the plugin is on.
 
 ## Zoom
 
 | Option | Meaning |
 |---|---|
-| **Fit** | The whole figure, in the room beside the controls (and the inspector, when open). |
+| **Fit** | The whole figure, in the room beside the controls (and the Inspector, when open). |
 | **100% (print size)** | The figure at its real printed size, on a screen calibrated once ([Settings → Display](settings.md#display)), at any browser zoom. On a screen not calibrated it says **100% (approximate)**: about 96 pixels per inch, also at any browser zoom ([Not calibrated](settings.md#print-size-calibrate-the-screen)). |
 | 150 % / 200 % | Enlarges it. |
 
