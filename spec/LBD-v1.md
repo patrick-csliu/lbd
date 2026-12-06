@@ -288,7 +288,7 @@ file goes (a copy, a move to another computer).
 ### 1.10 Plugins — `/plugins/<plugin-id>/` (optional)
 
 Results that a plugin of LBD Viewer made from the file, kept with it: one group per plugin,
-named by the plugin's id (for example `/plugins/lbd-peaks`). LBD Viewer writes such a group
+named by the plugin's id (for example `/plugins/lbd-fit`). LBD Viewer writes such a group
 when the user confirms it; a plugin never writes the file itself.
 
 | Attribute | Type | Meaning |

@@ -15,9 +15,9 @@
     ├── lbd            each plot type's own choices: {"matrix": {"numbers": true}}
     ├── drawings       drawings added to the plot, of types registered later (lbd.plot.additions):
     │                  [{"type": …, "options": {…}}]
-    └── plugins        the plugins the view's parts come from: {"lbd-peaks": {"version": "1.2.0", "name": …,
-                       "homepage": …, "parts": {"lbd-peaks:marks": {"title": …, "fallback": "curve"}}}}
-                       (plan 35; plan 30's {"lbd-peaks": "1.2.0"} is still read)
+    └── plugins        the plugins the view's parts come from: {"lbd-fit": {"version": "0.1.0", "name": …,
+                       "homepage": …, "parts": {"lbd-fit:model_curve": {"title": …}}}}
+                       (a plot type's part also has its "fallback"; plan 35. Plan 30's {"lbd-fit": "0.1.0"} is still read)
 
 A setting matplotlib has is stored as matplotlib's: its name, its shape, its value (plan 28a,
 rule 1). Numbers are the file's numbers (as stored, after the complex mode): `axes.xlim` of a

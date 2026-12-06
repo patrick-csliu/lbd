@@ -241,10 +241,13 @@ environment's). See [Packaging](packaging.md).
 
 The example plugins in LBD's repository have tests to copy from:
 
-- `examples/plugins/lbd-peaks/tests/test_lbd_peaks.py`: a known peak found within a stated
-  tolerance, the same seed giving the same numbers, the smoothing keeping missing values, and each
-  part in a viewer (the analysis saved with its seed, results kept in the file, a metadata
-  proposal, the error bars on a figure).
+- `examples/plugins/lbd-fit/tests/test_lbd_fit.py`: every built-in model recovering known
+  parameters from data with noise (a fixed seed) within its reported errors, sweeps and maps,
+  users' fit scripts (and broken ones said with their file and line).
+- `examples/plugins/lbd-fit/tests/test_lbd_fit_in_lbd.py`: each part called directly, in the
+  plugin's own process as LBD calls it, and in a viewer (the background subtracted keeping missing
+  values, the model curve on a figure, the metadata proposed from a kept fit and written only after
+  confirming, the fit scripts setting checked, the status item's counts).
 - `examples/plugins/lbd-textdata/tests/test_lbd_textdata.py`: a table read and written back to
   the same text, a wrong table said with its line, `lbd convert` making a known file, and each
   part in a viewer (the converter, the reader, the Library column, the automation, the page).

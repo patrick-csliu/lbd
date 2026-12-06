@@ -157,6 +157,8 @@ def _parameter(name: str, schema: Dict[str, Any], fill: Dict[str, Any]) -> Any:
     something its author didn't give values for (a command that deletes, say)."""
     kind = schema.get("x-lbd-kind")
     if kind in ("file", "files"):
+        if kind not in fill and "default" in schema:
+            return schema["default"]                    # a file typed in a form (an analysis's), with its default
         if kind not in fill:
             raise _Skip(f"its parameter {name!r} is a {kind} LBD fills, and check has no such file for it")
         return fill[kind]

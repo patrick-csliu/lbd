@@ -182,8 +182,9 @@ When a run ends, LBD places its values and its results on the file's axes, as va
   positions shown, and only they are drawn; **Copy** has them all, each saying where, and
   **Save as .lbd** writes the placed values over the file's axes.
 
-The card then offers a button per declared value under **Open as a panel**, and **Plot** in each
-result's column; each opens a panel of the file's Explore tab. These values stay in the viewer's
+The card then offers a button per declared value, **Show <value's title> alone** (so a value's
+`title` should read well there: "the fitted curve", "the residuals"), and **Plot this parameter**
+for each result over swept axes; each opens a panel of the file's Explore tab. These values stay in the viewer's
 memory until it stops or the analysis runs again on that file, and only Explore shows them.
 They can be placed only when the panel shows one value on the file's own fixed axes, as stored
 along x (no operation changed the horizontal axis, no value drawn against another); otherwise the
@@ -236,10 +237,11 @@ print([n.name for n in result.numbers], round(result.summary[0].value, 2))   # [
 Each answer gives, per result, an `lbd.plugins.Number`: `name`, `value`, and optionally `error`
 (one standard deviation), `unit` (in stored units) and `fixed=True` for a number it was given
 rather than worked out (a parameter held fixed). LBD makes the table from the run's first answer;
-with one row shown it is one line per result (name, value ± error, unit, *fixed*, and **Plot**
-for a result over swept axes), below it the `summary` numbers and the points used. Every result is
-placed over the swept axes as a declared one is (above), so **Plot** and **Keep in file…** work per
-result.
+it shows one line per result (name, value ± error, unit, *fixed*, and **Plot this parameter** for
+a result over swept axes) for one row: in a sweep the curve at cursor 1 (with no cursor yet, the
+first row, said so), every row's table folded under **All rows (N)**. Below it come the `summary`
+numbers and the points used. Every result is placed over the swept axes as a declared one is
+(above), so **Plot this parameter** and **Keep in file…** work per result.
 
 What LBD refuses, as the plugin's problem in that row (and `lbd plugin check` too):
 
@@ -255,18 +257,25 @@ results (a list) work as before; `summary` and `fixed` are for them too.
 
 ## In an example plugin
 
-`examples/plugins/lbd-peaks` in LBD's repository finds peaks without fitting: one row per trace,
-as many peaks as its parameter `peaks` says (`count_from`), and errors from random noise whose
-seed LBD records (`random = true`). (The two parts below are included from the example: shown on
-the docs site, `uv run mkdocs serve`, not in this page's source.)
+`examples/plugins/lbd-fit` in LBD's repository fits models to the data: **Fit a curve**, one row
+per trace (or, with **At every slider position**, every curve of a sweep), and **Fit a map as an
+image**, all a map's points together. Its results are the chosen model's parameters, named by the
+function (`results = "from_function"`): a line's slope and intercept, a Gaussian's amplitude,
+centre, sigma and offset, or the parameters of a model the user wrote in a fit script. A parameter
+held fixed is marked so; R² and the reduced χ² are its `summary`; the model on the data's points
+(`fit`, drawn dashed over the data) and the residuals are its `values`. With **Refits for the
+errors**, the errors are the spread of fits of points drawn again at random, from LBD's seed
+(`random = true`). (The two parts below are included from the example: shown on the docs site,
+`uv run mkdocs serve`, not in this page's source.)
 
 ```toml
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:find_peaks"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:fit_curve"
 ```
 
 ```python
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/explore.py:find_peaks"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/explore.py:fit_curve"
 ```
 
-A peak it doesn't find is a NaN with a note saying why. Its tests (`tests/test_lbd_peaks.py`) find a
-known peak within a stated tolerance and get the same numbers from the same seed.
+A trace it can't fit (too few points, a fit that doesn't converge) is that row's error, saying why;
+the other rows go on. Its tests (`tests/test_lbd_fit_in_lbd.py`) fit a known peak within its
+errors, get the same errors from the same seed, and run, keep and propose a fit in a viewer.

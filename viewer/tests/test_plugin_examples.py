@@ -1,10 +1,13 @@
-"""Plan 30e/30f: the example plugins (examples/plugins/lbd-peaks, lbd-textdata) as `.lbdplugin`
-bundles, added as a user adds them: lbd-peaks with scipy, which it lists, installed from the bundle
+"""Plan 30e/30f: the example plugins (examples/plugins/lbd-fit, lbd-textdata) as `.lbdplugin`
+bundles, added as a user adds them: lbd-fit with scipy, which it lists, installed from the bundle
 into its own folder (offline: the wheel is made from this Python's scipy); both in one pack; and an
 update of lbd-textdata to a second version whose fixed result differs.
 
 The examples' own behaviour is tested in their folders (examples/plugins/*/tests)."""
 
+import json
+
+import h5py
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -16,7 +19,7 @@ from lbd_viewer.plugin_state import Plugins
 from lbd_viewer.server import AppState, create_app
 from plugin_wheels import REPO, bundle, installed_wheel, plugin_wheel, shown_body
 
-PEAKS = REPO / "examples" / "plugins" / "lbd-peaks"
+FIT = REPO / "examples" / "plugins" / "lbd-fit"
 TEXTDATA = REPO / "examples" / "plugins" / "lbd-textdata"
 SCIPY = __import__("importlib.metadata").metadata.version("scipy")
 
@@ -30,7 +33,7 @@ def scipy_wheel(tmp_path_factory):
 @pytest.fixture()
 def viewer(cfg, monkeypatch):
     """A viewer whose plugins run in their own processes, offline. LBD's own packages are this
-    Python's but scipy, as in the installed app, so lbd-peaks' scipy is installed beside it."""
+    Python's but scipy, as in the installed app, so lbd-fit's scipy is installed beside it."""
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
@@ -63,47 +66,54 @@ def call(client, pid, kind, name, **args):
     return r.json()
 
 
-def peak_file(folder):
+def fitted_file(folder):
+    """A file with a fit kept in its part for lbd-fit (as LBD keeps a plugin's results, spec §1.10)."""
     x = np.linspace(0.0, 6.0, 601)
     d = lbd.Dataset(title="One peak")
     d.add_axis("time", x, unit="s")
     d.add_value("signal", 0.5 + 2.0 * np.exp(-0.5 * ((x - 3.2) / 0.2) ** 2), axes="time", unit="V")
-    return d.save(folder / "one peak.lbd")
+    path = d.save(folder / "one peak.lbd")
+    with h5py.File(path, "a") as f:
+        g = f.require_group("plugins").create_group("lbd-fit")
+        g.attrs.update({"plugin": "lbd-fit", "version": "0.1.0", "written": "2026-12-06T10:00:00.000Z",
+                        "from": json.dumps({"contribution": "fit_curve", "parameters": {"model": "gaussian"}})})
+        g["centre"] = np.array([3.2])
+    return path
 
 
-def test_lbd_peaks_bundle_installs_scipy_from_the_bundle_into_its_own_folder(viewer, scipy_wheel, tmp_path):
+def test_lbd_fit_bundle_installs_scipy_from_the_bundle_into_its_own_folder(viewer, scipy_wheel, tmp_path):
     client, state = viewer
-    file = bundle(tmp_path / "lbd-peaks-0.1.0.lbdplugin", [plugin_wheel(PEAKS, tmp_path / "wheels"), scipy_wheel])
+    file = bundle(tmp_path / "lbd-fit-0.1.0.lbdplugin", [plugin_wheel(FIT, tmp_path / "wheels"), scipy_wheel])
     plugins, answer = add(client, file)
-    [peaks] = plugins
-    assert peaks["id"] == "lbd-peaks" and peaks["download"] == 0
-    assert [(p["name"], p["version"], p["source"]) for p in peaks["packages"]] == [("scipy", SCIPY, "included")]
-    assert answer["added"] == ["lbd-peaks"]
-    folder = state.plugins.folder / "lbd-peaks" / "0.1.0"
-    assert (folder / "scipy" / "signal").is_dir() and (folder / "lbd_peaks" / "lbd-plugin.toml").is_file()
-    assert not (state.plugins.folder.parent / "plugin-staging").exists() or \
-        not list((state.plugins.folder.parent / "plugin-staging").iterdir())
+    [fit] = plugins
+    assert fit["id"] == "lbd-fit" and fit["download"] == 0
+    assert [(p["name"], p["version"], p["source"]) for p in fit["packages"]] == [("scipy", SCIPY, "included")]
+    assert answer["added"] == ["lbd-fit"]
+    folder = state.plugins.folder / "lbd-fit" / "0.1.0"
+    assert (folder / "scipy" / "optimize").is_dir() and (folder / "lbd_fit" / "lbd-plugin.toml").is_file()
+    assert not (state.plugins.folder.parent / "plugin-staging").exists() or         not list((state.plugins.folder.parent / "plugin-staging").iterdir())
 
-    client.post("/api/plugins/lbd-peaks/on").raise_for_status()
+    client.post("/api/plugins/lbd-fit/on").raise_for_status()
     data = tmp_path / "data"
     data.mkdir()
     client.post("/api/roots", json={"path": str(data)}).raise_for_status()
-    (proposal,) = call(client, "lbd-peaks", "file_actions", "propose_metadata", path=str(peak_file(data)))["proposals"]
-    assert {c["key"]: c["new_text"] for c in proposal["changes"]}["peaks/count"] == "1"
+    # the file action imports the plugin's fitting core, and with it scipy from the plugin's folder
+    (proposal,) = call(client, "lbd-fit", "file_actions", "propose_metadata", path=str(fitted_file(data)))["proposals"]
+    assert {c["key"]: c["new_text"] for c in proposal["changes"]}["fit/model"] == "Gaussian"
 
 
 def test_a_pack_adds_both_examples_each_with_its_own_packages(viewer, scipy_wheel, tmp_path):
     client, state = viewer
     wheels = tmp_path / "wheels"
     file = bundle(tmp_path / "lbd-examples.lbdplugin",
-                  [plugin_wheel(PEAKS, wheels), plugin_wheel(TEXTDATA, wheels), scipy_wheel])
+                  [plugin_wheel(FIT, wheels), plugin_wheel(TEXTDATA, wheels), scipy_wheel])
     plugins, answer = add(client, file)
     assert [(p["id"], [x["name"] for x in p["packages"]]) for p in plugins] == [
-        ("lbd-peaks", ["scipy"]), ("lbd-textdata", [])]
-    assert sorted(answer["added"]) == ["lbd-peaks", "lbd-textdata"]
+        ("lbd-fit", ["scipy"]), ("lbd-textdata", [])]
+    assert sorted(answer["added"]) == ["lbd-fit", "lbd-textdata"]
     listed = {p["id"]: p for p in client.get("/api/plugins").json()["plugins"]}
-    assert [listed[pid]["on"] for pid in ("lbd-peaks", "lbd-textdata")] == [False, False]
-    assert (state.plugins.folder / "lbd-peaks" / "0.1.0" / "scipy").is_dir()
+    assert [listed[pid]["on"] for pid in ("lbd-fit", "lbd-textdata")] == [False, False]
+    assert (state.plugins.folder / "lbd-fit" / "0.1.0" / "scipy").is_dir()
     assert not (state.plugins.folder / "lbd-textdata" / "0.1.0" / "scipy").exists()
 
 

@@ -2399,11 +2399,11 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
 
     Examples
     --------
-    >>> lbd.plugin_data("sweep.lbd", "lbd-peaks")["version"]
+    >>> lbd.plugin_data("sweep.lbd", "lbd-fit")["version"]
     '1.2.0'
     """
     if not isinstance(plugin_id, str) or not plugin_id or "/" in plugin_id or plugin_id in (".", ".."):
-        raise LBDError(f"plugin_id must be a plugin's id, such as 'lbd-peaks' (no '/'), not {plugin_id!r}",
+        raise LBDError(f"plugin_id must be a plugin's id, such as 'lbd-fit' (no '/'), not {plugin_id!r}",
                        cause=YOUR_ACTION)
     path = Path(path)
     with _open(path, "r") as f:

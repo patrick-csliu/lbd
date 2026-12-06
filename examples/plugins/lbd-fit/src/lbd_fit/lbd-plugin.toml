@@ -1,0 +1,265 @@
+# lbd-fit's manifest: everything the plugin adds and declares. LBD reads it without running any
+# of the plugin's code. Every key: the manifest reference in LBD's developer docs.
+
+lbd_plugin_api = 1
+id = "lbd-fit"
+name = "Fit"
+requires_lbd = ">=3.2"
+
+[declares]
+network = { uses = false }
+files = { reads = "more", why = "your fit scripts: the Python files you name in its settings or a fit's form" }
+extra = { writes = true }          # a fit's results are kept in the data file, after you confirm
+
+# ---- its settings (Settings → Plugins → Fit) ----
+# --8<-- [start:scripts]
+[settings.scripts]
+type = "array"
+title = "Your fit scripts"
+description = "Python files, each with a function model(x, a, b, …): their models are offered beside the built-in ones"
+items = { x-lbd-kind = "file", title = "A fit script" }
+default = []
+# --8<-- [end:scripts]
+
+# ---- Explore → Processing → Analysis: a curve fitted trace by trace, with progress and Stop ----
+# --8<-- [start:fit_curve]
+[[contributions.analyses]]
+name = "fit_curve"
+title = "Fit a curve"
+help = "A model fitted to each trace shown: its parameters with their errors, R² and the reduced χ²; the fit drawn dashed over the data"
+function = "lbd_fit.explore:fit_curve"
+per_trace = true
+offered_on = ["curve", "heatmap"]
+min_points = 3
+seconds = 120
+random = true                      # refits draw points at random: LBD records the seed
+results = "from_function"          # the parameters are the model's: named by the function
+values = [
+  { name = "fit", title = "the fitted curve", over_data = true },
+  { name = "residuals", title = "the residuals (data − fit)" },
+]
+
+  [contributions.analyses.parameters.fit_range]
+  x-lbd-kind = "range"
+  title = "Fit range"
+  x-lbd-unit-from = "x"
+  x-lbd-default = "view"
+  x-lbd-crop = true
+
+  [contributions.analyses.parameters.model]
+  type = "string"
+  title = "Model"
+  oneOf = [
+    { const = "line", title = "Line" },
+    { const = "polynomial", title = "Polynomial" },
+    { const = "exponential_decay", title = "Exponential decay" },
+    { const = "gaussian", title = "Gaussian" },
+    { const = "lorentzian", title = "Lorentzian" },
+    { const = "damped_sine", title = "Damped sine" },
+    { const = "gaussian_sum", title = "Gaussians (several peaks)" },
+    { const = "lorentzian_sum", title = "Lorentzians (several peaks)" },
+    { const = "script", title = "Your fit script" },
+  ]
+  default = "gaussian"
+
+  [contributions.analyses.parameters.degree]
+  type = "integer"
+  title = "Degree (polynomial)"
+  minimum = 2
+  maximum = 5
+  default = 2
+
+  [contributions.analyses.parameters.peaks]
+  type = "integer"
+  title = "Peaks (several peaks)"
+  minimum = 1
+  maximum = 20
+  default = 2
+
+  [contributions.analyses.parameters.script]
+  x-lbd-kind = "file"
+  title = "Your fit script"
+  description = "A Python file with a function model(x, a, b, …), for the model Your fit script"
+  default = ""
+
+  [contributions.analyses.parameters.fixed]
+  type = "string"
+  title = "Held fixed"
+  description = "Parameters held at a value: name = value, separated by commas (offset = 0)"
+  default = ""
+  x-lbd-advanced = true
+
+  [contributions.analyses.parameters.bounds]
+  type = "string"
+  title = "Bounds"
+  description = "name = low..high, separated by commas; a side may be left out (sigma = 0..)"
+  default = ""
+  x-lbd-advanced = true
+
+  [contributions.analyses.parameters.refits]
+  type = "integer"
+  title = "Refits for the errors"
+  description = "0: errors from the fit. More: the spread of as many fits of points drawn again at random"
+  minimum = 0
+  maximum = 200
+  default = 0
+  x-lbd-advanced = true
+# --8<-- [end:fit_curve]
+
+# ---- a map fitted as one image ----
+# --8<-- [start:fit_map]
+[[contributions.analyses]]
+name = "fit_map"
+title = "Fit a map as an image"
+help = "A model of x and y fitted to all the map's points together"
+function = "lbd_fit.explore:fit_map"
+offered_on = ["heatmap"]
+min_points = 8
+seconds = 120
+results = "from_function"
+values = [
+  { name = "fit", title = "the fitted map" },
+  { name = "residuals", title = "the residuals (data − fit)" },
+]
+
+  [contributions.analyses.parameters.model]
+  type = "string"
+  title = "Model"
+  oneOf = [
+    { const = "gaussian_2d", title = "2-D Gaussian (with rotation)" },
+    { const = "plane", title = "Plane (background)" },
+    { const = "script", title = "Your fit script" },
+  ]
+  default = "gaussian_2d"
+
+  [contributions.analyses.parameters.script]
+  x-lbd-kind = "file"
+  title = "Your fit script"
+  description = "A Python file with dimensions = 2 and a function model(x, y, a, b, …)"
+  default = ""
+
+  [contributions.analyses.parameters.fixed]
+  type = "string"
+  title = "Held fixed"
+  description = "Parameters held at a value: name = value, separated by commas (angle = 0)"
+  default = ""
+  x-lbd-advanced = true
+
+  [contributions.analyses.parameters.bounds]
+  type = "string"
+  title = "Bounds"
+  description = "name = low..high, separated by commas; a side may be left out (sigma_x = 0..)"
+  default = ""
+  x-lbd-advanced = true
+# --8<-- [end:fit_map]
+
+# ---- Explore → Processing → + Add operation ----
+# --8<-- [start:subtract_background]
+[[contributions.operations]]
+name = "subtract_background"
+title = "Subtract a fitted background"
+help = "Each trace minus a polynomial fitted to it (a constant, a line, …)"
+function = "lbd_fit.explore:subtract_background"
+along = ["x"]
+offered_on = ["curve", "heatmap"]
+
+  [contributions.operations.parameters.degree]
+  type = "integer"
+  title = "Polynomial degree"
+  description = "0: a constant (the mean), 1: a line, 2 to 5: a polynomial"
+  minimum = 0
+  maximum = 5
+  default = 1
+# --8<-- [end:subtract_background]
+
+# ---- Explore: a value form (the Complex values list) ----
+# --8<-- [start:magnitude_squared]
+[[contributions.value_forms]]
+name = "magnitude_squared"
+title = "|value|² (magnitude squared)"
+function = "lbd_fit.explore:magnitude_squared"
+label = "|{label}|²"
+unit = "{unit}²"
+# --8<-- [end:magnitude_squared]
+
+# ---- Figure: a drawing addition (a model drawn from given parameters; it fits nothing) ----
+# --8<-- [start:model_curve]
+[[contributions.drawing_additions]]
+name = "model_curve"
+title = "Model curve"
+help = "A built-in model drawn with the parameters you give (nothing is fitted), across the data's x"
+function = "lbd_fit.drawing:model_curve"
+offered_on = ["curve"]
+
+  [contributions.drawing_additions.options.model]
+  type = "string"
+  title = "Model"
+  oneOf = [
+    { const = "line", title = "Line" },
+    { const = "exponential_decay", title = "Exponential decay" },
+    { const = "gaussian", title = "Gaussian" },
+    { const = "lorentzian", title = "Lorentzian" },
+    { const = "damped_sine", title = "Damped sine" },
+  ]
+  default = "line"
+
+  [contributions.drawing_additions.options.parameters]
+  type = "string"
+  title = "Parameters"
+  description = "name = value, separated by commas, in the file's stored units (slope = 2, intercept = 0.5)"
+  default = "slope = 1, intercept = 0"
+
+  [contributions.drawing_additions.options.points]
+  type = "integer"
+  title = "Points drawn"
+  minimum = 2
+  maximum = 100000
+  default = 500
+  x-lbd-advanced = true
+
+  [contributions.drawing_additions.options.label]
+  type = "string"
+  title = "Label"
+  default = "Model"
+# --8<-- [end:model_curve]
+
+# ---- a file's right-click menu, and the selected file's actions box ----
+# --8<-- [start:propose_metadata]
+[[contributions.file_actions]]
+name = "propose_metadata"
+title = "Propose fit metadata…"
+help = "The fit kept in this file, as metadata the Library can search: you tick which to write"
+function = "lbd_fit.files:propose_metadata"
+shortcut = true                    # the user may give it a key
+
+  [contributions.file_actions.parameters.path]
+  x-lbd-kind = "file"
+  title = "The file"
+# --8<-- [end:propose_metadata]
+
+# ---- ☰ → Tools → Fit ----
+[[contributions.commands]]
+name = "check_scripts"
+title = "Check your fit scripts"
+function = "lbd_fit.yours:check_scripts"
+
+# ---- the status bar: counts LBD makes from the metadata a fit proposes ----
+# --8<-- [start:status_item]
+[[contributions.status_items]]
+name = "fitting"
+title = "Fitting"
+function = "lbd_fit.yours:status"
+text = "Not fitted: {not_fitted}"
+hide_when_zero = "not_fitted"
+buttons = ["file_actions/propose_metadata", "commands/check_scripts"]
+
+  [[contributions.status_items.counts]]   # a title and a Library search: LBD counts the files
+  name = "not_fitted"
+  title = "Not fitted yet"
+  search = "-meta.fit.model:*"
+
+  [[contributions.status_items.counts]]
+  name = "failed"
+  title = "Fit failed"
+  search = "meta.fit.failed:>0"
+# --8<-- [end:status_item]

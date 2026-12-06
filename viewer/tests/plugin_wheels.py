@@ -88,7 +88,7 @@ def bundle(path: Path, wheels: Iterable[Path], extra: Optional[Dict[str, bytes]]
 
 
 def installed_wheel(name: str, out: Path) -> Path:
-    """The wheel of a package installed in this Python (e.g. scipy for lbd-peaks' bundle), made
+    """The wheel of a package installed in this Python (e.g. scipy for lbd-fit' bundle), made
     again from its installed files, offline: its files as RECORD lists them (no `__pycache__`), its
     `.dist-info` with a new RECORD, and its own tags (WHEEL). Stored, not compressed: quick."""
     import importlib.metadata as md
