@@ -57,7 +57,7 @@ These hold no user data, so they need no token; the host check still applies.
 | `GET /docs` | Sends the browser on to `/docs/`. |
 | `GET /favicon.ico` | LBD's icon (SVG), asked for by the browser on its own; answered so it isn't a 404 in the log or in Output's ⚠. |
 | `GET /plugin-ui/<id>/<key>/<path>` | A file of a plugin's [own screen](plugins/kinds/own-screen.md): under the folder of one of its pages' `ui`, only while the plugin is on; HTML, scripts, styles, pictures, fonts and JSON only (404 otherwise). `key` is this run's (each plugin's `screen` in `GET /api/plugins`), so other websites can't tell which plugins are on. `path` is checked as text first: a relative path with `/`, without `\`, `:`, an empty, `.` or `..` part. No token is asked or given; its CSP sandboxes it (an origin of its own), runs scripts only from its folder and `lbd-screen.js`, and allows no connection. |
-| `GET /plugin-ui/lbd-screen.js` | LBD's script in a plugin's screen: `lbd.call`, `lbd.selection`, `lbd.toast`, `lbd.theme`, `lbd.on`, answered by the page through a `MessageChannel` port the page hands the screen's document once. |
+| `GET /plugin-ui/lbd-screen.js` | LBD's script in a plugin's screen: `lbd.call`, `lbd.selection`, `lbd.toast`, `lbd.theme`, `lbd.context`, `lbd.openWindow`, `lbd.setTitle`, `lbd.on`, answered by the page through a `MessageChannel` port the page hands the screen's document once. |
 | `GET /docs/<page>` | The built documentation site (Help), from the first of `$LBD_DOCS_DIR`, `<app folder>/docs` (installed app), `<repo>/site` (from source). Without one, 404 with a page that explains how to build it. |
 
 ## Errors

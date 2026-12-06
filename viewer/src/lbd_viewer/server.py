@@ -73,6 +73,7 @@ from . import plugin_automation  # noqa: E402  (plan 30e, 3e: background automat
 from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
 from . import plugin_results  # noqa: E402  (plan 30e, 3d: results kept in a file, metadata proposals)
 from . import plugin_files  # noqa: E402  (plan 30e, 3b: converters and readers)
+from . import plugin_windows  # noqa: E402  (plan 35 §8: a call's "open window" answer)
 from .updates import CheckError, Updates  # noqa: E402
 from . import export as csv_export  # noqa: E402
 from . import kinds as explore_kinds  # noqa: E402
@@ -1677,7 +1678,8 @@ def plugin_screen_csp(base: str, plugin_id: str, key: str) -> str:
 
 
 # LBD's script in a plugin's screen: `lbd.call(contribution, args)`, `lbd.selection()`,
-# `lbd.toast(text)`, `lbd.theme()`, each a Promise answered by the page (PluginScreen.tsx) by
+# `lbd.toast(text)`, `lbd.theme()`, `lbd.context()`, `lbd.openWindow(page, {for, title})`,
+# `lbd.setTitle(text)` (plan 35 §8), each a Promise answered by the page (PluginScreen.tsx) by
 # postMessage; `lbd.on("theme", f)` hears the theme change. It says "hello" to the page that shows
 # it, which hands this document a channel of its own (a MessagePort) once: every request and answer
 # goes through it, so a page loaded in the screen's place later can't use it (review 30e #2).
@@ -1725,6 +1727,12 @@ PLUGIN_SCREEN_JS = """\
     selection: function () { return ask("selection"); },
     toast: function (text) { return ask("toast", { text: String(text) }); },
     theme: function () { return ask("theme"); },
+    context: function () { return ask("context"); },
+    openWindow: function (page, options) {
+      var o = options || {};
+      return ask("openWindow", { page: String(page), "for": o["for"] === undefined ? null : o["for"], title: o.title });
+    },
+    setTitle: function (text) { return ask("setTitle", { text: text }); },
     on: function (event, f) { (listeners[event] = listeners[event] || []).push(f); }
   });
 })();
@@ -1879,7 +1887,12 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
                 result = dataclasses.replace(result, value=value)
         if body.kind == "status_items" and isinstance(result, plugin_host.Result):   # its Count rules (plan 35 §18)
             state.status_counts.from_answer(state.plugins.get_on(plugin_id), body.name, result.value, result.call_id)
+        # plan 35 §8: windows it asks to open (OpenWindow), opened by the page
+        value, windows = plugin_windows.take(state, result, plugin_id, body.kind, body.name)
+        if windows:
+            result = dataclasses.replace(result, value=value)
         answer = {"result": jsonable({**plugin_state.result_json(result), **extras})}
+        answer = {**answer, "windows": windows} if windows else answer
         return {**answer, "proposals": proposals} if proposals else answer
 
     @app.get("/api/plugins/status-counts")

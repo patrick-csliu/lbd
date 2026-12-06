@@ -181,6 +181,12 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
 - The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
   ☰ → **Tools**).
 
+A plugin's floating window is moved by its title bar and resized by its edges (unless the plugin
+gives it a fixed size), minimised to its title bar or maximised with the buttons beside ✕; with the
+keyboard, focus its title bar and use the arrow keys (Shift+arrows resize it). A plugin may open
+several of its windows, each for one thing (its name is in the title bar after the page's). They
+open again where they were after a reload; a window for a file closes when the file is closed.
+
 The sections below say what the larger parts do.
 
 ## Plot types and drawing from plugins

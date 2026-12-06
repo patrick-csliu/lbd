@@ -3,14 +3,18 @@
 // its edges and corners, stays on screen (also when the browser window shrinks), and remembers its
 // place and size per kind of window (`id`) in this browser. Esc or ✕ asks to close (`onClose`
 // decides, e.g. asks first when there is unapplied text).
+// A plugin's window (plan 35 §8, PluginScreen.tsx) is the same window with a few options: its own
+// start place and smallest size, a fixed size (`resizable` false: moved only), its place kept by
+// its owner (`onMoved`), minimise and maximise (`shape`), and Esc left to its content.
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { Icon } from "./icons";
 import { CloseButton } from "./ui/buttons";
 
 import { useFocusReturn } from "./overlay";
 
-interface Rect {
+export interface Rect {
   x: number;
   y: number;
   w: number;
@@ -47,9 +51,9 @@ function remember(id: string, r: Rect): void {
 }
 
 /** The rect moved and sized so the window fits the browser window and its title bar can be reached. */
-export function onScreen(r: Rect, view: { w: number; h: number }): Rect {
-  const w = Math.max(Math.min(r.w, view.w - 16), Math.min(MIN_W, view.w));
-  const h = Math.max(Math.min(r.h, view.h - 16), Math.min(MIN_H, view.h));
+export function onScreen(r: Rect, view: { w: number; h: number }, min = { w: MIN_W, h: MIN_H }): Rect {
+  const w = Math.max(Math.min(r.w, view.w - 16), Math.min(min.w, view.w));
+  const h = Math.max(Math.min(r.h, view.h - 16), Math.min(min.h, view.h));
   const x = Math.min(Math.max(r.x, EDGE - w), view.w - EDGE);
   const y = Math.min(Math.max(r.y, 0), view.h - EDGE);
   return { x, y, w, h };
@@ -57,8 +61,8 @@ export function onScreen(r: Rect, view: { w: number; h: number }): Rect {
 
 /** The rect moved in (and made smaller if it must) so the whole window is inside the browser
  * window, ✕ included: when the browser window gets narrower (F-1809). */
-export function whole(r: Rect, view: { w: number; h: number }): Rect {
-  const s = onScreen(r, view);
+export function whole(r: Rect, view: { w: number; h: number }, min = { w: MIN_W, h: MIN_H }): Rect {
+  const s = onScreen(r, view, min);
   return { ...s, x: Math.max(0, Math.min(s.x, view.w - s.w)), y: Math.max(0, Math.min(s.y, view.h - s.h)) };
 }
 
@@ -72,6 +76,9 @@ function centred(w: number, h: number): Rect {
 
 type Dir = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 const DIRS: Dir[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+/** Shown whole (normal), down to its title bar (min), or over the whole browser window (max). */
+export type Shape = "normal" | "min" | "max";
+const MAX_MARGIN = 8;
 
 interface Props {
   /** The kind of window, for remembering its place and size (e.g. "style-json"). */
@@ -82,38 +89,82 @@ interface Props {
   /** Size when opened the first time. */
   width?: number;
   height?: number;
+  // ---- a plugin's window (plan 35 §8); the defaults are the other windows' ----
+  /** where it starts (else its remembered place, else centred) */
+  start?: Rect;
+  /** its place kept by its owner, after each move or resize (then nothing is kept in this browser) */
+  onMoved?: (r: Rect) => void;
+  /** its smallest size */
+  min?: { w: number; h: number };
+  /** false: a fixed size (moved only) */
+  resizable?: boolean;
+  /** false: Esc is left to what the window shows */
+  escCloses?: boolean;
+  /** false: opening it doesn't move the focus into it (a window opened again after a reload);
+   *  "title": to its title bar */
+  autoFocus?: boolean | "title";
+  /** a new number: brought to the front (opened again) */
+  raise?: number;
+  /** minimised or maximised, with their buttons in the title bar (given with `onShape`) */
+  shape?: Shape;
+  onShape?: (shape: Shape) => void;
+  /** more words in the title bar, after the title (a plugin's name) */
+  after?: ReactNode;
+  className?: string;
 }
 
-export function FloatingWindow({ id, title, onClose, children, width = 560, height = 480 }: Props) {
-  const [rect, setRect] = useState<Rect>(() => whole(remembered(id) ?? centred(width, height), { w: window.innerWidth, h: window.innerHeight }));
+export function FloatingWindow({ id, title, onClose, children, width = 560, height = 480, start, onMoved, min = { w: MIN_W, h: MIN_H },
+  resizable = true, escCloses = true, autoFocus = true, raise, shape = "normal", onShape, after, className = "" }: Props) {
+  const view = () => ({ w: window.innerWidth, h: window.innerHeight });
+  const [rect, setRect] = useState<Rect>(() => whole(start ?? remembered(id) ?? centred(width, height), view(), min));
   const [z, setZ] = useState(() => ++topZ);
   const rectRef = useRef(rect);
   rectRef.current = rect;
   const box = useRef<HTMLDivElement>(null);
   const innerOpen = useRef(false);            // an Esc pressed now is for a list or panel inside
+  const keep = (r: Rect) => (onMoved ? onMoved(r) : remember(id, r));
+  const sized = resizable && shape === "normal";
+  const moved = shape !== "max";
 
   const front = useCallback(() => {
     if (z !== topZ) setZ(++topZ);
   }, [z]);
+  // opened again: to the front
+  const raised = useRef(raise);
+  useEffect(() => {
+    if (raise !== raised.current) setZ(++topZ);
+    raised.current = raise;
+  }, [raise]);
+  // a click inside a frame (a plugin's screen) never reaches this page: the focus going into it does
+  useEffect(() => {
+    const blur = () => window.setTimeout(() => {
+      const el = document.activeElement;
+      if (el instanceof HTMLIFrameElement && box.current?.contains(el)) setZ((now) => (now === topZ ? now : ++topZ));
+    }, 0);
+    window.addEventListener("blur", blur);
+    return () => window.removeEventListener("blur", blur);
+  }, []);
 
   // kept whole on screen when the browser window shrinks (F-1809: before, only its title bar)
   useEffect(() => {
-    const fit = () => setRect((r) => whole(r, { w: window.innerWidth, h: window.innerHeight }));
+    const fit = () => setRect((r) => whole(r, view(), min));
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   // focus inside when opened, so Esc and typing go here; back to what opened it when it closes
-  useFocusReturn(box);
+  useFocusReturn(box, autoFocus !== false);
   useLayoutEffect(() => {
-    const first = box.current?.querySelector<HTMLElement>("[data-autofocus], .cm-content, input, textarea, button");
+    if (autoFocus === false) return;
+    const first = box.current?.querySelector<HTMLElement>(autoFocus === "title" ? ".floating-title" : "[data-autofocus], .cm-content, input, textarea, button");
     first?.focus();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const drag = (e: React.PointerEvent, dir: Dir | "move") => {
     if (e.button !== 0) return;
     e.preventDefault();
     front();
+    if (dir === "move" ? !moved : !sized) return;
     const start = { px: e.clientX, py: e.clientY, r: rectRef.current };
     const el = e.currentTarget as HTMLElement;
     el.setPointerCapture(e.pointerId);
@@ -125,39 +176,48 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
         x += dx;
         y += dy;
       } else {
-        if (dir.includes("e")) w = Math.max(MIN_W, w + dx);
-        if (dir.includes("s")) h = Math.max(MIN_H, h + dy);
+        if (dir.includes("e")) w = Math.max(min.w, w + dx);
+        if (dir.includes("s")) h = Math.max(min.h, h + dy);
         if (dir.includes("w")) {
-          const nw = Math.max(MIN_W, w - dx);
+          const nw = Math.max(min.w, w - dx);
           x += w - nw;
           w = nw;
         }
         if (dir.includes("n")) {
-          const nh = Math.max(MIN_H, h - dy);
+          const nh = Math.max(min.h, h - dy);
           y += h - nh;
           h = nh;
         }
       }
-      setRect(onScreen({ x, y, w, h }, { w: window.innerWidth, h: window.innerHeight }));
+      setRect(onScreen({ x, y, w, h }, view(), min));
     };
     const up = () => {
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
-      remember(id, rectRef.current);
+      keep(rectRef.current);
     };
     el.addEventListener("pointermove", move);
     el.addEventListener("pointerup", up);
     el.addEventListener("pointercancel", up);
   };
 
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+  const shown = shape === "max" ? { x: MAX_MARGIN, y: MAX_MARGIN, w: vw - 2 * MAX_MARGIN, h: vh - 2 * MAX_MARGIN } : rect;
+  const name = typeof title === "string" ? title : "the window";
+  const shapeButton = (to: Shape, icon: "minimize" | "maximize" | "restore", words: string) => (
+    <button type="button" className="close-button floating-shape" aria-label={`${words} ${name}`} title={`${words} ${name}`} onClick={() => onShape?.(to)}>
+      <Icon name={icon} />
+    </button>
+  );
   return (
     <div
       ref={box}
-      className="floating"
+      className={`floating ${className}` + (shape === "min" ? " floating-min" : "") + (shape === "max" ? " floating-max" : "")}
       role="dialog"
       aria-label={typeof title === "string" ? title : undefined}
-      style={{ left: rect.x, top: rect.y, width: rect.w, height: rect.h, zIndex: z }}
+      style={{ left: shown.x, top: shown.y, width: shown.w, ...(shape === "min" ? {} : { height: shown.h }), zIndex: z }}
       onPointerDownCapture={front}
       onKeyDownCapture={(e) => {
         // what an Esc may close inside, seen before the key reaches it: the editor's suggestions
@@ -167,7 +227,7 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
       onKeyDown={(e) => {
         // Esc closes the innermost thing (F-1904): a field puts its value back (and stops the
         // key), the editor closes its suggestions or search panel; else the window
-        if (e.key === "Escape" && !(e.defaultPrevented && innerOpen.current)) {
+        if (escCloses && e.key === "Escape" && !(e.defaultPrevented && innerOpen.current)) {
           e.stopPropagation();
           onClose();
         }
@@ -176,30 +236,34 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
       <div
         className="floating-title"
         tabIndex={0}
-        title="Drag, or the arrow keys, to move the window; Shift+arrows to size it"
+        title={sized ? "Drag, or the arrow keys, to move the window; Shift+arrows to size it" : moved ? "Drag, or the arrow keys, to move the window" : undefined}
         onPointerDown={(e) => drag(e, "move")}
         onKeyDown={(e) => {
           // the key way to dragging (F-1907): arrows move it, Shift+arrows size it
           const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
           if (!d || e.target !== e.currentTarget) return;
           e.preventDefault();
+          if (e.shiftKey ? !sized : !moved) return;
           const r = rectRef.current;
           const next = e.shiftKey
-            ? { ...r, w: Math.max(MIN_W, r.w + d[0] * KEY_STEP), h: Math.max(MIN_H, r.h + d[1] * KEY_STEP) }
+            ? { ...r, w: Math.max(min.w, r.w + d[0] * KEY_STEP), h: Math.max(min.h, r.h + d[1] * KEY_STEP) }
             : { ...r, x: r.x + d[0] * KEY_STEP, y: r.y + d[1] * KEY_STEP };
-          const fitted = onScreen(next, { w: window.innerWidth, h: window.innerHeight });
+          const fitted = onScreen(next, view(), min);
           setRect(fitted);
-          remember(id, fitted);
+          keep(fitted);
         }}
       >
         <span className="floating-name" title={typeof title === "string" ? title : undefined}>{title}</span>
-        {/* a press on it isn't the start of a drag of the window */}
+        {after}
+        {/* a press on them isn't the start of a drag of the window */}
         <span className="floating-close" onPointerDown={(e) => e.stopPropagation()}>
-          <CloseButton what={`${typeof title === "string" ? title : "the window"} (Esc)`} onClick={onClose} />
+          {onShape && (shape === "min" ? shapeButton("normal", "restore", "Restore") : shapeButton("min", "minimize", "Minimise"))}
+          {onShape && resizable && (shape === "max" ? shapeButton("normal", "restore", "Restore") : shapeButton("max", "maximize", "Maximise"))}
+          <CloseButton what={escCloses ? `${name} (Esc)` : name} onClick={onClose} />
         </span>
       </div>
       <div className="floating-body">{children}</div>
-      {DIRS.map((d) => (
+      {sized && DIRS.map((d) => (
         <div key={d} className={`floating-edge floating-${d}`} onPointerDown={(e) => drag(e, d)} />
       ))}
     </div>

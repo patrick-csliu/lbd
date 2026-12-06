@@ -7,15 +7,11 @@ search:
 A page (`[[contributions.pages]]`, see [Places in the window](../places.md)) shows the plugin's
 own HTML: its `ui` file in the plugin's package, and the files beside it (scripts, styles,
 pictures, fonts). `ui` is a plain path in the package, with `/`, ending in `.html` (no `..`, drive,
-`\` or leading `/`; `lbd plugin check` says so). A page with `opens = "window"` is shown in a floating window, opened from ☰ →
-**Tools** → the plugin's name.
+`\` or leading `/`; `lbd plugin check` says so). A page with `opens = "window"` is shown in a
+floating window: see [Windows](#windows) below.
 
 (The manifest parts and code included on this page from LBD's test plugin or an example are shown
 on the docs site, `uv run mkdocs serve`, not in this page's source.)
-
-```toml
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:demo_window"
-```
 
 ## Sandboxed
 
@@ -54,6 +50,9 @@ LBD's script gives the screen `lbd`; each request answers with a Promise:
 | `lbd.toast(text)` | A message in LBD's messages, as the plugin's: "<name> (plugin): <text>". |
 | `lbd.theme()` | `{scheme, colors}`: `"light"` or `"dark"`, and LBD's colours (`bg`, `panel`, `text`, `muted`, `border`, `accent`, `accent-text`, `danger`, `warn`) as CSS values. |
 | `lbd.on("theme", f)` | `f(theme)` when the theme changes. |
+| `lbd.context()` | `{page, for, title, file}`: the page's name; in a window, what it was opened for (`for`, or null) and its own title; the file it is for, or the file open on the page (or null). |
+| `lbd.openWindow(page, {for, title})` | Opens one of the same plugin's window pages, for `for` (a text, at most 200 characters; left out: a new copy) with its own `title` (at most 60 characters): `{opened: "new"}`, or `{opened: "front"}` when a copy for that `for` is open. Refused when the page isn't one of the plugin's window pages, or its `copies` are open (said to the user too). At most 5 a second. |
+| `lbd.setTitle(text)` | In a window: its own words in its title bar ("Values · S21"), at most 60 characters. Refused on a page. |
 
 The demo's screen:
 
@@ -71,6 +70,45 @@ loaded; LBD answers nothing else. At most 5 `lbd.call` and 5 `lbd.toast` in any 
 is refused at once: "wait for the earlier call"). A call the screen makes saves no files:
 `ctx.save_summary` is refused there ("a plugin's screen can't save files; use its action or
 command"), since nobody asked for it; the same contribution from its menu saves its summary.
+
+## Windows
+
+A page with `opens = "window"` is a floating window over LBD's pages. The user moves it by its
+title bar and resizes it by its edges and corners (at least 240 × 160 pixels, at most the browser
+window), minimises it to its title bar and maximises it to the whole browser window; a click on it
+brings it to the front. With the keyboard: the title bar can be focused (Tab); the arrow keys move
+it, Shift+arrows resize it. Esc doesn't close it: Esc belongs to the screen.
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:demo_window"
+```
+
+| Key | Means |
+|---|---|
+| `size` | `[width, height]` it starts with, in pixels (default `[420, 360]`; 240 × 160 to 4000 × 4000) |
+| `resizable` | `false`: a fixed size; the user only moves it (no maximise) |
+| `copies` | how many windows of this page may be open at once: a whole number from 1, or `"any"` (default) |
+
+**Copies.** Each window of the page is opened *for* something, a key: an image's name, a value's
+name. Opening the page for the same key again brings that window to the front; without a key each
+opening is a new window. With `copies = 2`, a third one brings the oldest to the front instead, and
+LBD says "at most 2 … windows can be open at once". So one window per value needs no number: the
+plugin opens one for each value.
+
+**Who opens them.** The user from ☰ → **Tools** → the plugin, for the file open on the page (a new
+window when none is open); the plugin's screen with `lbd.openWindow`; a command, file action or
+action by returning `lbd.plugins.OpenWindow` (alone or in a list with other values; its message is
+then not shown, the window says it). Each opens only its own plugin's windows; another kind of
+contribution returning one is refused, as is a page that isn't a window page.
+
+```python
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/commands.py:open_window"
+```
+
+**Kept.** Each window's place and size are kept per key in the browser page, and the windows open
+when it is reloaded open again where they were, each with its key and title. A plugin version with
+another `size` starts its windows afresh. A window opened for a file closes when that file is
+closed; the windows of a plugin turned off close.
 
 `examples/plugins/lbd-textdata` in LBD's repository has a work page of its own whose Files view lists its kind of file beside data files
 (`file_kinds = ["lbd", ".table.txt"]`), and whose screen describes the table open on it (`ui/`).

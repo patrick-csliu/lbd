@@ -55,6 +55,12 @@ name = "show_settings"
 title = "Show its settings"
 function = "lbd_demo.commands:show_settings"
 
+# a command that opens one of the plugin's windows (plan 35 §8): it returns lbd.plugins.OpenWindow
+[[contributions.commands]]
+name = "open_window"
+title = "Show A in a window"
+function = "lbd_demo.commands:open_window"
+
 [[contributions.commands]]       # long work: listed in the status bar's Jobs, with Stop
 name = "count_slowly"
 title = "Count slowly"

@@ -14,7 +14,10 @@
 //   screen: the screen's answer is the call's, before anything is written;
 // - `lbd.selection()`: {files: the Library's selected files, file: the file open on its page};
 // - `lbd.toast(text)`: a message in LBD's toasts, always as the plugin's ("<name> (plugin): …");
-// - `lbd.theme()`: {scheme: "light" | "dark", colors}; `lbd.on("theme", f)` hears a change.
+// - `lbd.theme()`: {scheme: "light" | "dark", colors}; `lbd.on("theme", f)` hears a change;
+// - `lbd.context()`: {page, for, title, file}: what this screen was opened for (plan 35 §8);
+// - `lbd.openWindow(page, {for, title})`: one of the same plugin's window pages (pluginWindows.ts);
+// - `lbd.setTitle(text)`: a window's own words in its title bar.
 //
 // **One document, one channel** (review 30e #2): the screen's document says "hello" (a message from
 // this frame's window, from a unique origin, "null") with the opening's proof (LBD wrote it into
@@ -26,7 +29,9 @@
 // said once, and written in the plugin's log as a Warning. Calls and toasts are limited to RATE in
 // any second per screen (more are refused, said once), and at most IN_FLIGHT calls wait for their
 // answers at once (more are refused at once: screenRules.ts).
-// A page that `opens = "window"` is shown in a floating window (PluginWindows) instead of the top bar.
+// A page that `opens = "window"` is shown in a floating window (PluginWindows) instead of the top bar:
+// moved, resized, minimised and maximised as LBD's other floating windows (FloatingWindow.tsx), each
+// copy opened for a key, kept with its place for a reload (plan 35 §8: pluginWindows.ts, windowRules.ts).
 
 import { useEffect, useRef, useState } from "react";
 
@@ -34,12 +39,26 @@ import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
 import { showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
-import { CloseButton } from "../ui/buttons";
-import { cut, failureAction, failureText, librarySelection, MESSAGE_MAX } from "./plugins";
+import { FloatingWindow } from "../FloatingWindow";
+import { cut, failureAction, failureText, librarySelection, MESSAGE_MAX, openAskedWindows, usePlugins } from "./plugins";
 import { askProposals } from "./proposals";
 import type { PagePart, PartKind, Plugin } from "./plugins";
+import {
+  closeWindow, closeWindowsWhere, hearWindows, openWindow, raisedAt, replaceCopy, setWindowsContext, setWindowShape, setWindowTitle,
+  sizeOf, wasRestored, windowCopies, windowMoved,
+} from "./pluginWindows";
 import { IN_FLIGHT, pluginToast, RATE, refusedText, screenLimits, take } from "./screenRules";
 import type { Asked } from "./screenRules";
+import { closedFiles, keyProblem, refitted, startRect, titleProblem, WINDOW_MIN } from "./windowRules";
+
+export { openPluginWindow } from "./pluginWindows";
+
+/** A screen shown in a window: which copy, what it was opened for, its own title. */
+interface InWindow {
+  id: string;
+  key: string | null;
+  title: string;
+}
 
 const COLORS = ["bg", "panel", "text", "muted", "border", "accent", "accent-text", "danger", "warn"];
 /** How long a screen's port may take to answer LBD's check after the frame loaded (ms). */
@@ -63,16 +82,16 @@ export function screenUrl(plugin: Plugin, part: PagePart, folder = plugin.info.s
   return folder + parts.map(encodeURIComponent).join("/");
 }
 
-export function PluginScreen({ plugin, part, file = null }: { plugin: Plugin; part: PagePart; file?: string | null }) {
+export function PluginScreen({ plugin, part, file = null, inWindow }: { plugin: Plugin; part: PagePart; file?: string | null; inWindow?: InWindow }) {
   const [opened, setOpened] = useState(0);
   const src = screenUrl(plugin, part);
   if (src === null) return <p className="plugin-screen-closed muted">{`${plugin.name}'s page “${part.title}” names no HTML file in its package (its ui “${part.ui ?? ""}”); the plugin's author can fix its manifest.`}</p>;
   // a new address or Open again: a new frame, with its own channel
-  return <ScreenFrame key={`${src}#${opened}`} plugin={plugin} part={part} file={file} src={src} openAgain={() => setOpened((n) => n + 1)} />;
+  return <ScreenFrame key={`${src}#${opened}`} plugin={plugin} part={part} file={file} inWindow={inWindow} src={src} openAgain={() => setOpened((n) => n + 1)} />;
 }
 
 /** A new opening of the screen (a key of its own and the proof its document shows), then its frame. */
-function ScreenFrame({ plugin, part, file, openAgain }: { plugin: Plugin; part: PagePart; file: string | null; src: string; openAgain: () => void }) {
+function ScreenFrame({ plugin, part, file, inWindow, openAgain }: { plugin: Plugin; part: PagePart; file: string | null; inWindow?: InWindow; src: string; openAgain: () => void }) {
   const [opening, setOpening] = useState<{ src: string; proof: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => {
@@ -90,15 +109,15 @@ function ScreenFrame({ plugin, part, file, openAgain }: { plugin: Plugin; part: 
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- one opening per frame (Open again: a new one)
   if (problem) return <p className="plugin-screen-closed muted" role="alert">{`${plugin.name}'s page “${part.title}” couldn't be opened: ${problem}`}</p>;
   if (!opening) return <p className="muted small">{`Opening ${part.title}…`}</p>;
-  return <ScreenChannel plugin={plugin} part={part} file={file} src={opening.src} proof={opening.proof} openAgain={openAgain} />;
+  return <ScreenChannel plugin={plugin} part={part} file={file} inWindow={inWindow} src={opening.src} proof={opening.proof} openAgain={openAgain} />;
 }
 
-function ScreenChannel({ plugin, part, file, src, proof, openAgain }: { plugin: Plugin; part: PagePart; file: string | null; src: string; proof: string; openAgain: () => void }) {
+function ScreenChannel({ plugin, part, file, inWindow, src, proof, openAgain }: { plugin: Plugin; part: PagePart; file: string | null; inWindow?: InWindow; src: string; proof: string; openAgain: () => void }) {
   const toast = useToast();
   const frame = useRef<HTMLIFrameElement>(null);
   const [left, setLeft] = useState(false);
-  const latest = useRef({ plugin, part, file, toast });
-  latest.current = { plugin, part, file, toast };
+  const latest = useRef({ plugin, part, file, toast, inWindow });
+  latest.current = { plugin, part, file, toast, inWindow };
   // the frame's channel: its port, how often the frame loaded, whether the port answered LBD's check
   const link = useRef({ port: null as MessagePort | null, loads: 0, checked: false, pong: false, left: false });
   const asked = useRef({ limits: screenLimits(), said: false });
@@ -135,9 +154,10 @@ function ScreenChannel({ plugin, part, file, src, proof, openAgain }: { plugin: 
       const { plugin: p, toast: say } = latest.current;
       const a = asked.current;
       if (method === "call" && a.limits.waiting >= IN_FLIGHT) throw new Error(refusedText("call", "waiting")); // review 2 #7
-      if (method === "call" || method === "toast") {
+      if (method === "call" || method === "toast" || method === "openWindow") {
         if (!take(a.limits, method as Asked, Date.now())) {
-          if (!a.said) say(`${p.name}'s screen asks too often (more than ${RATE} ${method === "call" ? "calls" : "messages"} a second); LBD refuses the rest.`, "warning");
+          const what = { call: "calls", toast: "messages", openWindow: "windows" }[method];
+          if (!a.said) say(`${p.name}'s screen asks too often (more than ${RATE} ${what} a second); LBD refuses the rest.`, "warning");
           a.said = true;
           throw new Error(refusedText(method as Asked, "rate"));
         }
@@ -150,10 +170,11 @@ function ScreenChannel({ plugin, part, file, src, proof, openAgain }: { plugin: 
         const args = params.args && typeof params.args === "object" && !Array.isArray(params.args) ? (params.args as JsonObject) : {};
         a.limits.waiting += 1;
         try {
-          const { result: r, proposals } = await api.pluginScreenCall(p.id, kind as PartKind, name, args);
+          const { result: r, proposals, windows } = await api.pluginScreenCall(p.id, kind as PartKind, name, args);
           for (const path of r.saved ?? []) say(`Saved ${path} (${p.name})`);
           for (const w of r.warnings) say(cut(w, MESSAGE_MAX), "warning");
           askProposals(say, proposals); // the user confirms in LBD's dialog, as from a menu
+          openAskedWindows(p, windows, latest.current.file); // windows it asked to open (plan 35 §8)
           return { value: r.value, warnings: r.warnings, ...(r.saved ? { saved: r.saved } : {}), ...(r.seed !== undefined ? { seed: r.seed } : {}) };
         } catch (e) {
           if (!(e instanceof ApiError && e.plugin?.failure === "stopped")) say(cut(failureText(p, c, e), MESSAGE_MAX), "error", failureAction(e));
@@ -169,7 +190,30 @@ function ScreenChannel({ plugin, part, file, src, proof, openAgain }: { plugin: 
         return null;
       }
       if (method === "theme") return screenTheme();
-      throw new Error(`lbd.${method} isn't one of LBD's requests (call, selection, toast, theme)`);
+      // plan 35 §8: what this screen was opened for, its window's title, the plugin's other windows
+      const w = latest.current.inWindow;
+      if (method === "context") return { page: latest.current.part.name, for: w?.key ?? null, title: w ? w.title : null, file: latest.current.file };
+      if (method === "setTitle") {
+        if (!w) throw new Error(`refused: only a window has a title of its own; “${latest.current.part.title}” is a page`);
+        const problem = titleProblem(params.text);
+        if (problem) throw new Error(problem);
+        setWindowTitle(w.id, params.text as string);
+        return null;
+      }
+      if (method === "openWindow") {
+        const name = String(params.page ?? "");
+        const page = p.parts.pages.find((x) => x.name === name && x.opens === "window");
+        if (!page) {
+          const have = p.parts.pages.filter((x) => x.opens === "window").map((x) => x.name);
+          throw new Error(`refused: ${p.name} has no window page “${name}” (its pages with opens = "window": ${have.join(", ") || "none"})`);
+        }
+        const problem = keyProblem(params.for) ?? (params.title === undefined ? null : titleProblem(params.title));
+        if (problem) throw new Error(problem);
+        const done = openWindow(p, page, { key: (params.for as string | null | undefined) ?? null, title: (params.title as string | undefined) ?? "", file: latest.current.file });
+        if (done.did === "full") throw new Error(`refused: ${done.text}`);
+        return { opened: done.did };
+      }
+      throw new Error(`lbd.${method} isn't one of LBD's requests (call, selection, toast, theme, context, openWindow, setTitle)`);
     };
     const onPort = (e: MessageEvent) => {
       const port = l.port;
@@ -232,52 +276,71 @@ function ScreenChannel({ plugin, part, file, src, proof, openAgain }: { plugin: 
   );
 }
 
-// ---- floating windows: pages with opens = "window" ---------------------------------------------
+// ---- floating windows: pages with opens = "window" (plan 35 §8) -------------------------------
 
-interface Opened {
-  key: string;
-  plugin: Plugin;
-  part: PagePart;
-}
-let windows: Opened[] = [];
-const listeners = new Set<() => void>();
-
-/** Open a plugin's page that `opens = "window"` as a floating window (again: brought to the front). */
-export function openPluginWindow(plugin: Plugin, part: PagePart) {
-  const key = `${plugin.id}/${part.name}`;
-  windows = [...windows.filter((w) => w.key !== key), { key, plugin, part }];
-  listeners.forEach((f) => f());
-}
-
-function closePluginWindow(key: string) {
-  windows = windows.filter((w) => w.key !== key);
-  listeners.forEach((f) => f());
-}
-
-/** The floating windows open now; one whose plugin is no longer on closes. */
-export function PluginWindows({ on }: { on: Plugin[] }) {
+/** The floating windows open in this browser page. `file`: the file open on the page now (☰ →
+ *  Tools opens a window for it); `files`: every file open in this browser page (a copy for a file
+ *  closes with it). A copy whose plugin is no longer on, or whose page is no longer a window page,
+ *  closes. */
+export function PluginWindows({ on, file = null, files = [] }: { on: Plugin[]; file?: string | null; files?: string[] }) {
   const [, redraw] = useState(0);
+  const toast = useToast();
+  const store = usePlugins();
+  useEffect(() => setWindowsContext(toast, file));
+  useEffect(() => hearWindows(() => redraw((n) => n + 1)), []);
+  // the plugins read (not while their list is being read the first time or can't be read)
+  const known = store.revision >= 0 && !store.problem;
+  const pageOf = (plugin: string, page: string) => on.find((p) => p.id === plugin)?.parts.pages.find((x) => x.name === page && x.opens === "window");
   useEffect(() => {
-    const f = () => redraw((n) => n + 1);
-    listeners.add(f);
-    return () => {
-      listeners.delete(f);
-    };
-  }, []);
-  const shown = windows.filter((w) => on.some((p) => p.id === w.plugin.id));
+    if (known) closeWindowsWhere((c) => !pageOf(c.plugin, c.page));
+  });
+  // a file closed: its copies close
+  const before = useRef<string[]>(files);
+  const filesKey = files.join("\n");
+  useEffect(() => {
+    const gone = new Set(closedFiles(before.current, files));
+    before.current = files;
+    if (gone.size) closeWindowsWhere((c) => c.file !== null && gone.has(c.file));
+  }, [filesKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  // kept from before a reload: fitted to the page's manifest now (another `size`: afresh)
+  const shown = windowCopies().flatMap((c) => {
+    const plugin = on.find((p) => p.id === c.plugin);
+    const part = pageOf(c.plugin, c.page);
+    if (!plugin || !part) return [];
+    const size = sizeOf(part);
+    const resizable = part.resizable !== false;
+    const fresh = startRect(size, resizable, undefined, [], { w: window.innerWidth, h: window.innerHeight });
+    return [{ copy: refitted(c, size, resizable, fresh), was: c, plugin, part, resizable }];
+  });
+  useEffect(() => {
+    for (const s of shown) if (s.copy !== s.was) replaceCopy(s.copy);
+  });
   return (
     <>
-      {shown.map((w, i) => (
-        <div key={w.key} className="plugin-window" role="dialog" aria-label={w.part.title} style={{ right: 24 + 24 * i, top: 72 + 24 * i }}>
-          <div className="plugin-window-head">
-            <strong>{w.part.title}</strong>
-            <span className="muted small">{w.plugin.name}</span>
-            <span className="spacer" />
-            <CloseButton what={w.part.title} onClick={() => closePluginWindow(w.key)} />
-          </div>
-          <PluginScreen plugin={w.plugin} part={w.part} />
-        </div>
-      ))}
+      {shown.map(({ copy: c, plugin, part, resizable }) => {
+        const title = c.title ? `${part.title} · ${c.title}` : part.title;
+        return (
+          <FloatingWindow
+            key={c.id}
+            id={c.id}
+            className="plugin-window"
+            title={title}
+            after={<span className="muted small plugin-window-who">{plugin.name}</span>}
+            start={c.rect}
+            onMoved={(r) => windowMoved(c.id, r)}
+            min={WINDOW_MIN}
+            resizable={resizable}
+            escCloses={false}
+            autoFocus={wasRestored(c.id) ? false : "title"}
+            raise={raisedAt(c.id)}
+            shape={c.shape}
+            onShape={(s) => setWindowShape(c.id, s)}
+            onClose={() => closeWindow(c.id)}
+          >
+            <PluginScreen plugin={plugin} part={part} file={c.file} inWindow={{ id: c.id, key: c.key, title: c.title }} />
+          </FloatingWindow>
+        );
+      })}
     </>
   );
 }

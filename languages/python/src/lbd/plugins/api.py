@@ -10,6 +10,7 @@ months and one major LBD release after a new API number appears.
   keep in a file) and `MetaProposal` (changes to a file's metadata). LBD draws and writes them, the
   last two after the user confirms; a plugin never writes a measurement file. `Count`: a counting
   rule a status item's function hands back (a title and a Library search LBD counts).
+  `OpenWindow`: a command or file action asks LBD to open one of the plugin's window pages.
 - `Context`: what a call gets besides its data: the plugin's settings (read-only), a temporary
   and a cache folder, progress and Stop, warnings.
 - `PluginError`: a failure the user should read ("fewer than 3 points in the fit range"); any
@@ -232,6 +233,36 @@ class MetaProposal:
     file: str
     changes: Mapping[str, Any]
     why: str = ""
+
+
+@dataclass(frozen=True)
+class OpenWindow:
+    """Open one of the plugin's own window pages (`opens = "window"`): returned by a command or a
+    file action, alone or in a list with other values. LBD opens the window when the call has
+    answered.
+
+    - `page`: the name of one of this plugin's pages with `opens = "window"`.
+    - `key`: what this copy is for (an image's name, a value's name): opening the same page for the
+      same key again brings that copy to the front instead of opening another. Without a key, each
+      opening is a new copy. The page's `copies` limits how many are open at once.
+    - `title`: the copy's own words in its title bar ("Values · S21"), at most 60 characters.
+
+    The window's screen gets the key, the title and the file through `lbd.context()`.
+
+        def show_values(ctx, path):
+            return [OpenWindow("values", key=name, title=name) for name in ("S21", "S11")]
+    """
+    page: str
+    key: Optional[str] = None
+    title: str = ""
+
+    def __post_init__(self):
+        if not isinstance(self.page, str) or not self.page:
+            raise ValueError(f"OpenWindow: page should be the name of one of the plugin's window pages, not {self.page!r}")
+        if self.key is not None and (not isinstance(self.key, str) or len(self.key) > 200):
+            raise ValueError(f"OpenWindow: key should be a text of at most 200 characters (or None), not {self.key!r}")
+        if not isinstance(self.title, str) or len(self.title) > 60:
+            raise ValueError(f"OpenWindow: title should be a text of at most 60 characters, not {self.title!r}")
 
 
 @dataclass(frozen=True)

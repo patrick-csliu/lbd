@@ -38,5 +38,26 @@ document.getElementById("propose").addEventListener("click", async () => {
     show(`failed: ${e.message}`);
   }
 });
+// what this screen was opened for ({page, for, title, file}); in a window: another window, its title
+document.getElementById("context").addEventListener("click", async () => {
+  const c = await lbd.context();
+  show(`page: ${c.page}; for: ${c.for ?? "nothing"}; title: ${c.title ?? "none"}`);
+});
+document.getElementById("open-b").addEventListener("click", async () => {
+  try {
+    const r = await lbd.openWindow("demo_window", { for: "B", title: "B" });  // again: that copy to the front
+    show(`window: ${r.opened}`);
+  } catch (e) {
+    show(`failed: ${e.message}`);
+  }
+});
+document.getElementById("rename").addEventListener("click", async () => {
+  try {
+    await lbd.setTitle("renamed");                    // only a window has a title of its own
+    show("renamed");
+  } catch (e) {
+    show(`failed: ${e.message}`);
+  }
+});
 lbd.on("theme", paint);
 paint();

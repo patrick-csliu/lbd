@@ -315,6 +315,14 @@ export interface PluginList {
 
 /** What a plugin's call answered (`result` of POST /api/plugins/{id}/call): its value, its
  *  warnings (each with the plugin's name), its number in the plugin's log, how long it took. */
+/** A window a plugin's command or action asked to open (`lbd.plugins.OpenWindow`, plan 35 §8):
+ *  one of its pages with `opens = "window"`, for `key` (null: a new copy), with its own title. */
+export interface WindowAsked {
+  page: string;
+  key: string | null;
+  title: string;
+}
+
 export interface PluginCallResult {
   value: Json;
   warnings: string[];
@@ -2378,7 +2386,7 @@ export const api = {
   /** Call a contribution (`kind`: the manifest's, e.g. "commands") in the plugin's own process.
    *  `callId`: a number from pluginCallId, so the call can be stopped (pluginStop) while it runs. */
   pluginCall: (id: string, kind: string, name: string, args: JsonObject = {}, callId?: number) =>
-    call<{ result: PluginCallResult; proposals?: Proposal[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
+    call<{ result: PluginCallResult; proposals?: Proposal[]; windows?: WindowAsked[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
       callId !== undefined ? { kind, name, args, call: callId } : { kind, name, args }),
   /** Export with a plugin's format (plan 30e, 3e): the system's Save dialog, then the plugin's
    *  call; `path` null if the dialog was cancelled. 501: no dialog on this computer. */
@@ -2416,7 +2424,7 @@ export const api = {
     call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
   /** A call a plugin's own screen asks for (lbd.call): as pluginCall, but it saves no files (review 2 #8). */
   pluginScreenCall: (id: string, kind: string, name: string, args: JsonObject = {}) =>
-    call<{ result: PluginCallResult; proposals?: Proposal[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
+    call<{ result: PluginCallResult; proposals?: Proposal[]; windows?: WindowAsked[] }>("POST", `/api/plugins/${encodeURIComponent(id)}/call`,
       { kind, name, args, screen: true }),
   /** A new opening of a plugin's screen: the folder its files are served from (a key of its own)
    *  and the proof its own document says in its hello (review 2 #2). */
