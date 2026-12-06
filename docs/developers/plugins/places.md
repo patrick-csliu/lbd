@@ -177,10 +177,28 @@ item (▴ on the item while it is open; Esc, a click outside it or a second clic
 - the state its function gives: rows of name and value;
 - its buttons: the plugin's own commands, file actions or pages, by their titles.
 
-Each part shows only when it has rows. The test plugin's item:
+Each part shows only when it has rows. An item that counts the files not checked yet, hidden when
+there are none, with a button that runs one of the plugin's commands:
 
 ```toml
---8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:status_item"
+[[contributions.commands]]
+name = "check"
+title = "Check the selected files"
+function = "my_checks.work:check"
+on = "selected_files"
+parameters.files = { x-lbd-kind = "files", title = "Files" }
+
+[[contributions.status_items]]
+name = "checking"
+title = "Checking"
+text = "Not checked: {not_checked}"
+hide_when_zero = "not_checked"
+buttons = ["commands/check"]
+
+  [[contributions.status_items.counts]]   # a title and a Library search: LBD counts the files
+  name = "not_checked"
+  title = "Not checked yet"
+  search = "-tag:checked"
 ```
 
 - `text`: the words in the bar, with one or more counts by name in braces (at most 80
