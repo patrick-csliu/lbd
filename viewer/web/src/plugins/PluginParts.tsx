@@ -513,10 +513,11 @@ function StatusItem({ plugin, part, onPage, onLibrarySearch }: { plugin: Plugin;
     .join(" ");
   const answer = usePluginAnswer(plugin, "status_items", part.name, {}, `${jobs}|${tick}`, !!part.function);
   const { counts, problem } = useStatusCounts(plugin.id, part.name);
-  // hidden while that count is 0, and until it is known (so it doesn't show "…" for a moment); a
-  // refused count shows it, with its "?"
+  // hidden while that count is known to be 0, and until the page has the counts (so it doesn't
+  // show "…" for a moment); a count LBD doesn't know (the Library still reading the folders, a
+  // pattern not finished) or a refused one shows it, with its "?" (review p35-install #3)
   const zero = part.hide_when_zero ? counts?.find((c) => c.name === part.hide_when_zero) : undefined;
-  const hidden = !!part.hide_when_zero && (zero === undefined || (zero.refused === null && (zero.count === null || zero.count === 0)));
+  const hidden = !!part.hide_when_zero && (zero === undefined || (zero.refused === null && !zero.unchecked && zero.count === 0));
   const onScreen = useOnScreen(hidden ? null : el);
   // `refresh`: asked again so many seconds after its last answer, while the item is on screen and
   // the window shown; not after a failure (or a time limit): then only at the next event

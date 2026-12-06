@@ -91,6 +91,7 @@ GROUP = "lbd.plugins"
 PINS_FILE = "_pins.txt"            # the installed app's packages and versions (written by lbd-view.spec)
 MODULES_FILE = "_modules.txt"      # the installed app's top-level modules (written by lbd-view.spec)
 EXTRAS_FILE = "_extras.json"       # the installed app's packages' extras (written by lbd-view.spec)
+IN_PART_FILE = "_in_part.json"     # the installed app's packages held only in part, with their modules it holds
 UV_TIMEOUT = 30 * 60               # seconds: a large package over a slow connection
 # What LBD unpacks from one file (a wheel, a bundle): a zip that would take more is refused with the
 # reason. Large enough for the largest packages a plugin may include (a GPU build of a machine
@@ -817,6 +818,26 @@ def lbd_extras() -> Dict[str, List[str]]:
     return out
 
 
+def lbd_in_part() -> Dict[str, List[str]]:
+    """{package: its top-level modules LBD holds} for the packages the installed app holds only in
+    part (pyyaml's `yaml` without its `_yaml`): not pinned, so a plugin listing one would download
+    it, and it would bring modules LBD holds. Known before it is downloaded, so the preview says so
+    (review p35-install #4). The installed app lists them (`_in_part.json`, beside this module);
+    LBD's Python holds every package whole (`lbd_pins` has them all): none."""
+    import json
+
+    if not getattr(sys, "frozen", False):
+        return {}
+    path = Path(__file__).with_name(IN_PART_FILE)
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        raise _refused(f"this LBD can't add a plugin that lists packages: the list of the packages it holds in part "
+                       f"({path}) is missing or damaged. Install LBD again.", status=500,
+                       cause=lbd.io.THE_COMPUTER) from None
+    return {canonical(k): [str(m) for m in v] for k, v in data.items()}
+
+
 def lbd_modules() -> frozenset:
     """The top-level modules LBD itself holds (its packages', the standard library's): these come
     first on a plugin's import path, so a package a plugin installs must not bring one of the same
@@ -1398,6 +1419,7 @@ class Adding:
         self._pins = pins
         self._modules: Optional[frozenset] = None
         self._extras: Optional[Dict[str, List[str]]] = None
+        self._in_part: Optional[Dict[str, List[str]]] = None
         self._previews: Dict[str, Work] = {}         # by the page's token: its Stop ends that one only
         self._previews_lock = threading.Lock()
 
@@ -1412,6 +1434,12 @@ class Adding:
         if self._extras is None:
             self._extras = lbd_extras()
         return self._extras
+
+    @property
+    def in_part(self) -> Dict[str, List[str]]:
+        if self._in_part is None:
+            self._in_part = lbd_in_part()
+        return self._in_part
 
     @property
     def modules(self) -> frozenset:
@@ -1477,11 +1505,13 @@ class Adding:
                 continue
             current = base(item.id) if base is not None else self._newest(item.id)
             if current is not None:
+                if _version(item.found.version) == _version(current):
+                    item.error = f"{item.found.name} {item.found.version} is already added."
+                    continue
                 if not newer(item.found.version, current):
-                    same = "the same version" if _version(item.found.version) == _version(current) else "an older version"
-                    item.error = (f"{item.found.name} {current} is added already; {item.found.version} is {same}, so it "
-                                  f"isn't added (plugins update only to a newer version). To go back to "
-                                  f"{item.found.version}, remove {item.found.name} first.")
+                    item.error = (f"{item.found.name} {current} is added already; {item.found.version} is an older "
+                                  f"version, so it isn't added (plugins update only to a newer version). To go back "
+                                  f"to {item.found.version}, remove {item.found.name} first.")
                     continue
                 item.update_from = current
             try:
@@ -1492,19 +1522,24 @@ class Adding:
                     if package.wheel is not None:
                         with _open_zip(package.wheel.path, "a wheel") as zf:
                             names += zf.namelist()
-                self._refuse_shadowed(item, names)
+                # a download's files are known once installed (Add checks them), but one of a
+                # package the app holds in part is known now: its modules LBD holds
+                known = [m for package in item.packages if package.source == "download"
+                         for m in (self.in_part.get(package.name) or [])]
+                self._refuse_shadowed(item, names, known)
             except Stopped:
                 raise
             except PluginRefused as e:
                 item.error = str(e)
         return out
 
-    def _refuse_shadowed(self, item: Prepared, files: Sequence[str]) -> None:
+    def _refuse_shadowed(self, item: Prepared, files: Sequence[str], modules: Sequence[str] = ()) -> None:
         """Refused when the plugin or a package it installs brings a module LBD holds too (by name;
         in a namespace package, by its parts): LBD's own comes first on the plugin's import path,
         so the plugin would run against a copy it wasn't made for (or not find a part LBD left
-        out), without a word."""
-        held = held_by(module_names(files), sorted(self.modules))
+        out), without a word. `modules`: more modules it would bring (a download of a package the app
+        holds in part, `lbd_in_part`)."""
+        held = held_by(sorted(set(module_names(files)) | set(modules)), sorted(self.modules))
         if held:
             raise _refused(f"{item.found.name} {item.found.version} can't be added: it would install "
                            f"{', '.join(held)}, which LBD holds itself, so LBD's own copy would be used instead of the "

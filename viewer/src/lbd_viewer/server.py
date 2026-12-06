@@ -2032,6 +2032,12 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         """The Add dialog's Stop while it reads a file: that reading ends, no other page's. {"stopped": n}."""
         return state.plugins.stop_preview(body.token)
 
+    @app.get("/api/plugins/tools")
+    def plugins_tools():
+        """Settings → Plugins: {"path", "size"} of the tools for adding plugins (a Python and
+        `uv`'s downloads, `<local data>/plugin-tools`), which may be deleted."""
+        return state.plugins.tools_space()
+
     @app.post("/api/plugins/start-without")
     def plugins_start_without():
         """Start without plugins: until the viewer stops, as `lbd-view --no-plugins`."""

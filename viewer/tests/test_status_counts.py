@@ -325,3 +325,44 @@ def test_a_count_not_whole_is_made_again_later_by_itself(monkeypatch):
         assert (rule["count"], rule["unchecked"]) == (7, None)
     finally:
         sc.stop()
+
+
+def test_no_count_before_the_library_has_read_the_folders_once(monkeypatch):
+    """Review p35-install #3: an index made afresh holds no file until its first read of the folders
+    ends; a count then would be 0, too low. It is null with why, and made when the read has ended
+    (the pages told)."""
+    monkeypatch.setattr(plugin_counts, "QUIET", 0.05)
+    monkeypatch.setattr(plugin_counts, "MIN_GAP", 0.1)
+    index = _Counting()
+    index.status["scans"] = 0                                                # still reading the folders
+    sc, told = _counting(index)
+    rule = sc.answer()["plugins"]["lbd-demo"]["items"]["s"][0]
+    assert (rule["count"], rule["unchecked"]) == (None, "the Library is still reading your folders")
+    assert index.asked == []
+    sc.start()
+    try:
+        time.sleep(0.5)
+        assert index.asked == []                                             # waits for the read
+        index.status["scans"] = 1
+        until(lambda: told)
+        rule = sc.answer()["plugins"]["lbd-demo"]["items"]["s"][0]
+        assert (rule["count"], rule["unchecked"]) == (7, None)
+    finally:
+        sc.stop()
+
+
+def test_the_viewers_counts_wait_for_the_librarys_first_read(cfg, folder, monkeypatch):  # noqa: F811
+    from lbd_viewer.library import LibraryIndex
+
+    with monkeypatch.context() as m:
+        m.setattr(LibraryIndex, "scan", lambda self, folders=None: None)     # _viewer's own read: not yet
+        client, state = _viewer(cfg, folder)
+    try:
+        assert state.library.status["scans"] == 0
+        counts = demo_counts(client)
+        assert {(c["count"], c["unchecked"]) for c in counts} == {(None, plugin_counts.FIRST_READ)}
+        state.status_counts.start()
+        state.library.scan()                                                 # the first read ends
+        until(lambda: [c["count"] for c in demo_counts(client)] == [0, 3])
+    finally:
+        state.close()

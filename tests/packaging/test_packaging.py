@@ -110,6 +110,9 @@ def test_icon_drawing(load_module, tmp_path, monkeypatch):
     monkeypatch.setattr(icons, "OUT", tmp_path)
     icons.main()
     assert {p.suffix for p in tmp_path.iterdir()} >= {".png", ".ico", ".icns", ".svg"}
+    # review p35-install #8: the SVG (a text file in git) is written with "\n", as git keeps it, so a
+    # build on Windows leaves the working tree clean
+    assert (tmp_path / "lbd.svg").read_bytes() == icons.SVG.encode("utf-8") and b"\r\n" not in icons.SVG.encode()
 
 
 # ---- entry.py ---------------------------------------------------------------------------------------
@@ -701,8 +704,8 @@ def test_the_apps_lists_come_from_what_was_collected(load_module, tmp_path):
     from lbd_viewer import plugin_install
 
     holds = load_module("packaging/app_holds.py")
-    assert (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE) == \
-        (plugin_install.PINS_FILE, plugin_install.MODULES_FILE, plugin_install.EXTRAS_FILE)
+    assert (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE, holds.IN_PART_FILE) == \
+        (plugin_install.PINS_FILE, plugin_install.MODULES_FILE, plugin_install.EXTRAS_FILE, plugin_install.IN_PART_FILE)
     pure = [("yaml", "x", "PYMODULE"), ("yaml.cyaml", "x", "PYMODULE"), ("_yaml", "x", "PYMODULE"),
             ("jinja2.utils", "x", "PYMODULE"), ("json.decoder", "x", "PYMODULE"), ("__future__", "x", "PYMODULE")]
     binaries = [("numpy\\_core\\_multiarray_umath.cp312-win_amd64.pyd", "x", "EXTENSION"),
@@ -710,7 +713,9 @@ def test_the_apps_lists_come_from_what_was_collected(load_module, tmp_path):
                 ("numpy.libs\\libscipy_openblas.dll", "x", "BINARY")]
     assert holds.top_level(pure, binaries) == {"yaml", "_yaml", "jinja2", "json", "numpy", "markupsafe"}
     datas = holds.write(tmp_path, pure, binaries, {"lbd_viewer": "9.9"})
-    assert [d[0] for d in datas] == [f"lbd_viewer/{n}" for n in (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE)]
+    assert [d[0] for d in datas] == [f"lbd_viewer/{n}" for n in (holds.PINS_FILE, holds.MODULES_FILE, holds.EXTRAS_FILE,
+                                                                  holds.IN_PART_FILE)]
+    assert json.loads((tmp_path / holds.IN_PART_FILE).read_text(encoding="utf-8")) == {}   # all held whole
     pins = dict(line.split("==") for line in (tmp_path / holds.PINS_FILE).read_text(encoding="utf-8").splitlines())
     assert pins["pyyaml"] == md.version("pyyaml") and pins["jinja2"] == md.version("jinja2")
     assert pins["numpy"] == md.version("numpy") and pins["lbd-viewer"] == "9.9"
@@ -763,6 +768,8 @@ def test_only_a_package_the_app_holds_whole_is_pinned(load_module):
     pins, listed, _ = holds.lists(modules, {}, holds.held_modules(pure, []))
     assert "jinja2" in pins and "pytest" not in pins and "pyyaml" not in pins
     assert listed == ["_pytest", "jinja2", "mpl_toolkits.mplot3d", "yaml"]
+    # review p35-install #4: those held in part are listed with the modules the app holds of them
+    assert holds.in_part(modules, pins, holds.held_modules(pure, [])) == {"pytest": ["_pytest"], "pyyaml": ["yaml"]}
     pins, _, _ = holds.lists(modules | {"pytest", "py", "_yaml"}, {})
     assert pins["pytest"] == md.version("pytest") and pins["pyyaml"] == md.version("pyyaml")
     # LBD's own requirements are collected whole by the spec (their every top-level module)

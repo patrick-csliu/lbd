@@ -14,6 +14,10 @@ lbd-view.spec from what PyInstaller actually collected, beside plugin_install.py
   other parts.
 - `_extras.json`: per pinned package, its listed packages that need one of its extras, so that a
   plugin listing `pkg[extra]` of a package the app holds gets them (plugin_install.lbd_extras).
+- `_in_part.json`: per package the app holds only in part (not pinned), its top-level modules the
+  app holds (as `_modules.txt` lists them): a plugin listing one would download it and bring those,
+  which the Add dialog says before anything is downloaded (plugin_install.lbd_in_part; review
+  p35-install #4).
 
 PyInstaller collects modules by import, not by requirement: a package nothing imports at build
 time isn't in the app even if LBD requires it, and one LBD doesn't require (jinja2, yaml, …) is if
@@ -31,6 +35,7 @@ from typing import Dict, Iterable, List, Sequence, Set, Tuple
 PINS_FILE = "_pins.txt"
 MODULES_FILE = "_modules.txt"
 EXTRAS_FILE = "_extras.json"
+IN_PART_FILE = "_in_part.json"
 EXTENSION_SUFFIXES = (".pyd", ".so")
 
 
@@ -137,16 +142,36 @@ def lists(modules: Set[str], required: Dict[str, str],
     return dict(sorted(pins.items())), sorted(held or modules), dict(sorted(extras.items()))
 
 
+def in_part(modules: Set[str], pins: Dict[str, str], held: Iterable[str]) -> Dict[str, List[str]]:
+    """{package: its top-level modules in `held`} for each package with a collected module (in
+    `modules`) that isn't pinned (`pins`): one the app holds in part. A namespace package isn't
+    one of `held` (only its parts are), so a package adding to it isn't listed."""
+    owners = md.packages_distributions()
+    held = set(held)
+    out = {}
+    for name in sorted({_canonical(d) for m in modules for d in owners.get(m, [])} - set(pins)):
+        try:
+            tops = _tops(md.distribution(name))
+        except md.PackageNotFoundError:
+            continue
+        mine = sorted(tops & held)
+        if mine:
+            out[name] = mine
+    return out
+
+
 def write(folder: Path, pure: Iterable[Sequence], binaries: Iterable[Sequence],
           required: Dict[str, str]) -> List[Tuple[str, str, str]]:
-    """The three files written into `folder`; their entries for Analysis' `datas` (into
+    """The four files written into `folder`; their entries for Analysis' `datas` (into
     `lbd_viewer/`, beside plugin_install.py)."""
     pure, binaries = list(pure), list(binaries)
-    pins, modules, extras = lists(top_level(pure, binaries), required, held_modules(pure, binaries))
+    tops, held = top_level(pure, binaries), held_modules(pure, binaries)
+    pins, modules, extras = lists(tops, required, held)
     folder.mkdir(parents=True, exist_ok=True)
     files = {PINS_FILE: "".join(f"{n}=={v}\n" for n, v in pins.items()),
              MODULES_FILE: "".join(f"{m}\n" for m in modules),
-             EXTRAS_FILE: json.dumps(extras, indent=1)}
+             EXTRAS_FILE: json.dumps(extras, indent=1),
+             IN_PART_FILE: json.dumps(in_part(tops, pins, held), indent=1)}
     out = []
     for name, text in files.items():
         (folder / name).write_text(text, encoding="utf-8")

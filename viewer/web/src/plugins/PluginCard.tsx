@@ -93,10 +93,17 @@ export function PluginSettings({ version, platform }: { version: string; platfor
   const toast = useToast();
   const askFirst = useAskFirst();
   const [adding, setAdding] = useState(false);
+  // the tools for adding plugins (a Python and uv's downloads): how much space they take, read on
+  // opening and after the Add dialog closed (an add may have downloaded)
+  const [tools, setTools] = useState<{ path: string; size: number } | null>(null);
   // opened: read again (a crash, while muted, changes the count without telling the pages)
   useEffect(() => {
     void readPlugins();
   }, []);
+  useEffect(() => {
+    if (adding) return;
+    api.pluginTools().then(setTools, () => setTools(null));
+  }, [adding]);
   return (
     <div className="plugin-settings">
       <div className="plugin-settings-top">
@@ -117,6 +124,11 @@ export function PluginSettings({ version, platform }: { version: string; platfor
       {!store.enabled && <Note>LBD runs without plugins (Start without plugins, or started with --no-plugins): none is loaded until LBD is started again.</Note>}
       {store.enabled && store.revision >= 0 && store.all.length === 0 && <p className="muted small">No plugin is added.</p>}
       {store.enabled && store.all.map((p) => <PluginCard key={p.id} plugin={p} version={version} platform={platform} />)}
+      {tools !== null && tools.size > 0 && (
+        <p className="muted small plugin-tools-space">
+          The tools for adding plugins that need packages (a Python and the packages downloaded) take {bytes(tools.size)} in {tools.path}. You may delete that folder while LBD is closed: LBD downloads what it needs again when a plugin is added.
+        </p>
+      )}
       {adding && <AddPluginDialog onClose={() => setAdding(false)} />}
     </div>
   );

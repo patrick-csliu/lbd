@@ -1111,10 +1111,72 @@ class Plugins:
                         left.append(str(self.folder / plugin_id))
                     with self._lock:
                         self._found = None
+        left += self._clear_caches_left()
         if left:
             log.write("Warning", f"LBD couldn't delete what was left of plugins removed or added before: "
                       f"{', '.join(left)} (a file there is still open); it tries again at its next start.",
                       cause=lbd.io.THE_COMPUTER)
+
+    def _clear_caches_left(self) -> List[str]:
+        """What removed plugins left beside the plugin folder (review p35-install #5), deleted at
+        the start: the aside folder when it is empty, the cache folder (`plugin-cache/<id>`) of a
+        plugin that is no more (neither in the state nor found anywhere), and the per-call
+        temporary folders (`plugin-cache/.temp/<id>/<pid>-<start>`) of processes that ended (never
+        one of a process that runs), with the plugin's `.temp/<id>` when it was removed. Only
+        LBD's own folders: what is in them is a plugin's cache, made again when needed. What can't
+        be deleted (a file still open) is returned, tried again at the next start."""
+        import shutil
+
+        from .plugin_install import aside_folder
+        from .plugin_worker import _owner_runs
+
+        try:
+            aside_folder(self.folder).rmdir()          # only when empty (clear_staging emptied it)
+        except OSError:
+            pass
+        cache = self.folder.parent / "plugin-cache"
+        if not cache.is_dir():
+            return []
+        known = set(self.state.plugin_ids()) | {f.id for f in self.found()}
+        left: List[str] = []
+
+        def delete(path: Path) -> None:
+            try:
+                shutil.rmtree(path)
+            except OSError:
+                left.append(str(path))
+
+        for child in sorted(cache.iterdir()):
+            if child.is_dir() and not child.name.startswith(".") and child.name not in known:
+                delete(child)
+        temp = cache / ".temp"
+        for plugin_temp in sorted(temp.iterdir()) if temp.is_dir() else []:
+            if not plugin_temp.is_dir():
+                continue
+            for run in sorted(plugin_temp.iterdir()):
+                if run.is_dir() and not _owner_runs(run.name):
+                    delete(run)
+            if plugin_temp.name not in known:
+                try:
+                    plugin_temp.rmdir()                # only when empty: a process of it may still run
+                except OSError:
+                    pass
+        return left
+
+    def tools_space(self) -> Dict[str, Any]:
+        """`GET /api/plugins/tools`: {"path", "size"}: the folder of the tools for adding plugins
+        (`<local data>/plugin-tools`: the Python `uv` downloads for the installed app, and `uv`'s
+        cache of downloaded packages) and the bytes its files take (0 when it isn't there). It may
+        be deleted: what a plugin needs is downloaded again (review p35-install #5)."""
+        folder = self.folder.parent / "plugin-tools"
+        size = 0
+        for root, _dirs, files in os.walk(folder):          # links aren't followed
+            for name in files:
+                try:
+                    size += os.lstat(os.path.join(root, name)).st_size
+                except OSError:
+                    continue                                 # gone meanwhile
+        return {"path": str(folder), "size": size}
 
     def tidy_in_background(self) -> None:
         threading.Thread(target=self._tidy_quietly, name="lbd-plugins-tidy", daemon=True).start()

@@ -16,8 +16,10 @@ yours to pass on.
    `--platform` (a wheel platform tag, e.g. `macosx_11_0_arm64`, `manylinux2014_x86_64`). LBD's own
    packages are never fetched: `lbd`, `lbd-viewer` and every package LBD has are taken out of the
    list first (after checking that the plugin accepts LBD's versions, as LBD Viewer's Add does,
-   `lbd.plugins.packages`), and the rest is resolved against LBD's versions (the installed app's,
-   when it is installed here, else this Python's, as pip constraints): `pip install --dry-run
+   `lbd.plugins.packages`), and the rest is resolved against LBD's versions (as pip constraints).
+   What LBD has is read from the installed app's list (its `_pins.txt`), never from this Python
+   (a developer's Python holds more than the app): without an installed app every listed package
+   but `lbd` is bundled, resolved against this Python's versions, and the report says so. `pip install --dry-run
    --report` chooses the versions, then only the packages LBD doesn't have are downloaded, one by
    one (`pip download --no-deps --only-binary=:all:`, run by this Python's pip or by `uv tool
    run`). Downloading needs the internet (pip's settings in the environment apply:
@@ -63,12 +65,16 @@ def canonical(name: str) -> str:
     return canonical_name(name)
 
 
-def lbd_packages() -> Set[str]:
-    """The packages LBD itself has here: `lbd` and `lbd-viewer` (those installed in this Python) and
-    every package they need, by canonical name (`lbd.plugins.packages.lbd_names`)."""
-    from .packages import lbd_names
+UNKNOWN_HOLDS = ("Which packages LBD Viewer's app holds isn't known here: the app isn't installed on this computer "
+                 "(or is older than 3.2, without a list of its packages), and this Python's packages aren't the "
+                 "app's. So every package it lists, and what those need, goes in the bundle (but lbd itself); LBD "
+                 "Viewer leaves out those it holds when the plugin is added. With LBD Viewer installed here, the "
+                 "bundle leaves them out and is smaller.")
 
-    return lbd_names()
+
+def itself() -> Set[str]:
+    """`lbd` and `lbd-viewer`, by canonical name: LBD Viewer's app always holds them."""
+    return {canonical(n) for n in LBD_ITSELF}
 
 
 def find_uv() -> Optional[str]:
@@ -179,15 +185,16 @@ def pip_command() -> List[str]:
                        "(python -m ensurepip, or uv), then bundle again.")
 
 
-def lbds_versions() -> Tuple[Dict[str, str], str]:
-    """({package: version} LBD has, whose): the installed LBD Viewer app's (its pins file), when it is
-    installed here, else LBD's own packages in this Python."""
-    from .packages import app_pins, lbd_versions
+def lbds_versions() -> Tuple[Optional[Dict[str, str]], str]:
+    """({package: version} LBD Viewer's app holds, whose): the installed app's (its pins file), or
+    (None, …) when no app with a pins file is installed here. Never this Python's packages: the
+    Python running the command (a developer's, with more packages) isn't the app (review p35-install #2)."""
+    from .packages import app_pins
 
     pins, where = app_pins()
     if pins is not None:
         return pins, f"the installed LBD Viewer's ({where})"
-    return lbd_versions(), "this Python's (the installed LBD Viewer may hold other versions)"
+    return None, "not known: LBD Viewer's app isn't installed here"
 
 
 def leave_out_lbds_own(requires: Sequence[str], pins: Dict[str, str], who: str) -> Tuple[List[str], List[str]]:
@@ -202,7 +209,7 @@ def leave_out_lbds_own(requires: Sequence[str], pins: Dict[str, str], who: str) 
         requirements(requires)                           # each readable, by name (LBD Viewer's rule)
     except PackageRefused as e:
         raise BundleFailed(f"{e}; LBD Viewer won't add it. Change [project] dependencies in pyproject.toml") from None
-    own = set(pins) | lbd_packages() | {canonical_name(n) for n in LBD_ITSELF}
+    own = set(pins) | itself()
     keep, left = [], []
     clashes = []
     for text in requires:
@@ -313,15 +320,22 @@ def bundle(project: Path, out: Optional[Path] = None, include_deps: bool = False
         wheels = [wheel]
         left: List[str] = []
         if include_deps and requires:
+            from .packages import lbd_versions
+
             pins, whose = lbds_versions()
-            fetch, left = leave_out_lbds_own(requires, pins, f"{found.id} {found.version}")
+            fetch, left = leave_out_lbds_own(requires, pins or {}, f"{found.id} {found.version}")
             systems = [f"this system ({this_system()})"] + list(platforms)
+            if pins is None:
+                say(UNKNOWN_HOLDS)
+                versions, whose = lbd_versions(), "this Python's, the closest known to the app's"
+            else:
+                versions = pins
             if left:
                 say(f"Left out, LBD has them: {', '.join(left)} (LBD's versions: {whose})")
             if fetch:
                 say(f"Downloading the packages it lists ({', '.join(fetch)}) for Python {APP_PYTHON} (LBD Viewer's) "
-                    f"on {' and '.join(systems)}, with LBD's versions of LBD's own packages ({whose}) …")
-                wheels += download_wheels(fetch, scratch / "deps", lbd_packages() | set(pins), pins,
+                    f"on {' and '.join(systems)}, with the versions of LBD's own packages ({whose}) …")
+                wheels += download_wheels(fetch, scratch / "deps", itself() | set(pins or {}), versions,
                                           [None, *platforms])
         write_bundle(target, wheels)
     finally:

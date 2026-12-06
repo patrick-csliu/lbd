@@ -215,9 +215,15 @@ yours to pass on.
    the bundle too, so it adds without the internet:
     - packages LBD itself has (numpy, matplotlib, h5py, ...) are left out first: LBD never
       replaces its own. One the plugin needs in a version LBD doesn't have stops the bundle, as
-      LBD Viewer wouldn't add it;
+      LBD Viewer wouldn't add it. What LBD has is read from the LBD Viewer app installed on this
+      computer (the list of packages it holds), never from the Python that runs the command: yours
+      may hold packages the app doesn't;
+    - without LBD Viewer installed here (or with one older than 3.2, which has no such list),
+      what the app holds isn't known: every package it lists, and what those need, goes in the
+      bundle but `lbd` itself, and it says so. LBD Viewer leaves out those it holds when the
+      plugin is added, so the bundle still adds offline; it is only larger;
     - the versions of the rest, and of what they need, are chosen to fit LBD's own: the installed
-      LBD Viewer app's when it is on this computer, otherwise this Python's;
+      LBD Viewer app's, otherwise this Python's (the closest known);
     - they are downloaded as wheels for LBD Viewer's Python (3.12) on this computer's system.
       `--platform TAG` (repeatable, a pip platform tag such as `win_amd64`,
       `macosx_11_0_arm64` or `manylinux2014_x86_64`) adds wheels for other systems.
