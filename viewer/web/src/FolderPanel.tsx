@@ -73,8 +73,15 @@ class FolderLooker {
   get looking(): boolean {
     return this.waiting.size > 0;
   }
+  /** While the tree is shown (React may stop and start it again, as in development). */
+  start() {
+    this.stopped = false;
+    this.again();
+  }
+  /** The tree is gone: the folders not asked yet aren't asked. */
   stop() {
     this.stopped = true;
+    this.queue.forEach((p) => this.waiting.delete(p));
     this.queue = [];
   }
   subscribe = (f: () => void) => {
@@ -161,6 +168,7 @@ export default function FolderPanel(props: Props) {
   useLooker(looker);
   useEffect(() => {
     if (!looker) return;
+    looker.start();
     const id = window.setInterval(() => !document.hidden && looker.again(), LOOK_AGAIN_EVERY);
     return () => {
       window.clearInterval(id);
