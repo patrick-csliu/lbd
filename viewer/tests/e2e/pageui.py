@@ -30,6 +30,21 @@ def as_another_program(action, seconds: float = 20.0):
             time.sleep(0.1)
 
 
+def settles(page: Page, check, timeout_ms: int = 10_000):
+    """Run `check` (a function that asserts something about the page, e.g. a size or a place) until
+    it holds, and return what it returns: what a page shows after a click, a key or a resize comes a
+    frame or more later, later still on a busy computer, so a size read right away can be the old
+    one. Fails with the last assertion when it never holds within `timeout_ms`."""
+    deadline = time.monotonic() + timeout_ms / 1000
+    while True:
+        try:
+            return check()
+        except AssertionError:
+            if time.monotonic() > deadline:
+                raise
+            page.wait_for_timeout(50)
+
+
 def row(page: Page, name: str):
     """The Folders panel row of a file."""
     return page.get_by_role("treeitem").filter(has=page.locator(".row-label", has_text=exactly(name)))
