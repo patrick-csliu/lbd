@@ -110,6 +110,9 @@ def test_icon_drawing(load_module, tmp_path, monkeypatch):
     monkeypatch.setattr(icons, "OUT", tmp_path)
     icons.main()
     assert {p.suffix for p in tmp_path.iterdir()} >= {".png", ".ico", ".icns", ".svg"}
+    # review p35-install #8: the SVG (a text file in git) is written with "\n", as git keeps it, so a
+    # build on Windows leaves the working tree clean
+    assert (tmp_path / "lbd.svg").read_bytes() == icons.SVG.encode("utf-8") and b"\r\n" not in icons.SVG.encode()
 
 
 # ---- entry.py ---------------------------------------------------------------------------------------

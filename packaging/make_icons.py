@@ -32,7 +32,7 @@ def main() -> None:
     big.resize((256, 256), Image.LANCZOS).save(OUT / "lbd.png")
     big.save(OUT / "lbd.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     big.save(OUT / "lbd.icns")   # Pillow writes every size macOS uses, 16 to 1024 pixels
-    (OUT / "lbd.svg").write_text(SVG, encoding="utf-8")
+    (OUT / "lbd.svg").write_text(SVG, encoding="utf-8", newline="\n")   # as git keeps it: a Windows build leaves no change
     print(f"icons written to {OUT}")
 
 
