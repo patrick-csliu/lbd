@@ -129,9 +129,10 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
   const front = useCallback(() => {
     if (z !== topZ) setZ(++topZ);
   }, [z]);
-  // opened again: to the front
+  // opened again: to the front in the same paint as what said so (a layout effect: no frame where
+  // the message shows and the window is still behind)
   const raised = useRef(raise);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (raise !== raised.current) setZ(++topZ);
     raised.current = raise;
   }, [raise]);
