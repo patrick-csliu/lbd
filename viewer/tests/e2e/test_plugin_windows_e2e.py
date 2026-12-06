@@ -30,7 +30,7 @@ def test_the_window_is_moved_and_resized_and_kept_after_a_reload(demo_viewer, ne
     window = page.get_by_role("dialog", name=WINDOW)
     expect(window).to_be_visible()
     start = box(window)
-    assert (round(start["width"]), round(start["height"])) == (420, 360)            # the manifest's default size
+    assert (round(start["width"]), round(start["height"])) == (460, 380)            # the manifest's size
     # moved by its title bar
     title = window.locator(".floating-title")
     t = box(title)

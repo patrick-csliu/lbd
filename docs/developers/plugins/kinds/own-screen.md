@@ -52,7 +52,7 @@ LBD's script gives the screen `lbd`; each request answers with a Promise:
 | `lbd.on("theme", f)` | `f(theme)` when the theme changes. |
 | `lbd.context()` | `{page, for, title, file}`: the page's name; in a window, what it was opened for (`for`, or null) and its own title; the file it is for, or the file open on the page (or null). |
 | `lbd.openWindow(page, {for, title})` | Opens one of the same plugin's window pages, for `for` (a text, at most 200 characters; left out: a new copy) with its own `title` (at most 60 characters): `{opened: "new"}`, or `{opened: "front"}` when a copy for that `for` is open. Refused when the page isn't one of the plugin's window pages, or its `copies` are open (said to the user too). At most 5 a second. |
-| `lbd.setTitle(text)` | In a window: its own words in its title bar ("Values · S21"), at most 60 characters. Refused on a page. |
+| `lbd.setTitle(text)` | In a window: its own words in its title bar ("Values · A"), at most 60 characters. Refused on a page. |
 
 The demo's screen:
 
@@ -112,4 +112,4 @@ another `size` starts its windows afresh. A window opened for a file closes when
 closed; the windows of a plugin turned off close.
 
 `examples/plugins/lbd-textdata` in LBD's repository has a work page of its own whose Files view lists its kind of file beside data files
-(`file_kinds = ["lbd", ".table.txt"]`) and opens on **Folders** (`files_list = "folders"`), where those files are, and whose screen describes the table open on it (`ui/`).
+(`file_kinds = ["lbd", ".table.txt"]`) and opens on **Folders** (`files_list = "folders"`), where those files are, listing only the folders that hold some (`empty_folders = "hide"`), and whose screen describes the table open on it (`ui/`).
