@@ -24,6 +24,23 @@ def section(box, title: str):
     return box.get_by_role("region", name=title, exact=True)
 
 
+def press_and_was_taken(page: Page, keys: str) -> bool:
+    """Press `keys` and say whether the page took them (LBD runs a key's function only after it has
+    taken the key: preventDefault, in the same keydown). Known at once, so "the key does nothing" is
+    checked without waiting for something not to come. A listener on the window after LBD's reads it."""
+    page.evaluate("""() => {
+      window.__lbdTaken = null;
+      if (!window.__lbdTakenProbe) {
+        window.__lbdTakenProbe = true;
+        window.addEventListener("keydown", (e) => { if (e.ctrlKey || e.altKey || e.metaKey) window.__lbdTaken = e.defaultPrevented; });
+      }
+    }""")
+    page.keyboard.press(keys)
+    taken = page.evaluate("window.__lbdTaken")
+    assert taken is not None, "the key never reached the page"
+    return taken
+
+
 def set_key(box, page: Page, keys: str, where: str = "Library"):
     section(box, where).get_by_role("button", name=f"Set key… for {FIT}").click()
     page.keyboard.press(keys)
@@ -93,7 +110,7 @@ def test_the_key_runs_the_function_on_its_pages_only_and_not_while_its_plugin_is
     page.keyboard.press("Control+Shift+F")                                                      # Figure, no file open
     expect(toast(page, "“Fit this file…” works on one file: none is chosen; open it in Figure")).to_be_visible()
     open_file(page, "a.lbd")
-    page.keyboard.press("Control+Shift+F")                                                      # as its menu entry: the form first
+    assert press_and_was_taken(page, "Control+Shift+F")                                         # as its menu entry: the form first
     form = page.get_by_role("dialog", name=FORM)
     expect(form).to_be_visible()
     form.get_by_role("button", name="Cancel").click()
@@ -112,16 +129,15 @@ def test_the_key_runs_the_function_on_its_pages_only_and_not_while_its_plugin_is
 
     page.get_by_role("tab", name="Styles").click() if page.get_by_role("tab", name="Styles").count() else \
         page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Styles").click()
-    page.keyboard.press("Control+Shift+F")                                                      # not offered here: nothing
-    page.wait_for_timeout(500)
+    expect(page.get_by_role("tab", name="Library", exact=True)).not_to_have_attribute("aria-selected", "true")
+    assert not press_and_was_taken(page, "Control+Shift+F")                                     # not offered here: nothing
     expect(page.get_by_role("dialog", name=FORM)).to_have_count(0)
 
     demo_viewer.state.plugins.turn_off("lbd-demo")                                             # off: kept, greyed, does nothing
     expect(page.locator(".status-bar .plugin-status")).to_have_count(0)
     page.get_by_role("tab", name="Library", exact=True).click()
     lib_row(page, "c.lbd").click()
-    page.keyboard.press("Control+Shift+F")
-    page.wait_for_timeout(500)
+    assert not press_and_was_taken(page, "Control+Shift+F")                                     # off: not taken
     expect(page.get_by_role("dialog", name=FORM)).to_have_count(0)
     box = shortcuts(page)
     demo = section(box, "Library").locator('[data-plugin="lbd-demo"]')

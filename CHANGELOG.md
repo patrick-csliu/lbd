@@ -456,6 +456,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **Fixed**
 
+- Explore: **Max**, **Min** or **Peak** pressed right after choosing another plot type, before its picture came, searched in the view of the picture still shown (another plot type's axes) and could put the cursor somewhere else; it now waits for the new picture and finds there.
 - MATLAB: closing an `lbd.Writer` could rarely fail with "Invalid timer object" when its flush timer fired at that moment; it closes normally now.
 - Library: several browser tabs opening a new Library index at once could update its tables twice, then log that the index "couldn't be read" and build it again (or fail to, with the file in use); the update now runs once (plan 35, P-8). An index another viewer holds longer than 30 s is kept as it is (busy isn't damaged): LBD says it is in use and to try again, and never builds it again for that.
 

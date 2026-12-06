@@ -55,31 +55,51 @@ def test_a_figure_is_drawn_in_a_worker_with_its_notes(client, data_dir):
     assert r.status_code == 400 and "heat" in r.json()["detail"].lower()
 
 
+def every_worker_ready(pool):
+    """Wait until each of the pool's workers has started and warmed up (seconds on a busy computer):
+    one short task per worker, all at once (each holds its worker a moment, so each goes to another
+    worker), without a time limit. A figure's limit counts from when its worker gets it, so a test
+    that times a figure starts it only on a ready worker."""
+    done = []
+    threads = [threading.Thread(target=lambda: done.append(pool.run(time.sleep, 0.5, limit=None)))
+               for _ in range(pool.size)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join(120)
+    assert len(done) == pool.size, "the workers didn't start within 2 minutes"
+
+
 def test_a_figure_that_draws_too_long_is_stopped_and_others_answer(client, data_dir, monkeypatch):
+    """The limit is 8 s here (60 s in LBD): room for the other figure to be drawn on a busy computer
+    while the slow one still draws, which is what is checked (not a time)."""
     monkeypatch.setattr(workers, "draw_figure", slow_draw)
-    monkeypatch.setattr(server, "RENDER_LIMIT", 4.0)
+    monkeypatch.setattr(server, "RENDER_LIMIT", 8.0)
     (data_dir / "slow.lbd").write_bytes((data_dir / "curve.lbd").read_bytes())
-    workers.shared().start()
-    client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "spec": {}})   # both workers warm
+    pool = workers.shared()
+    pool.start()
+    every_worker_ready(pool)
+    replaced = pool.replaced
     answer = {}
 
     def slow():
         answer["r"] = client.post("/api/render", json={"path": str(data_dir / "slow.lbd"), "spec": {}})
 
     t = threading.Thread(target=slow)
-    t0 = time.monotonic()
     t.start()
     time.sleep(0.5)
     r = client.post("/api/heartbeat")
     assert r.status_code == 200
     r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "spec": {"values": ["b"]}})
     assert r.status_code == 200, r.text
-    assert time.monotonic() - t0 < 3.5               # answered while the slow one still drew
+    assert t.is_alive() and "r" not in answer        # answered while the slow one still drew
     t.join(60)
     r = answer["r"]
     assert r.status_code == 400
-    assert r.json()["detail"].startswith("This took too long to draw (more than 4 s): the figure of slow.lbd")
-    # the stopped worker was replaced: figures draw again
+    assert r.json()["detail"].startswith("This took too long to draw (more than 8 s): the figure of slow.lbd")
+    # the stopped worker was replaced: figures draw again (once the new worker has started)
+    assert pool.replaced == replaced + 1
+    every_worker_ready(pool)
     r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "spec": {}})
     assert r.status_code == 200, r.text
 

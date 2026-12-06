@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from playwright.sync_api import expect
 
-from pageui import row
+from pageui import row, settles
 from test_histogram_e2e import rendered
 
 FIGURE = "main:not([hidden]) .tab-body:not([hidden])"
@@ -64,6 +64,39 @@ def page_scrolls(page):
     return page.evaluate("document.scrollingElement.scrollHeight > window.innerHeight + 1")
 
 
+def _assert(ok, what=None):
+    assert ok, what
+
+
+def box_once_still(page, locator):
+    """The locator's box once it stops changing (the same in two reads 100 ms apart): the place to
+    start measuring a drag or a key from."""
+    def still():
+        a = locator.bounding_box()
+        page.wait_for_timeout(100)
+        b = locator.bounding_box()
+        assert a == b, (a, b)
+        return b
+    return settles(page, still)
+
+
+def height_becomes(page, locator, want, abs):
+    """Wait until the locator is `want` px high (± abs) and return its box."""
+    def check():
+        box = locator.bounding_box()
+        assert box["height"] == pytest.approx(want, abs=abs), box
+        return box
+    return settles(page, check)
+
+
+def width_becomes(page, locator, want, abs):
+    def check():
+        box = locator.bounding_box()
+        assert box["width"] == pytest.approx(want, abs=abs), box
+        return box
+    return settles(page, check)
+
+
 def test_explore_opens_on_cursors_with_about_first_and_the_head_info_opens_about(viewer, new_page):
     page, ex = explore(viewer, new_page)
     panel = ex.get_by_role("complementary", name="The Inspector")
@@ -75,7 +108,7 @@ def test_explore_opens_on_cursors_with_about_first_and_the_head_info_opens_about
     expect(about).to_contain_text("A ramp and its cosine")
     for words in ("Created", "Written by", "Size", "Format", "Id"):
         expect(about).to_contain_text(words)
-    box = panel.bounding_box()
+    box = box_once_still(page, panel)
     assert box["x"] + box["width"] > 1920 - 10 and box["height"] > 400                 # at the right
     page.reload()                                                                     # the tab last chosen stays
     row(page, "ramp.lbd").dblclick()
@@ -89,16 +122,15 @@ def test_figure_is_closed_at_first_and_opens_on_about(cfg, viewer, new_page, sch
     panel = fig.get_by_role("complementary", name="The Inspector")
     expect(panel.get_by_role("tabpanel")).to_have_count(0)                            # closed at first
     expect(fig.locator(".controls-col")).not_to_contain_text("Metadata")
-    before = fig.locator(".figure img").bounding_box()["width"]
+    before = box_once_still(page, fig.locator(".figure img"))["width"]
     shot(page, f"panel-1920-{scheme}-closed")
     fig.get_by_role("button", name="Show the Inspector").click()
     assert tabs_of(panel) == ["About", "Values & axes", "Metadata", "Labels"]          # no cursors here
     expect(panel.get_by_role("tab", name="About")).to_have_attribute("aria-selected", "true")
     expect(panel.get_by_role("tabpanel", name="About")).to_contain_text("A ramp and its cosine")
-    box = panel.bounding_box()
+    box = box_once_still(page, panel)
     assert box["x"] + box["width"] > 1920 - 40 and box["height"] > 400                 # at the right
-    page.wait_for_timeout(300)
-    assert fig.locator(".figure img").bounding_box()["width"] < before                  # the figure fits what is left
+    settles(page, lambda: _assert(fig.locator(".figure img").bounding_box()["width"] < before))   # the figure fits what is left
     assert not page_scrolls(page)
     shot(page, f"panel-1920-{scheme}-open")
     panel.get_by_role("tab", name="Metadata").click()
@@ -165,7 +197,7 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
         where.get_by_role("button", name="Show the Inspector").click()
     panel = where.get_by_role("complementary", name="The Inspector")
     expect(panel.get_by_role("tabpanel")).to_be_visible()
-    box = panel.bounding_box()
+    box = box_once_still(page, panel)
     assert box["width"] > 500 and box["y"] > 300                                       # at the bottom
     assert not page_scrolls(page)
     handle = where.get_by_label("Height of the Inspector")
@@ -175,15 +207,15 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
     page.mouse.down()
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] - 60, steps=5)
     page.mouse.up()
-    assert panel.bounding_box()["height"] == pytest.approx(h0 + 60, abs=4)           # dragged
+    height_becomes(page, panel, h0 + 60, abs=4)                                       # dragged
     handle.focus()
     page.keyboard.press("ArrowDown")                                                  # the keys
-    assert panel.bounding_box()["height"] == pytest.approx(h0 + 40, abs=4)
+    height_becomes(page, panel, h0 + 40, abs=4)
     handle.dblclick()                                                                 # the default again
-    assert panel.bounding_box()["height"] == pytest.approx(h0, abs=4)
+    height_becomes(page, panel, h0, abs=4)
     where.get_by_role("button", name="Hide the Inspector").click()
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
-    assert panel.bounding_box()["height"] < 40                                          # closed: its slim bar
+    settles(page, lambda: _assert(panel.bounding_box()["height"] < 40))               # closed: its slim bar
 
 
 @pytest.mark.parametrize("width,height,place", [(1920, 1000, "side"), (1280, 800, "beside the controls"), (820, 700, "under all")])
@@ -197,7 +229,7 @@ def test_figure_panel_lies_along_the_window_edge_as_explores(viewer, new_page, w
     bottom = page.locator(".status-bar").bounding_box()["y"]                 # the status bar's top
     view = tab.locator(".file-view.figure-mode")
     panel = view.locator(".figure-inspector")
-    for _ in range(2):                                            # closed, then open
+    def lies_along_the_edge():
         p, head = panel.bounding_box(), view.locator(".file-head-box").bounding_box()
         controls, fig = view.locator(".controls-col").bounding_box(), view.locator(".figure-col").bounding_box()
         assert ("side" if place == "side" else "bottom") in (panel.get_attribute("class") or "")
@@ -212,8 +244,12 @@ def test_figure_panel_lies_along_the_window_edge_as_explores(viewer, new_page, w
             assert abs(p["x"] - head["x"]) <= 1, (p, head)                     # as wide as the head
         assert panel.evaluate("el => getComputedStyle(el).borderTopLeftRadius") == "0px"
         assert not page_scrolls(page)
-        panel.locator(".side-panel-toggle").click()
-        page.wait_for_timeout(300)
+
+    for tabpanels in (0, 1):                                      # closed, then open
+        expect(panel.get_by_role("tabpanel")).to_have_count(tabpanels)
+        settles(page, lies_along_the_edge)
+        if not tabpanels:
+            panel.locator(".side-panel-toggle").click()
 
 
 LAYOUT = """() => {
@@ -242,8 +278,8 @@ def test_both_pages_change_at_the_same_widths_of_their_area(viewer, new_page, wi
     page.set_viewport_size({"width": width, "height": 800})
     for name in ("Explore", "Figure"):
         page.get_by_role("tab", name=name, exact=True).click()
-        page.wait_for_timeout(400)
-        assert page.evaluate(LAYOUT) == expected, name
+        expect(page.get_by_role("tab", name=name, exact=True)).to_have_attribute("aria-selected", "true")
+        settles(page, lambda: _assert(page.evaluate(LAYOUT) == expected, (name, page.evaluate(LAYOUT))))
 
 
 def test_moving_the_panel_between_its_places_keeps_its_tab_and_sizes(viewer, new_page):
@@ -255,15 +291,13 @@ def test_moving_the_panel_between_its_places_keeps_its_tab_and_sizes(viewer, new
     panel.get_by_role("tab", name="Metadata").click()
     fig.get_by_label("Width of the Inspector").focus()
     page.keyboard.press("ArrowLeft")                                                  # wider by 20
-    width = panel.bounding_box()["width"]
-    assert width == pytest.approx(360, abs=2)
+    width = width_becomes(page, panel, 360, abs=2)["width"]
     page.set_viewport_size({"width": 1000, "height": 800})                           # to the bottom
     expect(panel).to_have_class(re.compile(r"\bbottom\b"))
     expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
     fig.get_by_label("Height of the Inspector").focus()
     page.keyboard.press("ArrowUp")                                                    # taller by 20
-    height = panel.bounding_box()["height"]
-    assert height == pytest.approx(260, abs=2)
+    height = height_becomes(page, panel, 260, abs=2)["height"]
     panel.get_by_role("tabpanel").click()
     page.keyboard.press("Escape")                                                     # Esc closes it there too
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
@@ -272,10 +306,10 @@ def test_moving_the_panel_between_its_places_keeps_its_tab_and_sizes(viewer, new
     page.set_viewport_size({"width": 1920, "height": 900})                           # back to the right
     expect(panel).to_have_class(re.compile(r"\bside\b"))
     expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
-    assert panel.bounding_box()["width"] == pytest.approx(width, abs=1)
+    width_becomes(page, panel, width, abs=1)
     page.set_viewport_size({"width": 1000, "height": 800})
     expect(panel).to_have_class(re.compile(r"\bbottom\b"))
-    assert panel.bounding_box()["height"] == pytest.approx(height, abs=1)
+    height_becomes(page, panel, height, abs=1)
 
 
 def test_a_short_window_the_closed_bar_keeps_its_tabs_inside(viewer, new_page):

@@ -490,6 +490,10 @@ export default function ExploreView({
   const overlay = useRef<HTMLCanvasElement>(null);
   const frameCanvas = useRef<HTMLCanvasElement | null>(null); // the last picture, for previews
   const frame = useRef<ExploreFrame | null>(null);
+  // the plot settings (openedSpecKey) the picture shown was drawn with, and a Max/Min/Peak asked
+  // before the picture of the settings asked for came: found on that picture once it is shown
+  const frameSpec = useRef<string | null>(null);
+  const pendingFind = useRef<(() => void) | null>(null);
   const session = useRef<string | null>(null);
   const wanted = useRef<View | null>(null);
   const inflight = useRef(false);
@@ -790,6 +794,7 @@ export default function ExploreView({
     inflight.current = true;
     dirty.current = false;
     const all = showAll.current;
+    const specAsked = openedSpecKey.current;
     const reset = { ...resetAxes.current };
     const sizeNow = sz ? { width: sz.w, height: sz.h, dpr: window.devicePixelRatio || 1 } : {};
     // null: all of that axis (the server's whole range); so is a range that isn't two numbers (a
@@ -853,6 +858,12 @@ export default function ExploreView({
           if (session.current !== sid) return;
         }
         frame.current = f;
+        frameSpec.current = specAsked;
+        const later = pendingFind.current;
+        if (later && !specOnItsWay.current && specAsked === openedSpecKey.current) {
+          pendingFind.current = null;
+          later();
+        }
         onShownRef.current?.(versionRef.current);
         // the colour range to hold while the view is kept (19.13): the one drawn while following
         if (followDataRef.current || !heldClim.current) heldClim.current = f.meta.clim_shown ?? null;
@@ -1295,6 +1306,8 @@ export default function ExploreView({
       cancelled = true;
       session.current = null;
       frame.current = null;
+      frameSpec.current = null;
+      pendingFind.current = null;
       if (sid) api.exploreClose(sid).catch(() => {});
     };
     // The view (zoom) is kept when the file is read again (a new version the session couldn't add).
@@ -1737,7 +1750,13 @@ export default function ExploreView({
   const find = useCallback(
     (what: "max" | "min" | "peak", which: 0 | 1 = 0) => {
       const sid = session.current, m = current(), r = readingRef.current;
-      if (!sid || !m) return;
+      if (!sid) return;
+      if (!m || specOnItsWay.current || frameSpec.current !== openedSpecKey.current) {
+        // the picture of the plot asked for isn't shown yet (another plot type just chosen): its
+        // view is what is searched, so this waits for it (the picture before has other axes)
+        pendingFind.current = () => findRef.current(what, which);
+        return;
+      }
       const [c1, c2] = r?.cursors ?? [];
       if (which === 1 && !c1) which = 0; // cursor 2 needs cursor 1
       // by the cursors' shape (cursors.ts `findRange`); cursor 2 (Shift) searches as if it weren't there
@@ -1760,6 +1779,8 @@ export default function ExploreView({
     },
     [current, moveCursors, onSession],
   );
+  const findRef = useRef(find);
+  findRef.current = find;
 
   const saveCut = useCallback(
     (which: "row" | "column" | "trace") => {
