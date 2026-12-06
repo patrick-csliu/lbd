@@ -105,8 +105,9 @@ contribution returning one is refused, as is a page that isn't a window page.
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/commands.py:open_window"
 ```
 
-**Kept.** Each window's place and size are kept per key in the browser page, and the windows open
-when it is reloaded open again where they were, each with its key and title. A plugin version with
+**Kept.** Each window's place and size are kept per key in the browser (as LBD's panel sizes), so
+it opens there again in any browser page; the windows open in a browser page when it is reloaded
+open again where they were, each with its key and title. A plugin version with
 another `size` starts its windows afresh. A window opened for a file closes when that file is
 closed; the windows of a plugin turned off close.
 
