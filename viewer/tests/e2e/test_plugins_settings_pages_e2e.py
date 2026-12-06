@@ -115,6 +115,17 @@ def test_the_card_is_information_with_links_to_its_page_and_its_keys(demo_viewer
     expect(settings(page).get_by_role("tablist", name="Plugins").get_by_role("tab", name="LBD Demo")).to_have_attribute("aria-selected", "true")
 
 
+def test_a_plugin_without_settings_has_settings_on_its_card_too(viewer, new_page, tmp_path):
+    """Every plugin has its own page (its information and buttons), so every card links to it."""
+    project = make_plugin(tmp_path / "projects", "lbd-plain", "def hello(ctx=None):\n    return 'hello'\n", commands("hello"), name="Plain")
+    viewer.state.plugins.use_options(dev_folders=[project])
+    page = new_page("Explore")
+    card = open_settings(page, "Plugins").get_by_role("group", name="Plain")
+    card.get_by_role("button", name="Settings…").click()
+    expect(settings(page).get_by_role("tablist", name="Plugins").get_by_role("tab", name="Plain")).to_have_attribute("aria-selected", "true")
+    expect(plugin_page(page, "Plain").get_by_role("heading", name="Its settings")).to_have_count(0)
+
+
 def test_search_finds_a_plugin_and_its_settings(demo_viewer, new_page):
     page = new_page("Explore")
     expect(page.locator(".status-bar .plugin-status")).to_be_visible()

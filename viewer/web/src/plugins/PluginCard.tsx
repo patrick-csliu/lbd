@@ -337,13 +337,16 @@ function PluginAbout({ plugin, version, platform, card, children }: { plugin: Pl
           </>
         )}
       </div>
-      {card && (hasSettings(plugin) || keyable > 0) && (
+      {card && (
         <div className="plugin-card-links small">
-          {hasSettings(plugin) && (
-            <button className="link small" onClick={() => openSettingsAt(pluginSection(plugin.id))} title={`${plugin.name}'s own page in Settings: its settings${plugin.parts.automations.length ? " and automations" : ""}`}>
-              Settings…
-            </button>
-          )}
+          {/* every plugin has its own page (plan 35 §4): its information and buttons, its settings when it has some */}
+          <button
+            className="link small"
+            onClick={() => openSettingsAt(pluginSection(plugin.id))}
+            title={`${plugin.name}'s own page in Settings${hasSettings(plugin) ? `: its settings${plugin.parts.automations.length ? " and automations" : ""}` : ""}`}
+          >
+            Settings…
+          </button>
           {keyable > 0 && (
             <button className="link small" onClick={() => openKeyboardShortcuts(plugin.id)} title="Give them keys in Keyboard shortcuts">
               {keyable} function{keyable === 1 ? "" : "s"} can have a key

@@ -115,7 +115,7 @@ says what the plugin is; what you set for it is on its own page.
   Only for a plugin added from a file; one used from its project folder is made into a file there
   (`uv build`, [Packaging](../developers/plugins/packaging.md)). If a file of the installed plugin
   was changed since it was added, nothing is saved and LBD says which file.
-- **Settings…** opens its own page, when it has settings or a background automation.
+- **Settings…** opens its own page (every plugin has one: its information and buttons, and its settings and background automation when it has them).
 - *N functions can have a key*: a link to ☰ → **Keyboard shortcuts…**, at that plugin's functions
   ([below](#keys-for-a-plugins-functions)), for a plugin that lets you give its functions keys.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
