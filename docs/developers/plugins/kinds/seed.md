@@ -46,3 +46,7 @@ unknown key is refused) and no `ctx.rng`.
 
 Use only `ctx.rng` for random numbers: `numpy.random` or `random` without a seed give other
 numbers each time, and LBD can't record them.
+
+`examples/plugins/lbd-fit` in LBD's repository uses `ctx.rng` in an analysis: with **Refits for
+the errors**, the errors of a fit's parameters are the spread of fits of the trace's points drawn
+again at random, so the same seed gives the same errors (see [Analyses](analyses.md#in-an-example-plugin)).

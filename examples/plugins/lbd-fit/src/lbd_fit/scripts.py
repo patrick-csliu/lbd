@@ -29,6 +29,7 @@ Running a script runs its code, with the plugin's rights.
 """
 
 import inspect
+import re
 import sys
 import traceback
 import types
@@ -36,6 +37,10 @@ from pathlib import Path
 from typing import Optional, Union
 
 from .models import Model, coordinate_names
+
+
+#: A parameter's name as LBD takes a result's name (lowercase letters, digits and _, from a letter).
+PARAMETER_NAME = re.compile(r"^[a-z][a-z0-9_]{0,39}$")
 
 
 class ScriptError(Exception):
@@ -102,6 +107,11 @@ def _model_of(path: Path, module) -> Model:
     takes = coordinate_names(dimensions) if dimensions <= 2 else ("coords",)
 
     parameters = _parameters(path, function, first, len(takes), "model", takes)
+    for name in parameters:          # each becomes a result of LBD's (and a value kept in the file) by its name
+        if not PARAMETER_NAME.match(name):
+            raise ScriptError(path, first, f"the parameter {name!r} of model() can't be a fit result's name: a name is "
+                                           "lowercase letters, digits and _, starting with a letter, at most 40 "
+                                           "characters (e.g. 'rate', 'sigma_1'). Rename it in the script.")
     if not parameters:
         given = ", ".join(inspect.signature(function).parameters)
         raise ScriptError(path, first, f"model() takes {', '.join(takes)} and then at least one parameter; "

@@ -473,6 +473,8 @@ def test_a_users_map_script_and_a_script_of_three_coordinates(tmp_path):
     ("import not_a_module_anywhere\n", 1, "ModuleNotFoundError"),
     ("def fit(x, a):\n    return a * x\n", None, "it has no function named model"),
     ("def model(x):\n    return x\n", 1, "model\\(\\) takes x and then at least one parameter; it takes only x\\."),
+    ("def model(x, Rate):\n    return Rate * x\n", 1, "the parameter 'Rate' of model\\(\\) can't be a fit result's name: "
+                                                       "a name is lowercase letters, digits and _"),
     ("def model(x, *p):\n    return x\n", 1, "model\\(\\) takes \\*p or \\*\\*p; name each parameter instead"),
     ("def model():\n    return 0\n", 1, "model\\(\\) takes x first; it takes only nothing"),
     ("dimensions = 2\ndef model(x, a):\n    return a * x\n", 2, "model\\(\\) takes x, y and then at least one parameter; it takes only x, a"),

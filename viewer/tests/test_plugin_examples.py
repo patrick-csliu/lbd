@@ -76,8 +76,8 @@ def fitted_file(folder):
     with h5py.File(path, "a") as f:
         g = f.require_group("plugins").create_group("lbd-fit")
         g.attrs.update({"plugin": "lbd-fit", "version": "0.1.0", "written": "2026-12-06T10:00:00.000Z",
-                        "from": json.dumps({"contribution": "analyses/fit", "parameters": {"model": "gaussian"}})})
-        g["r_squared"] = np.array([0.99])
+                        "from": json.dumps({"contribution": "fit_curve", "parameters": {"model": "gaussian"}})})
+        g["centre"] = np.array([3.2])
     return path
 
 

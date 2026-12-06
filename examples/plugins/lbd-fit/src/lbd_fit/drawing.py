@@ -6,28 +6,16 @@ import numpy as np
 
 from lbd.plugins import PluginError
 
+from . import forms, models
 from .engine import FitError, curve
-from . import models
 
 
 def parameters_of(text: str, names) -> dict:
-    """`"slope = 2, intercept = 0.5"` as {name: number}, each of the model's `names` given once."""
-    given = {}
-    for part in filter(None, (p.strip() for p in text.split(","))):
-        name, sep, number = (s.strip() for s in part.partition("="))
-        if not sep or not name:
-            raise PluginError(f"write the parameters as name = value, separated by commas; {part!r} isn't")
-        if name not in names:
-            raise PluginError(f"this model has no parameter {name!r}; its parameters are {', '.join(names)}")
-        if name in given:
-            raise PluginError(f"{name} is given twice")
-        try:
-            given[name] = float(number)
-        except ValueError:
-            raise PluginError(f"{name} = {number!r} isn't a number") from None
+    """`"slope = 2, intercept = 0.5"` as {name: number}, every one of the model's `names` given."""
+    given = forms.numbers(text, names, "Parameters")
     missing = [n for n in names if n not in given]
     if missing:
-        raise PluginError(f"give {', '.join(missing)} too (this model's parameters: {', '.join(names)})")
+        raise PluginError(f"Parameters: give {', '.join(missing)} too (this model's parameters: {', '.join(names)})")
     return given
 
 

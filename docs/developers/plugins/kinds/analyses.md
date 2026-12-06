@@ -252,3 +252,28 @@ What LBD refuses, as the plugin's problem in that row (and `lbd plugin check` to
 
 `lbd plugin check` calls it once with its sample data and checks the answer's shape. Declared
 results (a list) work as before; `summary` and `fixed` are for them too.
+
+## In an example plugin
+
+`examples/plugins/lbd-fit` in LBD's repository fits models to the data: **Fit a curve**, one row
+per trace (or, with **At every slider position**, every curve of a sweep), and **Fit a map as an
+image**, all a map's points together. Its results are the chosen model's parameters, named by the
+function (`results = "from_function"`): a line's slope and intercept, a Gaussian's amplitude,
+centre, sigma and offset, or the parameters of a model the user wrote in a fit script. A parameter
+held fixed is marked so; R² and the reduced χ² are its `summary`; the model on the data's points
+(`fit`, drawn dashed over the data) and the residuals are its `values`. With **Refits for the
+errors**, the errors are the spread of fits of points drawn again at random, from LBD's seed
+(`random = true`). (The two parts below are included from the example: shown on the docs site,
+`uv run mkdocs serve`, not in this page's source.)
+
+```toml
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:fit_curve"
+```
+
+```python
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/explore.py:fit_curve"
+```
+
+A trace it can't fit (too few points, a fit that doesn't converge) is that row's error, saying why;
+the other rows go on. Its tests (`tests/test_lbd_fit_in_lbd.py`) fit a known peak within its
+errors, get the same errors from the same seed, and run, keep and propose a fit in a viewer.

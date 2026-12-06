@@ -49,7 +49,8 @@ The version, description, author and licence come from `pyproject.toml`; the man
 repeats them. LBD's test plugin `tests/plugins/lbd-demo` has an item of every kind. Three example
 plugins are in LBD's repository, each with a README: `examples/plugins/lbd-hello` (one command
 and one setting, built in [Your first plugin](first-plugin.md)), and two that use the kinds
-together, with tests: `examples/plugins/lbd-fit` (Explore: an operation, a value form; a model
+together, with tests: `examples/plugins/lbd-fit` (Explore: analyses naming their
+results, with a seed, values and results kept in the file; an operation, a value form; a model
 curve on figures; a metadata proposal; a status item with counts; a setting of files; a package it
 needs, scipy) and
 `examples/plugins/lbd-textdata` (a file format: converter, reader, exporter, Library column,

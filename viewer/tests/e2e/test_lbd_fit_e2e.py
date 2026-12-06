@@ -56,3 +56,35 @@ def test_the_status_item_counts_and_the_fit_scripts_setting(viewer, new_page, tm
     expect(page.get_by_role("dialog", name="Fitting").get_by_role("region", name="State")
            .locator("tr", has_text="Your fit scripts")).to_contain_text("1", timeout=CALL_MS)
     assert viewer.state.plugins.get_settings("lbd-fit")["values"]["scripts"] == [str(script)]
+
+
+def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodness_of_fit(viewer, new_page):
+    """Explore → Processing → Analysis → Fit a curve: one line per parameter, named by the model
+    (with Held fixed, marked fixed), R² and the reduced χ² below, the fit drawn over the data."""
+    import lbd
+    import numpy as np
+    from pageui import row
+    from test_explore_e2e import frames
+    from test_plugin_explore_e2e import processing
+
+    viewer.state.plugins.use_options(dev_folders=[FIT])
+    x = np.linspace(0.0, 10.0, 201)
+    d = lbd.Dataset(title="One peak")
+    d.add_axis("t", x, unit="s")
+    d.add_value("v", 0.3 + 2.0 * np.exp(-0.5 * ((x - 4.0) / 0.7) ** 2), axes="t", unit="V")
+    d.plot = {"kind": "curve", "x": "t"}
+    d.save(viewer.data / "peak.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "peak.lbd").dblclick())
+    card = processing(page).get_by_role("group", name="Fit a curve")
+    card.get_by_label("Model").select_option("gaussian")
+    card.get_by_text("More").click()
+    card.get_by_label("Held fixed").fill("offset = 0.3")
+    card.get_by_role("button", name="Run").click()
+    expect(card).to_contain_text("Done:", timeout=CALL_MS)
+    table = card.get_by_role("table", name="Results")
+    expect(table.locator("tbody th")).to_have_text(["amplitude", "centre", "sigma", "offset"])
+    expect(table.locator("tbody tr").nth(3)).to_contain_text("fixed")
+    expect(table.locator("tbody tr").nth(1)).to_contain_text("4")
+    expect(card.get_by_role("list", name="Summary")).to_contain_text("r_squared = 1")
+    expect(card.get_by_role("list", name="Summary")).to_contain_text("201 points")
