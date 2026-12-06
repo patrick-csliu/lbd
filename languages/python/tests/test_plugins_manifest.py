@@ -420,7 +420,11 @@ def window_page(**keys):
 def test_a_pages_window_and_files_keys_are_read_with_their_defaults():
     m = mf.read(DEMO_MANIFEST)
     work = m.contribution("pages", "demo_page")
-    assert (work.files_list, work.empty_folders) == ("library", "show")
+    assert (work.files_list, work.empty_folders) == ("folders", "show")     # it opens on Folders (plan 35 §11)
+    data = demo_data()
+    del data["contributions"]["pages"][0]["files_list"]
+    plain = mf.parse(data).contribution("pages", "demo_page")
+    assert (plain.files_list, plain.empty_folders) == ("library", "show")   # the defaults
     assert (work.size, work.resizable, work.copies) == ([420, 360], True, "any")
     data, _ = window_page(size=[600, 400], resizable=False, copies=2)
     window = mf.parse(data).contribution("pages", "demo_window")
