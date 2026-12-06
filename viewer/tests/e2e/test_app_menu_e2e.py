@@ -186,6 +186,22 @@ def test_open_a_file_offers_what_the_plugins_readers_open(demo_viewer, new_page,
     expect(page.get_by_role("tab", name="Figure", exact=True)).to_have_attribute("aria-selected", "true")   # cancelled: nothing changes
 
 
+def test_open_a_file_only_a_plugins_reader_opens_opens_it_read_only_in_explore(demo_viewer, new_page, monkeypatch, tmp_path):
+    """A file that only a plugin's reader opens (the demo's text table), chosen in the dialog: it opens
+    in Explore through that reader, read-only, as from the Files view."""
+    table = tmp_path / "run.demo.txt"
+    table.write_text("# demo-table 1\n# created 2026-01-02T03:04:05+00:00\n0 1.5\n1 2.5\n2 4.0\n", encoding="utf-8")
+    monkeypatch.setattr(server, "native_open_file_dialog", lambda kinds: str(table))
+    page = new_page("Library")
+    app_menu(page).get_by_role("menuitem", name="Open a file…").click()
+    expect(page.get_by_role("tab", name="Explore", exact=True)).to_have_attribute("aria-selected", "true")
+    expect(page.locator('.tab[data-file="run.demo.txt"]')).to_be_visible()
+    inspector = page.locator(".explore-inspector")
+    inspector.get_by_role("tab", name="Labels").click()
+    expect(inspector.locator(".read-only-labels")).to_contain_text("opened read-only through LBD Demo", timeout=40_000)
+    expect(page.locator(".explore-overlay").first).to_be_visible()                              # read and drawn
+
+
 def test_without_a_dialog_a_path_box(viewer, new_page, monkeypatch):
     def none(kinds):
         raise server.HTTPException(501, "no file dialog on this system; type or paste the file's path")
