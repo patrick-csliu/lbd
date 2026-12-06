@@ -291,9 +291,11 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
   its plugin, version and settings. The data file itself is never changed.
 - *What an analysis works out on the data's points* (a fitted curve, the residuals) and its
   results become values of the file in Explore, named after the plugin (`lbd-fit/fit`): one drawn
-  dashed over the data where the plugin says so, and under **Open as a panel** a button for each,
-  which opens it as a panel of its own. **Plot** in a result's column opens that result as a panel:
-  over the traces' axis a curve, over two swept axes a map. With sliders, **At every slider
+  dashed over the data where the plugin says so, and a button for each, named after it (**Show Residuals alone**),
+  which opens it as a panel of its own. **Plot** in a result's column (**Plot this parameter** on a
+  result's line) opens that result as a panel: over the traces' axis a curve, over two swept axes a
+  map. An analysis that names its results shows them one per line for one curve: in a sweep, the
+  curve at cursor 1 (the first until a cursor is set), with every row's table under **All rows**. With sliders, **At every slider
   position** runs it at each, so its results hold every swept axis (the table shows the rows at the
   positions shown; **Copy** and **Save as .lbd** have them all). These values stay while the viewer
   runs, until the analysis runs again; where they can't be placed on the file's axes (several
