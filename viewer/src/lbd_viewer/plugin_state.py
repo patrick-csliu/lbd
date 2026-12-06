@@ -932,11 +932,32 @@ class Plugins:
                     "usable": f.usable, "error": f.error, "on": self.is_on(f),
                     "changed": entry["changed"], "crashes": entry["crashes"], "muted": entry["muted"],
                     "metadata": dict(f.metadata),
-                    "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None,
+                    "manifest": self._manifest_shown(f.manifest) if f.manifest is not None else None,
                     "others": [{"version": o.version, "source": o.source, "where": str(o.where), "error": o.error}
                                for o in found if o.id == pid and o is not f],
                 })
             return {"enabled": True, "revision": self.revision, "plugins": plugins, "problems": problems}
+
+    def parameters_now(self, manifest: Any, parameters: Any) -> Dict[str, Any]:
+        """A contribution's parameters as its form shows them now: a choice with
+        `x-lbd-choices-from` offers its own choices and the items of that setting (the plugin's
+        values now; settings are read only for such a choice)."""
+        from lbd.plugins.schema import with_setting_choices
+
+        parameters = dict(parameters or {})
+        if not any(isinstance(s, dict) and "x-lbd-choices-from" in s for s in parameters.values()):
+            return parameters
+        return with_setting_choices(parameters, self.settings.read(manifest)["values"], manifest.settings)
+
+    def _manifest_shown(self, manifest: Any) -> Dict[str, Any]:
+        """The manifest as the pages read it (`GET /api/plugins`), each contribution's parameters as
+        `parameters_now` gives them (a changed setting makes a new revision, so the pages read it again)."""
+        out = manifest.model_dump(mode="json")
+        for kind, items in (out.get("contributions") or {}).items():
+            for c in items if isinstance(items, list) else []:
+                if isinstance(c, dict) and isinstance(c.get("parameters"), dict):
+                    c["parameters"] = self.parameters_now(manifest, c["parameters"])
+        return out
 
     def _changed(self) -> None:
         with self._lock:
@@ -1360,7 +1381,10 @@ class Plugins:
 
         if not isinstance(args, dict):
             raise PluginRefused("a call's parameters should be an object {name: value}")
-        out, problems = check_parameters(contribution, args)
+        params = getattr(contribution, "parameters", None) or {}
+        chosen = any(isinstance(s, dict) and "x-lbd-choices-from" in s for s in params.values())
+        out, problems = check_parameters(contribution, args, *((self.settings.read(found.manifest)["values"],
+                                                                 found.manifest.settings) if chosen else ()))
         if problems:
             raise PluginRefused(f"{who(found.name, found.version, contribution.title)} wasn't called: "
                                 + "; ".join(problems), problems=problems)

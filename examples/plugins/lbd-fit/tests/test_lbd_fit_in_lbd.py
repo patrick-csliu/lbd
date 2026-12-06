@@ -79,6 +79,10 @@ def test_the_manifest_is_usable():
     assert [(c.title, c.search) for c in item.counts] == [("Not fitted yet", "-meta.fit.model:*"),
                                                           ("Fit failed", "meta.fit.failed:>0")]
     assert found.manifest.settings["scripts"]["items"]["x-lbd-kind"] == "file"
+    # your fit scripts are offered beside the built-in models, one choice each (review A1)
+    for name in ("fit_curve", "fit_map"):
+        parameters = found.manifest.contribution("analyses", name).parameters
+        assert parameters["model"]["x-lbd-choices-from"] == "scripts" and "script" not in parameters
 
 
 # ---- the analyses -------------------------------------------------------------------------------
@@ -155,17 +159,15 @@ def test_your_fit_script_is_a_model_and_its_problems_are_said(tmp_path):
     script.write_text("import numpy as np\ndef model(x, amplitude, rate):\n    return amplitude * (1 - np.exp(-rate * x))\n",
                       encoding="utf-8")
     rise = 3 * (1 - np.exp(-0.8 * X))
-    got = numbers(fit_curve(grid(rise), model="script", script=str(script)))
+    got = numbers(fit_curve(grid(rise), model=str(script)))          # the form gives a script by its path
     assert got["rate"].value == pytest.approx(0.8, rel=1e-3)
-    with pytest.raises(PluginError, match="choose the script's file"):
-        fit_curve(grid(rise), model="script")
     with pytest.raises(PluginError, match="isn't there"):
-        fit_curve(grid(rise), model="script", script=str(tmp_path / "gone.py"))
+        fit_curve(grid(rise), model=str(tmp_path / "gone.py"))
     with pytest.raises(PluginError, match="rise.py fits curves; this analysis fits maps"):
-        fit_map(map_grid(), model="script", script=str(script))
+        fit_map(map_grid(), model=str(script))
     script.write_text("def model(x, Rate):\n    return Rate * x\n", encoding="utf-8")      # read again: it changed
     with pytest.raises(PluginError, match="the parameter 'Rate' of model\\(\\) can't be a fit result's name"):
-        fit_curve(grid(rise), model="script", script=str(script))
+        fit_curve(grid(rise), model=str(script))
 
 
 Y = np.linspace(-2.0, 2.0, 31)
@@ -420,3 +422,88 @@ def test_in_the_viewer_a_sweep_is_fitted_kept_in_the_file_proposed_as_metadata_a
             break
         time.sleep(0.1)
     assert counts == {"not_fitted": library - 2, "failed": 1}
+
+
+def run_page(client, session, params, timeout=120):
+    """Run Fit a curve on the session's panel; its page once it ends."""
+    r = client.post(f"/api/explore/{session}/analyses", json={"plugin": "lbd-fit", "name": "fit_curve", "params": params})
+    assert r.status_code == 200, r.text
+    end = time.monotonic() + timeout
+    while True:
+        page = client.get(f"/api/explore/{session}/analyses/{r.json()['run']}").json()
+        if page["state"] != "running" or time.monotonic() > end:
+            return page
+        time.sleep(0.1)
+
+
+def test_in_the_viewer_your_fit_scripts_are_offered_beside_the_built_in_models(viewer, tmp_path):
+    """Review A1: each script of the setting Your fit scripts is a choice of Model (by its file name),
+    the call gives its path; one taken out of the setting is refused, saying so."""
+    client, data = viewer
+    rise = tmp_path / "rise.py"
+    rise.write_text("import numpy as np\ndef model(x, amplitude, rate):\n    return amplitude * (1 - np.exp(-rate * x))\n",
+                    encoding="utf-8")
+    flat = tmp_path / "flat.py"
+    flat.write_text("def model(x, level):\n    return level + 0 * x\n", encoding="utf-8")
+    client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": [str(rise), str(flat)]}}).raise_for_status()
+    try:
+        fit = next(p for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "lbd-fit")
+        (curve,) = [a for a in fit["manifest"]["contributions"]["analyses"] if a["name"] == "fit_curve"]
+        choices = [(c["const"], c["title"]) for c in curve["parameters"]["model"]["oneOf"]]
+        assert choices[0] == ("line", "Line") and choices[-2:] == [(str(rise), "rise.py"), (str(flat), "flat.py")]
+
+        d = lbd.Dataset(title="Rise")
+        d.add_axis("time", X, unit="s")
+        d.add_value("signal", 3 * (1 - np.exp(-0.8 * X)), axes="time", unit="V")
+        path = d.save(data / "rise.lbd")
+        o = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1,
+                                              "spec": {"kind": "curve", "x": "time"}}).json()
+        client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+        page = run_page(client, o["session"], {"model": str(rise)})
+        assert page["state"] == "done" and [c["name"] for c in page["columns"]] == ["amplitude", "rate"], page
+        assert page["rows"][0]["numbers"]["rate"][0] == pytest.approx(0.8, rel=1e-3)
+
+        client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": [str(flat)]}}).raise_for_status()
+        r = client.post(f"/api/explore/{o['session']}/analyses",
+                        json={"plugin": "lbd-fit", "name": "fit_curve", "params": {"model": str(rise)}})
+        assert r.status_code == 400 and "isn't one of its choices now" in r.json()["detail"], r.text
+    finally:
+        client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": []}}).raise_for_status()
+
+
+def test_in_the_viewer_a_fit_script_that_hangs_is_stopped(viewer, tmp_path):
+    """Review A6: a script whose model never returns; Stop ends the call (its process, after LBD's
+    few seconds of grace) and the run says it was stopped."""
+    from lbd_viewer import plugin_explore
+
+    client, data = viewer
+    slow = tmp_path / "slow.py"
+    slow.write_text("import time\ndef model(x, level):\n    time.sleep(600)\n    return level + 0 * x\n", encoding="utf-8")
+    client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": [str(slow)]}}).raise_for_status()
+    try:
+        path = a_file(data / "to stop.lbd")
+        o = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1,
+                                              "spec": {"kind": "curve", "x": "time"}}).json()
+        session = o["session"]
+        client.post(f"/api/explore/{session}/render", json={"settings": {}}).raise_for_status()
+        r = client.post(f"/api/explore/{session}/analyses",
+                        json={"plugin": "lbd-fit", "name": "fit_curve", "params": {"model": str(slow)}})
+        assert r.status_code == 200, r.text
+        run = plugin_explore.run_of(client.state.explore.get(session), r.json()["run"])
+        end = time.monotonic() + 60
+        while run.call is None and time.monotonic() < end:                 # its call is running (in the script)
+            time.sleep(0.05)
+        call = run.call
+        assert call is not None and run.state == "running"
+        time.sleep(0.5)
+        client.post(f"/api/explore/{session}/analyses/{run.id}/stop").raise_for_status()
+        end = time.monotonic() + 30
+        while True:
+            page = client.get(f"/api/explore/{session}/analyses/{run.id}").json()
+            if page["state"] != "running" or time.monotonic() > end:
+                break
+            time.sleep(0.1)
+        assert page["state"] == "stopped" and page["rows"] == [], page
+        assert client.state.plugins.host.running(call) is None
+    finally:
+        client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": []}}).raise_for_status()

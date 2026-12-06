@@ -4,7 +4,7 @@ own process on what Explore hands it, and hands numbers back; LBD draws them, pl
 file's axes and keeps the file as it is (until you choose Keep in file…)."""
 
 from pathlib import Path
-from typing import Dict, Optional, Tuple
+from typing import Dict, Tuple
 
 import numpy as np
 
@@ -41,12 +41,14 @@ def script_model(path: str, dimensions: int) -> models.Model:
     return m
 
 
-def chosen(model: str, dimensions: int, *, degree: int = 2, peaks: int = 2, script: Optional[str] = None) -> models.Model:
-    """The model the form chose: a built-in one (with its degree or number of peaks), or your script."""
-    if model == "script":
-        if not script:
-            raise PluginError("the model is Your fit script: choose the script's file (Your fit script)")
-        return script_model(script, dimensions)
+def chosen(model: str, dimensions: int, *, degree: int = 2, peaks: int = 2) -> models.Model:
+    """The model the form chose: a built-in one by its name (with its degree or number of peaks),
+    else one of your fit scripts by its path (the form offers each script of the setting **Your fit
+    scripts** beside the built-in models: `x-lbd-choices-from = "scripts"` in the manifest)."""
+    if not model:
+        raise PluginError("no model is chosen: choose one in Model")
+    if model not in models.MODELS:
+        return script_model(model, dimensions)
     options = {"degree": degree} if model == "polynomial" else {"count": peaks} if model.endswith("_sum") else {}
     return models.model(model, **options)
 
@@ -79,14 +81,15 @@ def _fit(do):
 
 
 # --8<-- [start:fit_curve]
-def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, script=None, fixed="", bounds="",
+def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, fixed="", bounds="",
               refits=0, ctx=None):
     """An analysis (one call per trace): the model fitted to the trace by least squares. Its
     results are the model's parameters, named by the model (a script's by the script), with their
     errors from the fit's covariance, or, with `refits`, the spread of as many fits of points drawn
     again at random (`ctx.rng`: LBD records the seed). Below the table R² and the reduced χ²; the
-    model on the trace's points (`fit`, drawn dashed over the data) and the residuals are values."""
-    m = chosen(model, 1, degree=degree, peaks=peaks, script=script)
+    model on the trace's points (`fit`, drawn dashed over the data) and the residuals are values.
+    (`fit_range` is LBD's: it cuts the trace to the range before the call, `x-lbd-crop`.)"""
+    m = chosen(model, 1, degree=degree, peaks=peaks)
     keep = forms.numbers(fixed, m.parameters, "Held fixed")
     limits = forms.bounds(bounds, m.parameters)
     x, y = np.asarray(grid.x, dtype=float), np.asarray(grid.a[0], dtype=float)
@@ -124,12 +127,12 @@ def refitted(m, x, y, r, refits: int, ctx, **keywords):
 
 
 # --8<-- [start:fit_map]
-def fit_map(grid, *, model="gaussian_2d", script=None, fixed="", bounds="", ctx=None):
+def fit_map(grid, *, model="gaussian_2d", fixed="", bounds="", ctx=None):
     """An analysis (one call with every trace): the map fitted as one image, all its points
     together, by a model of x (the horizontal axis) and y (the traces' coordinate)."""
     if grid.t is None or grid.tq is None:
         raise PluginError("a map is fitted over its two axes; these traces have no coordinate of their own")
-    m = chosen(model, 2, script=script)
+    m = chosen(model, 2)
     keep = forms.numbers(fixed, m.parameters, "Held fixed")
     limits = forms.bounds(bounds, m.parameters)
     units = {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit}

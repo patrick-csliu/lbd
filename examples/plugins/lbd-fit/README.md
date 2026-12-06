@@ -15,7 +15,7 @@ together.
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
 | A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
 | A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
-| A setting, **Your fit scripts**, and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py` |
+| A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |
 | A status item, **Not fitted: N**, with the counts **Not fitted yet** and **Fit failed** (LBD counts them from the metadata above) | the status bar | `lbd-plugin.toml`, `yours.py: status` |
 
 It lists one package beyond LBD's own, `scipy` (`pyproject.toml`): when the plugin is added from a
@@ -108,9 +108,13 @@ standing out of the edge's level); a plane by linear least squares.
 
 A fit script is a Python file with a function `model` of the coordinates and then the parameters.
 It is not an LBD plugin: you list such files in the plugin's setting **Your fit scripts**
-(Settings → Plugins → Fit, each with **Choose…**), and their models are offered beside the
-built-in ones; ☰ → Tools → Fit → **Check your fit scripts** says what each holds, or what is wrong
-with it (also in the plugin's log). `lbd_fit.load_script(path)` reads one into a model:
+(Settings → Plugins → Fit, each with **Choose…**), and each is offered by its file name in the
+**Model** list of **Fit a curve** and **Fit a map as an image**, after the built-in models (the
+manifest's `x-lbd-choices-from = "scripts"`: LBD fills the list from the setting, and the call
+gets the script's path, which is kept with the results). A script taken out of the setting is no
+longer offered, and a run asking for it is refused, saying so. ☰ → Tools → Fit → **Check your fit
+scripts** says what each holds, or what is wrong with it (also in the plugin's log).
+`lbd_fit.load_script(path)` reads one into a model:
 
 ```python
 import numpy as np

@@ -91,3 +91,34 @@ def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodnes
     expect(card.get_by_role("list", name="Summary")).to_contain_text("201 points")
     values = card.get_by_role("group", name="Its values")
     expect(values.get_by_role("button")).to_have_text(["Show the fitted curve alone", "Show the residuals (data − fit) alone"])
+
+
+def test_your_fit_scripts_are_offered_in_model_beside_the_built_in_models(viewer, new_page, tmp_path):
+    """Review A1: each script of the setting Your fit scripts is a choice of Model, by its file name,
+    after the built-in models; chosen, the fit has the script's parameters."""
+    import lbd
+    import numpy as np
+    from pageui import row
+    from test_explore_e2e import frames
+    from test_plugin_explore_e2e import processing
+
+    viewer.state.plugins.use_options(dev_folders=[FIT])
+    script = tmp_path / "rise.py"
+    script.write_text(SCRIPT, encoding="utf-8")
+    viewer.state.plugins.put_settings("lbd-fit", {"scripts": [str(script)]})
+    x = np.linspace(0.0, 10.0, 101)
+    d = lbd.Dataset(title="Rise")
+    d.add_axis("t", x, unit="s")
+    d.add_value("v", 3.0 * (1 - np.exp(-0.8 * x)), axes="t", unit="V")
+    d.plot = {"kind": "curve", "x": "t"}
+    d.save(viewer.data / "rise.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "rise.lbd").dblclick())
+    card = processing(page).get_by_role("group", name="Fit a curve")
+    model = card.get_by_label("Model")
+    expect(model.locator("option").last).to_have_text("rise.py")
+    expect(model.locator("option").nth(1)).to_have_text("Line")                 # after "(Gaussian)", the default
+    model.select_option(label="rise.py")
+    card.get_by_role("button", name="Run").click()
+    expect(card).to_contain_text("Done:", timeout=CALL_MS)
+    expect(card.get_by_role("table", name="Results").locator("tbody th")).to_have_text(["amplitude", "rate"])

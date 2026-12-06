@@ -15,7 +15,12 @@ values the schema accepts. LBD's own needs are a few extra keywords:
   (the visible range) or `"cursors"`; a point `"cursor1"`;
 - `x-lbd-advanced`: `true` puts the field under **More**; `x-lbd-group`: a heading;
 - `x-lbd-crop`: `true` on an analysis's range: LBD cuts the data to the range before the call
-  (the plugin gets only those points; `min_points` counts them).
+  (the plugin gets only those points; `min_points` counts them);
+- `x-lbd-choices-from`: the name of one of the plugin's settings that is a list of texts (or of
+  files), on a parameter that is a choice (`oneOf` or `enum`): the choice offers its own values,
+  then each item of that setting as it is now (a file by its file name), and a call is checked
+  against them (`with_setting_choices`). So an analysis, which gets no settings, can still offer
+  what the user listed there: the call's parameters say which one was chosen.
 
 Only a part of JSON Schema is accepted (the keywords below): enough for forms, small enough that
 every keyword means the same in the form, here and in the plugin. Anything else is refused with its
@@ -26,7 +31,7 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, List, Mapping, Optional
 
 JSON_TYPES = ("null", "boolean", "integer", "number", "string", "array", "object")
 LBD_KINDS = ("range", "point", "file", "files")
@@ -42,7 +47,7 @@ _KEYWORDS = _ANNOTATIONS | {
     "items", "prefixItems", "minItems", "maxItems", "uniqueItems",
     "properties", "required", "additionalProperties",
     "x-lbd-kind", "x-lbd-unit-from", "x-lbd-unit", "x-lbd-default", "x-lbd-advanced", "x-lbd-group",
-    "x-lbd-crop",
+    "x-lbd-crop", "x-lbd-choices-from",
 }
 TITLE_MAX = 60
 HELP_MAX = 200
@@ -69,7 +74,7 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
     for key in schema:
         if key not in _KEYWORDS:
             why = " (LBD's own keywords: x-lbd-kind, x-lbd-unit-from, x-lbd-unit, x-lbd-default, " \
-                  "x-lbd-advanced, x-lbd-group, x-lbd-crop)" if str(key).startswith("x-") else \
+                  "x-lbd-advanced, x-lbd-group, x-lbd-crop, x-lbd-choices-from)" if str(key).startswith("x-") else \
                   " (LBD accepts a part of JSON Schema: see the manifest reference)"
             problems.append(f"{where}: unknown keyword '{key}'{why}")
     get = schema.get
@@ -119,9 +124,12 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
             re.compile(get("pattern"))
         except (re.error, TypeError) as e:
             problems.append(f"{where}: 'pattern' is not a regular expression: {e}")
-    for key in ("format", "x-lbd-unit", "x-lbd-group"):
+    for key in ("format", "x-lbd-unit", "x-lbd-group", "x-lbd-choices-from"):
         if key in schema and not isinstance(get(key), str):
             problems.append(f"{where}: '{key}' should be text")
+    if "x-lbd-choices-from" in schema and not (get("type") == "string" and ("oneOf" in schema or "enum" in schema)):
+        problems.append(f"{where}: 'x-lbd-choices-from' is for a choice of texts: type = \"string\" with its own "
+                        "'oneOf' or 'enum' (at least one choice, its default among them)")
     if "x-lbd-crop" in schema and get("x-lbd-kind") != "range":
         problems.append(f"{where}: 'x-lbd-crop' is for a range (x-lbd-kind = \"range\")")
     for key in ("uniqueItems", "x-lbd-advanced", "x-lbd-crop", "deprecated"):
@@ -183,6 +191,50 @@ def _check_kind(schema: Mapping[str, Any], kind: str, where: str) -> List[str]:
         return [f"{where}: x-lbd-kind = \"{kind}\" is a {what}; "
                 f"its 'type' should be {sorted(expected[0])[0]!r} (or left out), not {t!r}"]
     return []
+
+
+def setting_choices_problem(schema: Any) -> Optional[str]:
+    """Why a setting can't give a parameter's choices (`x-lbd-choices-from`), or None: it must be
+    a list of texts (`type = "array"` whose items are texts or files)."""
+    items = schema.get("items") if isinstance(schema, Mapping) else None
+    if not isinstance(schema, Mapping) or schema.get("type") != "array" or not isinstance(items, Mapping)             or not (items.get("type") == "string" or items.get("x-lbd-kind") == "file"):
+        return "it isn't a list of texts or files (type = \"array\", items a text or a file)"
+    return None
+
+
+def _choice_label(item: str, is_file: bool) -> str:
+    """How an item of a setting reads as a choice: a file by its file name, else its text."""
+    if not is_file:
+        return item
+    return item.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1] or item
+
+
+def with_setting_choices(parameters: Mapping[str, Any], settings: Mapping[str, Any],
+                         setting_schemas: Mapping[str, Any]) -> Dict[str, Any]:
+    """The parameters with each `x-lbd-choices-from` choice made whole: its own choices (`oneOf`, or
+    `enum`), then one per item of the named setting in `settings` (the plugin's values now), shown
+    by its file name for a list of files, else by its text (by the whole text where two would read
+    the same). An item already among the choices isn't offered twice. Other parameters unchanged."""
+    out: Dict[str, Any] = {}
+    for key, schema in parameters.items():
+        source = schema.get("x-lbd-choices-from") if isinstance(schema, Mapping) else None
+        if not isinstance(source, str):
+            out[key] = schema
+            continue
+        own = [dict(s) for s in schema.get("oneOf", [])] if "oneOf" in schema else             [{"const": v, "title": str(v)} for v in schema.get("enum", [])]
+        items = settings.get(source)
+        items = [i for i in items if isinstance(i, str) and i] if isinstance(items, list) else []
+        item_schema = (setting_schemas.get(source) or {}).get("items") or {}
+        is_file = isinstance(item_schema, Mapping) and item_schema.get("x-lbd-kind") == "file"
+        taken = {s.get("const") for s in own}
+        added = [i for i in dict.fromkeys(items) if i not in taken]
+        labels = [_choice_label(i, is_file) for i in added]
+        own_titles = {str(s.get("title", s.get("const"))) for s in own}
+        twice = {t for t in labels if labels.count(t) > 1 or t in own_titles}
+        whole = {k: v for k, v in schema.items() if k != "enum"}
+        whole["oneOf"] = own + [{"const": i, "title": i if t in twice else t} for i, t in zip(added, labels)]
+        out[key] = whole
+    return out
 
 
 def full_schema(schema: Mapping[str, Any]) -> Dict[str, Any]:

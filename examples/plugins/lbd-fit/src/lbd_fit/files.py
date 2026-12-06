@@ -17,11 +17,12 @@ VALUES = ("fit", "residuals")
 
 
 def model_title(parameters: dict) -> str:
-    """The fit's model as its form chose it: a built-in model's title, or your script's file name."""
+    """The fit's model as its form chose it: a built-in model's title, or your script's file name
+    (the form gives a script by its path)."""
     name = parameters.get("model", "")
-    if name == "script":
-        return Path(parameters.get("script") or "your script").stem
-    return model(name).title if name in MODELS else (name or "unknown")
+    if not name:
+        return "unknown"
+    return model(name).title if name in MODELS else Path(name).stem
 
 
 def parameters_kept(part: dict) -> dict:

@@ -792,6 +792,26 @@ def _file_parameter_problems(m: Manifest) -> List[str]:
     return problems
 
 
+def _choices_from_problems(m: Manifest) -> List[str]:
+    """A parameter's `x-lbd-choices-from` names one of the plugin's settings that is a list of texts
+    or files (its items become choices); a setting can't take its choices from another."""
+    problems: List[str] = []
+    for where, _, s in _schema_places(m):
+        source = s.get("x-lbd-choices-from") if isinstance(s, dict) else None
+        if not isinstance(source, str):
+            continue
+        if where.startswith("[settings."):
+            problems.append(f"{where}: x-lbd-choices-from is for a contribution's parameters, not a setting")
+        elif source not in m.settings:
+            problems.append(f"{where}: x-lbd-choices-from = {source!r} isn't one of this plugin's settings "
+                            f"({', '.join(sorted(m.settings)) or 'it has none'})")
+        else:
+            why = _schema.setting_choices_problem(m.settings[source])
+            if why:
+                problems.append(f"{where}: x-lbd-choices-from = {source!r}: that setting can't give choices: {why}")
+    return problems
+
+
 def _place_problems(m: Manifest) -> List[str]:
     """Where things show: a command's `on`, a view's pages, a page's file kinds."""
     problems: List[str] = []
@@ -862,6 +882,7 @@ def check(m: Manifest) -> List[str]:
             problems.append(f"[[contributions.file_actions]] {i + 1}: converter {a.converter!r} isn't one of "
                             f"this plugin's converters ({', '.join(sorted(converters)) or 'it has none'})")
     problems += _file_parameter_problems(m)
+    problems += _choices_from_problems(m)
     problems += _place_problems(m)
     problems += _status_item_problems(m)
     if not m.contributions.items():

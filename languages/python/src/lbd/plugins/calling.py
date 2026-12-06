@@ -318,13 +318,17 @@ class Refused(ValueError):
         self.problems = list(problems) or [text]
 
 
-def check_parameters(contribution: Any, given: Mapping[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+def check_parameters(contribution: Any, given: Mapping[str, Any], settings: Optional[Mapping[str, Any]] = None,
+                     setting_schemas: Optional[Mapping[str, Any]] = None) -> Tuple[Dict[str, Any], List[str]]:
     """The parameters LBD hands the contribution's function, and the problems: each one given
     checked against its JSON Schema (one it doesn't declare is a problem), each one not given its
-    default (a range: None, all of the data; one without a default is a problem)."""
-    from .schema import validate
+    default (a range: None, all of the data; one without a default is a problem). A choice with
+    `x-lbd-choices-from` is checked against its own choices and the items of that setting in
+    `settings` (the plugin's values now; none given: its own choices only)."""
+    from .schema import validate, with_setting_choices
 
-    declared = getattr(contribution, "parameters", None) or {}
+    declared = with_setting_choices(getattr(contribution, "parameters", None) or {}, settings or {},
+                                    setting_schemas or {})
     title = getattr(contribution, "title", None) or getattr(contribution, "name", "it")
     problems: List[str] = []
     out: Dict[str, Any] = {}
@@ -333,7 +337,12 @@ def check_parameters(contribution: Any, given: Mapping[str, Any]) -> Tuple[Dict[
             known = ", ".join(sorted(declared)) or "it takes none"
             problems.append(f"'{key}' isn't a parameter of {title} ({known})")
         else:
-            problems += validate(value, declared[key], key)
+            wrong = validate(value, declared[key], key)
+            source = declared[key].get("x-lbd-choices-from")
+            if wrong and isinstance(source, str) and isinstance(value, str):
+                wrong = [f"'{key}' = {value!r} isn't one of its choices now: its own, and the items of the plugin's "
+                         f"setting '{source}' (was it taken out of that setting?)"]
+            problems += wrong
             out[key] = value
     for key, schema in declared.items():
         if key not in given:
@@ -431,16 +440,19 @@ def points_problem(contribution: Any, grid: Any) -> Tuple[int, Optional[str]]:
     return points, None
 
 
-def prepare(kind: str, contribution: Any, args: Mapping[str, Any]) -> Dict[str, Any]:
+def prepare(kind: str, contribution: Any, args: Mapping[str, Any], settings: Optional[Mapping[str, Any]] = None,
+            setting_schemas: Optional[Mapping[str, Any]] = None) -> Dict[str, Any]:
     """The arguments of a call as LBD hands them to the plugin's function: paths as text; the
-    contribution's parameters among `args` checked and the missing ones given their defaults (the
+    contribution's parameters among `args` checked (a choice from a setting against `settings`, as
+    `check_parameters`) and the missing ones given their defaults (the
     other arguments are LBD's own: a grid, a file, a target); an analysis's grid cut to its
     `x-lbd-crop` ranges, and refused with too few or too many points left. Raises Refused saying
     why the call isn't made (as LBD Viewer refuses it before the plugin runs)."""
     args = paths_as_text(dict(args))
     declared = getattr(contribution, "parameters", None) or {}
     title = getattr(contribution, "title", None) or contribution.name
-    params, problems = check_parameters(contribution, {k: v for k, v in args.items() if k in declared})
+    params, problems = check_parameters(contribution, {k: v for k, v in args.items() if k in declared},
+                                        settings, setting_schemas)
     if problems:
         raise Refused(f"{title} wasn't called: " + "; ".join(problems), problems)
     out = {**args, **params}

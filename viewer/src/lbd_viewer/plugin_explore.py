@@ -114,7 +114,8 @@ def operation_descriptors(plugins: Any) -> List[Dict[str, Any]]:
             on_complex = c.input == "complex"            # with LBD's complex operations, first in the list
             out.append({"name": f"{found.id}:{c.name}", "title": c.title, "tip": c.help or "",
                         "group": "complex" if on_complex else "values", "input": c.input,
-                        "along": [] if on_complex else list(c.along), "params": [], "parameters": c.parameters,
+                        "along": [] if on_complex else list(c.along), "params": [],
+                        "parameters": plugins.parameters_now(found.manifest, c.parameters),
                         "kinds": [k for k in c.offered_on if k in EXPLORE_KINDS], "random": c.random,
                         "plugin": {"id": found.id, "name": found.name, "version": found.version}})
     return out

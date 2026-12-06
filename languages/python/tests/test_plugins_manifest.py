@@ -362,6 +362,59 @@ def test_an_analysis_may_leave_its_results_to_its_function():
     assert problems(data)
 
 
+def with_scripts_setting(data, items=None):
+    data["settings"]["scripts"] = {"type": "array", "title": "Scripts", "default": [],
+                                   "items": items or {"x-lbd-kind": "file", "title": "A script"}}
+    return data
+
+
+def test_a_choice_offers_the_items_of_a_setting():
+    """Plan 35 §9 (review A1): `x-lbd-choices-from` names a setting that is a list of texts or files;
+    the choice offers its own values, then each item (a file by its file name), and a call is
+    checked against them, saying when a chosen item was taken out of the setting."""
+    from lbd.plugins.calling import check_parameters
+    from lbd.plugins.schema import with_setting_choices
+
+    data = with_scripts_setting(demo_data())
+    background = data["contributions"]["analyses"][0]["parameters"]["background"]
+    background["x-lbd-choices-from"] = "scripts"
+    m = mf.parse(data, "lbd-plugin.toml")
+    peak = m.contribution("analyses", "peak_fit")
+    now = {"scripts": ["C:/fits/rise.py", "/home/a/rise.py", "/home/a/step.py", "C:/fits/rise.py"]}
+    shown = with_setting_choices(peak.parameters, now, m.settings)["background"]
+    assert [(c["const"], c["title"]) for c in shown["oneOf"]] == [
+        *[(c["const"], c["title"]) for c in background["oneOf"]],
+        ("C:/fits/rise.py", "C:/fits/rise.py"), ("/home/a/rise.py", "/home/a/rise.py"),   # two read the same: whole
+        ("/home/a/step.py", "step.py")]
+    assert with_setting_choices(peak.parameters, {"scripts": []}, m.settings)["background"]["oneOf"] == background["oneOf"]
+    assert peak.parameters["background"]["oneOf"] == background["oneOf"]                  # the manifest stays as written
+
+    params, wrong = check_parameters(peak, {"background": "/home/a/step.py"}, now, m.settings)
+    assert not wrong and params["background"] == "/home/a/step.py"
+    _, wrong = check_parameters(peak, {"background": "/home/a/gone.py"}, now, m.settings)
+    assert wrong == ["'background' = '/home/a/gone.py' isn't one of its choices now: its own, and the items of the "
+                     "plugin's setting 'scripts' (was it taken out of that setting?)"]
+    _, wrong = check_parameters(peak, {"background": "/home/a/step.py"})                 # no settings: its own only
+    assert wrong
+
+
+@pytest.mark.parametrize("change, expected", [
+    (lambda d, p: p.update({"x-lbd-choices-from": "nothing"}),
+     "parameters.background: x-lbd-choices-from = 'nothing' isn't one of this plugin's settings"),
+    (lambda d, p: p.update({"x-lbd-choices-from": "decimals"}),
+     "parameters.background: x-lbd-choices-from = 'decimals': that setting can't give choices: it isn't a list"),
+    (lambda d, p: (p.update({"x-lbd-choices-from": "scripts"}), p.pop("oneOf")),
+     "parameters.background: 'x-lbd-choices-from' is for a choice of texts"),
+    (lambda d, p: d["settings"]["notify"].update({"x-lbd-choices-from": "scripts"}),
+     "[settings.notify]: x-lbd-choices-from is for a contribution's parameters"),
+])
+def test_a_choice_from_a_setting_is_checked(change, expected):
+    data = with_scripts_setting(demo_data())
+    change(data, data["contributions"]["analyses"][0]["parameters"]["background"])
+    found = problems(data)
+    assert any(expected in p for p in found), found
+
+
 # ---- plan 35: the keys it adds (their behaviour is built where it is used)
 
 
