@@ -126,6 +126,22 @@ says what the plugin is; what you set for it is on its own page.
 A plugin that can't be used (made for another LBD or Python, a mistake in it) shows why on its
 card, and its **On** can't be switched.
 
+### Space the plugins take
+
+What LBD keeps for plugins is in LBD's local data folder (`%LOCALAPPDATA%\lbd\` on Windows,
+`~/.local/share/lbd/` on Linux, `~/Library/Application Support/lbd/` on macOS):
+
+- `plugins/`: the plugins you added from a file, each with the packages it installed. Removing a
+  plugin (**Remove…**) deletes its folder.
+- `plugin-cache/`: each plugin's own cache. A removed plugin's cache is deleted at LBD's next
+  start.
+- `plugin-tools/`: the tools for adding plugins that need packages: the Python that `uv` downloads
+  once for the installed app (about 70 MB) and `uv`'s cache of the packages it downloaded
+  (`uv-cache`, growing with each package). Settings → **Plugins** says how much space they take,
+  below the cards. You may delete this folder while LBD is closed: LBD downloads what it needs
+  again the next time a plugin that needs packages is added. Uninstalling LBD may keep it, with
+  the rest of LBD's local data; delete the folder to free the space.
+
 ### A plugin's own page in Settings
 
 Every plugin has a page of its own in Settings, under the **Plugins** group, also when it is off

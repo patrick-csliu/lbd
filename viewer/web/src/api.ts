@@ -2499,6 +2499,8 @@ export const api = {
   /** Stop the reading named `token`: it ends (its packages' lookup too) and is answered as stopped;
    *  other pages' readings go on. */
   pluginPreviewStop: (token: string) => call<{ stopped: number }>("POST", "/api/plugins/preview-stop", { token }),
+  /** The tools for adding plugins (a Python and uv's downloads): their folder and the bytes they take. */
+  pluginTools: () => call<{ path: string; size: number }>("GET", "/api/plugins/tools"),
   /** Check: the plugin's manifest, plugin API, requires_lbd and Python read again from disk. */
   pluginCheck: (id: string) => call<PluginCheck>("POST", `/api/plugins/${encodeURIComponent(id)}/check`),
   /** The crash question's Don't ask again for this plugin: set, or undone (`muted` false). */

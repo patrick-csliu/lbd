@@ -645,3 +645,43 @@ def test_a_development_plugins_files_dont_follow_links(tmp_path):
     files = plugin_files(found, project)
     assert "src/lbd_hello/lbd-plugin.toml" in files
     assert not [f for f in files if "linked" in f or "loop" in f]
+
+
+# ---- review p35-install #5: what a removed plugin left
+
+
+def test_what_a_removed_plugin_left_is_removed_at_the_next_start(viewer, tmp_path):
+    """After a plugin is removed, the empty `.removing` folder, its cache folder and the temporary
+    folders of its ended processes go at the next start (tidy); a plugin still added keeps its
+    cache, and only its ended processes' temporary folders go."""
+    client, state, *_ = viewer
+    add_shown(client, plugin_wheel(HELLO, tmp_path / "1")).raise_for_status()
+    cache = state.plugins.folder.parent / "plugin-cache"
+    for folder in (cache / "lbd-gone" / "sub", cache / "lbd-hello",
+                   cache / ".temp" / "lbd-gone" / "123-456", cache / ".temp" / "lbd-hello" / "123-456"):
+        folder.mkdir(parents=True)
+    (cache / "lbd-gone" / "sub" / "x.bin").write_bytes(b"x")
+    (cache / "lbd-hello" / "kept.bin").write_bytes(b"x")
+    from lbd_viewer.plugin_worker import _process_mark
+
+    mine = cache / ".temp" / "lbd-gone" / _process_mark(os.getpid())          # a process that runs: left alone
+    mine.mkdir()
+    aside = plugin_install.aside_folder(state.plugins.folder)
+    aside.mkdir(parents=True, exist_ok=True)
+    state.plugins.tidy()
+    assert not aside.exists()                                                 # empty: gone
+    assert not (cache / "lbd-gone").exists() and (cache / "lbd-hello" / "kept.bin").is_file()
+    assert not (cache / ".temp" / "lbd-hello" / "123-456").exists() and (cache / ".temp" / "lbd-hello").is_dir()
+    assert not (cache / ".temp" / "lbd-gone" / "123-456").exists() and mine.is_dir()
+
+
+def test_settings_says_how_much_space_the_plugin_tools_take(viewer):
+    """The tools for adding plugins (a Python and uv's downloads) may be deleted; Settings → Plugins
+    says how much space they take and where."""
+    client, state, *_ = viewer
+    tools = state.plugins.folder.parent / "plugin-tools"
+    assert client.get("/api/plugins/tools").json() == {"path": str(tools), "size": 0}
+    (tools / "uv-cache" / "a").mkdir(parents=True)
+    (tools / "uv-cache" / "a" / "x.whl").write_bytes(b"x" * 1000)
+    (tools / "python.txt").write_bytes(b"y" * 24)
+    assert client.get("/api/plugins/tools").json() == {"path": str(tools), "size": 1024}

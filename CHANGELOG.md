@@ -51,6 +51,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Adding a plugin's version that is already added says so plainly**: *Text tables 0.2.0 is already added.* (an older version still says how to go back to it).
 - **A plugin listing a package LBD holds only in part is refused when the Add dialog reads it** (pyyaml, say: the app holds its `yaml` but not all of it), with the reason Add gave before, so **Add** is off from the start.
 - **A plugin's status counts aren't shown before the Library has read your folders** after LBD starts: until then a count shows "?" (*the Library is still reading your folders*) rather than a 0 that would be too low, and an item with `hide_when_zero` is hidden only by a count known to be 0.
+- **What a removed plugin left is deleted at LBD's next start** (its cache folder, the temporary folders of its ended processes, an empty `plugins/.removing`), and Settings → **Plugins** says how much space the tools for adding plugins take (a Python and the packages downloaded, in `plugin-tools`) and that the folder may be deleted while LBD is closed; the Plugins page of the documentation lists what LBD keeps for plugins and where.
 
 **Library** (plan 35)
 
