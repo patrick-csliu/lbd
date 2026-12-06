@@ -34,7 +34,7 @@ What a plugin can and can't do, in detail: [the end of this page](#what-a-plugin
 
 ## Adding a plugin
 
-**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) adds a plugin from what its author gives
+**Add a plugin…** (Settings → Plugins, or ☰ → Plugins ▸ **Add a plugin…**) adds a plugin from what its author gives
 you:
 
 - a plugin file: a `.whl` file (a Python wheel), or a `.lbdplugin` file (a plugin bundle,
@@ -88,7 +88,7 @@ among them) and, below it, **Plugins**, with one entry per plugin you added, on 
 entry opens that plugin's own page ([below](#a-plugins-own-page-in-settings)). Without plugins the
 second group isn't shown.
 
-⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin. The card
+⚙ Settings → **Plugins** (also ☰ → Plugins ▸ **Manage plugins…**) has one card per plugin. The card
 says what the plugin is; what you set for it is on its own page.
 
 - **On**: turns the plugin on or off. Off, all its parts leave every page at once, in every
@@ -187,7 +187,7 @@ To find out more, or to tell the plugin's author:
 
 ## Start without plugins
 
-**Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is
+**Start without plugins…** (Settings → Plugins, or ☰ → Plugins ▸ **Start without plugins…**) turns every plugin off until LBD is
 started again, as `lbd-view --no-plugins` does: their parts leave every page and their processes
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
 them back. Use it to see whether a problem comes from a plugin. `lbd-view --no-plugins` starts a
@@ -209,8 +209,9 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
 - The status bar: a short text of its own, and its long work in **Jobs**. A click on its text
   opens a small box with its counts (a click on one opens the Library with that search), what
   it says about its state, and its buttons.
-- The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
-  ☰ → **Tools**).
+- The top bar: a page of its own. A work page (with the left bar) comes after Figure, a
+  settings-like page after Language modules, each group's plugin pages behind a thin line (or a
+  floating window, from ☰ → **Tools**).
 
 A plugin's floating window is moved by its title bar and resized by its edges (unless the plugin
 gives it a fixed size), minimised to its title bar or maximised with the buttons beside ✕; with the
