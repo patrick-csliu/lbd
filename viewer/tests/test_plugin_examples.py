@@ -77,7 +77,7 @@ def fitted_file(folder):
         g = f.require_group("plugins").create_group("lbd-fit")
         g.attrs.update({"plugin": "lbd-fit", "version": "0.1.0", "written": "2026-12-06T10:00:00.000Z",
                         "from": json.dumps({"contribution": "fit_curve", "parameters": {"model": "gaussian"}})})
-        g["centre"] = np.array([3.2])
+        g["centre"] = 3.2                     # one curve fitted: Keep in file keeps each parameter as one number
     return path
 
 

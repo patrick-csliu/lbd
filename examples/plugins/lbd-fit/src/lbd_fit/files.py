@@ -17,17 +17,26 @@ VALUES = ("fit", "residuals")
 
 
 def model_title(parameters: dict) -> str:
-    """The fit's model as its form chose it: a built-in model's title, or your script's file name."""
+    """The fit's model as its form chose it: a built-in model's title, or your script's file name
+    (the form gives a script by its path)."""
     name = parameters.get("model", "")
-    if name == "script":
-        return Path(parameters.get("script") or "your script").stem
-    return model(name).title if name in MODELS else (name or "unknown")
+    if not name:
+        return "unknown"
+    return model(name).title if name in MODELS else Path(name).stem
+
+
+def _numbers(v) -> bool:
+    """A parameter kept in the part: an array of numbers, or a single number (a fit of one curve
+    or of a map keeps each parameter as one number, which `lbd.plugin_data` reads as a number)."""
+    if isinstance(v, np.ndarray):
+        return v.dtype.kind in "iuf"
+    return isinstance(v, (int, float, np.integer, np.floating)) and not isinstance(v, bool)
 
 
 def parameters_kept(part: dict) -> dict:
-    """The fit's parameters in a kept part: its arrays but the values and the errors."""
+    """The fit's parameters in a kept part: its numbers but the values and the errors."""
     return {k: np.asarray(v, dtype=float) for k, v in part.items()
-            if isinstance(v, np.ndarray) and k not in VALUES and not k.endswith("_error")}
+            if _numbers(v) and k not in VALUES and not k.endswith("_error")}
 
 
 # --8<-- [start:propose_metadata]

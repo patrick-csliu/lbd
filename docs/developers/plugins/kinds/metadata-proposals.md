@@ -64,6 +64,10 @@ the model, how many curves were fitted and how many failed (`files.py`, `propose
 entries (`meta.fit.failed:>0`), and the plugin's status item counts the files by them
 ([Status items](../places.md#status-items)).
 
+```toml
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:propose_metadata"
+```
+
 ```python
 --8<-- "examples/plugins/lbd-fit/src/lbd_fit/files.py:propose_metadata"
 ```

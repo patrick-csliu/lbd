@@ -2,8 +2,8 @@
 
     uv run python scripts/check_doc_examples.py [--lang python matlab julia toml] [-v]
 
-Every fenced code block of a language in README.md, languages/*/README.md and docs/ (also the
-indented ones inside content tabs) is run in a fresh temporary folder after a small prelude that
+Every fenced code block of a language in README.md, languages/*/README.md, the example plugins'
+examples/plugins/*/README.md and docs/ (also the indented ones inside content tabs) is run in a fresh temporary folder after a small prelude that
 defines the sample data the examples use (`f`, `p`, `s21`, `d`, `sweep.lbd`, presets
 `thesis`/`paper`, ...). See scripts/doc_examples/.
 
@@ -15,6 +15,9 @@ A named section (`--8<-- "path/commands.py:fit_file"`) runs the lines between th
 Blocks that are signatures rather than runnable code (`def f(x) -> T`, `name(args) -> T`) are
 skipped automatically. To skip any other block, put `<!-- no-check -->` on the line before its
 opening fence.
+
+A block of an example plugin's README runs with that plugin's code importable (its `src` folder
+on the path), as its README's reader has it after adding the plugin.
 
 A `toml` block is read as TOML; one that is a plugin's manifest, or a part of one (its
 `[[contributions.*]]`, `[settings.*]`), is checked with the manifest's models and checks
@@ -45,7 +48,14 @@ _FENCE = re.compile(r"^(?P<indent>[ \t]*)```(?P<lang>\w+)[^\n]*\n(?P<body>.*?)^(
 
 
 def doc_files():
-    return [REPO / "README.md", *sorted(REPO.glob("languages/*/README.md")), *sorted((REPO / "docs").rglob("*.md"))]
+    return [REPO / "README.md", *sorted(REPO.glob("languages/*/README.md")),
+            *sorted(REPO.glob("examples/plugins/*/README.md")), *sorted((REPO / "docs").rglob("*.md"))]
+
+
+def _code_path(f: Path) -> list:
+    """Folders a block of `f` imports from besides the environment: an example plugin's `src`."""
+    src = f.parent / "src"
+    return [str(src)] if f.parent.parent == REPO / "examples" / "plugins" and src.is_dir() else []
 
 
 def extract(lang: str):
@@ -66,7 +76,7 @@ def extract(lang: str):
             included = _SNIPPET.fullmatch(code.strip())
             if included:                       # an example file included into the page: run that file,
                 code, where = include(included), included.group("path")   # in an empty folder of its own
-            blocks.append({"where": where, "code": code, "own_folder": bool(included)})
+            blocks.append({"where": where, "code": code, "own_folder": bool(included), "path": _code_path(f)})
     return blocks
 
 
@@ -94,7 +104,8 @@ MANIFEST_KEYS = {"lbd_plugin_api", "id", "name", "requires_lbd", "icon", "declar
 EXAMPLE_HEADER = {"lbd_plugin_api": 1, "id": "lbd-doc-example", "name": "Doc example", "requires_lbd": ">=3.1",
                   "declares": {"network": {"uses": False}, "files": {"reads": "given"}, "extra": {"writes": False}}}
 # problems a part has only because the rest of its manifest isn't shown
-PART_ONLY = ("the plugin adds nothing", "isn't one of this plugin's converters", "isn't a work page")
+PART_ONLY = ("the plugin adds nothing", "isn't one of this plugin's converters", "isn't a work page",
+             "isn't one of this plugin's settings")
 
 
 def manifest_problems(code: str, where: str):

@@ -82,6 +82,7 @@ def main() -> int:
             continue
         last = None
         home = os.getcwd()
+        sys.path[:0] = b.get("path", [])               # an example plugin's code (its README's blocks)
         for prelude in (PRELUDE, PRELUDE.replace('d = lbd.Dataset(title="fresh")', "")):
             if b.get("own_folder"):                    # an example file: an empty folder of its own
                 os.chdir(tempfile.mkdtemp(dir=home))
@@ -98,6 +99,7 @@ def main() -> int:
             finally:
                 __import__("matplotlib.pyplot").pyplot.close("all")
                 os.chdir(home)
+        del sys.path[:len(b.get("path", []))]
         if last:
             fails += 1
             print("FAIL", b["where"], last)

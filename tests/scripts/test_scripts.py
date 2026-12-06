@@ -345,6 +345,19 @@ x = 1
     assert [b["code"].strip() for b in doccheck.extract("julia")] == ["x = 1"]
 
 
+def test_an_example_plugins_readme_is_checked_with_its_code(doccheck):
+    """Review A9: examples/plugins/*/README.md are doc files; their blocks import the plugin's code
+    (its src folder on the path), and a manifest part naming a setting it doesn't show is fine."""
+    readme = REPO / "examples" / "plugins" / "lbd-fit" / "README.md"
+    assert readme in doccheck.doc_files()
+    fit = [b for b in doccheck.extract("python") if b["where"].startswith("examples/plugins/lbd-fit/README.md")]
+    assert fit and all(b["path"] == [str(readme.parent / "src")] for b in fit)
+    part = ('[[contributions.analyses]]\nname = "fit"\ntitle = "Fit"\nfunction = "m:fit"\noffered_on = ["curve"]\n'
+            '[contributions.analyses.parameters.model]\ntype = "string"\ntitle = "Model"\n'
+            'x-lbd-choices-from = "scripts"\noneOf = [{ const = "line", title = "Line" }]\ndefault = "line"\n')
+    assert doccheck.manifest_problems(part, "p.md:1") == []
+
+
 def test_run_lang_requires_the_summary_line(doccheck, monkeypatch):
     class R:
         returncode = 0

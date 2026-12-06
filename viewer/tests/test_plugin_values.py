@@ -244,10 +244,19 @@ def test_keep_in_file_writes_values_the_figure_page_and_lbd_plot_draw(viewer, sw
     # the Figure page lists and draws them like the file's own values
     listed = {v["name"]: v for v in client.get("/api/file", params={"path": str(sweep)}).json()["values"]}
     assert listed["lbd-demo/slope"]["kept"] is True
-    r = client.post("/api/render", json={"path": str(sweep), "spec": {"values": ["v", "lbd-demo/line"], "x": "f",
-                                                                     "series": "p"}})
-    assert r.status_code == 200, r.text
+    # the kept fitted line is drawn over the data (review B2): for each trace, the Figure page's
+    # drawing and lbd.plot's hold the data and its fitted line
     import lbd.plot as lp
+
+    data_v = lbd.load(sweep).values["v"].data
+    for k in range(3):
+        spec = {"kind": "curve", "values": ["v", "lbd-demo/line"], "x": "f", "index": {"p": k}}
+        r = client.post("/api/render", json={"path": str(sweep), "spec": spec})
+        assert r.status_code == 200, r.text
+        assert r.json()["spec"]["values"] == spec["values"] and not r.json()["warnings"]
+        ys = [line.get_ydata() for line in lp.plot(str(sweep), **spec).axes[0].lines]
+        assert len(ys) == 2 and ys[0] == pytest.approx(data_v[k])
+        assert ys[1] == pytest.approx(data_v[k], abs=1e-6)          # the fit of a straight line is it
 
     fig = lp.plot(str(sweep), values="lbd-demo/slope")
     assert fig.axes[0].lines[0].get_ydata() == pytest.approx([1e-9, 2e-9, 3e-9])
@@ -355,3 +364,35 @@ def test_a_named_result_in_another_unit_than_its_first_answer_is_refused():
     assert pe._take(pe.Row(index=0, at="0"), api.Analysis(numbers=[api.Number("a", 1.0, unit="V")]), run, None, api) is None
     problem = pe._take(pe.Row(index=1, at="1"), api.Analysis(numbers=[api.Number("a", 1.0, unit="mV")]), run, None, api)
     assert problem == "gave a in 'mV'; its first answer gave it in 'V' (every answer of a run gives a result in the same unit)"
+
+
+def test_a_results_error_is_drawn_as_error_bars(viewer, sweep):
+    """Review A4: a result over the swept axes opened as curves (Plot this parameter) with its error
+    beside it, `<plugin>/<name>_error` as LBD places them, is drawn with error bars in its colour,
+    and the limits show them; the error opened alone has none."""
+    from lbd_viewer import versions
+
+    client, state = viewer
+
+    def value(name, data):
+        return lbd.Value(name, np.asarray(data), ["p"], unit="dB", label=name, shape=(3,), dtype="float64")
+
+    made = {"lbd-x/a": value("lbd-x/a", [1.0, 2.0, 3.0]), "lbd-x/a_error": value("lbd-x/a_error", [0.1, 0.2, 0.5])}
+    plugin_values.made().put(sweep, "lbd-x", "fit", made, versions.content(sweep))
+    o = open_view(client, sweep, {"values": ["lbd-x/a"]})
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    s = state.explore.get(o["session"])
+    (bars,) = s.error_artists
+    lows_highs = [(seg[0][1], seg[1][1]) for seg in bars.lines[2][0].get_segments()]
+    assert lows_highs == pytest.approx([(0.9, 1.1), (1.8, 2.2), (2.5, 3.5)])
+    assert bars.lines[2][0].get_color()[0] == pytest.approx(matplotlib_rgba(s.lines[0].get_color()))
+    assert s.full[1][0] < 0.9 and s.full[1][1] > 3.5
+    o = open_view(client, sweep, {"values": ["lbd-x/a_error"]})
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    assert state.explore.get(o["session"]).error_artists == []
+
+
+def matplotlib_rgba(colour):
+    from matplotlib.colors import to_rgba
+
+    return to_rgba(colour)

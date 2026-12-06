@@ -78,17 +78,6 @@ def test_each_curve_model_recovers_known_parameters(name, options, truth):
     assert again.parameters == m.parameters
 
 
-def canonical_2d(p):
-    """A 2-D Gaussian's parameters with the angle in [0, π) and sigma_x the width along it (the same
-    shape can be written with the axes swapped and the angle turned by 90°)."""
-    p = dict(p)
-    p["angle"] = p["angle"] % np.pi
-    if p["angle"] >= np.pi / 2:
-        p["angle"] -= np.pi / 2
-        p["sigma_x"], p["sigma_y"] = p["sigma_y"], p["sigma_x"]
-    return p
-
-
 def test_a_2d_gaussian_with_rotation_is_fitted_as_an_image():
     import lbd_fit
 
@@ -98,15 +87,78 @@ def test_a_2d_gaussian_with_rotation_is_fitted_as_an_image():
     xx, yy = np.meshgrid(xs, ys)
     z = noisy(m, [xx, yy], [truth[p] for p in m.parameters])
     r = lbd_fit.fit_image(m, xs, ys, z, units={"x": "m", "y": "m", "value": "V"})
-    got = canonical_2d(r.parameters)
-    for name, true in truth.items():
-        assert abs(got[name] - true) < 0.02, (name, got[name], true)
-    assert r.fitted.shape == z.shape == (50, 60) and r.n_points == z.size
+    assert_recovered(r, truth, tolerance=0.02)                    # within 5 of its errors too (review B8)
+    assert r.fitted.shape == z.shape == (50, 60) and r.n_points == z.size and not r.notes
     assert r.units == {"amplitude": "V", "x0": "m", "y0": "m", "sigma_x": "m", "sigma_y": "m",
                        "angle": "rad", "offset": "V"}
     # coordinates of the values' shape give the same fit
     same = lbd_fit.fit_image(m, xx, yy, z)
     assert same.parameters == pytest.approx(r.parameters)
+
+
+SPOT = {"amplitude": 2.0, "x0": 0.5, "y0": -1.0, "sigma_x": 1.5, "sigma_y": 0.7, "angle": 0.5, "offset": 0.1}
+
+
+def spot(written, units=None, **keywords):
+    """The fit of a spot made with the parameters `written` (the same spot can be written several ways)."""
+    import lbd_fit
+
+    m = lbd_fit.model("gaussian_2d")
+    xs, ys = np.linspace(-5, 5, 60), np.linspace(-4, 4, 50)
+    xx, yy = np.meshgrid(xs, ys)
+    z = noisy(m, [xx, yy], [written[p] for p in m.parameters])
+    return lbd_fit.fit_image(m, xs, ys, z, units=units or {"x": "m", "y": "m", "value": "V"}, **keywords)
+
+
+@pytest.mark.parametrize("start", [
+    {"sigma_x": 0.7, "sigma_y": 1.5, "angle": 0.5 - np.pi / 2},                # the axes swapped
+    {"angle": 0.5 + 3 * np.pi},                                                 # turned by whole half turns
+])
+def test_a_2d_gaussian_is_written_one_way_angle_in_0_to_pi_and_sigma_x_the_larger(start):
+    """Review A7: the same spot can be written several ways (the fit ends at the one nearest its
+    start); the fit gives one: sigma_x ≥ sigma_y and the angle in [0, π)."""
+    r = spot(SPOT, start=start)
+    assert_recovered(r, SPOT, tolerance=0.02)
+    assert 0 <= r.parameters["angle"] < np.pi and r.parameters["sigma_x"] >= r.parameters["sigma_y"]
+
+
+def test_a_round_spot_says_its_angle_means_little_and_held_or_unequal_units_are_left_as_fitted():
+    r = spot({**SPOT, "sigma_y": 1.5})
+    assert r.notes == ["sigma_x and sigma_y are equal within their errors: the spot is round, so its angle means little."]
+    held = spot({**SPOT, "angle": 0.0, "sigma_x": 0.7, "sigma_y": 1.5}, fixed={"angle": 0.0})
+    assert held.parameters["sigma_x"] == pytest.approx(0.7, abs=0.02)          # its axes as held: not swapped
+    apart = spot({**SPOT, "angle": 0.0, "sigma_x": 0.7, "sigma_y": 1.5}, units={"x": "s", "y": "m", "value": "V"},
+                 start={"angle": 0.0})
+    assert apart.parameters["sigma_x"] == pytest.approx(0.7, abs=0.02)         # each width keeps its axis's unit
+    assert 0 <= apart.parameters["angle"] < np.pi
+
+
+DECAYS = [
+    ("exponential_decay", {"amplitude": 3.0, "tau": 2.0, "offset": 0.5}),
+    ("damped_sine", {"amplitude": 1.2, "frequency": 0.8, "phase": 0.6, "tau": 4.0, "offset": 0.1}),
+]
+
+
+@pytest.mark.parametrize("start", [50.0, 1000.0])
+@pytest.mark.parametrize("name, truth", DECAYS, ids=[d[0] for d in DECAYS])
+def test_a_decay_far_from_x_0_is_counted_from_its_lowest_x(name, truth, start):
+    """Review A2: a decay or a damped sine is counted from x_start, the lowest x fitted (kept in the
+    result's settings), so far from x = 0 it gives the same parameters and errors as near it."""
+    import lbd_fit
+
+    y = noisy(lbd_fit.model(name, x_start=0.0), [X], list(truth.values()))
+    near = lbd_fit.fit_curve(name, X, y)
+    far = lbd_fit.fit_curve(name, X + start, y)                              # the same points, moved along x
+    assert far.settings["options"] == {"x_start": start} and near.settings["options"] == {"x_start": 0.0}
+    assert_recovered(far, truth, tolerance=0.05)
+    for p in truth:
+        assert far.parameters[p] == pytest.approx(near.parameters[p], rel=1e-4, abs=1e-6), p
+        assert far.errors[p] == pytest.approx(near.errors[p], rel=1e-3), p
+    assert far.notes[0] == f"x is counted from x_start = {start:.6g}, the lowest x fitted."
+    again = lbd_fit.model(far.model, **far.settings["options"])                # the fit made again from its settings
+    assert np.allclose(lbd_fit.curve(again, far.parameters, X + start), far.fitted)
+    with pytest.raises(ValueError, match="x_start is a finite number"):
+        lbd_fit.model(name, x_start="first")
 
 
 def test_a_plane_background_is_fitted_as_an_image():
@@ -144,12 +196,23 @@ def test_a_curve_on_a_finer_axis_from_the_fitted_parameters():
 
 @pytest.mark.parametrize("rule, expected", [
     ("value/x", "V/s"), ("1/x", "1/s"), ("value/x^2", "V/s^2"), ("x", "s"), ("rad", "rad"),
-    ("value*x", "V*s"), ("value/(x)", "V/(x)"), ("1", ""),
+    ("value*x", "V*s"), ("1", ""),
+    # brackets group (review A9): "/" divides by the next word or bracket
+    ("value/(x)", "V/s"), ("value/(x*x)", "V/(s*s)"), ("1/(x/value)", "V/s"), ("(value/x)^2", "(V/s)^2"),
+    ("value/x*x", "V*s/s"),
 ])
 def test_a_parameters_unit_from_the_datas_units(rule, expected):
     from lbd_fit import unit_of
 
     assert unit_of(rule, {"x": "s", "value": "V"}) == expected
+
+
+@pytest.mark.parametrize("rule, message", [("value/(x", r"a '\(' without its '\)'"), ("value)/x", r"a '\)' without its '\('")])
+def test_a_unit_rule_with_brackets_that_dont_match_is_said(rule, message):
+    from lbd_fit import unit_of
+
+    with pytest.raises(ValueError, match=message):
+        unit_of(rule, {"x": "s", "value": "V"})
 
 
 def test_an_empty_unit_drops_out():

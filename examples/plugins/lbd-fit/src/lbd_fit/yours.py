@@ -12,7 +12,6 @@ from .models import MODELS, Model
 from .scripts import ScriptError, load_script
 
 
-# --8<-- [start:your_models]
 def your_models(ctx) -> Tuple[List[Model], List[ScriptError]]:
     """The models of the scripts in the plugin's settings, and the scripts that can't be used
     (each also written in the plugin's log)."""
@@ -24,7 +23,6 @@ def your_models(ctx) -> Tuple[List[Model], List[ScriptError]]:
             log.warning("%s", e)
             broken.append(e)
     return found, broken
-# --8<-- [end:your_models]
 
 
 def describe(m: Model) -> str:
@@ -44,11 +42,9 @@ def check_scripts(ctx=None):
     return "\n".join(lines)
 
 
-# --8<-- [start:status]
 def status(ctx=None):
     """The status item's box: what the plugin offers (its text rows). Its counts are the
     manifest's: LBD counts the files, the plugin never sees them."""
     found, broken = your_models(ctx)
     yours = f"{len(found)}" + (f" ({len(broken)} can't be used: ☰ → Tools → Fit → Check your fit scripts)" if broken else "")
     return [("Built-in models", len(MODELS)), ("Your fit scripts", yours)]
-# --8<-- [end:status]

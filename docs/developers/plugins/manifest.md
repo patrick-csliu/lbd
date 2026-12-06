@@ -74,6 +74,7 @@ LBD's own keywords:
 | `x-lbd-advanced` | `true` | the field is under More |
 | `x-lbd-group` | text | a heading the field is shown under |
 | `x-lbd-crop` | `true` | on an analysis's range: LBD cuts the data to the range before the call (the analysis gets only those points) |
+| `x-lbd-choices-from` | the name of one of the plugin's settings | on a parameter that is a choice of texts (`type = "string"` with its own `oneOf` or `enum`, its default among them): the choice offers its own values, then each item of that setting, which must be a list of texts or files (a file by its file name). The call gets the item chosen (a file's path) and is checked against the choices as they are then. So an operation or an analysis, which gets no settings, can offer what the user listed in one, and its call says which it used |
 
 Any other keyword (also `$ref`) is refused with its place. For example:
 
@@ -95,6 +96,30 @@ function = "lbd_demo.analysis:peak_fit"
   title = "Fit range"
   x-lbd-unit-from = "x"
   x-lbd-default = "view"
+```
+
+A choice that offers what the user listed in a setting (`x-lbd-choices-from`): the form shows
+**Line**, **Gaussian**, then one entry per file of **Your models**, by its file name.
+
+```toml
+[settings.models]
+type = "array"
+title = "Your models"
+items = { x-lbd-kind = "file", title = "A model file" }
+default = []
+
+[[contributions.analyses]]
+name = "fit"
+title = "Fit"
+function = "my_fit.explore:fit"
+offered_on = ["curve"]
+
+  [contributions.analyses.parameters.model]
+  type = "string"
+  title = "Model"
+  x-lbd-choices-from = "models"
+  oneOf = [{ const = "line", title = "Line" }, { const = "gaussian", title = "Gaussian" }]
+  default = "line"
 ```
 
 ## Keys for a plugin's functions

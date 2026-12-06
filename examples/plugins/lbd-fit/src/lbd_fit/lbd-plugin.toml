@@ -8,18 +8,16 @@ requires_lbd = ">=3.2"
 
 [declares]
 network = { uses = false }
-files = { reads = "more", why = "your fit scripts: the Python files you name in its settings or a fit's form" }
+files = { reads = "more", why = "your fit scripts: the Python files you list in its settings" }
 extra = { writes = true }          # a fit's results are kept in the data file, after you confirm
 
 # ---- its settings (Settings → Plugins → Fit) ----
-# --8<-- [start:scripts]
 [settings.scripts]
 type = "array"
 title = "Your fit scripts"
-description = "Python files, each with a function model(x, a, b, …): their models are offered beside the built-in ones"
+description = "Python files, each with a function model(x, a, b, …): each is offered as a model beside the built-in ones"
 items = { x-lbd-kind = "file", title = "A fit script" }
 default = []
-# --8<-- [end:scripts]
 
 # ---- Explore → Processing → Analysis: a curve fitted trace by trace, with progress and Stop ----
 # --8<-- [start:fit_curve]
@@ -49,6 +47,7 @@ values = [
   [contributions.analyses.parameters.model]
   type = "string"
   title = "Model"
+  x-lbd-choices-from = "scripts"   # then each of your fit scripts (the setting), by its file name
   oneOf = [
     { const = "line", title = "Line" },
     { const = "polynomial", title = "Polynomial" },
@@ -58,7 +57,6 @@ values = [
     { const = "damped_sine", title = "Damped sine" },
     { const = "gaussian_sum", title = "Gaussians (several peaks)" },
     { const = "lorentzian_sum", title = "Lorentzians (several peaks)" },
-    { const = "script", title = "Your fit script" },
   ]
   default = "gaussian"
 
@@ -75,12 +73,6 @@ values = [
   minimum = 1
   maximum = 20
   default = 2
-
-  [contributions.analyses.parameters.script]
-  x-lbd-kind = "file"
-  title = "Your fit script"
-  description = "A Python file with a function model(x, a, b, …), for the model Your fit script"
-  default = ""
 
   [contributions.analyses.parameters.fixed]
   type = "string"
@@ -125,18 +117,13 @@ values = [
   [contributions.analyses.parameters.model]
   type = "string"
   title = "Model"
+  description = "A fit script of yours here needs dimensions = 2 and a function model(x, y, a, b, …)"
+  x-lbd-choices-from = "scripts"
   oneOf = [
     { const = "gaussian_2d", title = "2-D Gaussian (with rotation)" },
     { const = "plane", title = "Plane (background)" },
-    { const = "script", title = "Your fit script" },
   ]
   default = "gaussian_2d"
-
-  [contributions.analyses.parameters.script]
-  x-lbd-kind = "file"
-  title = "Your fit script"
-  description = "A Python file with dimensions = 2 and a function model(x, y, a, b, …)"
-  default = ""
 
   [contributions.analyses.parameters.fixed]
   type = "string"
@@ -244,7 +231,6 @@ title = "Check your fit scripts"
 function = "lbd_fit.yours:check_scripts"
 
 # ---- the status bar: counts LBD makes from the metadata a fit proposes ----
-# --8<-- [start:status_item]
 [[contributions.status_items]]
 name = "fitting"
 title = "Fitting"
@@ -262,4 +248,3 @@ buttons = ["file_actions/propose_metadata", "commands/check_scripts"]
   name = "failed"
   title = "Fit failed"
   search = "meta.fit.failed:>0"
-# --8<-- [end:status_item]

@@ -84,6 +84,7 @@ UNSORTED_LIMIT = 200_000   # a curve with unsorted x and more points than this i
 # instead of drawn line by line: matplotlib needs ~0.7 ms per line, so 1000 curves would take most
 # of a second; Pillow paints them in a few tens of milliseconds (without antialiasing).
 RASTER_ABOVE = 30
+ERROR_BARS_MAX = 2000      # points of a curve with error bars (an analysis's result, plan 35 §9); more: none
 # Show points (16.39): finding the dots reads every stored point in view. Measured on 1000 traces
 # of 10 000 points: about 100 ms more per picture at 1.6 million points in view, 380 ms at all
 # 10 million (one curve of 1 million: 25 ms). Above this many points in view the dots are left
@@ -326,6 +327,8 @@ class ExploreSession:
         with hearing.leave_out(rnd.RenderWarning):    # the same checks run again on the loaded data
             resolved = rnd.resolve_spec(self.header, spec, warn_unused=False)
         needed = rnd.needed_values(self.header, resolved)
+        partners = self._error_partners(resolved)                 # an analysis's result: its error too
+        needed = list(needed) + [e for e in partners.values() if e not in needed]
         loaded = [n for n, v in self.flat_data.values.items() if v.data is not None]
         if not set(needed) <= set(loaded):
             # whole if they fit in the memory available, else read by part (plan 6d, memory.py)
@@ -385,6 +388,7 @@ class ExploreSession:
                 self.base_model = rnd.prepare_map(self.data, self.spec, self.style, big=big, zspan=self.zspan)
                 if isinstance(self.base_model, rnd.groupmap.GroupMapModel) and summaries.too_big((self.base_model.z.size, 1)):
                     raise ExploreError("too many points to draw as a map; show it as curves, or save a part")
+        self.error_bars = self._error_lines(partners) if self.base_kind == "curve" and big is None else []
         for v in self.data.values.values():           # a value read by part: the next slider positions
             if isinstance(v.data, memory.Cached):
                 v.data.read_ahead()
@@ -945,6 +949,48 @@ class ExploreSession:
                            "label": label(names[1], u2), "prefix": (f2, u2, label(names[1], distinct[1]))}
         return out
 
+    def _error_partners(self, spec: Dict[str, Any]) -> Dict[str, str]:
+        """Each value shown as curves that is an analysis's result with its error (plan 35 §9,
+        review A4): `<plugin>/<name>` beside `<plugin>/<name>_error`, the pair LBD itself makes
+        from a plugin's answer (placed in Explore, or kept in the file), over the same axes and in
+        the same unit, real numbers. {value: its error}; its error is drawn as error bars."""
+        if spec.get("kind") != "curve":
+            return {}
+        out = {}
+        for name in spec.get("values") or []:
+            v, e = self.header.values.get(name), self.header.values.get(f"{name}_error")
+            if "/" in name and v is not None and e is not None and list(e.axes) == list(v.axes) and e.unit == v.unit                     and "complex" not in str(v.dtype) and "complex" not in str(e.dtype):
+                out[name] = f"{name}_error"
+        return out
+
+    def _error_lines(self, partners: Dict[str, str]) -> List[Optional[np.ndarray]]:
+        """Each curve's error (the base model's lines, in their order), or None: the error value's
+        numbers taken as the curve's own (the same axes, the same slider position)."""
+        m, spec = self.base_model, self.spec
+        if not partners or not m.ids:
+            return []
+        keep = [spec.get("along", spec["x"])] + ([spec["series"]] if spec.get("series") else [])
+        out: List[Optional[np.ndarray]] = []
+        for name, j in m.ids:
+            e = partners.get(name)
+            if e is None:
+                out.append(None)
+                continue
+            arr = np.asarray(rnd._take(self.data.values[e], keep, spec["index"]), dtype=float)
+            out.append(arr[:, j] if j is not None else arr)
+        return out
+
+    def _bar_ends(self, shown: Sequence[int]) -> List[np.ndarray]:
+        """The ends of the error bars drawn on these curves (for the limits that show them)."""
+        if not getattr(self, "error_artists", None):
+            return []
+        out = []
+        for k in shown:
+            if k < len(self.error_artists) and self.error_artists[k] is not None:
+                y, e = self.model.lines[k][0], self.error_bars[k]
+                out += [np.asarray(y) - e, np.asarray(y) + e]
+        return out
+
     def _plotted_unit(self, name: str) -> str:
         """A value's unit as plotted (after the complex mode: dB, rad …)."""
         v = self.data.values[name]
@@ -1006,7 +1052,19 @@ class ExploreSession:
             for handle, text in zip(legend.legend_handles if legend else [], legend.get_texts() if legend else []):
                 if text.get_text() in right_labels:
                     handle.set_linestyle("--")
+        # An analysis's result with its error (review A4): error bars in its colour, drawn from the
+        # stored points (few: one per fitted curve), shown with their curve
+        self.error_artists: List[Any] = []
+        bars = self.error_bars if m is self.base_model else []
+        for k, yerr in enumerate(bars):
+            x, (y, _) = m.xs[k], m.lines[k]
+            if yerr is None or np.size(y) > ERROR_BARS_MAX or np.shape(yerr) != np.shape(y):
+                self.error_artists.append(None)
+                continue
+            self.error_artists.append(self.ax.errorbar(x, y, yerr=yerr, fmt="none", ecolor=self.lines[k].get_color(),
+                                                       zorder=self.lines[k].get_zorder(), label="_errors"))
         ys = [np.asarray(self._y_range(range(len(m.lines))))] if self.summarised else [y for y, _ in m.lines]
+        ys += self._bar_ends(range(len(m.lines)))
         self.full = (_finite_range([x for x, _, _ in self.x_groups]), m.ylim if m.ylim and None not in m.ylim
                      else self._padded(_finite_range(ys)))
 
@@ -1715,7 +1773,7 @@ class ExploreSession:
             return x, m.ylim
         if self.summarised:
             return x, self._padded(rng([np.asarray(self._y_range(shown))], ylog), ylog)
-        return x, self._padded(rng([m.lines[k][0] for k in shown], ylog), ylog)
+        return x, self._padded(rng([m.lines[k][0] for k in shown] + self._bar_ends(shown), ylog), ylog)
 
     # -- drawing
 
@@ -1952,6 +2010,9 @@ class ExploreSession:
         for k, (artist, (x, y)) in enumerate(zip(self.lines, lines)):
             artist.set_data(x, y)
             artist.set_visible(self.visible[k] and not as_picture)
+        for k, bars in enumerate(getattr(self, "error_artists", [])):
+            for part in bars.get_children() if bars is not None else ():
+                part.set_visible(self.visible[k] and not as_picture)
         self.line_image.set_visible(as_picture)
         if as_picture:
             self._raster(lines, shown, w, h, 0.5 if draft else 1.0)

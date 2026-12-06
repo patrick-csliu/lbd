@@ -22,7 +22,8 @@ def parameters_of(text: str, names) -> dict:
 # --8<-- [start:model_curve]
 def model_curve(ax, data, *, model="line", parameters="slope = 1, intercept = 0", points=500, label="Model"):
     """A drawing addition: the built-in model `model` with `parameters` ("name = value, …", in the
-    file's stored units), drawn across the first value's x with `points` points."""
+    file's stored units), drawn across the first value's x with `points` points (a decay counted
+    from that x's lowest point, as a fit counts it)."""
     m = models.model(model)
     params = parameters_of(parameters, m.parameters)
     x = np.asarray(data.first.x, dtype=float)

@@ -787,7 +787,8 @@ class Plugin:
         `x-lbd-crop` ranges; a call LBD wouldn't make raises ValueError saying why.
 
         - `settings`: the plugin's settings (default: its manifest's defaults); operations and
-          analyses get none, as in LBD;
+          analyses get none, as in LBD (a parameter's choices from a setting,
+          `x-lbd-choices-from`, are read from them);
         - `seed`: for a contribution that declares `random = true` (default: 1);
         - `limit`: seconds (default: the kind's, `LIMITS`, or the contribution's `seconds`; None:
           no limit, as LBD's long work);
@@ -811,11 +812,11 @@ class Plugin:
             seed = 1 if seed is None else seed
         elif seed is not None:
             raise ValueError(f"{self.found} {contribution} doesn't declare random = true, so it takes no seed")
+        if settings is None:
+            settings = self.manifest.default_settings()
+        args = prepare(kind, c, args, settings, self.manifest.settings) if run == "function" else paths_as_text(args)
         if kind in NO_SETTINGS:
             settings = {}
-        elif settings is None:
-            settings = self.manifest.default_settings()
-        args = prepare(kind, c, args) if run == "function" else paths_as_text(args)
         given, writable = _given_files(args)
         arrays: List[Any] = []
         encoded = encode(dict(args), arrays, "the arguments")
