@@ -24,7 +24,9 @@ CALL_MS = 40_000   # a plugin's first call starts its process (seconds on a busy
 
 
 def item(page: Page):
-    return page.locator(".status-bar .plugin-status")
+    """The demo's first status item. Its second (hidden while no copies differ) shows "?" until the
+    Library has read the folders once (review p35-install #3)."""
+    return page.locator(".status-bar .plugin-status", has_text="starred")
 
 
 def box(page: Page):
