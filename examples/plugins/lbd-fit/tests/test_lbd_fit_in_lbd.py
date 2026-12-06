@@ -387,7 +387,7 @@ def test_in_the_viewer_a_sweep_is_fitted_kept_in_the_file_proposed_as_metadata_a
     assert [c["name"] for c in page["columns"]] == ["amplitude", "centre", "sigma", "offset"]
     assert [row["numbers"]["centre"][0] for row in page["rows"]] == pytest.approx(centres, abs=0.01)
     assert [s["name"] for s in page["rows"][0]["summary"]] == ["r_squared", "reduced_chi_squared"]
-    assert [c["label"] for c in page["rows"][0]["curves"]] == ["Fit"]                  # dashed over the data
+    assert [c["label"] for c in page["rows"][0]["curves"]] == ["the fitted curve"]                  # dashed over the data
     assert {"lbd-fit/fit", "lbd-fit/residuals", "lbd-fit/centre", "lbd-fit/centre_error"} <= {m["name"] for m in page["made"]}
 
     asked = client.post(f"/api/explore/{o['session']}/analyses/{page['run']}/keep")

@@ -9,7 +9,7 @@ together.
 |---|---|---|
 | Analyses, **Fit a curve** (each trace, or every curve of a sweep with **At every slider position**) and **Fit a map as an image**: the model's parameters, named by the model, with their errors (held fixed or bounded in **More**), R² and the reduced χ² below; progress and **Stop** | Explore → Processing → **Analysis** | `explore.py: fit_curve, fit_map` |
 | Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random | the analysis's seed, shown beside its progress and kept with its results | `explore.py: refitted` (`ctx.rng`) |
-| Values on the data's points, **Fit** (drawn dashed over the data) and **Residuals (data − fit)**, each a panel of its own; each parameter plotted over the swept axes (**Plot**) | the analysis's card | `explore.py: answer` |
+| Values on the data's points, the fitted curve (drawn dashed over the data) and the residuals, each opened alone by **Show the fitted curve alone** and **Show the residuals (data − fit) alone**; each parameter plotted over the swept axes (**Plot this parameter**) | the analysis's card | `explore.py: answer` |
 | Results kept in the file: **Keep in file…** keeps the parameters, their errors, the fit and the residuals in `/plugins/lbd-fit/`, after you confirm; the Figure page and every language draw them | the analysis's card | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |

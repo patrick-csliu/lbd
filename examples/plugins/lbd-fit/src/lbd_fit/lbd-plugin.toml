@@ -35,8 +35,8 @@ seconds = 120
 random = true                      # refits draw points at random: LBD records the seed
 results = "from_function"          # the parameters are the model's: named by the function
 values = [
-  { name = "fit", title = "Fit", over_data = true },
-  { name = "residuals", title = "Residuals (data − fit)" },
+  { name = "fit", title = "the fitted curve", over_data = true },
+  { name = "residuals", title = "the residuals (data − fit)" },
 ]
 
   [contributions.analyses.parameters.fit_range]
@@ -118,8 +118,8 @@ min_points = 8
 seconds = 120
 results = "from_function"
 values = [
-  { name = "fit", title = "Fit" },
-  { name = "residuals", title = "Residuals (data − fit)" },
+  { name = "fit", title = "the fitted map" },
+  { name = "residuals", title = "the residuals (data − fit)" },
 ]
 
   [contributions.analyses.parameters.model]

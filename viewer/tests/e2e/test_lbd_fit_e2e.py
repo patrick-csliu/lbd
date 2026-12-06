@@ -60,7 +60,8 @@ def test_the_status_item_counts_and_the_fit_scripts_setting(viewer, new_page, tm
 
 def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodness_of_fit(viewer, new_page):
     """Explore → Processing → Analysis → Fit a curve: one line per parameter, named by the model
-    (with Held fixed, marked fixed), R² and the reduced χ² below, the fit drawn over the data."""
+    (with Held fixed, marked fixed), R² and the reduced χ² below, the fit drawn over the data, and a
+    button per value that shows it alone, named after it."""
     import lbd
     import numpy as np
     from pageui import row
@@ -88,3 +89,5 @@ def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodnes
     expect(table.locator("tbody tr").nth(1)).to_contain_text("4")
     expect(card.get_by_role("list", name="Summary")).to_contain_text("r_squared = 1")
     expect(card.get_by_role("list", name="Summary")).to_contain_text("201 points")
+    values = card.get_by_role("group", name="Its values")
+    expect(values.get_by_role("button")).to_have_text(["Show the fitted curve alone", "Show the residuals (data − fit) alone"])
