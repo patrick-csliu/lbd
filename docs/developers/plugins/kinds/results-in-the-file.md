@@ -40,7 +40,7 @@ them**).
 | Field | Holds |
 |---|---|
 | `file` | the path of the file: one the call was given (its parameter with `x-lbd-kind = "file"` or `"files"`) |
-| `results` | `{name: value}`: a number, a text or a list of numbers or of texts (kept as attributes, as metadata is; at most 64 KB each), a numpy array of numbers (a dataset; complex and boolean arrays as the format stores them), or a dict of the same (a group) |
+| `results` | `{name: value}`: a number, a text or a list of numbers or of texts (kept as attributes, as metadata is; at most 64 KB each), a numpy array of numbers (a dataset; complex and boolean arrays as the format stores them), a `DataValue` (numbers over the file's axes, below; at the top only), or a dict of the same (a group) |
 | `text` | a few words saying what they are, shown when asking |
 
 Names follow the file format's rule for names (a letter, then letters, digits or `_`). `plugin`,
@@ -72,3 +72,27 @@ several files) beside its other answer.
 
 A script reads the part with the Python module's plugin-data function (`lbd.plugin_data`); LBD
 readers otherwise ignore `/plugins`, and writers keep it.
+
+## Values over the file's axes
+
+A result that is data over the file's own axes (a fit's parameter over the swept axes, a fitted
+curve on the data's points) is handed back as `lbd.plugins.DataValue(data, axes, unit, label)`:
+one number per point of the axes it names (fixed axes of the file, not an axis group's), outer to
+inner. LBD checks the axes and the shape against the file before asking, and writes it as a value
+of the file format: a dataset with the attributes `axes`, `unit` and `label` (spec §1.3,
+§1.10).
+
+```python
+import numpy as np
+from lbd.plugins import DataValue, FileResults
+
+widths = DataValue(np.array([1.5e6, 1.7e6, 2.1e6]), ["power"], unit="Hz", label="Width")
+answer = FileResults("run 12.lbd", {"width": widths, "model": "lorentzian"}, text="3 widths")
+print(answer.results["width"].axes)       # ('power',)
+```
+
+Such a value is then shown like the file's own, named `<plugin-id>/<name>`: in Explore's value
+lists and panels, on the Figure page (and its exports), and in `lbd.plot` from Python. Readers
+loading the file still leave it out (spec §6); `lbd.plugin_data` reads it as an array. An
+analysis's **Keep in file…** in Explore proposes its values and results this way
+([Analyses](analyses.md)).

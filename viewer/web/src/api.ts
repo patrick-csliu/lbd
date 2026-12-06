@@ -999,6 +999,10 @@ export interface ValueInfo {
   point?: { shape: number[]; elements: (string[] | null)[]; labels: (string | null)[]; dims: AxisInfo[] } | null;
   /** what its numbers stand for (19.6): number k is categories[k] */
   categories?: string[] | null;
+  /** plan 35 §9: a plugin's value, kept in the file's /plugins/<id>/ part or (`kept` false) made by
+   *  an analysis in Explore, not kept: named `<plugin id>/<name>` */
+  plugin?: string;
+  kept?: boolean;
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */
@@ -2093,6 +2097,19 @@ export interface AnalysisRow {
   call: number | null;
   curves: { x: (number | null)[]; y: (number | null)[]; label: string }[];
   marks: { x: number | null; y?: number | null; label?: string }[];
+  /** at the panel's slider positions when run (a run over every one: the others aren't drawn or listed) */
+  here?: boolean;
+  /** results the analysis was given, not worked out (a parameter held fixed) */
+  fixed?: string[];
+  /** numbers about the answer as a whole, shown below the table (e.g. how well a model fits) */
+  summary?: { name: string; value: number | null; error: number | null; unit: string; fixed: boolean }[];
+}
+/** A value an analysis declares (plan 35 §9): numbers on the data's points. */
+export interface AnalysisValue {
+  name: string;
+  title: string;
+  unit: string;
+  over_data: boolean;
 }
 export interface AnalysisPage {
   run: number;
@@ -2113,6 +2130,18 @@ export interface AnalysisPage {
   seconds: number;
   /** random = true: the seed of its random numbers (kept with the results, saved in Save as .lbd) */
   seed?: number;
+  /** plan 35 §9: run at the slider positions shown or at every one (`positions` of them) */
+  over?: "shown" | "all";
+  positions?: number;
+  values?: AnalysisValue[];
+  /** its values and results placed on the file's axes: each a value Explore shows (`<plugin>/<name>`) */
+  made?: { name: string; title: string; unit: string; axes: string[] }[];
+  /** why they couldn't be placed (then they stay in the table) */
+  made_note?: string | null;
+  /** why Keep in file isn't offered (null: it is) */
+  keep?: string | null;
+  /** results = "from_function": its columns are the results its first answer named */
+  named?: boolean;
 }
 
 export interface ExploreFrame {
@@ -2333,11 +2362,14 @@ export const api = {
     call<{ value: number; unit: string }>("POST", `/api/explore/${encodeURIComponent(session)}/calculate`, { what, index, xlim, trace }),
   /** Save a cut as a new .lbd file; without a path, only suggest one. */
   exploreStopPlugin: (session: string) => call<{ stopped: boolean }>("POST", `/api/explore/${encodeURIComponent(session)}/stop-plugin`),
-  analysisStart: (session: string, body: { plugin: string; name: string; params: Record<string, unknown>; along?: string; trace?: number; seed?: number }) =>
+  analysisStart: (session: string, body: { plugin: string; name: string; params: Record<string, unknown>; along?: string; trace?: number; seed?: number; over?: "shown" | "all" }) =>
     call<AnalysisPage>("POST", `/api/explore/${encodeURIComponent(session)}/analyses`, body),
   analysisPage: (session: string, run: number, since: number) =>
     call<AnalysisPage>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}?since=${since}`),
   analysisStop: (session: string, run: number) => call<{ stopping: number }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/stop`),
+  /** Keep in file (plan 35 §9): the run's results proposed for the file's part of its plugin */
+  analysisKeep: (session: string, run: number) =>
+    call<{ proposals: Proposal[] }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/keep`),
   analysisCopy: (session: string, run: number) => call<{ text: string }>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/copy`),
   analysisSave: (session: string, run: number, path?: string) =>
     call<{ path: string; notes?: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/save`, { path: path ?? null }),
@@ -2511,7 +2543,8 @@ export const api = {
   /** What changed on disk: see watch.ts. Reads only sizes and times; never opens a file. */
   changes: (files: string[], dirs: string[]) => call<Changes>("POST", "/api/changes", { files, dirs }),
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),
-  file: (path: string) => call<FileInfo>("GET", "/api/file", undefined, { path }),
+  /** `explore`: with the values an analysis made in Explore (plan 35 §9) */
+  file: (path: string, explore = false) => call<FileInfo>("GET", "/api/file", undefined, explore ? { path, explore: "true" } : { path }),
   /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
    *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
    *  that replaces the preset and the file's own (the Styles page's preview). */

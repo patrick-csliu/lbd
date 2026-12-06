@@ -378,7 +378,8 @@ function grewOnly(before: FileInfo, now: FileInfo): boolean {
   const axes = new Map(now.axes.map((a) => [a.name, a.length]));
   if (before.axes.some((a) => !axes.has(a.name) || axes.get(a.name)! < a.length)) return false;
   const values = new Map(now.values.map((v) => [v.name, v]));
-  return before.values.every((v) => values.get(v.name)?.axes.join() === v.axes.join() && values.get(v.name)?.dtype === v.dtype);
+  // (a plugin's values come and go with its results: plan 35 §9)
+  return before.values.filter((v) => !v.plugin).every((v) => values.get(v.name)?.axes.join() === v.axes.join() && values.get(v.name)?.dtype === v.dtype);
 }
 
 export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTitle }: Props) {
@@ -492,7 +493,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     let live = true;
     (async () => {
       try {
-        const [i, r, carried] = await Promise.all([api.file(path), api.remembered(path), carriedFrom(path)]);
+        const [i, r, carried] = await Promise.all([api.file(path, true), api.remembered(path), carriedFrom(path)]);
         if (!live) return;
         setInfo(i);
         onTitle?.(i.title || i.name);
@@ -548,7 +549,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     }
     let live = true;
     api
-      .file(path)
+      .file(path, true)
       .then((now) => {
         if (!live) return;
         failingSince.current = null;
@@ -738,6 +739,16 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       setRec((r) => (r && r.panels.length < MAX_PANELS ? { ...r, panels: [...r.panels, freshPanel(spec)], active: r.panels.length } : r)),
     [],
   );
+  // An analysis made values for the file (plan 35 §9): its value list read again, so panels of them
+  // have their controls.
+  const valuesMade = useCallback(async () => {
+    try {
+      const now = await api.file(path, true);
+      setInfo((old) => (old && old.version === now.version ? { ...old, values: now.values } : old));
+    } catch {
+      // the list stays as it was; a panel of the new values still opens (and says what it can't show)
+    }
+  }, [path]);
   const removePanel = useCallback(
     (i: number) =>
       setRec((r) => {
@@ -1149,7 +1160,14 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               setAngle={(a) => actActions.current?.setAngle(a)}
               calculate={(what, index) => actActions.current?.calculate(what, index) ?? Promise.reject(new Error("the plot isn't open yet"))}
               analysis={(kind) => (
-                <AnalysisPanel key={act.id} kind={kind} link={analysisLink(actActions)} remembered={act.analysis} onRemember={actApi.onAnalysis} />
+                <AnalysisPanel
+                  key={act.id}
+                  kind={kind}
+                  link={analysisLink(actActions, addPanel, valuesMade)}
+                  remembered={act.analysis}
+                  onRemember={actApi.onAnalysis}
+                  positions={(actLive.resolved?.spec.slices ?? []).reduce((n, sl) => n * sl.length, 1)}
+                />
               )}
               onListOpen={actApi.onListOpen}
               updateSpec={actApi.updateSpec}
@@ -1393,11 +1411,16 @@ interface ControlsProps {
 
 /** A panel's analysis link (its ExploreView's `actions.analysis`), the panel fixed: a drawing
  *  cleared later goes from the panel it was drawn on. */
-function analysisLink(ref: MutableRefObject<ExploreActions | null>): AnalysisLink {
+function analysisLink(ref: MutableRefObject<ExploreActions | null>, addPanel: (spec: PlotSpec) => void,
+                      valuesMade: () => Promise<void>): AnalysisLink {
   return {
     call: (fn) => ref.current?.analysis.call(fn) ?? Promise.reject(new Error("the plot isn't open yet")),
     context: () => ref.current?.analysis.context() ?? { xlim: null, cursorsX: [] },
     show: (d) => ref.current?.analysis.show(d),
+    // plan 35 §9: a value an analysis made, as a panel of its own (its plot type: the data's for a
+    // value on the data's points, else what LBD chooses for its axes)
+    openPanel: (values, kind) => addPanel(kind ? { values, kind } : { values }),
+    valuesMade,
   };
 }
 

@@ -153,6 +153,32 @@ def test_undeclared_numbers_and_wrong_answers_fail(tmp_path):
     assert line.text == "an analysis returns an lbd.plugins.Analysis, not 3"
 
 
+NAMED = MEAN + textwrap.dedent("""
+    def named(grid, ctx=None):
+        return Analysis(numbers=[Number(n, 1.0) for n in NAMES], summary=[Number(s, 0.5) for s in SUMMARY])
+    NAMES, SUMMARY = ["a", "b"], ["r_squared"]
+    """)
+
+
+@pytest.mark.parametrize("names, summary, expected", [
+    ('["a", "b"]', '["r_squared"]', None),
+    ('["a", "a"]', '[]', "it named two of its results 'a': each name once"),
+    ('["Amp"]', '[]', "it named one of its results 'Amp': a name is lowercase letters"),
+    ('[f"p{k}" for k in range(101)]', '[]', "it named 101 results; at most 100"),
+    ('["a"]', '["R2"]', "its summary: it named one of its summary numbers 'R2'"),
+])
+def test_an_analysis_naming_its_results_is_checked_for_their_shape(tmp_path, names, summary, expected):
+    manifest = MANIFEST.format(requires=">=3.0", more="").replace(
+        'results = [{ name = "mean", title = "Mean", unit_from = "value" }]', 'results = "from_function"').replace(
+        'function = "lbd_odd.calls:mean"', 'function = "lbd_odd.calls:named"')
+    calls = NAMED.replace('NAMES, SUMMARY = ["a", "b"], ["r_squared"]', f"NAMES, SUMMARY = {names}, {summary}")
+    line = lines_of(plugin_project(tmp_path / "lbd-odd", manifest, name="lbd-odd", modules={"calls.py": calls}))["analyses/mean"]
+    if expected is None:
+        assert line.status == checking.OK and "a, b" in line.text
+    else:
+        assert line.status == checking.FAILED and line.text.startswith(expected), line.text
+
+
 def test_importing_with_side_effects_fails(tmp_path):
     loud = "print('loading odd')\n" + MEAN
     line = lines_of(odd(tmp_path, calls=loud))["import lbd_odd.calls"]

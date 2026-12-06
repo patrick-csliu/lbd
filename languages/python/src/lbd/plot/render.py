@@ -2701,7 +2701,7 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
     (True), or is the whole plot setting (False: LBD Viewer's Figure page, which shows and edits
     the saved view itself, so a setting it removes is gone)."""
     fmt = check_format(fmt)
-    header = lbd.info(path)
+    header = file_header(path)
     if not saved:
         if figure:                                         # the saved view's refused settings: a note
             spec = figure_spec(header, spec, saved_view=header.plot if isinstance(header.plot, dict) else {})
@@ -2710,10 +2710,26 @@ def render_file(path, spec: Optional[Dict[str, Any]], style: Style, fmt: str = "
     with lbd.io._quiet(RenderWarning):  # the same checks run again below on the loaded data
         resolved = resolve_spec(header, figure_spec(header, spec) if figure else spec, warn_unused=warn_unused)
     names = needed_values(header, resolved)
-    d = load(path, names) if load else lbd.load(path, values=names)
+    d = file_values(path, names, load)
     if not saved:
         d = without_saved_view(d)
     return render_dataset(d, spec, style, fmt, display, creator, warn_unused=warn_unused, figure=figure)
+
+
+def file_header(path) -> "lbd.Dataset":
+    """A file's header (`lbd.info`) with the values plugins keep in it (spec §1.10, named
+    `<plugin-id>/<name>`): a figure plots them like the file's own values."""
+    return lbd.io.with_plugin_values(lbd.info(path), path, data=False)
+
+
+def file_values(path, names: Sequence[str], load: Optional[Any] = None, say: bool = False) -> "lbd.Dataset":
+    """The file with the values `names` read (`load(path, names)`, by default `lbd.load`): the
+    file's own by the reader, those plugins keep (`<plugin-id>/<name>`) from their part. A kept
+    value that can't be shown is said by `file_header`, here only with `say`."""
+    own = [n for n in names if "/" not in n]
+    d = load(path, own) if load else lbd.load(path, values=own)
+    with contextlib.nullcontext() if say else lbd.io._quiet(lbd.LBDWarning):
+        return lbd.io.with_plugin_values(d, path, data=[n for n in names if "/" in n])
 
 
 def needed_values(d: "lbd.Dataset", resolved: Dict[str, Any]) -> List[str]:

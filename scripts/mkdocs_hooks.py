@@ -266,8 +266,10 @@ def _manifest_type(annotation, metadata=()) -> str:
         return _manifest_type(args[0], getattr(annotation, "__metadata__", ()))
     if origin is typing.Union and type(None) in args:
         return _manifest_type(next(a for a in args if a is not type(None)))
+    if origin is typing.Union:                   # e.g. a list of results or "from_function"
+        return " or ".join(_manifest_type(a) for a in args)
     if origin is typing.Literal:
-        return "one of " + ", ".join(f'`"{a}"`' for a in args)
+        return ("one of " if len(args) > 1 else "") + ", ".join(f'`"{a}"`' for a in args)
     if origin in (list, typing.List):
         return f"list of {_manifest_type(args[0])}"
     if origin in (dict, typing.Dict):

@@ -47,7 +47,7 @@ from lbd.plot.reduce import (STATS, CurvePyramid, MapPyramid, ReduceError, cell_
 from lbd.plot.style import Style, from_dict
 from lbd.plot.units import prefix_scale
 
-from . import crange as crange_mod, equations, hearing, kinds, log, memory, summaries
+from . import crange as crange_mod, equations, hearing, kinds, log, memory, plugin_values, summaries
 from .config import LOOKS_DEFAULTS
 from . import operations as ops_mod
 
@@ -294,10 +294,11 @@ class ExploreSession:
         # they don't fit in the free memory (a preview never asks: it says so)
         try:
             with memory.whole(2 * memory.axes_bytes(path), f"reading the axes of {Path(path).name} whole"):
-                self.header = self._read(lbd.info(path))
+                # with the values plugins keep in the file or made here (plugin_values.py, plan 35 §9)
+                self.header = self._read(plugin_values.header(path, lbd.info(path)))
                 # the file's data as read (flat view); `self.data` is what the plot kind draws from it
                 # (curves: a variable sweep on its real axes, 16.41)
-                self.flat_data = self._read(lbd.load(path, values=[]))
+                self.flat_data = self._read(plugin_values.header(path, lbd.load(path, values=[])))
         except AskFirst as e:
             if summarise:
                 raise
@@ -317,6 +318,7 @@ class ExploreSession:
         spec = _checked_index(self.header, spec)
         self.asked = dict(spec)                      # as asked (a resolved spec leaves out e.g. series "none")
         held = self._summaries()                      # let go once the new plot is set up (20.19)
+        self._newer_made()
         older = [k for k in OLDER_KEYS if k in spec]
         if older:
             raise ExploreError(f"this plot's settings were made by an older LBD (they hold {', '.join(older)}), "
@@ -327,7 +329,9 @@ class ExploreSession:
         loaded = [n for n, v in self.flat_data.values.items() if v.data is not None]
         if not set(needed) <= set(loaded):
             # whole if they fit in the memory available, else read by part (plan 6d, memory.py)
-            self.flat_data = self._read(memory.load_values(self.path, sorted(set(needed) | set(loaded)), self.version))
+            names = sorted(set(needed) | set(loaded))
+            self.flat_data = self._read(plugin_values.with_values(
+                memory.load_values(self.path, plugin_values.own(names), self.version), self.path, names))
         new = rnd.resolve_spec(self.flat_data, spec, warn_unused=False)
         if new["kind"] not in KINDS:
             raise ExploreError(f"Explore can't show {rnd.kinds.KINDS[new['kind']].title} plots yet; use the Figure page")
@@ -358,7 +362,9 @@ class ExploreSession:
             big = None
             if not all(isinstance(self.flat_data.values[n].data, np.ndarray) for n in needed):
                 with memory.whole(0, "reading this data whole"):
-                    self.flat_data = self._read(lbd.load(self.path, values=sorted(set(needed) | set(loaded))))
+                    names = sorted(set(needed) | set(loaded))
+                    self.flat_data = self._read(plugin_values.with_values(
+                        lbd.load(self.path, values=plugin_values.own(names)), self.path, names))
             self.data = rnd.for_kind(self.flat_data, new["kind"])
         if big is not None:
             self._note_memory(big)
@@ -395,6 +401,16 @@ class ExploreSession:
         self._build()
         for big in held:                                 # the summaries the old plot showed: gone unless shown again
             big.close()
+
+    def _newer_made(self) -> None:
+        """The values an analysis made here (plugin_values.py) as they are now: a newer run's
+        replace the ones read before (read again when drawn)."""
+        for name, v in plugin_values.made().of(self.path).items():
+            for d in (self.header, self.flat_data):
+                old = d.values.get(name)
+                if old is None or old.data is not None and old.data is not v.data:
+                    d.values[name] = lbd.Value(name, None, list(v.axes), unit=v.unit, label=v.label,
+                                               shape=tuple(v.shape), dtype=v.dtype)
 
     def _summaries(self) -> List[Any]:
         """The summarised map or curves this view shows (each holds a lease on its summary)."""

@@ -522,8 +522,8 @@ def draw_explore(path: str, spec: Dict[str, Any], style: Any, size: Tuple[int, i
     from lbd.plot import plugin_parts, render as rnd
 
     plugin_parts.in_viewer()
-    header = rnd.flat(lbd.info(path))
-    d = rnd.flat(lbd.load(path, values=rnd.needed_values(header, spec)))
+    header = rnd.flat(rnd.file_header(path))         # with the values plugins keep in the file (plan 35 §9)
+    d = rnd.flat(rnd.file_values(path, rnd.needed_values(header, spec)))
     w, h = size
     with rnd.RENDER_LOCK, matplotlib.rc_context(style.to_rcparams()):
         fig = Figure(figsize=(w / dpi, h / dpi), dpi=dpi, layout="constrained")
