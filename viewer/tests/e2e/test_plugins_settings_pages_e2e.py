@@ -68,6 +68,27 @@ def test_a_plugin_has_its_own_page_off_too_and_its_settings_are_set_while_off(de
     assert demo_viewer.state.plugins.get_settings("lbd-demo")["values"]["decimals"] == 7   # saved (the chip shows the answer)
 
 
+def test_a_plugins_own_icon_shows_in_the_list_on_and_off(demo_viewer, new_page):
+    """The manifest's `icon` (a file of its package) is shown for a plugin that is off too: no code of
+    the plugin runs to read it."""
+    found = demo_viewer.state.plugins.get("lbd-demo")
+    object.__setattr__(found.manifest, "icon", "ui/runs.svg")
+    try:
+        page = new_page("Explore")
+        expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+        dialog = open_settings(page, "General")
+        entry = dialog.get_by_role("tablist", name="Plugins").get_by_role("tab", name="LBD Demo", exact=True)
+        expect(entry.locator(".settings-icon img")).to_be_visible()
+        plugin_page(page, "LBD Demo").get_by_role("switch", name="On").click()
+        expect(plugin_page(page, "LBD Demo").get_by_role("switch", name="On")).not_to_be_checked()
+        page.reload()
+        dialog = open_settings(page, "General")
+        entry = dialog.get_by_role("tablist", name="Plugins").get_by_role("tab", name="LBD Demo", exact=True)
+        expect(entry.locator(".settings-icon img")).to_be_visible()                # off: still its icon
+    finally:
+        object.__setattr__(found.manifest, "icon", None)
+
+
 def test_the_card_is_information_with_links_to_its_page_and_its_keys(demo_viewer, new_page):
     page = new_page("Library")
     expect(page.locator(".status-bar .plugin-status")).to_be_visible()
