@@ -32,7 +32,7 @@ import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
 import { statusCountsChanged } from "./plugins/statusCounts";
-import { filePages, openInPageEntries, pluginPages, pluginsChanged, readerTakes, usePlugins } from "./plugins/plugins";
+import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, readerTakes, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyPluginTheme, applyTheme } from "./theme";
@@ -93,6 +93,8 @@ function loadPage(): Page {
 
 // The Files sidebar's list, and the data files opened lately (per browser tab).
 const SCOPE_KEY = "lbd-sidebar-scope";
+// a plugin page's own list, once chosen there (plan 35 §11); until then its `files_list`
+const PAGE_SCOPES_KEY = "lbd-sidebar-scope-pages";
 const RECENT_KEY = "lbd-recent";
 const RECENT_MAX = 30;
 
@@ -244,6 +246,14 @@ function Shell() {
   // the Files sidebar's list (shared by Explore and Figure), and the data files opened lately
   const [sidebarScope, setSidebarScope] = useState<SidebarScope>(() => loadSession(SCOPE_KEY, "library") as SidebarScope);
   useEffect(() => saveSession(SCOPE_KEY, sidebarScope), [sidebarScope]);
+  const [pageScopes, setPageScopes] = useState<Record<string, SidebarScope>>(() => {
+    try {
+      return JSON.parse(loadSession(PAGE_SCOPES_KEY, "{}")) ?? {};
+    } catch {
+      return {};
+    }
+  });
+  useEffect(() => saveSession(PAGE_SCOPES_KEY, JSON.stringify(pageScopes)), [pageScopes]);
   const [recent, setRecent] = useState<string[]>(() => parseList(loadSession(RECENT_KEY, "[]")));
   useEffect(() => saveSession(RECENT_KEY, JSON.stringify(recent)), [recent]);
   useEffect(() => {
@@ -1539,11 +1549,14 @@ function Shell() {
               onSettings={setState}
               workspace={page === "explore" ? "explore" : "figure"}
               kinds={filesPage?.part.file_kinds}
+              filesList={filesPage?.part.files_list}
+              emptyFolders={filesPage?.part.empty_folders}
+              onFilesSettings={() => openSettings("sidebar")}
               state={state}
               query={libraryQuery}
-              scope={sidebarScope}
-              onScope={setSidebarScope}
-              recent={filesPage ? (pageRecent[filesPage.key] ?? []) : recent}
+              scope={filesPage ? (pageScopes[filesPage.key] ?? filesPage.part.files_list ?? "library") : sidebarScope}
+              onScope={filesPage ? (s) => setPageScopes((m) => ({ ...m, [filesPage.key]: s })) : setSidebarScope}
+              recent={filesPage ? (pageRecent[filesPage.key] ?? []).filter((p) => pageLists(filesPage.part, p)) : recent}
               activePath={filesPage ? (pageActive[filesPage.key] ?? null) : page === "explore" ? exploreActive : active}
               onSelect={
                 filesPage ? (path) => void openPageTab(filesPage.key as PluginKey, path, false) : page === "explore" ? (path) => openExplore([path], false) : selectFile

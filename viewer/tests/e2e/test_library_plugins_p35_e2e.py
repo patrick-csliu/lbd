@@ -118,7 +118,7 @@ def test_a_double_click_in_the_list_opens_the_file_read_only_in_explore(demo_vie
 def test_lbd_offers_convert_once_in_the_right_click_menu(demo_viewer, new_page):
     (demo_viewer.data / "run.demo.txt").write_text(TABLE, encoding="utf-8")
     page = new_page("Library")
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Demo page").click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name="Demo page").click()
     row(page, "run.demo.txt").click(button="right")
     # LBD's own, and lbd-demo's file action naming its converter adds nothing twice
     expect(menu(page, "Convert to .lbd…")).to_have_count(1)
@@ -146,7 +146,7 @@ def test_with_several_converters_the_dialog_asks_which(demo_viewer, tmp_path, ne
     (demo_viewer.data / "run.demo.txt").write_text(TABLE, encoding="utf-8")
     page = new_page("Library")
     expect(note(page)).to_contain_text("1 file can be converted to .lbd (LBD Demo, Other).", timeout=CALL_MS)
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Demo page").click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name="Demo page").click()
     row(page, "run.demo.txt").click(button="right")
     expect(menu(page, "Convert to .lbd…")).to_have_count(1)
     menu(page, "Convert to .lbd…").click()

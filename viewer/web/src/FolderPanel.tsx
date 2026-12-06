@@ -1,4 +1,4 @@
-import { createContext, KeyboardEvent, MouseEvent, useCallback, useContext, useEffect, useState } from "react";
+import { createContext, KeyboardEvent, MouseEvent, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { api, baseName, DirListing, FileKind, fileKind, isLive, joinPath, LIVE_FIGURE_TIP, SearchResult } from "./api";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, isMenuKey, MenuAt, menuAt, MenuEntry, systemNames } from "./menu";
 import { useToast } from "./toast";
@@ -26,6 +26,98 @@ interface Props {
   /** the kinds of file listed (default: data, style and image files; Explore lists data files
    *  only; a plugin's page its `file_kinds`, which may name endings of its own, such as ".demo") */
   kinds?: string[];
+  /** "hide": folders that hold none of `kinds` (in them or below them) aren't shown (a plugin
+   *  page's `empty_folders`, plan 35 §11); "show" (default): every folder */
+  emptyFolders?: "show" | "hide";
+}
+
+/** How often the folders' answers are asked again while the page is shown (a file added or
+ *  removed shows or hides its folder): the server then only reads the folders' times. */
+export const LOOK_AGAIN_EVERY = 10000;
+
+interface Look {
+  holds: boolean | null;
+  error: string | null;
+}
+
+/**
+ * `empty_folders = "hide"` (plan 35 §11): whether each folder holds a file of the page's kinds, in
+ * it or below it, asked of the server folder by folder in the background (two at a time); the tree
+ * shows a folder once the answer is yes, or when it couldn't be looked through (marked).
+ */
+class FolderLooker {
+  private answers = new Map<string, Look>();
+  private queue: string[] = [];
+  private waiting = new Set<string>();
+  private running = 0;
+  private listeners = new Set<() => void>();
+  private version = 0;
+  private stopped = false;
+  constructor(private kinds: string[]) {}
+
+  /** Ask (again) about a folder; its old answer stays until the new one comes. */
+  ask(path: string) {
+    if (this.stopped || this.waiting.has(path)) return;
+    this.waiting.add(path);
+    this.queue.push(path);
+    this.pump();
+    this.changed();
+  }
+  /** Ask about every folder asked so far again. */
+  again() {
+    for (const p of [...this.answers.keys()]) this.ask(p);
+  }
+  answer(path: string): Look | undefined {
+    return this.answers.get(path);
+  }
+  get looking(): boolean {
+    return this.waiting.size > 0;
+  }
+  /** While the tree is shown (React may stop and start it again, as in development). */
+  start() {
+    this.stopped = false;
+    this.again();
+  }
+  /** The tree is gone: the folders not asked yet aren't asked. */
+  stop() {
+    this.stopped = true;
+    this.queue.forEach((p) => this.waiting.delete(p));
+    this.queue = [];
+  }
+  subscribe = (f: () => void) => {
+    this.listeners.add(f);
+    return () => void this.listeners.delete(f);
+  };
+  snapshot = () => this.version;
+  private changed() {
+    this.version++;
+    this.listeners.forEach((f) => f());
+  }
+  private pump() {
+    while (this.running < 2 && this.queue.length && !this.stopped) {
+      const path = this.queue.shift()!;
+      this.running++;
+      api
+        .holds(path, this.kinds)
+        .then((a) => this.answers.set(path, a))
+        .catch((e) => this.answers.set(path, { holds: null, error: (e as Error).message }))
+        .finally(() => {
+          this.waiting.delete(path);
+          this.running--;
+          this.changed();
+          this.pump();
+        });
+    }
+  }
+}
+
+/** The tree's looker (with `emptyFolders = "hide"`), for the folders deep inside it. */
+const LookerContext = createContext<FolderLooker | null>(null);
+
+/** Re-render when the looker's answers change. */
+function useLooker(looker: FolderLooker | null): void {
+  const none = useCallback(() => () => undefined, []);
+  useSyncExternalStore(looker ? looker.subscribe : none, looker ? looker.snapshot : () => 0);
 }
 
 /** The kinds of file the tree lists (Props.kinds), for the folders deep inside it. */
@@ -69,6 +161,20 @@ function saveExpanded(s: Set<string>) {
 export default function FolderPanel(props: Props) {
   const { roots, activePath, platform, onManageFolders, onSelect, onOpen, onOpenInNewBrowserTab, onRenamed, onDeleted, onOpenIn, kinds } = props;
   const shown = (k: FileKind) => !kinds || kinds.includes(k);
+  const hide = props.emptyFolders === "hide" && !!kinds?.length;
+  const kindsKey = (kinds ?? []).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const looker = useMemo(() => (hide ? new FolderLooker(kinds!) : null), [hide, kindsKey]);
+  useLooker(looker);
+  useEffect(() => {
+    if (!looker) return;
+    looker.start();
+    const id = window.setInterval(() => !document.hidden && looker.again(), LOOK_AGAIN_EVERY);
+    return () => {
+      window.clearInterval(id);
+      looker.stop();
+    };
+  }, [looker]);
   const toast = useToast();
   const names = systemNames(platform);
   const [expanded, setExpanded] = useState<Set<string>>(() => {
@@ -107,7 +213,10 @@ export default function FolderPanel(props: Props) {
     setExpanded(none);
   };
 
-  const refresh = () => setRefreshKey((k) => k + 1);
+  const refresh = () => {
+    setRefreshKey((k) => k + 1);
+    looker?.again();
+  };
 
   // ---- right-click menu
 
@@ -241,6 +350,7 @@ export default function FolderPanel(props: Props) {
       )}
 
       <KindsContext.Provider value={kinds ?? null}>
+      <LookerContext.Provider value={looker}>
       <StarContext.Provider value={toggleStar}>
       <div className="tree" role="tree">
         {results
@@ -271,8 +381,14 @@ export default function FolderPanel(props: Props) {
                 )}
               </div>
             ))}
+        {looker?.looking && !results && (
+          <div className="muted small pad looking" role="status">
+            Looking through folders…
+          </div>
+        )}
       </div>
       </StarContext.Provider>
+      </LookerContext.Provider>
       </KindsContext.Provider>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
@@ -297,6 +413,8 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
   const [listing, setListing] = useState<DirListing | null>(null);
   const [error, setError] = useState<string | null>(null);
   const kinds = useContext(KindsContext);
+  const looker = useContext(LookerContext);
+  useLooker(looker);
   // Files that another program adds, removes or rewrites show up by themselves: the folder is
   // listed again when its signature on disk differs from the listing shown.
   const disk = useDiskVersion("dir", path);
@@ -316,24 +434,33 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
       cancelled = true;
     };
   }, [path, refreshKey, reloads, endingsOf(kinds).join("|")]);
+  // empty_folders = "hide": each subfolder asked about (again, when the listing is read again)
+  useEffect(() => {
+    if (looker && listing) listing.dirs.forEach((name) => looker.ask(joinPath(path, name)));
+  }, [looker, listing, path]);
 
   if (error) return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>{error}</div>;
   if (!listing) return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>Loading…</div>;
   const files = listing.files.filter((f) => listed(kinds, f));
-  if (!listing.dirs.length && !files.length && !listing.errors.length)
+  // hiding: a folder shows once it holds the kinds, or marked when it couldn't be looked through
+  const dirs = looker ? listing.dirs.filter((name) => looker.answer(joinPath(path, name))?.holds !== false && looker.answer(joinPath(path, name)) !== undefined) : listing.dirs;
+  const stillLooking = !!looker && listing.dirs.some((name) => looker.answer(joinPath(path, name)) === undefined);
+  if (stillLooking && !dirs.length && !files.length && !listing.errors.length) return null;
+  if (!dirs.length && !files.length && !listing.errors.length)
     return <div className="muted small" style={{ paddingLeft: depth * 14 + 8 }}>{kinds?.length === 1 && kinds[0] === "lbd" ? "No data files here" : !kinds || kinds.every((k) => ["lbd", "style", "image"].includes(k)) ? "No data, style or image files here" : "No files of the kinds listed here"}</div>;
 
   return (
     <>
-      {listing.dirs.map((name) => {
+      {dirs.map((name) => {
         const p = joinPath(path, name);
         const open = expanded.has(p);
+        const unread = looker?.answer(p)?.holds === null ? looker.answer(p)?.error : null;
         return (
           <div key={p}>
             <div
               className="dir-row"
               style={{ paddingLeft: depth * 14 }}
-              title={p}
+              title={unread ? `${p}\nLBD couldn't look through all of this folder, so it is shown: ${unread}` : p}
               onClick={() => toggle(p)}
               onContextMenu={(e) => onMenu(e, p, "dir")}
               onKeyDown={(e) => {
@@ -348,7 +475,10 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
               aria-expanded={open}
             >
               <span className="twisty">{open ? "▾" : "▸"}</span>
-              <span className="dir-name row-label">{name}</span>
+              <span className="dir-name row-label">
+                {unread ? <span className="mark-conflict" aria-label="couldn't be looked through">⚠ </span> : null}
+                {name}
+              </span>
             </div>
             {open && <DirNode path={p} depth={depth + 1} expanded={expanded} toggle={toggle} refreshKey={refreshKey} activePath={activePath} onSelect={onSelect} onOpen={onOpen} onOpenNew={onOpenNew} onMenu={onMenu} />}
           </div>

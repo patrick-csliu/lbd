@@ -111,4 +111,4 @@ another `size` starts its windows afresh. A window opened for a file closes when
 closed; the windows of a plugin turned off close.
 
 `examples/plugins/lbd-textdata` in LBD's repository has a work page of its own whose Files view lists its kind of file beside data files
-(`file_kinds = ["lbd", ".table.txt"]`), and whose screen describes the table open on it (`ui/`).
+(`file_kinds = ["lbd", ".table.txt"]`) and opens on **Folders** (`files_list = "folders"`), where those files are, and whose screen describes the table open on it (`ui/`).

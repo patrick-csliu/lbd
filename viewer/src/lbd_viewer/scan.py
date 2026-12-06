@@ -7,8 +7,10 @@ import hashlib
 import json
 import os
 import re
+import threading
+from collections import OrderedDict
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from lbd.plot.style import STYLE_SUFFIX
 
@@ -129,6 +131,102 @@ def walk_files(root: Path, errors: Optional[List[Dict[str, str]]] = None,
         for f in sorted(filenames, key=str.lower):
             if file_type(f) or (also is not None and also(f)):
                 yield Path(dirpath) / f
+
+
+PAGE_KINDS = ("lbd", "style", "image")   # LBD's own kinds a plugin page's `file_kinds` may name
+
+
+def kinds_test(kinds: Sequence[str]) -> Callable[[str], bool]:
+    """Whether a file name is one of `kinds` (a plugin page's `file_kinds`: LBD's kinds and endings
+    of its own), by the folder listing's rule: a file LBD knows is its kind, never an ending's."""
+    own = {k for k in kinds if k in PAGE_KINDS}
+    endings = tuple(k.lower() for k in kinds if k.startswith("."))
+
+    def accept(name: str) -> bool:
+        t = file_type(name)
+        if t is not None:
+            return t in own
+        return bool(endings) and name.lower().endswith(endings)
+    return accept
+
+
+class _Look:
+    """What looking through one folder found: the file that answered yes, or the folders read
+    (with their modification times: a file added or removed changes its folder's)."""
+
+    def __init__(self, holds: Optional[bool], error: Optional[str], found: Optional[str], dirs: Dict[str, int]):
+        self.holds, self.error, self.found, self.dirs = holds, error, found, dirs
+
+    def answer(self) -> Dict[str, Any]:
+        return {"holds": self.holds, "error": self.error}
+
+    def still(self) -> bool:
+        """The answer still holds: its file is still there, or no folder read changed since."""
+        if self.found is not None:
+            return os.path.isfile(self.found)
+        try:
+            return all(os.stat(d).st_mtime_ns == t for d, t in self.dirs.items())
+        except OSError:
+            return False
+
+
+class FolderLook:
+    """A plugin page's Folders with `empty_folders = "hide"` (plan 35 §11): whether a folder holds a
+    file of the page's kinds, in it or below it. The page asks folder by folder in the background
+    (FolderPanel.tsx), and again from time to time to notice files added or removed; the answers
+    are kept, so asking again only reads the folders' times until something changed.
+
+    `holds` is None when a folder (or one below it) couldn't be read and nothing was found: the
+    page shows such a folder, marked, rather than hide what it can't see into."""
+
+    MAX = 2048        # answers kept (the oldest asked go first)
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._kept: "OrderedDict[Tuple[str, Tuple[str, ...]], _Look]" = OrderedDict()
+
+    def holds(self, path: Path, kinds: Sequence[str]) -> Dict[str, Any]:
+        key = (os.path.normcase(str(path)), tuple(sorted(set(kinds))))
+        with self._lock:
+            kept = self._kept.get(key)
+        if kept is not None and kept.still():
+            with self._lock:
+                if key in self._kept:
+                    self._kept.move_to_end(key)
+            return kept.answer()
+        look = self._look(path, kinds_test(kinds))
+        with self._lock:
+            self._kept[key] = look
+            self._kept.move_to_end(key)
+            while len(self._kept) > self.MAX:
+                self._kept.popitem(last=False)
+        return look.answer()
+
+    @staticmethod
+    def _look(path: Path, accept: Callable[[str], bool]) -> _Look:
+        """Folder by folder (skipping SKIP_DIRS, as the tree does), until the first file of the kinds."""
+        dirs: Dict[str, int] = {}
+        first_error: Optional[str] = None
+        todo = [str(path)]
+        while todo:
+            d = todo.pop()
+            try:
+                dirs[d] = os.stat(d).st_mtime_ns
+                subs = []
+                with os.scandir(d) as it:
+                    for e in it:
+                        try:
+                            if e.is_dir(follow_symlinks=False):
+                                if not _skip_dir(e.name):
+                                    subs.append(e.path)
+                            elif accept(e.name) and e.is_file():
+                                return _Look(True, None, e.path, {})
+                        except OSError as err:
+                            first_error = first_error or f"{e.path}: {err.strerror or err}"
+                todo.extend(sorted(subs, key=str.lower, reverse=True))
+            except OSError as err:
+                first_error = first_error or f"{d}: {err.strerror or err}"
+        return _Look(None if first_error else False, first_error, None, dirs)
 
 
 def search(root: Path, query: str, limit: int = 500) -> Dict[str, Any]:

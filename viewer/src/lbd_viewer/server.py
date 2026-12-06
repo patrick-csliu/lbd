@@ -165,6 +165,7 @@ class AppState:
         self.opened: Set[str] = set()
         self.chosen: Set[str] = set()     # files the user chose in the system's Save dialog: may be written
         self.explore = Sessions()           # the Explore views' sessions (explore.py)
+        self.folder_look = scan.FolderLook()  # plugin pages' Folders hiding empty folders (plan 35 §11)
         # the one list of jobs (jobs.py, plan 30 0d); a change reaches every page by the long poll
         self.jobs = jobs.Jobs(on_change=lambda revision: self.pages.broadcast("jobs_changed", revision=revision))
         self.exports = csv_export.Exports(self.jobs)  # CSV files being written (export.py): jobs
@@ -2738,6 +2739,23 @@ def create_app(state: AppState) -> FastAPI:
         if bad:
             raise HTTPException(400, f"{', '.join(bad)} isn't a file ending (such as .demo)")
         return scan.list_dir(p, endings)
+
+    @app.get("/api/holds")
+    def folder_holds(path: str = Query(...), kinds: str = Query(...)):
+        """Whether a folder holds a file of `kinds` (a plugin page's `file_kinds`, comma separated),
+        in it or below it: {holds: true | false | null (some of it couldn't be read), error} (plan 35
+        §11, `empty_folders = "hide"`)."""
+        p = state.check_allowed(path)
+        if not p.is_dir():
+            raise HTTPException(404, f"not a folder: {path}")
+        names = [k.strip() for k in kinds.split(",") if k.strip()]
+        if not names or len(names) > LIST_ALSO_MAX or any(len(k) > LIST_ENDING_MAX for k in names):
+            raise HTTPException(400, f"give 1 to {LIST_ALSO_MAX} kinds of file, each at most {LIST_ENDING_MAX} characters")
+        bad = [k for k in names if k not in scan.PAGE_KINDS
+               and (not k.startswith(".") or len(k) < 2 or any(c in k for c in "/\\"))]
+        if bad:
+            raise HTTPException(400, f"{', '.join(bad)} isn't a kind of file (lbd, style, image, or an ending such as .demo)")
+        return state.folder_look.holds(p, names)
 
     @app.post("/api/changes")
     def changes(body: ChangesBody):

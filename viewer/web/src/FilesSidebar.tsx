@@ -30,6 +30,11 @@ import FolderPanel from "./FolderPanel";
  * - Starred: the starred data files;
  * - Recent: the data files opened lately in this browser tab.
  * Its search box narrows the list shown; it never changes the Library's filters.
+ *
+ * On a plugin's page (plan 35 §11) the lists follow the page's `file_kinds`: the Library selection
+ * and Starred list data files only (offered when "lbd" is a kind), Folders and Recent the page's
+ * kinds. The page may open on Folders (`files_list`) and hide folders without its kinds
+ * (`empty_folders`); when it wants Folders and Folders is off, one line says where to turn it on.
  */
 
 export const SCOPE_TITLES: Record<SidebarScope, string> = {
@@ -49,6 +54,12 @@ interface Props {
    *  style and image files). A plugin's page names its own (plan 30d): without "lbd" it offers only
    *  Folders and its own Recent. */
   kinds?: string[];
+  /** a plugin page's `files_list`: "folders" when it lists its files there (plan 35 §11) */
+  filesList?: "library" | "folders";
+  /** a plugin page's `empty_folders` (its Folders: hide the folders without its kinds) */
+  emptyFolders?: "show" | "hide";
+  /** open ⚙ Settings → Files sidebar */
+  onFilesSettings?: () => void;
   state: AppState;
   /** this browser tab's Library filters */
   query: LibraryQuery;
@@ -76,6 +87,8 @@ export default function FilesSidebar(props: Props) {
   const lbdListed = !props.kinds || props.kinds.includes("lbd");
   const offered: SidebarScope[] = lbdListed ? state.library.sidebar_scopes : ["folders", "recent"];
   const scope = offered.includes(props.scope) ? props.scope : offered[0];
+  // the page lists its files in Folders, which isn't offered: say where to turn it on
+  const foldersOff = props.filesList === "folders" && !offered.includes("folders");
   return (
     <div className="files-sidebar">
       <div className="panel-head">
@@ -93,6 +106,15 @@ export default function FilesSidebar(props: Props) {
         {props.hideButton}
         </span>
       </div>
+      {foldersOff && (
+        <p className="files-note small" role="note">
+          This page lists its files in Folders, which is off:{" "}
+          <button className="link" onClick={props.onFilesSettings}>
+            Settings → Files sidebar
+          </button>
+          .
+        </p>
+      )}
       {scope === "folders" ? (
         <FolderPanel
           roots={state.roots}
@@ -106,6 +128,7 @@ export default function FilesSidebar(props: Props) {
           onDeleted={props.onDeleted}
           onOpenIn={props.onOpenIn}
           kinds={props.kinds ?? (workspace === "explore" ? ["lbd"] : undefined)}
+          emptyFolders={props.emptyFolders}
         />
       ) : scope === "recent" ? (
         <RecentList {...props} paths={recent} />

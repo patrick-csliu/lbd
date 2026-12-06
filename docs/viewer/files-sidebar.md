@@ -30,6 +30,15 @@ and both searches must match: `-draft` here lists the Library selection without 
 "draft". (A search with `OR` is kept in brackets, so `a OR b` in the Library and `c` here mean
 `(a OR b) c`.)
 
+On a [plugin's](plugins.md) own page with a **Files** sidebar, the lists follow the kinds of file
+the page names: the **Library selection** and **Starred** list data files only (and are offered
+only when the page lists data files), **Folders** and **Recent** the page's kinds. The page may open
+on **Folders** the first time; after that it keeps the list you choose there, apart from Explore's
+and Figure's. When the page lists its files in **Folders** and Folders is off, a line at the top
+says so, with the way to Settings → **Files sidebar**. A page may also leave out the folders that
+hold none of its files: they show as LBD finds such files in them (*Looking through folders…*
+stands at the tree's end meanwhile), and a folder it can't read shows, marked ⚠.
+
 A new browser tab made from this one (**Open in a new browser tab**, **Move to a new browser tab**)
 starts with the same Library search; after that each tab has its own.
 

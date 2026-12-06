@@ -266,6 +266,7 @@ ui = "ui/index.html"
 kind = "work"
 files = true
 file_kinds = ["lbd", "image", ".demo.txt"]     # its converter's and reader's files too (plan 35 §13)
+files_list = "folders"              # its Files view opens on Folders (plan 35 §11)
 
 # the same screen in a floating window (☰ → Tools → LBD Demo → Demo window)
 # --8<-- [start:demo_window]
