@@ -154,6 +154,9 @@ def test_refresh_asks_on_its_timer_not_after_a_failure_and_hide_when_zero(viewer
     folder = make_plugin(tmp_path / "plugins", "lbd-ticks", TICKS, ITEMS, name="LBD Ticks")
     viewer.state.plugins.use_options(dev_folders=[folder])
     page = new_page("Library")
+    page.clock.install()                          # the page's timers: run on by the test, not waited for
+    asks = []                                     # the page's calls of the item's function
+    page.on("request", lambda r: asks.append(r) if r.url.endswith("/api/plugins/lbd-ticks/call") else None)
     ticks = page.locator(".status-bar .plugin-status-item", has_text="Ticks")
     expect(ticks).to_have_text("Ticks: 1", timeout=CALL_MS)
     # `hide_when_zero`: hidden while no file is starred, shown (counted by LBD, no call) once one is
@@ -164,8 +167,15 @@ def test_refresh_asks_on_its_timer_not_after_a_failure_and_hide_when_zero(viewer
     expect(starred).to_have_text("Starred: 1")
     # `refresh = 10`: asked again on its timer; that call fails, and it isn't asked on the timer again
     failed = page.locator(".status-bar .plugin-status.failed")
-    expect(failed).to_have_text("⚠ LBD Ticks", timeout=20_000)
-    page.wait_for_timeout(12_000)
+    page.clock.run_for(10_000)
+    expect(failed).to_have_text("⚠ LBD Ticks", timeout=CALL_MS)
+    asked = len(asks)                             # the failed call was seen (the first may have gone before)
+    assert asked >= 1
+    page.clock.run_for(35_000)                    # three more periods of `refresh`: a timer would have asked
+    page.evaluate("() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")
+    page.wait_for_timeout(300)                    # ...and its call been sent by now (React asks in an effect)
+    assert len(asks) == asked, [r.post_data for r in asks]
+    expect(failed).to_have_text("⚠ LBD Ticks")
     log = viewer.state.plugins.logs.files()["lbd-ticks"].read_text(encoding="utf-8")
     assert log.count("asked: status_items/ticks") == 2
 
