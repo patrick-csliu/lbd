@@ -204,6 +204,33 @@ def test_a_package_bringing_a_module_lbd_holds_is_refused(viewer, tmp_path, inde
     assert not (state.plugins.folder / "lbd-hello").exists()
 
 
+def test_a_listed_package_the_app_holds_in_part_is_refused_when_shown(viewer, tmp_path, index, monkeypatch):
+    """Review p35-install #4: a plugin listing a package the app holds only in part (pyyaml: `yaml`
+    without `_yaml`, so not pinned) would download it, bringing a module LBD holds: the preview says
+    so already, with Add's reason, and the plugin isn't usable (Add is off)."""
+    client, state, *_ = viewer
+    write_wheel(index, "lbd-test-yaml", "1.0", {"yaml/__init__.py": b"VERSION = 'other'\n"})
+    monkeypatch.setattr(plugin_install, "lbd_in_part", lambda: {"lbd-test-yaml": ["yaml"]})   # the app's list
+    wheel = _needs(tmp_path / "w", "lbd-test-yaml")
+    [shown] = _preview(client, wheel)["plugins"]
+    words = "it would install yaml, which LBD holds itself"
+    assert not shown["usable"] and words in shown["error"], shown
+    r = add_shown(client, wheel)
+    assert r.status_code == 409 and words in r.json()["detail"], r.text
+    assert not (state.plugins.folder / "lbd-hello").exists()
+
+
+def test_the_apps_list_of_packages_it_holds_in_part(monkeypatch, tmp_path):
+    assert plugin_install.lbd_in_part() == {}                       # LBD's Python: every package whole
+    monkeypatch.setattr(plugin_install.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(plugin_install, "__file__", str(tmp_path / "plugin_install.pyc"))
+    (tmp_path / plugin_install.IN_PART_FILE).write_text('{"PyYAML": ["yaml"]}', encoding="utf-8")
+    assert plugin_install.lbd_in_part() == {"pyyaml": ["yaml"]}
+    (tmp_path / plugin_install.IN_PART_FILE).unlink()
+    with pytest.raises(plugin_install.PluginRefused, match="Install LBD again"):
+        plugin_install.lbd_in_part()
+
+
 def test_an_included_package_bringing_a_module_lbd_holds_is_refused_when_shown(viewer, tmp_path):
     client, *_ = viewer
     wheels = tmp_path / "wheels"

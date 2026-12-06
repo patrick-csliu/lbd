@@ -82,10 +82,11 @@ def stdlib_modules():
 PLUGIN_IMPORTS = stdlib_modules() + collect_submodules(
     "numpy", filter=lambda m: ".tests" not in m and "f2py" not in m and "distutils" not in m and "_pyinstaller" not in m)
 
-# what the app holds, from what was collected (not from requirements): _pins.txt, _modules.txt and
-# _extras.json beside plugin_install.py (plan 30f; review 30e-install #3). Only a package collected
-# whole is pinned (review 30f-2 #13): LBD's own requirements are collected whole (each top-level
-# module of theirs, e.g. matplotlib's pylab, pyyaml's _yaml, which nothing imports at build time).
+# what the app holds, from what was collected (not from requirements): _pins.txt, _modules.txt,
+# _extras.json and _in_part.json (the packages it holds in part) beside plugin_install.py (plan 30f;
+# review 30e-install #3; review p35-install #4). Only a package collected whole is pinned (review
+# 30f-2 #13): LBD's own requirements are collected whole (each top-level module of theirs, e.g.
+# matplotlib's pylab, pyyaml's _yaml, which nothing imports at build time).
 sys.path.insert(0, str(ROOT / "packaging"))
 import app_holds  # noqa: E402
 

@@ -89,7 +89,9 @@ it: another tab's reading goes on), after which nothing is added.
 
 The installed app holds only the parts of its packages that LBD imports (some of matplotlib's or
 Pillow's optional modules are not in it, for example), at LBD's versions: test a plugin with the
-installed app, not only with a development install of LBD.
+installed app, not only with a development install of LBD. A package the app holds only in part
+(pyyaml's `yaml` without its `_yaml`, say) can't be listed by a plugin: it would bring modules the
+app holds; the Add dialog says so when it reads the plugin, before anything is downloaded.
 
 Drawing processes are shared by the plugins drawn in one figure, so their package folders are
 on one path. Two plugins in one figure that installed different versions of a package are
