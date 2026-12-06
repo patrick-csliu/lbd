@@ -84,16 +84,18 @@ def test_explore_lists_the_plugins_types_and_steps_has_cursors(demo_viewer, pola
     names = options.evaluate_all("os => os.map(o => o.value)")
     assert names.index("lbd-demo:polar") > names.index("curve") and names.index("lbd-demo:steps") > names.index("heatmap")
 
-    with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
-        explore_kind(page).select_option("lbd-demo:steps")
-    expect(explore(page).locator(".explore-note")).to_have_text("drawn by LBD Demo 0.1.0", timeout=CALL_MS)
     def at_the_max(answer):                       # trace p = 2 peaks at f = 1.5 with 12 (see `polar`)
         c = (answer.get("cursors") or [{}])[0]
         return c.get("x") == pytest.approx(1.5) and c.get("y") == pytest.approx(12) and c.get("trace") == 2
 
+    # Max right after choosing Steps, before its picture came: found on Steps' picture once it is
+    # shown, not in the view of the Polar picture still shown (it searched near x = 1 and put the
+    # cursor at f = 1: seen under load)
+    explore_kind(page).select_option("lbd-demo:steps")
     answer = cursor_answer_where(page, lambda: explore(page).get_by_role("button", name="Max").click(), at_the_max,
                                  timeout_ms=CALL_MS)
     assert answer["cursors"][0]["index"] == {"f": 10, "p": 2}
+    expect(explore(page).locator(".explore-note")).to_have_text("drawn by LBD Demo 0.1.0", timeout=CALL_MS)
     expect(explore(page).locator(".explore-readout").first).to_contain_text("12")
     expect(explore(page).locator(".explore-hidden")).to_have_count(0)
 
