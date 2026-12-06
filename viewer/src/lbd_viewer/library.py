@@ -41,6 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from lbd.io import THE_COMPUTER
 from lbd.plugins.converting import suffix_of   # plan 30e (3b): a plugin converter's file endings
 
 from . import library_watch, scan, search, search_functions, versions, workers
@@ -68,6 +69,8 @@ OPEN_WAIT = 30.0
 class IndexBusy(RuntimeError):
     """The Library index is held by another program longer than OPEN_WAIT: it is kept as it is
     (busy isn't damaged) and the next use tries again."""
+
+    cause = THE_COMPUTER
 
 
 def _locked(e: sqlite3.Error) -> bool:
