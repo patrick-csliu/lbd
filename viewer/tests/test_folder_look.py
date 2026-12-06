@@ -81,6 +81,48 @@ def test_a_folder_that_cant_be_read_answers_none_with_the_reason(tmp_path, monke
     assert look.holds(tmp_path / "top", ["lbd"])["holds"] is True
 
 
+def _link_folder(link, target):
+    """A Windows junction (no rights needed) or, elsewhere, a symbolic link from `link` to `target`."""
+    if os.name == "nt":
+        import subprocess
+
+        subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)], check=True, capture_output=True)
+    else:
+        os.symlink(target, link, target_is_directory=True)
+
+
+def test_a_link_or_junction_isnt_looked_through(tmp_path):
+    """A link (a Windows junction too) below a folder leads elsewhere, maybe outside the open
+    folders or back up to itself: not looked through. A folder holding only links answers None
+    (shown, marked, with why), never what lies behind a link."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "far.lbd").write_bytes(b"")
+    top = tmp_path / "open" / "top"
+    top.mkdir(parents=True)
+    _link_folder(top / "to outside", outside)
+    _link_folder(top / "loop", tmp_path / "open")
+    look = scan.FolderLook()
+    answer = look.holds(top, ["lbd"])
+    assert answer["holds"] is None and "a link to another folder" in answer["error"]
+    (top / "here.lbd").write_bytes(b"")                                            # a file of its own: yes
+    st = os.stat(top)
+    os.utime(top, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+    assert look.holds(top, ["lbd"]) == {"holds": True, "error": None}
+
+
+def test_a_folder_too_large_to_look_through_answers_none(tmp_path, monkeypatch):
+    for i in range(5):
+        (tmp_path / "big" / f"sub{i}").mkdir(parents=True)
+    monkeypatch.setattr(scan.FolderLook, "MAX_FOLDERS", 3)
+    answer = scan.FolderLook().holds(tmp_path / "big", ["lbd"])
+    assert answer["holds"] is None and "too large to look through" in answer["error"]
+    monkeypatch.setattr(scan.FolderLook, "MAX_FOLDERS", 100)
+    monkeypatch.setattr(scan.FolderLook, "MAX_SECONDS", 0.0)
+    answer = scan.FolderLook().holds(tmp_path / "big", ["lbd"])
+    assert answer["holds"] is None and "too large to look through" in answer["error"]
+
+
 @pytest.fixture()
 def client(cfg, data_dir):
     state = AppState(cfg, token="t")
@@ -106,4 +148,4 @@ def test_over_http_and_what_is_refused(client, data_dir, tmp_path):
     assert r.status_code == 404 and "not a folder" in r.json()["detail"]
     outside = tmp_path / "outside"
     outside.mkdir()
-    assert ask(outside, "lbd").status_code in (403, 404)                         # only the open folders
+    assert ask(outside, "lbd").status_code == 403                                # only the open folders

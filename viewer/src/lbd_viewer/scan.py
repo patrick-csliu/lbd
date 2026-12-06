@@ -8,6 +8,7 @@ import json
 import os
 import re
 import threading
+import time
 from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
@@ -150,6 +151,14 @@ def kinds_test(kinds: Sequence[str]) -> Callable[[str], bool]:
     return accept
 
 
+def is_link(entry: os.DirEntry) -> bool:
+    """A symbolic link or a Windows junction (or another reparse point), which a look through
+    folders doesn't follow (as plugin_state's)."""
+    if entry.is_symlink() or (hasattr(entry, "is_junction") and entry.is_junction()):
+        return True
+    return bool(getattr(entry.stat(follow_symlinks=False), "st_file_attributes", 0) & 0x400)  # REPARSE_POINT
+
+
 class _Look:
     """What looking through one folder found: the file that answered yes, or the folders read
     (with their modification times: a file added or removed changes its folder's)."""
@@ -180,6 +189,10 @@ class FolderLook:
     page shows such a folder, marked, rather than hide what it can't see into."""
 
     MAX = 2048        # answers kept (the oldest asked go first)
+    # one look's budget: past it the answer is None, "too large to look through" (the page shows
+    # the folder, marked), so a page never makes the viewer read a whole disk
+    MAX_FOLDERS = 20000
+    MAX_SECONDS = 10.0
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -202,22 +215,35 @@ class FolderLook:
                 self._kept.popitem(last=False)
         return look.answer()
 
-    @staticmethod
-    def _look(path: Path, accept: Callable[[str], bool]) -> _Look:
-        """Folder by folder (skipping SKIP_DIRS, as the tree does), until the first file of the kinds."""
+    @classmethod
+    def _look(cls, path: Path, accept: Callable[[str], bool]) -> _Look:
+        """Folder by folder (skipping SKIP_DIRS, as the tree does), until the first file of the kinds.
+        A link or a junction below `path` isn't looked through (it may lead outside the open folders,
+        or back up: each folder is read once), nor more than MAX_FOLDERS folders or MAX_SECONDS."""
         dirs: Dict[str, int] = {}
+        seen: set = set()
         first_error: Optional[str] = None
         todo = [str(path)]
+        end = time.monotonic() + cls.MAX_SECONDS
         while todo:
+            if len(dirs) >= cls.MAX_FOLDERS or time.monotonic() >= end:
+                return _Look(None, f"{path}: too large to look through (more than {len(dirs)} folders "
+                                   f"or {cls.MAX_SECONDS:g} s); it is shown", None, dirs)
             d = todo.pop()
             try:
-                dirs[d] = os.stat(d).st_mtime_ns
+                st = os.stat(d)
+                dirs[d] = st.st_mtime_ns
+                if (st.st_dev, st.st_ino) in seen and st.st_ino:
+                    continue
+                seen.add((st.st_dev, st.st_ino))
                 subs = []
                 with os.scandir(d) as it:
                     for e in it:
                         try:
                             if e.is_dir(follow_symlinks=False):
-                                if not _skip_dir(e.name):
+                                if is_link(e):
+                                    first_error = first_error or f"{e.path}: a link to another folder, not looked through"
+                                elif not _skip_dir(e.name):
                                     subs.append(e.path)
                             elif accept(e.name) and e.is_file():
                                 return _Look(True, None, e.path, {})

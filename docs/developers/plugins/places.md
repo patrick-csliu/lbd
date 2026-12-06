@@ -327,7 +327,10 @@ A work page with `files = true` follows LBD's rules for files:
 - With `empty_folders = "hide"`, LBD looks through the folders in the background, folder by folder,
   and a folder shows once a file of the page's kinds is found in it or below it; while LBD still
   looks, *Looking through folders…* stands at the tree's end. A folder LBD can't read (offline, no
-  permission) shows, marked ⚠, rather than vanish. The folders you added always show.
+  permission) shows, marked ⚠, rather than vanish, and so does one LBD doesn't look through: a link
+  or a Windows junction below it is never followed (it may lead outside your folders), and a folder
+  with more than 20,000 folders below it, or one that takes over 10 s, counts as too large to look
+  through. The folders you added always show.
 - A file of its own kinds (an ending such as `.demo.txt`) added to a folder shows when the folder is
   opened again: LBD watches folders for the kinds of file it knows. With `empty_folders = "hide"`,
   LBD looks again every ten seconds, so a folder that gets such a file shows by itself.
