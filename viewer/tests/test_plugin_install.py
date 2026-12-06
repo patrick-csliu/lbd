@@ -82,10 +82,13 @@ def test_a_folder_of_wheels_is_copied_and_a_project_folder_is_still_added_for_de
 def test_the_same_or_an_older_version_is_refused(viewer, tmp_path):
     client, *_ = viewer
     add_shown(client, _hello_wheel(tmp_path, version="0.2.0")).raise_for_status()
-    for version, words in (("0.2.0", "is the same version"), ("0.1.0", "is an older version")):
+    # review p35-install #7: the same version is said plainly; an older one says how to go back
+    for version, words in (("0.2.0", "Hello 0.2.0 is already added."), ("0.1.0", "is an older version")):
         wheel = plugin_wheel(HELLO, tmp_path / version, version=version)
         [shown] = client.post("/api/plugins/preview", json={"path": str(wheel)}).json()["plugins"]
-        assert not shown["usable"] and words in shown["error"] and "remove Hello first" in shown["error"]
+        assert not shown["usable"] and words in shown["error"]
+        assert ("remove Hello first" in shown["error"]) == (version == "0.1.0")
+        assert version != "0.2.0" or shown["error"] == words
         r = add_shown(client, wheel)
         assert r.status_code == 409 and words in r.json()["detail"] and r.json()["cause"] == "a plugin"
     assert _plugin(client, "lbd-hello")["version"] == "0.2.0"

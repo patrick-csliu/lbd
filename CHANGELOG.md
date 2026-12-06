@@ -48,6 +48,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Keep in file…** on an analysis's card (plan 35 §9): its values and results go into the data file's part for the plugin (asked first, as a plugin's results; for a plugin that declares `writes = true`). A plugin's own `FileResults` may hold such values too (`lbd.plugins.DataValue`: numbers over the file's axes).
 - **Values a plugin keeps in a file are plotted like the file's own** (plan 35 §9, spec §1.10): a dataset of `/plugins/<id>/` with a value's attributes (`axes`, `unit`, `label`) over the file's fixed axes is listed as `<plugin-id>/<name>` in Explore and on the Figure page, drawn in figures and exports, and by `lbd.plot`; readers loading the file still leave it out.
 - **`lbd plugin bundle --include-deps` judges what LBD holds by the installed app's own list**, never by the Python that runs it (a developer's Python with scipy left scipy out, and the bundle didn't add offline). Without LBD Viewer installed on the computer, every package the plugin lists goes in the bundle but lbd itself, and it says why.
+- **Adding a plugin's version that is already added says so plainly**: *Text tables 0.2.0 is already added.* (an older version still says how to go back to it).
 
 **Library** (plan 35)
 

@@ -1477,11 +1477,13 @@ class Adding:
                 continue
             current = base(item.id) if base is not None else self._newest(item.id)
             if current is not None:
+                if _version(item.found.version) == _version(current):
+                    item.error = f"{item.found.name} {item.found.version} is already added."
+                    continue
                 if not newer(item.found.version, current):
-                    same = "the same version" if _version(item.found.version) == _version(current) else "an older version"
-                    item.error = (f"{item.found.name} {current} is added already; {item.found.version} is {same}, so it "
-                                  f"isn't added (plugins update only to a newer version). To go back to "
-                                  f"{item.found.version}, remove {item.found.name} first.")
+                    item.error = (f"{item.found.name} {current} is added already; {item.found.version} is an older "
+                                  f"version, so it isn't added (plugins update only to a newer version). To go back "
+                                  f"to {item.found.version}, remove {item.found.name} first.")
                     continue
                 item.update_from = current
             try:
