@@ -8,8 +8,9 @@ clash with the file's):
   too, and `lbd.plot` draws them (`lbd.plot.render.file_header` / `file_values`).
 - **Made in Explore, not kept**: an analysis's values (its declared `values`, each result and its
   error), placed on the file's axes when its run ends (`plugin_explore.computed_values`). They are
-  held here, in this viewer's memory, per file, until the viewer stops or a newer run of the same
-  analysis replaces them, and only Explore shows them (the Figure page draws the file). Where a
+  held here, in this viewer's memory, per file, until the viewer stops, a newer run of the same
+  analysis replaces them or the file changes (a run is kept with the file's version it was made
+  for: values made for another version of the file are never shown on it), and only Explore shows them (the Figure page draws the file). Where a
   value of the same name is kept in the file, the one made here is shown in Explore: the newer.
   **Keep in file** writes them into the plugin's part (asked first).
 
@@ -28,6 +29,8 @@ import numpy as np
 
 import lbd
 
+from . import versions
+
 MOST_BYTES = 512 * 2**20       # values made in Explore kept at most, all files together (the oldest go first)
 
 
@@ -36,25 +39,26 @@ def _key(path: Any) -> str:
 
 
 class Made:
-    """The values made in Explore, not kept in their file: per file, per (plugin, analysis)."""
+    """The values made in Explore, not kept in their file: per file, per (plugin, analysis), each
+    run with the file's version (`versions.content`) it was made for."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        # file key -> (plugin id, analysis name) -> {value name: lbd.Value}; insertion order = age
-        self._by_file: Dict[str, Dict[Tuple[str, str], Dict[str, Any]]] = {}
+        # file key -> (plugin id, analysis name) -> (file version, {value name: lbd.Value}); insertion order = age
+        self._by_file: Dict[str, Dict[Tuple[str, str], Tuple[str, Dict[str, Any]]]] = {}
 
-    def put(self, path: Any, plugin: str, analysis: str, values: Dict[str, Any]) -> None:
-        """The values of a run of `analysis` (replacing the last run's)."""
+    def put(self, path: Any, plugin: str, analysis: str, values: Dict[str, Any], version: str) -> None:
+        """The values of a run of `analysis` on the file's `version` (replacing the last run's)."""
         with self._lock:
             runs = self._by_file.setdefault(_key(path), {})
             runs.pop((plugin, analysis), None)
-            runs[(plugin, analysis)] = dict(values)
+            runs[(plugin, analysis)] = (version, dict(values))
             self._trim()
 
     def _trim(self) -> None:
         def size() -> int:
             return sum(int(np.asarray(v.data).nbytes) for runs in self._by_file.values()
-                       for vs in runs.values() for v in vs.values())
+                       for _, vs in runs.values() for v in vs.values())
 
         while size() > MOST_BYTES:
             for k, runs in list(self._by_file.items()):
@@ -65,10 +69,18 @@ class Made:
                 return
 
     def of(self, path: Any) -> Dict[str, Any]:
-        """{name: lbd.Value} made for the file at `path` (the newest run's last)."""
+        """{name: lbd.Value} made for the file at `path` as it is now (the newest run's last). A
+        run made for another version of the file (rewritten, measured again) is dropped."""
+        try:
+            now: Optional[str] = versions.content(path)
+        except OSError:                            # gone: nothing of it is shown
+            now = None
         with self._lock:
+            runs = self._by_file.get(_key(path), {})
+            for k in [k for k, (version, _) in runs.items() if version != now]:
+                runs.pop(k)
             out: Dict[str, Any] = {}
-            for vs in self._by_file.get(_key(path), {}).values():
+            for _, vs in runs.values():
                 out.update(vs)
             return out
 
