@@ -445,6 +445,25 @@ def test_a_part_with_a_parameter_without_a_default_is_skipped_never_filled_with_
           [contributions.analyses.parameters.span]
           title = "It"
           x-lbd-kind = "point"
+
+        [[contributions.analyses]]
+        name = "typed"
+        title = "A typed file"
+        function = "lbd_odd.calls:within"
+        results = [{ name = "low", title = "Low" }]
+          [contributions.analyses.parameters.span]
+          title = "It"
+          x-lbd-kind = "file"
+          default = ""
+
+        [[contributions.analyses]]
+        name = "untyped"
+        title = "A file without a default"
+        function = "lbd_odd.calls:within"
+        results = [{ name = "low", title = "Low" }]
+          [contributions.analyses.parameters.span]
+          title = "It"
+          x-lbd-kind = "file"
         """)
     calls = MEAN + textwrap.dedent("""
         def tidy(mode, ctx=None):
@@ -463,6 +482,9 @@ def test_a_part_with_a_parameter_without_a_default_is_skipped_never_filled_with_
                                            "calls with the defaults only)")
     assert lines["commands/safe"].status == checking.OK, str(lines["commands/safe"])
     assert lines["analyses/within_view"].status == checking.OK, str(lines["analyses/within_view"])
+    # a file typed in an analysis's form: called with its default; without one it is passed over
+    assert lines["analyses/typed"].status == checking.OK, str(lines["analyses/typed"])
+    assert lines["analyses/untyped"].status == checking.SKIPPED and "no such file" in lines["analyses/untyped"].text
 
 
 def test_plan_35s_keys_are_checked_by_lbd_plugin_check(tmp_path):
