@@ -450,8 +450,14 @@ class Previewer:
             return {"picture": row["picture"], "error": row["error"], "drawn_at": row["drawn_at"],
                     "changed_since": row["version"] != version}
         with self._cond:
-            busy = path in self._drawing or path in self._queue
-        if busy:
+            drawing, queued = path in self._drawing, self._queue.get(path)
+        if drawing:
+            return {"state": "drawing"}
+        if queued is not None:
+            # waiting as one of every file: asked for now (selected, or in view), it is raised so
+            # it isn't drawn after all the others (`want` keeps a higher priority as it is)
+            if queued[0] > (NOW if now else NEAR):
+                self.want([path], now=now)
             return {"state": "drawing"}
         if self.mode() == "off":
             return {"state": "off"}
