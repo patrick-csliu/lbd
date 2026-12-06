@@ -1,0 +1,198 @@
+"""The counts in plugins' status items (plan 35 §18): LBD counts, the plugin never sees the files.
+
+A plugin registers **counting rules**, each a title and a Library search, in two ways:
+
+- fixed, in its manifest (`[[contributions.status_items.counts]]`, each with a `name` the item's
+  `text` and `hide_when_zero` use): counted without running the plugin's code;
+- from its status item's function, `lbd.plugins.Count(title, search)` items in the answer (beside
+  its text rows, plain `(name, value)` pairs): for rules that depend on its settings. They are
+  kept from the function's last answer (`from_answer`), so they change when it is asked again
+  (shown, settings saved, plugins changed, its `refresh`).
+
+LBD's Library index runs each search over the whole Library (`LibraryIndex.count`, the number the
+Library lists for that search) and keeps the counts current: after each change of the index (its
+`generation`), the counts are made again in a thread of their own, and when one changed the pages
+are told (`status_counts_changed`, with a revision), as other changes are pushed. No timer.
+
+A search that isn't valid (`search.refused`: an unknown field, an unclosed quote, a bad
+pattern) is refused: not counted, said once in the plugin's log and in its `problems` (the card
+shows them), with the rule and the reason. At most `MAX_COUNTS` rules per plugin (manifest and
+function together); the rest are refused the same way.
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from lbd.plugins.manifest import MAX_COUNTS
+
+from .search import refused as search_refused
+
+log = logging.getLogger("lbd_viewer")
+
+QUIET = 0.3          # seconds: changes of the index closer than this are counted once
+
+
+@dataclass(frozen=True)
+class Rule:
+    """One counting rule of a status item: `name` (a manifest rule's; None for the function's),
+    its `title` and `search`, and where it came from ("manifest" or "function")."""
+    title: str
+    search: str
+    name: Optional[str] = None
+    source: str = "manifest"
+
+
+def rules_of_answer(value: Any) -> List[Rule]:
+    """The `Count` items of a status item's answer (a list), as rules. Anything else in it is
+    the plugin's rows (the page draws them)."""
+    from lbd.plugins.api import Count
+
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [Rule(v.title, v.search, None, "function") for v in value if isinstance(v, Count)]
+
+
+class StatusCounts:
+    """The counting rules of the plugins that are on, and their counts. `library()`: the index;
+    `plugins()`: the plugins that are on (`lbd.plugins.Found`, with their manifests); `logs`:
+    the plugins' logs (plugin_log.Logs); `broadcast(event, **data)`: tell the pages."""
+
+    def __init__(self, library: Callable[[], Any], plugins: Callable[[], List[Any]], logs: Callable[[], Any],
+                 broadcast: Callable[..., None]):
+        self.library, self.plugins, self.logs, self.broadcast = library, plugins, logs, broadcast
+        self._lock = threading.RLock()
+        self._from_function: Dict[Tuple[str, str], List[Rule]] = {}   # (plugin id, item) -> rules
+        self._counts: Dict[str, Tuple[int, int]] = {}                  # search -> (generation, count)
+        self._said: set = set()                                        # (plugin id, version, problem) logged
+        self._last: Optional[Dict[str, Any]] = None                    # the last answer the pages were told
+        self.revision = 0
+        self._wake = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self._stop = False
+
+    # -- the rules
+
+    def from_answer(self, found: Any, item: str, value: Any, call_id: Optional[int] = None) -> None:
+        """Keep the `Count` rules of the answer of `found`'s status item `item` (its last answer
+        replaces the rules before), and count them now."""
+        rules = rules_of_answer(value)
+        with self._lock:
+            if self._from_function.get((found.id, item), []) == rules:
+                return
+            self._from_function[(found.id, item)] = rules
+        self.changed()
+
+    def _rules(self, found: Any) -> Tuple[Dict[str, List[Tuple[Rule, Optional[str]]]], List[str]]:
+        """Every rule of `found`'s status items, each with why it is refused (None: counted), and
+        the plugin's problems (which rule and why) for its card."""
+        items: Dict[str, List[Tuple[Rule, Optional[str]]]] = {}
+        problems: List[str] = []
+        n = 0
+        for item in found.manifest.contributions.status_items:
+            rules = [Rule(c.title, c.search, c.name) for c in item.counts]
+            with self._lock:
+                rules += self._from_function.get((found.id, item.name), [])
+            out = items.setdefault(item.name, [])
+            for r in rules:
+                n += 1
+                why = search_refused(r.search)
+                if why is None and n > MAX_COUNTS:
+                    why = f"a plugin has at most {MAX_COUNTS} counting rules (LBD counts each in the whole Library)"
+                out.append((r, why))
+                if why is not None:
+                    where = "its manifest" if r.source == "manifest" else "its function's answer"
+                    problems.append(f"Status item {item.name!r}: the count “{r.title}” ({where}) isn't counted: "
+                                    f"its search {r.search!r} is refused: {why}. Write it as in the Library's search box.")
+        return items, problems
+
+    # -- the counts
+
+    def _count(self, q: str) -> Optional[int]:
+        lib = self.library()
+        generation = lib.generation
+        with self._lock:
+            kept = self._counts.get(q)
+        if kept is not None and kept[0] == generation:
+            return kept[1]
+        try:
+            n = lib.count(q)
+        except Exception as e:                     # the index is being made again, closed: said, not counted now
+            log.warning("A plugin's count %r couldn't be made now: %s", q, e)
+            return None
+        with self._lock:
+            self._counts[q] = (generation, n)
+        return n
+
+    def answer(self) -> Dict[str, Any]:
+        """`GET /api/plugins/status-counts`: {"revision", "plugins": {id: {"items": {item: [{name,
+        title, search, source, count (null: not counted), refused (why, or null)}]}, "problems"}}}."""
+        plugins: Dict[str, Any] = {}
+        for found in self.plugins():
+            if not found.manifest.contributions.status_items:
+                continue
+            items, problems = self._rules(found)
+            self._say(found, problems)
+            plugins[found.id] = {
+                "items": {name: [{"name": r.name, "title": r.title, "search": r.search, "source": r.source,
+                                  "count": None if why else self._count(r.search), "refused": why}
+                                 for r, why in rules] for name, rules in items.items()},
+                "problems": problems}
+        with self._lock:
+            news = self._last is not None and plugins != self._last
+            if news:
+                self.revision += 1
+            self._last = plugins
+            revision = self.revision
+        if news:                                   # every page reads them again
+            self.broadcast("status_counts_changed", revision=revision)
+        return {"revision": revision, "plugins": plugins}
+
+    def _say(self, found: Any, problems: List[str]) -> None:
+        """Each refused rule once in the plugin's log (and LBD's), per version of the plugin."""
+        for p in problems:
+            key = (found.id, found.version, p)
+            with self._lock:
+                if key in self._said:
+                    continue
+                self._said.add(key)
+            try:
+                self.logs().lbd_line(found.id, found.version, None, "Warning", p)
+            except Exception as e:                 # the log can't be written: LBD's own log says both
+                log.warning("%s %s: %s (its log couldn't be written: %s)", found.name, found.version, p, e)
+
+    # -- kept current
+
+    def changed(self) -> None:
+        """The index or the rules changed: count again soon, in the thread (cheap to call)."""
+        self._wake.set()
+
+    def start(self) -> None:
+        if self._thread is None:
+            self._thread = threading.Thread(target=self._run, name="lbd-status-counts", daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        self._stop = True
+        self._wake.set()
+        if self._thread is not None:
+            self._thread.join(timeout=5)
+            self._thread = None
+
+    def _run(self) -> None:
+        while not self._stop:
+            self._wake.wait()
+            if self._stop:
+                return
+            self._wake.clear()
+            self._wake.wait(QUIET)                 # a burst of changes (a scan) is counted once
+            self._wake.clear()
+            if self._stop:
+                return
+            try:
+                self.answer()                      # tells the pages when a count changed
+            except Exception:                      # never ends the thread: said, tried at the next change
+                log.exception("The plugins' status counts couldn't be made")

@@ -4,6 +4,8 @@ what they hold."""
 
 from pathlib import Path
 
+from lbd.plugins import Count
+
 
 def runs(ctx=None):
     return [{"label": "Left view: group A", "count": 41}, {"label": "Group B", "count": 128},
@@ -21,5 +23,10 @@ def inspector(path, ctx=None):
 # --8<-- [end:inspector]
 
 
+# --8<-- [start:status]
 def status(ctx=None):
-    return "Demo: 0 jobs"
+    """The status item's box: text rows (name, value) and a counting rule that depends on a
+    setting (LBD counts it in the Library; the plugin never sees the files)."""
+    digits = ctx.settings.get("decimals", 4) if ctx is not None else 4
+    return [("Digits shown", digits), Count(f"More than {digits} points", f"points:>{digits}")]
+# --8<-- [end:status]

@@ -20,6 +20,7 @@ import { addsOf } from "./adds";
 import { AddPluginDialog } from "./AddPluginDialog";
 import { PluginAutomations } from "./Automations";
 import { readPlugins, setPluginOn, startWithoutPlugins, usePlugins, valueText } from "./plugins";
+import { StatusCountProblems } from "./PluginParts";
 import type { Plugin } from "./plugins";
 
 /** What a plugin declares about itself, in words (the manifest's `[declares]`). */
@@ -225,6 +226,7 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
         <Switch label="On" checked={info.on} disabled={!info.usable} title={info.usable ? (info.on ? `Turn ${plugin.name} off` : `Turn ${plugin.name} on`) : (info.error ?? undefined)} onChange={(on) => void turn(on)} waits />
       </div>
       {info.error && <Problem>{info.error}</Problem>}
+      {info.on && plugin.parts.status_items.length > 0 && <StatusCountProblems pluginId={plugin.id} />}
       {!info.on && info.changed && info.changed.length > 0 && (
         <Note>
           Turned off because its files changed since you turned it on ({info.changed.join(", ")}). Turn it on again to use it as it is now.

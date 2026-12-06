@@ -42,7 +42,7 @@ def test_a_plugin_adds_no_section_to_the_librarys_left_column(demo_viewer, new_p
     the left column is LBD's own, with the demo on as without plugins."""
     page = new_page("Library")
     shows(page, every_file(demo_viewer))
-    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 jobs", timeout=CALL_MS)  # the demo is on
+    expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 starred", timeout=CALL_MS)  # the demo is on
     expect(page.locator(".library-labels .library-plugin-section")).to_have_count(0)
     expect(page.get_by_role("group", name="Demo groups")).to_have_count(0)
 

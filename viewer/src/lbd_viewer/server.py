@@ -67,6 +67,7 @@ from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_keys  # noqa: E402  (plan 35 §1: keys the user gives to plugins' functions)
 from . import plugin_state  # noqa: E402  (plan 30: the plugins, off until turned on)
 from . import plugin_jobs  # noqa: E402  (plan 30d: a plugin's long call in Jobs)
+from . import plugin_counts  # noqa: E402  (plan 35 §18: the counts in plugins' status items)
 from . import plugin_outputs  # noqa: E402  (plan 30e, 3e: what a plugin's long work makes, written by LBD)
 from . import plugin_automation  # noqa: E402  (plan 30e, 3e: background automation)
 from . import plugin_library  # noqa: E402  (plan 30e, 3d: the Library's columns from plugins)
@@ -177,6 +178,7 @@ class AppState:
         self.updates = Updates(config)      # the check for a new version; automatic only at a real start (cli)
         self._plugins: Optional[plugin_state.Plugins] = None
         self._automations: Optional[plugin_automation.Automations] = None
+        self._status_counts: Optional[plugin_counts.StatusCounts] = None
 
     @property
     def plugins(self) -> "plugin_state.Plugins":
@@ -190,6 +192,8 @@ class AppState:
 
     def _plugins_changed(self, revision: int) -> None:
         self.pages.broadcast("plugins_changed", revision=revision)
+        if self._status_counts is not None:     # the status items' counting rules may have changed
+            self._status_counts.changed()
         if self._library is not None:           # plan 30e (3b): the files a converter takes, looked at again
             self._library.wake()
 
@@ -206,6 +210,18 @@ class AppState:
                                                                 allowed=self.check_allowed)
             self._automations.start()
         return self._automations
+
+    @property
+    def status_counts(self) -> "plugin_counts.StatusCounts":
+        """The counts in the plugins' status items (plugin_counts.py, plan 35 §18), made on first
+        use: counted again after each change of the Library's index; the pages are told."""
+        if self._status_counts is None:
+            self._status_counts = plugin_counts.StatusCounts(
+                lambda: self.library, lambda: plugin_files.plugins_on(self._plugins), lambda: self.plugins.logs,
+                self.pages.broadcast)
+            self.library.on_change.append(self._status_counts.changed)
+            self._status_counts.start()
+        return self._status_counts
 
     @property
     def catalog(self) -> Catalog:
@@ -305,6 +321,9 @@ class AppState:
         if self._automations is not None:
             self._automations.close()       # background automation stops looking (plan 30e, 3e)
             self._automations = None
+        if self._status_counts is not None:
+            self._status_counts.stop()      # the status items' counts (plugin_counts.py)
+            self._status_counts = None
         if getattr(self, "_plugin_columns", None) is not None:
             self._plugin_columns.stop()     # the Library's columns from plugins (plugin_library.py)
         if self._plugins is not None:
@@ -1858,8 +1877,18 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
                                                                       body.args, screen=body.screen)
             if value is not result.value:
                 result = dataclasses.replace(result, value=value)
+        if body.kind == "status_items" and isinstance(result, plugin_host.Result):   # its Count rules (plan 35 §18)
+            state.status_counts.from_answer(state.plugins.get_on(plugin_id), body.name, result.value, result.call_id)
         answer = {"result": jsonable({**plugin_state.result_json(result), **extras})}
         return {**answer, "proposals": proposals} if proposals else answer
+
+    @app.get("/api/plugins/status-counts")
+    def plugins_status_counts():
+        """The counts in the plugins' status items (plan 35 §18; plugin_counts.py): {"revision",
+        "plugins": {id: {"items": {item: [{name, title, search, source, count, refused}]},
+        "problems"}}}. LBD counts each rule's Library search over the whole Library; a new
+        revision is told to every page (the long poll's "status_counts_changed")."""
+        return state.status_counts.answer()
 
     # -- plan 30e (3b): converters and readers (plugin_files.py)
 

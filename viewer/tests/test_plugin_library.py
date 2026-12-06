@@ -116,9 +116,9 @@ def test_search_finds_by_a_plugin_column(viewer):
     assert [r["name"] for r in rows(client, q=f"{WORD}:alpha")] == ["a.lbd"]
     assert sorted(r["name"] for r in rows(client, q=f"{VALUES}:>1")) == ["b.lbd", "c.lbd"]
     assert [r["name"] for r in rows(client, q=f"-{VALUES}:1..2")] == ["b.lbd"]
-    # the search's parts name the field as written
+    # the search's parts name the field as col. (plan 35 §18; plugins. as written before is read the same)
     parsed = client.get("/api/library/parse", params={"q": f"{VALUES}:>1"}).json()
-    assert parsed["problems"] == [] and parsed["parts"][0]["field"] == VALUES
+    assert parsed["problems"] == [] and parsed["parts"][0]["field"] == "col.lbd-demo.values"
     # metadata search is unchanged: meta.<key> doesn't look in plugin columns
     assert rows(client, q="meta.lbd-demo.values:3") == []
 

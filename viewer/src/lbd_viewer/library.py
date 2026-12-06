@@ -863,7 +863,10 @@ class LibraryIndex:
         self._thread: Optional[threading.Thread] = None
         self._stop = False
         self.last_request = 0.0                  # when the Library last asked (it is shown)
-        self.generation = 0                      # changes whenever the index does
+        self._generation = 0                     # changes whenever the index does (`generation`)
+        # told after each change of the generation (plan 35 §18: the status items' counts); each
+        # only notes it (cheap, called with the index's locks held)
+        self.on_change: List[Callable[[], None]] = []
         self.status: Dict[str, Any] = {"indexing": False, "done": 0, "total": 0, "errors": [], "scans": 0,
                                        "watching": []}   # how each open folder is watched (library_watch.py)
         self.missing: List[Dict[str, Any]] = []          # labels whose file can't be found
@@ -892,6 +895,17 @@ class LibraryIndex:
         self._convertible: Dict[str, Tuple[str, List[str]]] = {}
         self._signatures: Dict[Tuple[str, str, int, float], bool] = {}   # (ref, path, size, mtime) -> fits
         # --- end plan 30e (3b)
+
+    @property
+    def generation(self) -> int:
+        """A number that changes whenever the index does (the pages ask for their rows again)."""
+        return self._generation
+
+    @generation.setter
+    def generation(self, value: int) -> None:
+        self._generation = value
+        for f in list(self.on_change):
+            f()
 
     def left_behind(self) -> Dict[str, Any]:
         """The files left after a program stopped in the open folders, as the last scans saw them
@@ -1764,6 +1778,16 @@ class LibraryIndex:
                 "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
                 + unchecked}
 
+    def count(self, q: str) -> int:
+        """How many files of the whole Library the search text `q` finds (as the Library lists
+        them with no folder chosen): a status item's count (plan 35 §18). A search
+        `search.refused` refuses isn't counted: check it first."""
+        tree, _ = self._search(None, q)
+        resolved, _ = self._patterns(tree)            # in a worker, before the index is locked
+        where, args = self._where(tree, resolved)
+        with self._lock:
+            return self._connect().execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+
     # ---- the Library's columns from plugins (plan 30e, 3d; plugin_library.py runs the extractors)
 
     @staticmethod
@@ -2097,9 +2121,9 @@ class LibraryIndex:
             return f"{n} file{'s' if n != 1 else ''}"
 
         if s.field is None:
-            for name in list(search.FIELDS) + ["meta."]:
+            for name in list(search.FIELDS) + ["meta.", search.COLUMN_PREFIX]:
                 if name.startswith(p) and (name != p or not p):
-                    items.append({"insert": name if name == "meta." else name + ":", "label": name if name == "meta." else name + ":",
+                    items.append({"insert": name if name.endswith(".") else name + ":", "label": name if name.endswith(".") else name + ":",
                                   "kind": "field", "detail": search.FIELD_HELP[name]})
             items.sort(key=lambda i: (not i["insert"].startswith(p) if p else False))
         elif s.field == "meta.":
@@ -2138,6 +2162,14 @@ class LibraryIndex:
                     [".".join(s.key), "%" + _escape_like(p) + "%", limit]).fetchall()
             items = [{"insert": s.head + search.quote_value(text), "label": text, "kind": "value", "detail": files(n)}
                      for text, n in rows]
+        elif s.field == search.COLUMN_PREFIX:          # the plugins' columns with values (plan 35 §18)
+            with self._lock:
+                rows = self._connect().execute(
+                    "SELECT key, COUNT(DISTINCT path) AS n FROM plugin_meta WHERE key LIKE ? ESCAPE '\\' "
+                    "GROUP BY key ORDER BY n DESC, key LIMIT ?", ["%" + _escape_like(p) + "%", limit]).fetchall()
+            for key, n in rows:
+                written = search.COLUMN_PREFIX + ".".join(search.quote_key_part(k) for k in key.split(".", 1)) + ":"
+                items.append({"insert": written, "label": key, "kind": "column", "detail": files(n)})
         return {"from": s.start, "to": s.end, "items": items[:limit]}
 
     def _folder_tree(self, counts: List[Tuple[str, str, int]]) -> List[Dict[str, Any]]:

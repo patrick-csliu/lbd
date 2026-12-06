@@ -25,8 +25,8 @@ on the docs site, `uv run mkdocs serve`, not in this page's source.)
 | `name`, `title`, `function` | as every contribution ([The manifest](../manifest.md)) |
 | `columns` | the columns it fills: each a `name` (lowercase letters, digits and `_`), a `title` (the column's heading) and an optional `unit` (a number's unit, used by the search) |
 
-A column's id is `plugins.<plugin-id>.<name>`, e.g. `plugins.lbd-demo.values`: the search field
-and the setting use it. Two extractors of one plugin should not fill a column of the same name
+A column's id is `plugins.<plugin-id>.<name>`, e.g. `plugins.lbd-demo.values`: the setting uses
+it; the search field is `col.<plugin-id>.<name>:`. Two extractors of one plugin should not fill a column of the same name
 (the first one's is used).
 
 ## The function
@@ -61,8 +61,8 @@ such as `counts([{"title": "run 3", "values": [{"name": "signal"}]}])`.
   and the plugin's version: a file is asked about again when it changes or the plugin is updated,
   never otherwise. Rebuilding the Library makes them again.
 - Files being measured (`.lbd.writing`) and files that can't be read are left out.
-- Search: `plugins.<plugin-id>.<column>:` compares a column's values as `meta.<key>:` does
-  ([Searching the Library](../../../viewer/search.md#columns-from-plugins)): `plugins.lbd-demo.values:>2`. A number
+- Search: `col.<plugin-id>.<column>:` compares a column's values as `meta.<key>:` does
+  ([Searching the Library](../../../viewer/search.md#columns-from-plugins)): `col.lbd-demo.values:>2`. A number
   carries the column's `unit`; a text like `"12 ms"` is a number with its unit.
 - Failures are said: a call that fails (its `PluginError`, a fault, a time limit) or returns
   something else than one value per file marks those files: their cell shows ⚠ with the

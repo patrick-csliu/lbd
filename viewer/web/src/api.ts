@@ -202,6 +202,24 @@ export interface StyleUsersGroup {
   paths: string[];
 }
 
+/** One counting rule of a plugin's status item (plan 35 §18): `count` the files its Library
+ *  `search` finds (null: not counted, `refused` says why). `name`: a manifest rule's (null for a
+ *  `Count` from the function, `source` "function"). */
+export interface StatusCount {
+  name: string | null;
+  title: string;
+  search: string;
+  source: "manifest" | "function";
+  count: number | null;
+  refused: string | null;
+}
+
+/** GET /api/plugins/status-counts: by plugin id, each status item's counts, and the refused rules said. */
+export interface StatusCounts {
+  revision: number;
+  plugins: Record<string, { items: Record<string, StatusCount[]>; problems: string[] }>;
+}
+
 /** One job of the viewer's one list (server: jobs.py, /api/jobs): Save as CSV, later plugins' long work. */
 export interface JobInfo {
   id: string;
@@ -520,7 +538,7 @@ export interface SearchParse {
 export interface SearchSuggestion {
   insert: string;
   label: string;
-  kind: "field" | "tag" | "user" | "project" | "value" | "axis" | "unit" | "meta_key" | "word";
+  kind: "field" | "tag" | "user" | "project" | "value" | "axis" | "unit" | "meta_key" | "column" | "word";
   detail: string;
 }
 
@@ -2386,6 +2404,8 @@ export const api = {
   // -- end of plan 30e, 3d
   /** A call number for the next pluginCall, given before it so it can be stopped. */
   pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),
+  /** The counts in the plugins' status items, counted by LBD (plan 35 §18; the long poll's "status_counts_changed"). */
+  pluginStatusCounts: () => call<StatusCounts>("GET", "/api/plugins/status-counts"),
   /** Stop a running call of the plugin (its cancel flag; its process ended 5 s later if it goes on). */
   pluginStop: (id: string, callId: number) =>
     call<{ stopping: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/stop`, { call: callId }),
