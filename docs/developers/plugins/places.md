@@ -205,8 +205,9 @@ buttons = ["commands/check"]
 
 - `text`: the words in the bar, with one or more counts by name in braces (at most 80
   characters). Without it, the bar shows the text the function returns.
-- `hide_when_zero`: one of its counts; the item is hidden while that count is 0 ("nothing to do"),
-  and until it is counted.
+- `hide_when_zero`: one of its counts; the item is hidden while that count is known to be 0
+  ("nothing to do"). While it isn't known (the Library still reading your folders after LBD
+  starts, a count not whole), the item shows, with "…" or "?" for the count.
 - `buttons`: `"commands/<name>"`, `"file_actions/<name>"` or `"pages/<name>"`, each one of the
   plugin's own parts. A command runs as from the ☰ menu (its form first, if it has parameters), a
   file action on the file selected in the Library, a page opens (or its floating window).
@@ -231,7 +232,9 @@ A count is a title and a Library search, written as in the Library's search box
 ([Search](../../viewer/search.md)). LBD runs the search over the whole Library, shows how many
 files it finds, and keeps the number current as files are added, changed, starred or labelled:
 the same number the Library lists for that search. The plugin is never given the file list and
-its code doesn't run for it.
+its code doesn't run for it. Until the Library has read your folders once after LBD starts, no
+count is known (a count then could be too low): the bar shows "?", the box says *the Library is
+still reading your folders*, and the counts follow when the read ends.
 
 Counts come from two places:
 

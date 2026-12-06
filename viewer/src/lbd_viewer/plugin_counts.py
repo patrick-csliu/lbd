@@ -20,7 +20,9 @@ last made; it counts only a rule never counted before, one at a time.
 
 A count is never shown too low: when a rule's /pattern/ left files unchecked (its time limit, the
 workers busy), its count is null with `unchecked` saying why, and it is counted again after
-`RETRY` seconds.
+`RETRY` seconds. Before the Library has finished its first read of the folders (an index made
+afresh holds none of their files yet), every count is null with `unchecked` = `FIRST_READ`, and
+the counting waits for that read to end (review p35-install #3).
 
 A search that isn't valid (`search.refused`: an unknown field, an unclosed quote, a bad
 pattern) is refused: not counted, said once in the plugin's log and in its `problems` (the card
@@ -45,6 +47,7 @@ log = logging.getLogger("lbd_viewer")
 QUIET = 0.3          # seconds: changes of the index closer than this are counted once
 MIN_GAP = 2.0        # seconds: between the end of one counting of the rules and the next
 RETRY = 30.0         # seconds: a count not made now, or not whole, is made again after this
+FIRST_READ = "the Library is still reading your folders"    # why no count is known before its first read
 
 
 @dataclass(frozen=True)
@@ -55,6 +58,13 @@ class Rule:
     search: str
     name: Optional[str] = None
     source: str = "manifest"
+
+
+def _read_once(lib: Any) -> bool:
+    """The Library has finished reading the open folders at least once since LBD started (its
+    `scans` count)."""
+    status = getattr(lib, "status", None) or {}
+    return status.get("scans", 1) != 0
 
 
 def rules_of_answer(value: Any) -> List[Rule]:
@@ -134,6 +144,9 @@ class StatusCounts:
                 return self._counts.get(q)
 
         lib = self.library()
+        if not _read_once(lib):                    # no count yet rather than one too low; made after the read
+            self.changed()
+            return None, FIRST_READ
         kept = kept_one()
         if kept is not None and (not fresh or (kept[0] == lib.generation and kept[2] is None)):
             return kept[1], kept[2]
@@ -215,8 +228,9 @@ class StatusCounts:
             self._thread = None
 
     def _indexing(self) -> bool:
-        status = getattr(self.library(), "status", None) or {}
-        return bool(status.get("indexing"))
+        lib = self.library()
+        status = getattr(lib, "status", None) or {}
+        return bool(status.get("indexing")) or not _read_once(lib)
 
     def _run(self) -> None:
         last = -MIN_GAP

@@ -513,10 +513,10 @@ function StatusItem({ plugin, part, onPage, onLibrarySearch }: { plugin: Plugin;
     .join(" ");
   const answer = usePluginAnswer(plugin, "status_items", part.name, {}, `${jobs}|${tick}`, !!part.function);
   const { counts, problem } = useStatusCounts(plugin.id, part.name);
-  // hidden while that count is 0, and until it is known (so it doesn't show "…" for a moment); a
-  // refused count shows it, with its "?"
+  // hidden only while that count is known to be 0: one not known (yet, or now) shows it, with its
+  // "…" or "?" (never hidden on a count that may be too low; review p35-install #3)
   const zero = part.hide_when_zero ? counts?.find((c) => c.name === part.hide_when_zero) : undefined;
-  const hidden = !!part.hide_when_zero && (zero === undefined || (zero.refused === null && (zero.count === null || zero.count === 0)));
+  const hidden = !!zero && zero.refused === null && !zero.unchecked && zero.count === 0;
   const onScreen = useOnScreen(hidden ? null : el);
   // `refresh`: asked again so many seconds after its last answer, while the item is on screen and
   // the window shown; not after a failure (or a time limit): then only at the next event
