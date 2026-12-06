@@ -66,7 +66,7 @@ export function addsOf(plugin: Plugin): string[] {
   add(p.value_forms.length, () => line("Explore → Complex values", p.value_forms));
 
   // Figure and exports
-  add(p.plot_types.length, () => `Figure → Plot type: ${quoted(p.plot_types)}${p.plot_types.some((t) => Object.keys(t.options ?? {}).length) ? " (its options under Figure → Data)" : ""}`);
+  add(p.plot_types.length, () => `Figure and Explore → Plot type: ${quoted(p.plot_types)}${p.plot_types.some((t) => Object.keys(t.options ?? {}).length) ? " (its options under Figure → Data)" : ""}`);
   add(p.drawing_additions.length, () => `Figure → Data → + Add drawing: ${p.drawing_additions.map((d) => `“${d.title}”${d.offered_on?.length ? ` (on ${kindWords(d.offered_on)})` : ""}`).join(", ")}`);
   add(p.plot_options.length, () => `Figure → Data: ${p.plot_options.map((o) => `“${o.title}” (on ${kindWords(o.kinds)})`).join(", ")}`);
   add(p.axis_formats.length, () => line("Figure → Axes → Labels", p.axis_formats));

@@ -9,11 +9,16 @@ looked up only when the figure is drawn (`lbd.plugins.using.hook`): in a script 
 `lbd.plugins.use(id)` (which calls `add`), in the viewer's plugin drawing worker (plugin_draw.py),
 never in LBD's own drawing and preview workers.
 
-**The view records the plugins its parts come from** (`"plugins": {id: version}`, view.py
-`RECORDS`): `resolve_spec` reads it and gives the resolved view's record, made again from the parts
-the view still uses, with the versions they are drawn with here. A plugin that isn't here: its parts
-are kept in the view, said once and not drawn (a plot type: the figure is drawn without the saved
-view). Another version of it here: drawn with it, said once.
+**The view records the plugins its parts come from** (`"plugins"`, view.py `RECORDS`, plan 35
+§19a): for each plugin its version, name and homepage (where to get it), and for each of its parts
+the view uses, the part's title and, for a plot type, its `fallback` (one of LBD's own types):
+`{"lbd-demo": {"version": "0.1.0", "name": "LBD Demo", "homepage": "https://…", "parts":
+{"lbd-demo:polar": {"title": "Polar (demo)", "fallback": "curve"}}}}`. A view of plan 30 recorded
+only `{id: version}`; it is still read. `resolve_spec` reads the record and gives the resolved view's
+record, made again from the parts the view still uses, as drawn here. A plugin that isn't here: its
+parts are kept in the view, said once (what is missing and where to get it) and not drawn; its plot
+type is drawn as its fallback (the resolved view's `drawn_as` says so), or, in a view that doesn't
+record a fallback, without the saved view. Another version of it here: drawn with it, said once.
 
 A plugin's style presets (`"<plugin id>.<name>"`, from `.lbd.json` files in its package) are put
 beside LBD's built-in ones (`presets.PLUGIN_PRESETS`) by the same `add`, given the manifest's folder.
@@ -35,6 +40,8 @@ from . import additions, kinds, presets, ticks
 
 # id -> (name shown, version) of each plugin whose parts are registered in this process
 PLUGINS: Dict[str, Tuple[str, str]] = {}
+HOMEPAGES: Dict[str, str] = {}                     # id -> its homepage (where to get it), when it has one
+PART_INFO: Dict[str, Dict[str, str]] = {}          # "<id>:<name>" -> {"title", and a plot type's "fallback"}
 _PARTS: Dict[str, List[Tuple[str, Any]]] = {}      # id -> (registry, key) of each entry added for it
 
 # What a message about a plugin that isn't loaded adds: how to load it (LBD Viewer's processes use
@@ -258,11 +265,14 @@ def _plot_type(pid: str, plugin_name: str, c: Any) -> kinds.Kind:
 # ---- registering a plugin's parts -----------------------------------------------------------------
 
 
-def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any = None) -> List[str]:
+def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any = None,
+        homepage: Optional[str] = None) -> List[str]:
     """Register the drawing parts the manifest `contributions` declares for plugin `plugin_id`
     (replacing what was registered for it before), and its style presets (read from `folder`, the
-    manifest's folder; none without it). Returns notes about parts that can't be offered here (plot
-    options for a plot type this LBD doesn't have, a preset file that can't be used).
+    manifest's folder; none without it). `homepage`: where to get the plugin (its package's
+    `[project.urls] Homepage`), recorded in the views that use its parts. Returns notes about parts
+    that can't be offered here (plot options for a plot type this LBD doesn't have, a preset file
+    that can't be used).
 
     All or nothing: when one part can't be registered (ValueError, e.g. a name another part has),
     every part registered for the plugin is taken out again and the error raised."""
@@ -275,6 +285,14 @@ def add(plugin_id: str, name: str, version: str, contributions: Any, folder: Any
         remove(plugin_id)
         raise
     PLUGINS[plugin_id] = (name, version)
+    if homepage:
+        HOMEPAGES[plugin_id] = str(homepage)
+    for what in ("plot_types", "drawing_additions", "axis_formats", "plot_options"):
+        for c in getattr(contributions, what):
+            info = {"title": c.title}
+            if what == "plot_types":
+                info["fallback"] = c.fallback
+            PART_INFO[f"{plugin_id}:{c.name}"] = info
     return notes
 
 
@@ -339,6 +357,9 @@ def remove(plugin_id: str) -> None:
         if registry == "presets":
             presets.PLUGIN_PRESET_OF.pop(key, None)
     PLUGINS.pop(plugin_id, None)
+    HOMEPAGES.pop(plugin_id, None)
+    for ref in [r for r in PART_INFO if plugin_of(r) == plugin_id]:
+        del PART_INFO[ref]
 
 
 def _preset(plugin_id: str, folder: Any, c: Any) -> Tuple[Optional[Tuple[str, Dict[str, Any]]], Optional[str]]:
@@ -375,16 +396,49 @@ def _preset(plugin_id: str, folder: Any, c: Any) -> Tuple[Optional[Tuple[str, Di
 # ---- the view's record of its plugins -------------------------------------------------------------
 
 
-def check_shape(v: Any) -> Dict[str, str]:
-    """A view's `plugins`: {plugin id: version}. Raises ValueError saying what is wrong."""
+def _text(v: Any, path: str) -> str:
+    if not isinstance(v, str) or not v.strip():
+        raise ValueError(f"{path} must be a text, not {v!r}")
+    return v
+
+
+def check_shape(v: Any) -> Dict[str, Dict[str, Any]]:
+    """A view's `plugins`: {plugin id: {"version", "name"?, "homepage"?, "parts"?: {part name:
+    {"title"?, "fallback"?}}}}; a view of plan 30's {plugin id: version} is read as {"version":
+    version}. Raises ValueError saying what is wrong."""
     if not isinstance(v, Mapping):
-        raise ValueError(f"plugins must be an object {{plugin id: version}}, not {type(v).__name__}")
-    for k, version in v.items():
+        raise ValueError(f"plugins must be an object {{plugin id: {{version, name, homepage, parts}}}}, not {type(v).__name__}")
+    out: Dict[str, Dict[str, Any]] = {}
+    for k, entry in v.items():
         if not isinstance(k, str) or not _ID.match(k):
             raise ValueError(f"plugins: {k!r} isn't a plugin id (lbd-<name>: lowercase letters, digits and -)")
-        if not isinstance(version, str) or not version.strip():
-            raise ValueError(f"plugins.{k} must be the plugin's version as text, not {version!r}")
-    return dict(v)
+        if isinstance(entry, str):                    # plan 30's record: the version alone
+            entry = {"version": entry}
+        if not isinstance(entry, Mapping):
+            raise ValueError(f"plugins.{k} must be an object {{version, name, homepage, parts}}, not {entry!r}")
+        unknown = sorted(str(x) for x in entry if x not in ("version", "name", "homepage", "parts"))
+        if unknown:
+            raise ValueError(f"plugins.{k}: unknown key(s) {unknown}; a plugin's record has version, name, homepage, parts")
+        if not isinstance(entry.get("version"), str) or not entry["version"].strip():
+            raise ValueError(f"plugins.{k}.version must be the plugin's version as text, not {entry.get('version')!r}")
+        rec: Dict[str, Any] = {"version": entry["version"]}
+        for key in ("name", "homepage"):
+            if key in entry:
+                rec[key] = _text(entry[key], f"plugins.{k}.{key}")
+        parts = entry.get("parts")
+        if parts is not None:
+            if not isinstance(parts, Mapping):
+                raise ValueError(f"plugins.{k}.parts must be an object {{part name: {{title, fallback}}}}, not {parts!r}")
+            rec["parts"] = {}
+            for ref, info in parts.items():
+                if plugin_of(ref) != k:
+                    raise ValueError(f"plugins.{k}.parts: {ref!r} isn't a part of {k} (\"{k}:<name>\")")
+                if not isinstance(info, Mapping) or any(x not in ("title", "fallback") for x in info):
+                    raise ValueError(f"plugins.{k}.parts.{ref} must be an object {{title, fallback}}, not {info!r}")
+                rec["parts"][ref] = {x: _text(info[x], f"plugins.{k}.parts.{ref}.{x}") for x in ("title", "fallback")
+                                     if x in info}
+        out[k] = rec
+    return out
 
 
 def parts_of(spec: Mapping[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
@@ -415,33 +469,71 @@ def parts_of(spec: Mapping[str, Any]) -> Dict[str, List[Tuple[str, str]]]:
     return {pid: parts for pid, parts in found.items() if parts}
 
 
-def record(used: Mapping[str, Any], saved: Mapping[str, str]) -> Dict[str, str]:
-    """The resolved view's `plugins`: each plugin a part of it comes from, with the version it is
-    drawn with here (or, when it isn't drawn here, the version the view was saved with)."""
+def record(used: Mapping[str, Any], saved: Mapping[str, Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The resolved view's `plugins`: each plugin a part of it comes from, as it is here (version,
+    name, homepage, the parts' titles and fallbacks), or, when it isn't here, as the view was saved."""
     out = {}
     for pid in sorted(used):
+        refs = [name for _, name in used[pid]]
         if pid in PLUGINS:
-            out[pid] = PLUGINS[pid][1]
+            name, version = PLUGINS[pid]
+            rec: Dict[str, Any] = {"version": version, "name": name}
+            if HOMEPAGES.get(pid):
+                rec["homepage"] = HOMEPAGES[pid]
+            parts = {ref: dict(PART_INFO[ref]) for ref in refs if ref in PART_INFO}
         elif pid in saved:
-            out[pid] = saved[pid]
+            rec = {k: v for k, v in saved[pid].items() if k != "parts"}
+            had = saved[pid].get("parts") or {}
+            parts = {ref: dict(had[ref]) for ref in refs if ref in had}
+        else:
+            continue
+        if parts:
+            rec["parts"] = parts
+        out[pid] = rec
     return out
 
 
-def say_versions(used: Mapping[str, List[Tuple[str, str]]], saved: Mapping[str, str], warn: Callable[[str], None]) -> None:
+def say_versions(used: Mapping[str, List[Tuple[str, str]]], saved: Mapping[str, Dict[str, Any]],
+                 warn: Callable[[str], None]) -> None:
     """The notes about the plugins of a view: missing here, another version, another major version."""
     for pid, parts in used.items():
         names = ", ".join(f"{what} {name!r}" for what, name in parts)
         here = PLUGINS.get(pid)
         if here is None:
             continue                                  # each missing part says so where it is checked
-        if pid in saved and saved[pid] != here[1]:
+        if pid in saved and saved[pid]["version"] != here[1]:
             warn(f"this view's {names} {'is' if len(parts) == 1 else 'are'} drawn with {named(pid)}; the view was "
-                 f"saved with {saved[pid]}, which may have drawn {'it' if len(parts) == 1 else 'them'} differently")
+                 f"saved with {saved[pid]['version']}, which may have drawn {'it' if len(parts) == 1 else 'them'} differently")
 
 
-def missing(what: str, name: str, saved: Mapping[str, str], undo: str) -> str:
-    """The words for a plugin's part that isn't drawn here: "the plot type 'lbd-demo:polar' comes from
-    lbd-demo 1.0.0, which isn't loaded here; <undo>; <how to load it>"."""
+def needs(name: str, saved: Mapping[str, Dict[str, Any]]) -> str:
+    """The plugin a part comes from, in words, as the view records it: "LBD Demo 0.1.0" (its id
+    when the view doesn't record its name)."""
     pid = plugin_of(name) or name
-    return f"the {what} {name!r} comes from {named(pid, saved.get(pid))}, which isn't loaded here; {undo} ({hint(pid)})"
+    rec = saved.get(pid) or {}
+    return " ".join(x for x in (rec.get("name") or pid, rec.get("version")) if x)
 
+
+def title_of(name: str, saved: Mapping[str, Dict[str, Any]]) -> str:
+    """A part's title as the view records it (its name when it doesn't)."""
+    pid = plugin_of(name) or name
+    return ((saved.get(pid) or {}).get("parts") or {}).get(name, {}).get("title") or name
+
+
+def fallback_of(name: str, saved: Mapping[str, Dict[str, Any]]) -> Optional[str]:
+    """The LBD plot type a plugin's plot type is drawn as where the plugin isn't, as the view
+    records it; None when the view doesn't record one LBD has (a view of plan 30)."""
+    pid = plugin_of(name) or name
+    fallback = ((saved.get(pid) or {}).get("parts") or {}).get(name, {}).get("fallback")
+    return fallback if fallback in kinds.KINDS and plugin_of(fallback) is None else None
+
+
+def missing(what: str, name: str, saved: Mapping[str, Dict[str, Any]], undo: str) -> str:
+    """The words for a plugin's part that isn't drawn here (plan 35 §19a): "This view uses the plot
+    type 'Polar (demo)' of the plugin LBD Demo 0.1.0 (not here). Get it from <homepage>, or ask
+    whoever made the file. <Undo> (<how to load it>)." Without a homepage: "Ask whoever made the file."."""
+    pid = plugin_of(name) or name
+    homepage = (saved.get(pid) or {}).get("homepage")
+    get = f"Get it from {homepage}, or ask whoever made the file." if homepage else "Ask whoever made the file."
+    return (f"This view uses the {what} '{title_of(name, saved)}' of the plugin {needs(name, saved)} (not here). {get} "
+            f"{undo[:1].upper() + undo[1:]} ({hint(pid)}).")

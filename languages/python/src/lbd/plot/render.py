@@ -63,7 +63,7 @@ SPEC_KEYS = views.VIEW_KEYS
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32); `shown`: each axis' unit and
 # prefix as drawn (shown_axes); `slices`: the sliders' positions as worked out from `index`.
 ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box",
-                         "slices"})
+                         "slices", "drawn_as"})
 # The dict groups of a view: a group given with a call (lp.plot's keywords) goes over the saved
 # view's property by property (`kwargs` and `lbd` one call / plot type deeper)
 DICT_GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lbd")
@@ -288,6 +288,13 @@ def _leave_out(d, file_spec: Dict[str, Any], spec: Dict[str, Any], other_x: bool
     return file_spec
 
 
+def _own_kinds(v: Any) -> List[str]:
+    """The plot types a view's `lbd` may hold choices of: LBD's and those registered, and a plugin's
+    plot type that isn't here (its choices are kept, unchecked, and come back with it: plan 35)."""
+    names = list(kinds.KINDS)
+    return names + [k for k in v if k not in names and plugin_parts.plugin_of(k)] if isinstance(v, dict) else names
+
+
 def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any], quiet: bool,
                    three_d: bool = False, kind: str = "") -> Any:
     """A group of the view (`axes`, `lines` …): the saved one with the given one over it (dicts
@@ -298,7 +305,7 @@ def _checked_group(d, key: str, spec: Dict[str, Any], file_spec: Dict[str, Any],
     check: Callable[[Any], Any] = {
         "axes": views.check_axes, "right_axes": lambda v: views.check_axes(v, "right_axes"),
         "mappable": views.check_mappable, "kwargs": views.check_kwargs, "lines": views.check_lines,
-        "calls": lambda v: views.check_calls(v, three_d), "lbd": lambda v: views.check_own(v, list(kinds.KINDS)),
+        "calls": lambda v: views.check_calls(v, three_d), "lbd": lambda v: views.check_own(v, _own_kinds(v)),
         "drawings": lambda v: _checked_additions(v, kind),
     }[key]
     given = spec.get(key)
@@ -411,7 +418,7 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     spec = {k: v for k, v in spec.items() if k != "lbd_view"}
     # -- plan 30 (3c): the plugins the view's parts come from; a plot type of a plugin not here --
     saved_plugins = _plugins_record(d, spec)
-    d = _without_missing_plot_type(d, spec, saved_plugins)
+    d, spec, drawn_as = _without_missing_plot_type(d, spec, saved_plugins)
     # -- end of plan 30 (3c) ----------------------------------------------------------------------
     named_in = kinds.KINDS.get(spec.get("kind") or _saved_view(d).get("kind"))
     if named_in is not None and named_in.named_in_sees:
@@ -587,15 +594,20 @@ def resolve_spec(d: "lbd.Dataset", spec: Optional[Dict[str, Any]], warn_unused: 
     shared = _take_shared(out, kind)               # LBD's places in lbd.<kind>: checked here, not by the type
     out = kinds.KINDS[kind].resolve(d, out, values, pick, spec, index_in, warn_unused, file_spec)
     out = _put_shared(d, out, kind, shared, spec, quiet, saved_plugins)
-    return _with_plugins_record(d, _without_set_by_lbd(d, out, spec, quiet), saved_plugins)
+    drawn_as = drawn_as if drawn_as is not None and out["kind"] == drawn_as["kind"] else None
+    out = _with_plugins_record(d, _without_set_by_lbd(d, out, spec, quiet), saved_plugins,
+                               drawn_as["type"] if drawn_as else None)
+    if drawn_as is not None:
+        out["drawn_as"] = drawn_as                 # (an answer: the figure is the fallback of a plugin's type)
+    return out
 
 
 # -- plan 30 (3c): the view's record of the plugins its parts come from (lbd.plot.plugin_parts) ----
 
 
-def _plugins_record(d, spec: Dict[str, Any]) -> Dict[str, str]:
-    """The view's `plugins` ({plugin id: version}): given, checked (wrong: refused); else the saved
-    view's (wrong: left out with a note)."""
+def _plugins_record(d, spec: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """The view's `plugins` ({plugin id: {version, name, homepage, parts}}, plugin_parts.check_shape):
+    given, checked (wrong: refused); else the saved view's (wrong: left out with a note)."""
     if spec.get("plugins") not in (None, ""):
         try:
             return plugin_parts.check_shape(spec["plugins"])
@@ -611,25 +623,69 @@ def _plugins_record(d, spec: Dict[str, Any]) -> Dict[str, str]:
         return {}
 
 
-def _without_missing_plot_type(d, spec: Dict[str, Any], saved_plugins: Dict[str, str]):
-    """A plot type of a plugin that isn't here: asked for, refused; in the saved view, the figure is
-    drawn without the saved view (said once; the file is not changed)."""
+def _missing_type(kind: Any) -> bool:
+    return bool(plugin_parts.plugin_of(kind)) and kind not in kinds.KINDS
+
+
+def drawn_as_type(kind: Any, record: Dict[str, Dict[str, Any]]) -> Optional[str]:
+    """The plugin's plot type a view of LBD's type `kind` stands for: the view was a plugin's plot
+    type drawn as its fallback `kind` where the plugin isn't, and the page sends it back (its record
+    still holds that type, which isn't here, with that fallback). None for any other view."""
+    for rec in record.values():
+        for ref in rec.get("parts") or {}:
+            if _missing_type(ref) and plugin_parts.fallback_of(ref, record) == kind:
+                return ref
+    return None
+
+
+def _without_missing_plot_type(d, spec: Dict[str, Any], saved_plugins: Dict[str, Dict[str, Any]]):
+    """A plot type of a plugin that isn't here (plan 35 §19a). The view's record names the LBD type
+    it is drawn as (its `fallback`): the figure is that type with the view's settings, said once, and
+    `drawn_as` (the resolved view's answer) says so; the resolved view's kind is the fallback, and
+    sent back (the page) it still stands for the plugin's type (`drawn_as_type`). Asked for without a
+    recorded fallback: refused. In a saved view without one (plan 30's): drawn without the saved view.
+    The file is not changed. Returns (the dataset to resolve, the spec, drawn_as or None)."""
     asked = spec.get("kind")
-    if asked not in (None, "") and plugin_parts.plugin_of(asked) and asked not in kinds.KINDS:
-        raise RenderError(plugin_parts.missing("plot type", asked, saved_plugins, "choose another plot type"))
     saved = _saved_view(d).get("kind")
-    if asked in (None, "") and plugin_parts.plugin_of(saved) and saved not in kinds.KINDS:
-        _warn(f"{_where(d)}this file's saved view: "
-              + plugin_parts.missing("plot type", saved, saved_plugins, "the figure is drawn without the saved view"),
-              RenderWarning)
-        return without_saved_view(d)
-    return d
+    saved = saved if _missing_type(saved) else None
+    saved_fallback = plugin_parts.fallback_of(saved, saved_plugins) if saved else None
+    if saved and saved_fallback is not None:           # the saved view as of its fallback: the same plot
+        import copy
+
+        d = copy.copy(d)
+        d._plot = {**d.plot, "kind": saved_fallback}
+    if _missing_type(asked):
+        fallback = plugin_parts.fallback_of(asked, saved_plugins)
+        if fallback is None:
+            raise RenderError(plugin_parts.missing("plot type", asked, saved_plugins, "choose another plot type"))
+        spec, shown = {**spec, "kind": fallback}, asked
+    elif asked in (None, ""):
+        if saved and saved_fallback is None:
+            _warn(f"{_where(d)}" + plugin_parts.missing("plot type", saved, saved_plugins,
+                                                        "the figure is drawn without the saved view"), RenderWarning)
+            return without_saved_view(d), spec, None
+        shown = saved if saved_fallback is not None else None
+    else:
+        shown = drawn_as_type(asked, saved_plugins)
+        if shown is None and saved and asked == saved_fallback:
+            shown = saved
+    if shown is None:
+        return d, spec, None
+    fallback = plugin_parts.fallback_of(shown, saved_plugins)
+    title = kinds.KINDS[fallback].title
+    words = plugin_parts.missing("plot type", shown, saved_plugins, f"drawn as {title} instead")
+    _warn(f"{_where(d)}{words}", RenderWarning)
+    drawn_as = {"kind": fallback, "title": title, "type": shown, "type_title": plugin_parts.title_of(shown, saved_plugins),
+                "needs": plugin_parts.needs(shown, saved_plugins), "words": words}
+    return d, spec, drawn_as
 
 
-def _with_plugins_record(d, out: Dict[str, Any], saved_plugins: Dict[str, str]) -> Dict[str, Any]:
+def _with_plugins_record(d, out: Dict[str, Any], saved_plugins: Dict[str, Dict[str, Any]],
+                         drawn_as: Optional[str] = None) -> Dict[str, Any]:
     """The resolved view with its `plugins` made again from the parts it still uses (the versions
-    drawn with here); another version here than the view was saved with is said once."""
-    used = plugin_parts.parts_of(out)
+    drawn with here); another version here than the view was saved with is said once. `drawn_as`:
+    the plugin's plot type the figure is drawn as the fallback of: still the view's, recorded."""
+    used = plugin_parts.parts_of({**out, "kind": drawn_as} if drawn_as else out)
     plugin_parts.say_versions(used, saved_plugins, lambda text: _warn(f"{_where(d)}{text}", RenderWarning))
     out = {k: v for k, v in out.items() if k != "plugins"}
     record = plugin_parts.record(used, saved_plugins)
@@ -652,7 +708,7 @@ def _take_shared(out: Dict[str, Any], kind: str) -> Dict[str, Any]:
 
 
 def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: Dict[str, Any],
-                quiet: bool, saved_plugins: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
+                quiet: bool, saved_plugins: Optional[Dict[str, Dict[str, Any]]] = None) -> Dict[str, Any]:
     """`taken` (_take_shared) checked entry by entry and put back: a wrong entry given is refused,
     from a saved view left out with a note; an entry nothing registered gives (its plugin is
     missing) is kept, said, and not drawn."""
@@ -687,7 +743,7 @@ def _put_shared(d, out: Dict[str, Any], kind: str, taken: Dict[str, Any], spec: 
     return out
 
 
-def _axis_format(d, kind: str, path: str, axis: str, name: Any, saved_plugins: Dict[str, str]) -> str:
+def _axis_format(d, kind: str, path: str, axis: str, name: Any, saved_plugins: Dict[str, Dict[str, Any]]) -> str:
     if axis not in FORMAT_AXES:
         raise RenderError(f"{path}: no axis {axis!r}; the axes: {', '.join(FORMAT_AXES)}")
     if not isinstance(name, str):
@@ -701,7 +757,7 @@ def _axis_format(d, kind: str, path: str, axis: str, name: Any, saved_plugins: D
     return name
 
 
-def _plot_option(d, kind: str, path: str, owner: str, options: Any, saved_plugins: Dict[str, str]) -> Dict[str, Any]:
+def _plot_option(d, kind: str, path: str, owner: str, options: Any, saved_plugins: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
     if not isinstance(options, dict):
         raise RenderError(f"{path} must be an object of options, not {type(options).__name__}")
     option = kinds.PLOT_OPTIONS.get((kind, owner))

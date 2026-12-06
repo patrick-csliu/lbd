@@ -34,7 +34,10 @@ another format than LBD's shows its label with the stored unit.
 
 - It is put on the axis after LBD's ticks and unit prefix, before the view's settings and calls (a
   call's own formatter still wins).
-- A plugin that isn't here: kept in the view, said once; the axis shows LBD's numbers.
+- A plugin that isn't here: kept in the view and said once; the words name its title, the plugin, its version and homepage ("This view uses the axis format '<title>'
+  of the plugin <name> <version> (not here). Get it from <homepage>, or ask whoever made the file."),
+  and the axis shows LBD's numbers. Your homepage comes from `[project.urls]` `Homepage` in your
+  `pyproject.toml`.
 - An axis format has no options: the view stores only the format's name.
 - Time limit: within the figure's 60 s.
 

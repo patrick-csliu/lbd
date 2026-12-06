@@ -100,7 +100,7 @@ def register_parts(found: Found) -> None:
     from .api import PluginWarning
 
     for note in plugin_parts.add(found.id, found.name, found.version, found.manifest.contributions,
-                                 found.where.parent):
+                                 found.where.parent, homepage=found.metadata.get("homepage")):
         warnings.warn(note, PluginWarning, stacklevel=3)
 
 

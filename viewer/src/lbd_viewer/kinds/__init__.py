@@ -21,6 +21,9 @@ class Interaction:
     name = ""
     kind = ""
     model: Optional[type] = None
+    # the LBD type whose data the session reads and prepares for it (a plugin's type with plain data
+    # axes: "curve", plan 35); None: its own name
+    base: Optional[str] = None
     cursor_types: Tuple[str, ...] = ("cross", "vertical", "horizontal")
     # False: not available; True: all; "shape": those that keep the shape (ShapeOps); "points": on a
     # scatter plot's points; "before": the type runs them. Which ones: operations.OFFERED (16.50)
@@ -169,6 +172,11 @@ def register(cls: Type[Interaction]) -> None:
     if cls.name in interactions():
         raise ValueError(f"the Explore class of plot type {cls.name!r} is registered twice")
     REGISTERED.append(cls)
+
+
+def unregister(name: str) -> None:
+    """Take out the Explore class of plot type `name` (its plugin is turned off or removed)."""
+    REGISTERED[:] = [c for c in REGISTERED if c.name != name]
 
 
 def _classes() -> List[Type[Interaction]]:

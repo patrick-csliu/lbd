@@ -19,6 +19,19 @@ def polar(ax, data, *, unit_circle=False):
 # --8<-- [end:plot_type]
 
 
+# --8<-- [start:plot_type_cursors]
+def steps(ax, data):
+    """A plot type on plain data axes (its manifest says `explore_cursors = true`): each trace as
+    steps, x the swept axis, y the value, both in the file's numbers."""
+    for grid in data.values.values():
+        for row, label in zip(grid.a, grid.labels):
+            ax.step(grid.x, row, where="mid", label=label, gid="lbd-demo-steps")
+    first = data.first
+    ax.set_xlabel(f"{first.xq.label} ({first.xq.unit})" if first.xq.unit else first.xq.label)
+    ax.set_ylabel(f"{first.value.label} ({first.value.unit})" if first.value.unit else first.value.label)
+# --8<-- [end:plot_type_cursors]
+
+
 # --8<-- [start:drawing_addition]
 def mean_line(ax, data, *, label="Mean"):
     """A drawing addition: a horizontal line at the mean of the first value's first trace (the

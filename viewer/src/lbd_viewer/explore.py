@@ -329,10 +329,12 @@ class ExploreSession:
             # whole if they fit in the memory available, else read by part (plan 6d, memory.py)
             self.flat_data = self._read(memory.load_values(self.path, sorted(set(needed) | set(loaded)), self.version))
         new = rnd.resolve_spec(self.flat_data, spec, warn_unused=False)
-        self.data = rnd.for_kind(self.flat_data, new["kind"])
         if new["kind"] not in KINDS:
             raise ExploreError(f"Explore can't show {rnd.kinds.KINDS[new['kind']].title} plots yet; use the Figure page")
-        self.spec, self.base_kind = new, new["kind"]
+        # a plugin's type with plain data axes is read as curves (kinds/plugin_types.py, plan 35)
+        base = getattr(kinds.interactions().get(new["kind"]), "base", None) or new["kind"]
+        self.data = rnd.for_kind(self.flat_data, base)
+        self.spec, self.base_kind = new, base
         self._set_looks()
         # A map with more cells (curves with more points) than the memory available holds is shown
         # from its summary, made once (and kept on disk) by reading the file part by part
@@ -1977,6 +1979,9 @@ class ExploreSession:
                 raise ExploreError(f"the {name} range {lim[0]:g} … {lim[1]:g} is too large to draw: "
                                    f"type limits between −{MAX_LIMIT:g} and {MAX_LIMIT:g}")
         t0 = time.perf_counter()
+        before = getattr(self.view, "before_picture", None)
+        if before is not None:                            # a plugin's picture: drawn by its worker, out of the lock
+            before(xlim, ylim)
         with rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
             self._check_open()
             t1 = time.perf_counter()

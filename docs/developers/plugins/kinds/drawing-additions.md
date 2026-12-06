@@ -49,8 +49,11 @@ the numbers shown (as the example below does).
   order after the view's lines and before its calls (LBD's order, `lbd.plot.render.build_figure`).
 - Options are checked when the view is: a wrong one given is refused, naming it; in a saved view
   it is left out with a note.
-- A plugin that isn't here: the entry is kept in the view (it comes back with the plugin), said
-  once, and not drawn. Its code runs only where the figure is drawn (the plugin drawing worker, or
+- A plugin that isn't here: the entry is kept in the view (it comes back with the plugin) and said
+  once; the words name its title, the plugin, its version and homepage ("This view uses the drawing addition '<title>'
+  of the plugin <name> <version> (not here). Get it from <homepage>, or ask whoever made the file."),
+  and the plot is drawn without it. The view's `plugins` records your plugin's version, name and
+  homepage and the addition's title, so the words are right where your plugin has never been. Its code runs only where the figure is drawn (the plugin drawing worker, or
   a script after `lbd.plugins.use`).
 - The Styles page's **Show every part** lists it (with its options' defaults), so a style's look
   can be seen with it; drawn in the preview only, never in the style.

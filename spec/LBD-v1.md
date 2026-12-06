@@ -187,7 +187,9 @@ own settings by matplotlib's names. Each carries its version as a JSON key:
 choices `kind`, `values`, `x`, `y`, `series`, `color`, `index`, `all`, `complex`, `right`,
 `select`, `steps`; matplotlib's groups `axes`, `right_axes`, `mappable`, `kwargs`, `lines`, `calls`,
 `lbd`, `drawings`; and what the view records, `plugins` (the plugins of LBD Viewer its parts come
-from, each with its version). Their meaning is LBD's (the "Plot settings" page).
+from, each with its version, name and homepage, and the title of each part used; a plot type's
+also with its fallback, the LBD plot type it is drawn as where the plugin isn't). Their meaning
+is LBD's (the "Plot settings" page).
 
 Writers:
 

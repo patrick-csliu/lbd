@@ -1061,6 +1061,12 @@ export default function FileView(props: Props) {
                   </button>
                 )}
                 <span className="muted small figure-size">{result ? `${result.size_mm[0]} × ${result.size_mm[1]} mm` : ""}</span>
+                {/* a plugin's plot type that isn't here: drawn as its fallback, marked (plan 35 §19a) */}
+                {result?.spec.drawn_as && (
+                  <span className="warn small drawn-as" title={result.spec.drawn_as.words}>
+                    drawn as {result.spec.drawn_as.title}: needs {result.spec.drawn_as.needs}
+                  </span>
+                )}
                 <span className="spacer" />
                 <span className="export-group">
                   <span className="muted small">Export:</span>
@@ -1161,7 +1167,7 @@ function olderText(older: string[]): string {
   return `An older LBD saved ${wordsAnd(older)} in this file. This LBD doesn't read ${them}, and saving this view replaces ${them}: ${they} can't be brought back.`;
 }
 
-const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels"];
+const DRAWN_ANSWERS = ["frame", "shown", "legend_box", "drawn_curves", "slices", "style_grid", "along", "real_axes", "levels", "drawn_as"];
 function drawnSettings(spec: PlotSpec): Record<string, unknown> {
   return Object.fromEntries(Object.entries(spec).filter(([k]) => !DRAWN_ANSWERS.includes(k)));
 }

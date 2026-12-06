@@ -42,8 +42,11 @@ the view's values as `lbd.plugins.PlotData` and the options checked and complete
 
 - The options are checked when the view is: wrong ones given are refused, in a saved view left out
   with a note. A plot type that checks its own choices never sees them.
-- A plugin that isn't here: kept in the view, said once, not drawn.
-- The view's `plugins` records the plugin and its version.
+- A plugin that isn't here: kept in the view and said once; the words name its title, the plugin, its version and homepage ("This view uses the plot options '<title>'
+  of the plugin <name> <version> (not here). Get it from <homepage>, or ask whoever made the file."),
+  and the plot is drawn without them.
+- The view's `plugins` records the plugin: its version, name and homepage, and the title of your
+  plot options.
 - The Styles page's **Show every part** lists them (`plugin: <plugin id>:<name>`, linked to Help),
   drawn in the preview with their defaults where the sample's plot type is one of `kinds`.
 - Time limit: within the figure's 60 s.

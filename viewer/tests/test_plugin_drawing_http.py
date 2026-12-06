@@ -23,8 +23,10 @@ from lbd_viewer.server import AppState, create_app
 from plugin_helpers import REPO, TEST_PLUGINS
 
 DEMO = TEST_PLUGINS / "lbd-demo"
+RECORD = {"lbd-demo": {"version": "0.1.0", "name": "LBD Demo", "homepage": "https://example.org/lbd-demo",
+                       "parts": {"lbd-demo:polar": {"title": "Polar (demo)", "fallback": "curve"}}}}
 POLAR = {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "lbd": {"lbd-demo:polar": {"unit_circle": True}},
-         "plugins": {"lbd-demo": "0.1.0"}}
+         "plugins": RECORD}
 
 
 def no_demo_code() -> bool:
@@ -83,7 +85,7 @@ def test_a_plugin_whose_parts_cant_be_registered_breaks_nothing(viewer, polar_fi
     assert "lbd-demo:polar" not in rnd_kinds() and "lbd-demo" not in plugin_parts.PLUGINS
     assert "lbd-demo.print" not in {s["name"] for s in client.get("/api/styles").json()}
     r = client.post("/api/render", json={"path": str(polar_file)})
-    assert r.status_code == 200 and any("which isn't loaded here" in w for w in r.json()["warnings"])
+    assert r.status_code == 200 and any("(not here)" in w for w in r.json()["warnings"])
     assert [p["on"] for p in client.get("/api/plugins").json()["plugins"] if p["id"] == "lbd-demo"] == [True]
     lines = [line["text"] for line in plugin_log.read(plugin_log.path_of(state.plugins.folder, "lbd-demo"))]
     said = [t for t in lines if "its drawing parts can't be offered" in t]
@@ -154,7 +156,7 @@ def test_the_picture_the_export_and_lp_plot_are_one_figure(viewer, polar_file, t
     r = client.post("/api/render", json={"path": str(polar_file)})
     r.raise_for_status()
     picture = r.json()
-    assert picture["spec"]["kind"] == "lbd-demo:polar" and picture["spec"]["plugins"] == {"lbd-demo": "0.1.0"}
+    assert picture["spec"]["kind"] == "lbd-demo:polar" and picture["spec"]["plugins"] == RECORD
     assert not [w for w in picture["warnings"] if "lbd-demo" in w]
     assert drawn(picture["svg"], "lbd-demo-polar") == 3 and drawn(picture["svg"], "lbd-demo-unit-circle") == 1
     assert [p[0] for p in plugin_draw.shared().processes()] == ["lbd-demo"]     # its drawing worker drew it
@@ -200,7 +202,7 @@ def test_the_server_lists_the_parts_of_plugins_that_are_on(viewer, polar_file):
     client, _ = viewer
     kinds = {k["name"]: k for k in client.post("/api/kinds", json={"path": str(polar_file)}).json()["kinds"]}
     polar = kinds["lbd-demo:polar"]
-    assert polar["title"] == "Polar (demo)" and polar["figure"] and not polar["explore"] and polar["why"] is None
+    assert polar["title"] == "Polar (demo)" and polar["figure"] and polar["explore"] and polar["why"] is None
     places = client.get("/api/places").json()
     assert {"name": "lbd-demo:mean_line", "title": "Mean line (demo)", "kinds": ["curve"]} in places["additions"]
     assert {"name": "lbd-demo:degrees", "title": "Degrees (demo)", "kinds": None} in places["axis_formats"]
@@ -208,17 +210,29 @@ def test_the_server_lists_the_parts_of_plugins_that_are_on(viewer, polar_file):
     assert no_demo_code()                 # from its manifest: none of its code here
 
 
-def test_a_plugin_turned_off_is_said_and_its_parts_not_drawn(viewer, polar_file):
+def test_a_plugin_turned_off_is_said_and_its_type_drawn_as_its_fallback(viewer, polar_file):
+    """Plan 35 §19a.1-2: the figure is drawn as the plot type's fallback with the view's settings,
+    the words say what is missing and where to get it, and `drawn_as` gives the page its mark."""
     client, _ = viewer
     client.post("/api/render", json={"path": str(polar_file)}).raise_for_status()
     client.post("/api/plugins/lbd-demo/off").raise_for_status()
     assert plugin_draw.shared().processes() == []                  # its drawing worker ended
     r = client.post("/api/render", json={"path": str(polar_file)}).json()
-    said = [w for w in r["warnings"] if "lbd-demo:polar" in w]
-    assert len(said) == 1 and ("the plot type 'lbd-demo:polar' comes from lbd-demo 0.1.0, which isn't loaded here; "
-                               "the figure is drawn without the saved view (add it or turn it on in Settings → "
-                               "Plugins to draw it)") in said[0]
-    assert r["spec"]["kind"] != "lbd-demo:polar" and drawn(r["svg"], "lbd-demo-polar") == 0
+    said = [w for w in r["warnings"] if "Polar (demo)" in w]
+    words = ("This view uses the plot type 'Polar (demo)' of the plugin LBD Demo 0.1.0 (not here). Get it from "
+             "https://example.org/lbd-demo, or ask whoever made the file. Drawn as Curves instead (add it or turn it on "
+             "in Settings → Plugins to draw it).")
+    assert len(said) == 1 and words in said[0]
+    assert r["spec"]["kind"] == "curve" and drawn(r["svg"], "lbd-demo-polar") == 0 and r["svg"].startswith("<?xml")
+    assert r["spec"]["drawn_as"] == {"kind": "curve", "title": "Curves", "type": "lbd-demo:polar", "type_title": "Polar (demo)",
+                                     "needs": "LBD Demo 0.1.0", "words": words}
+    again = client.post("/api/render", json={"path": str(polar_file), "spec": r["spec"]}).json()      # the page sends it back
+    assert again["spec"]["kind"] == "curve" and again["spec"]["drawn_as"]["needs"] == "LBD Demo 0.1.0"
+    title = {**again["spec"], "axes": {**again["spec"].get("axes", {}), "title": "Changed here"}}
+    client.put("/api/file/plot", json={"path": str(polar_file), "spec": title}).raise_for_status()   # Save view
+    saved = lbd.load(polar_file).plot
+    assert saved["kind"] == "lbd-demo:polar" and saved["axes"]["title"] == "Changed here"     # still the plugin's type
+    assert saved["plugins"] == RECORD and saved["lbd"]["lbd-demo:polar"] == {"unit_circle": True}
     assert "lbd-demo:polar" not in {k["name"] for k in client.post("/api/kinds", json={"path": str(polar_file)}).json()["kinds"]}
     assert lbd.load(polar_file).plot["kind"] == "lbd-demo:polar"            # the file is not changed
 
@@ -239,12 +253,12 @@ def test_a_preview_never_loads_a_plugin(viewer, polar_file):
 
 
 def test_explore_opens_a_file_whose_saved_view_is_a_plugins_plot_type(viewer, polar_file):
-    """Explore shows LBD's own plot types only: such a file opens with one of them, never with the
-    plugin's code (nothing of a plugin runs in the server)."""
+    """With the plugin on, such a file opens in Explore with the plugin's plot type, drawn by the
+    plugin drawing worker: nothing of a plugin runs in the server."""
     client, _ = viewer
     r = client.post("/api/explore", json={"path": str(polar_file), "width": 300, "height": 200})
     assert r.status_code == 200, r.text
-    assert r.json()["spec"]["kind"] in ("curve", "heatmap")
+    assert r.json()["spec"]["kind"] == "lbd-demo:polar"
     assert no_demo_code()
 
 
