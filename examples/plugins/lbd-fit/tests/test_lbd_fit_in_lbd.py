@@ -523,3 +523,43 @@ def test_in_the_viewer_a_fit_script_that_hangs_is_stopped(viewer, tmp_path):
         assert client.state.plugins.host.running(call) is None
     finally:
         client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": []}}).raise_for_status()
+
+
+@pytest.mark.parametrize("name, spec, model", [
+    ("fit_curve", {"kind": "curve", "x": "time"}, "Gaussian"),
+    ("fit_map", {"kind": "heatmap", "x": "time", "y": "position"}, "2-D Gaussian (with rotation)"),
+])
+def test_in_the_viewer_one_curve_or_a_map_kept_in_the_file_is_proposed_as_metadata(viewer, name, spec, model):
+    """A fit of one curve, or of a map as one image, keeps each parameter as one number (a dataset
+    of shape ()); Propose fit metadata reads them (installer check: it said "holds no fit's parameters")."""
+    client, data = viewer
+    d = lbd.Dataset(title=name)
+    if name == "fit_curve":
+        d.add_axis("time", X, unit="s")
+        d.add_value("signal", peak(), axes="time", unit="V")
+    else:
+        d.add_axis("position", Y, unit="mm")
+        d.add_axis("time", X, unit="s")
+        d.add_value("signal", map_grid().a, axes=["position", "time"], unit="V")
+    path = d.save(data / f"kept {name}.lbd")
+    o = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1, "spec": spec}).json()
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    r = client.post(f"/api/explore/{o['session']}/analyses", json={"plugin": "lbd-fit", "name": name, "params": {}})
+    assert r.status_code == 200, r.text
+    end = time.monotonic() + 120
+    while True:
+        page = client.get(f"/api/explore/{o['session']}/analyses/{r.json()['run']}").json()
+        if page["state"] != "running" or time.monotonic() > end:
+            break
+        time.sleep(0.1)
+    assert page["state"] == "done", page
+    asked = client.post(f"/api/explore/{o['session']}/analyses/{page['run']}/keep")
+    assert asked.status_code == 200, asked.text
+    client.post(f"/api/plugins/proposals/{asked.json()['proposals'][0]['id']}", json={}).raise_for_status()
+    with h5py.File(path, "r") as f:
+        assert f["plugins/lbd-fit/amplitude"].shape == ()                   # what Keep writes for one fit
+    r = client.post("/api/plugins/lbd-fit/call", json={"kind": "file_actions", "name": "propose_metadata",
+                                                        "args": {"path": str(path)}})
+    assert r.status_code == 200, r.text
+    (proposal,) = r.json()["proposals"]
+    assert {c["key"]: c["new_text"] for c in proposal["changes"]} == {"fit/model": model, "fit/curves": "1", "fit/failed": "0"}
