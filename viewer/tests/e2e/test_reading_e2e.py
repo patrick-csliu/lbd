@@ -442,3 +442,36 @@ def test_max_min_peak_come_right_after_the_cursor_types(small_map, new_page):
     a = cursor_answer(page, lambda: panel.get_by_role("button", name="Max").click())
     assert a["cursors"][0]["at"] == [1, 3]                                       # its column, up to y = 40
     expect(readout(page).first).to_contain_text("value = 16 at x = 2, y = 40")
+
+
+def test_a_max_waiting_for_a_picture_that_isnt_drawn_says_so(small_map, new_page, monkeypatch):
+    """Max pressed right after choosing another plot type waits for that plot's picture (it
+    searches that picture's view); when the picture is refused, Max says so once, in the cursors'
+    line, and isn't silently dropped. Pressed again while the plot can't be drawn: said at once."""
+    import threading
+
+    from lbd_viewer import explore as explore_module
+
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    gate, real = threading.Event(), explore_module.ExploreSession.render
+
+    def render(self, *args, **kwargs):                  # the curves' picture: held, then refused
+        if self.kind == "curve":
+            gate.wait(30)
+            raise explore_module.ExploreError("this picture is refused in the test")
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(explore_module.ExploreSession, "render", render)
+    explore(page).get_by_label("Plot type").select_option("curve")
+    max_button = explore(page).get_by_role("button", name="Max")
+    max_button.click()                                  # before the curves' picture (it can't come yet)
+    said = explore(page).get_by_role("status").filter(has_text="Max wasn't found")
+    expect(said).to_have_count(0)
+    gate.set()
+    expect(said).to_contain_text("Max wasn't found: the picture of this plot couldn't be drawn.")
+    expect(explore(page).locator(".explore-error")).to_contain_text("This plot can't be shown")
+    said.get_by_role("button", name="OK").click()
+    expect(said).to_have_count(0)
+    max_button.click()                                  # again, while it still can't be drawn
+    expect(said).to_contain_text("Max wasn't found: the picture of this plot couldn't be drawn.")

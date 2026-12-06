@@ -142,6 +142,9 @@ function toPx(m: Mapping, x: number, y: number): [number, number] {
 }
 
 const ANALYSIS_EDGE = "rgba(255,255,255,0.85)";
+// Max, Min and Peak by name, and why one waiting for a picture is given up (said once)
+const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
+const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
 function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: AnalysisRow["curves"][number], color: string, toPx: (x: number, y: number) => [number, number]) {
@@ -493,7 +496,15 @@ export default function ExploreView({
   // the plot settings (openedSpecKey) the picture shown was drawn with, and a Max/Min/Peak asked
   // before the picture of the settings asked for came: found on that picture once it is shown
   const frameSpec = useRef<string | null>(null);
-  const pendingFind = useRef<(() => void) | null>(null);
+  const refusedSpec = useRef<string | null>(null); // the plot settings whose picture was refused (not asked again by itself)
+  const pendingFind = useRef<{ name: string; run: () => void } | null>(null);
+  /** A Max/Min/Peak waiting for a picture that won't come: said once, never dropped silently. */
+  const dropFind = useCallback((why: string) => {
+    const p = pendingFind.current;
+    if (!p) return;
+    pendingFind.current = null;
+    setNote(`${p.name} wasn't found: ${why}`);
+  }, []);
   const session = useRef<string | null>(null);
   const wanted = useRef<View | null>(null);
   const inflight = useRef(false);
@@ -859,10 +870,11 @@ export default function ExploreView({
         }
         frame.current = f;
         frameSpec.current = specAsked;
+        refusedSpec.current = null;
         const later = pendingFind.current;
         if (later && !specOnItsWay.current && specAsked === openedSpecKey.current) {
           pendingFind.current = null;
-          later();
+          later.run();
         }
         onShownRef.current?.(versionRef.current);
         // the colour range to hold while the view is kept (19.13): the one drawn while following
@@ -942,6 +954,10 @@ export default function ExploreView({
           dirty.current = true;
           request();
         });
+        if (specAsked === openedSpecKey.current && !specOnItsWay.current) {
+          refusedSpec.current = specAsked;
+          if (!q) dropFind(CANT_DRAW); // (asked first: a Max waits for the answer)
+        }
         if (q) setAsk(q);
         else setError(e);
         setStatus("");
@@ -962,7 +978,7 @@ export default function ExploreView({
             (f.meta.draft && !moving.current)); // a draft, and the mouse rests: the sharp picture
         if (session.current === sid && (wanted.current || showAll.current) && (stale || dirty.current || showAll.current)) request();
       });
-  }, [paint]);
+  }, [paint, dropFind]);
 
   // ---- cursors: asked for, snapped by the server, drawn when the answer is here
 
@@ -1307,11 +1323,12 @@ export default function ExploreView({
       session.current = null;
       frame.current = null;
       frameSpec.current = null;
-      pendingFind.current = null;
+      refusedSpec.current = null;
+      dropFind("the file was opened again before its picture came.");
       if (sid) api.exploreClose(sid).catch(() => {});
     };
     // The view (zoom) is kept when the file is read again (a new version the session couldn't add).
-  }, [info.path, openKey, haveSize, request]);
+  }, [info.path, openKey, haveSize, request, dropFind]);
 
   // A new version of a file being measured (19.15): the session adds only the new rows and the
   // picture is drawn again (following the data: all of it; else the view stays); when it can't
@@ -1412,11 +1429,12 @@ export default function ExploreView({
           openedSpecKey.current = JSON.stringify(before); // sent again (the effect below)
           setOpens((k) => k + 1);
         });
+        if (!q) dropFind(CANT_DRAW);
         if (q) setAsk(q);
         else setError(e);
         setStatus("");
       });
-  }, [specKey, request, opens, reopenOnce]);
+  }, [specKey, request, opens, reopenOnce, dropFind]);
 
   // Other view settings (chosen traces, colours, scales): the same session draws them. A new
   // x or y scale shows all the data (the old limits may not exist on a log axis).
@@ -1754,7 +1772,12 @@ export default function ExploreView({
       if (!m || specOnItsWay.current || frameSpec.current !== openedSpecKey.current) {
         // the picture of the plot asked for isn't shown yet (another plot type just chosen): its
         // view is what is searched, so this waits for it (the picture before has other axes)
-        pendingFind.current = () => findRef.current(what, which);
+        const name = FIND_NAMES[what];
+        if (!specOnItsWay.current && refusedSpec.current !== null && refusedSpec.current === openedSpecKey.current) {
+          setNote(`${name} wasn't found: ${CANT_DRAW}`); // the picture was refused already: none comes by itself
+          return;
+        }
+        pendingFind.current = { name, run: () => findRef.current(what, which) };
         return;
       }
       const [c1, c2] = r?.cursors ?? [];
