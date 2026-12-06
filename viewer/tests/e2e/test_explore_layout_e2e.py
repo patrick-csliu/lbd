@@ -142,9 +142,9 @@ def test_the_controls_and_the_inspector_are_resized(values_files, new_page, size
     drag(page, explore(page).get_by_label("Width of the controls"), 60, 0)
     assert ctl.bounding_box()["width"] == pytest.approx(w0 + 60, abs=3)
     if inspector == "right":
-        handle, measure, move = explore(page).get_by_label("Width of the inspector"), "width", (-80, 0)
+        handle, measure, move = explore(page).get_by_label("Width of the Inspector"), "width", (-80, 0)
     else:
-        handle, measure, move = explore(page).get_by_label("Height of the inspector"), "height", (0, -80)
+        handle, measure, move = explore(page).get_by_label("Height of the Inspector"), "height", (0, -80)
     i0 = insp.bounding_box()[measure]
     drag(page, handle, *move)
     i1 = insp.bounding_box()[measure]
@@ -219,7 +219,7 @@ def test_values_and_axes_are_a_list_in_a_narrow_inspector(values_files, new_page
     expect(to).to_be_visible()
     assert to.bounding_box()["x"] + to.bounding_box()["width"] <= body.bounding_box()["x"] + body.bounding_box()["width"]
     assert body.evaluate("e => e.scrollWidth <= e.clientWidth")
-    drag(page, explore(page).get_by_label("Width of the inspector"), -300, 0)
+    drag(page, explore(page).get_by_label("Width of the Inspector"), -300, 0)
     expect(body.locator("thead").first).to_be_visible()
 
 
@@ -246,7 +246,7 @@ def test_max_min_and_peak_are_on_one_line(values_files, new_page):
     page.keyboard.up("Shift")
     page.wait_for_timeout(400)
     assert max(tops()) - min(tops()) <= 2, tops()
-    drag(page, explore(page).get_by_label("Width of the inspector"), 400, 0)    # the narrowest it may be
+    drag(page, explore(page).get_by_label("Width of the Inspector"), 400, 0)    # the narrowest it may be
     page.wait_for_timeout(300)
     assert len(set(tops()[1:])) == 1, tops()                             # the buttons on one line
     assert find.evaluate("(f) => f.scrollWidth - f.clientWidth") <= 1

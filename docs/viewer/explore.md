@@ -22,11 +22,11 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    duplicate or remove the panel).
 5. **The cursors' values**, under the panel's title: see [Reading values](reading-values.md).
 6. *The plot.* Zoom, pan and click on it: see [Moving around](#moving-around).
-7. *The inspector:* **About** (the file's description and details), **Cursors** (every number,
+7. *The Inspector:* **About** (the file's description and details), **Cursors** (every number,
    typed positions, Max / Min / Peak), **Values & axes** (the file's tables, each folding),
    **Metadata** (with a box to find in it) and **Labels** (as in the [Library](labels.md); a file
    outside the Library's folders has none). It is the same panel as the Figure page's
-   ([The inspector](plotting.md#the-inspector)); here it starts open, on **Cursors**. **ⓘ** in the
+   ([The Inspector](plotting.md#the-inspector)); here it starts open, on **Cursors**. **ⓘ** in the
    head opens **About**.
 
 The header holds the title, the path (its copy button copies it), **Open in Figure**, 📂 show in folder,
@@ -314,7 +314,7 @@ opened again**](settings.md#explore):
 
 ## Any window size
 
-Explore fills the window and never scrolls as a whole: the controls, the panels and the inspector
+Explore fills the window and never scrolls as a whole: the controls, the panels and the Inspector
 each scroll on their own, so changing a setting never moves the plot.
 
 | Explore's width | Controls | Panels | Inspector |
@@ -328,9 +328,9 @@ Explore's width is the page's area beside the Files sidebar, the left bar (its i
 - The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
 - Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
   side").
-- In a short window (below about 480 px), the inspector under the panels starts folded to its
+- In a short window (below about 480 px), the Inspector under the panels starts folded to its
   bar, and a panel too short for its cuts or side histograms leaves them out and says so.
-- Drag the inner edge of the controls or the inspector to resize it; double-click it for the
+- Drag the inner edge of the controls or the Inspector to resize it; double-click it for the
   default size. The sizes are remembered in this browser.
 
 Next: [Plot types](plot-types.md), then [Reading values](reading-values.md).

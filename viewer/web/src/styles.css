@@ -1461,6 +1461,11 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
    spacer the rest (plan 30h, review-today F3: the left bar takes 40 px of a narrow window) */
 .view-line .view-look { flex: 1000 1 0; max-width: max-content; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .view-line .spacer { flex: 1; }
+/* View as JSON… at the line's end (plan 35 §10): "JSON…" when the page is narrow, the full name its tooltip */
+.view-line .view-json .short { display: none; }
+@container figure (max-width: 859px) { .view-line .view-json .long { display: none; } .view-line .view-json .short { display: inline; } }
+/* the note under Figure's style choice (plan 35 §17) */
+.style-choice-note { display: block; margin-top: 2px; }
 .plot-area.figure-page { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
 /* The Figure page doesn't move (plan 22.12): the tab doesn't scroll; the head line and the View
    line stay; the controls column (with File contents at its end) scrolls on its own; the figure

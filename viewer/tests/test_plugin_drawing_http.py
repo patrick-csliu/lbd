@@ -268,7 +268,8 @@ def test_the_styles_page_lists_the_demos_preset_and_previews_its_drawing(viewer)
     client, _ = viewer
     listed = {s["name"]: s for s in client.get("/api/styles").json()}
     assert listed["lbd-demo.print"]["builtin"] and listed["lbd-demo.print"]["plugin"] == "LBD Demo"
-    assert "plugin" not in listed["default"]
+    assert listed["lbd-demo.print"]["title"] == "Demo print"            # shown in place of the name (plan 35 §16)
+    assert "plugin" not in listed["default"] and "title" not in listed["default"]
     detail = client.get("/api/styles/lbd-demo.print").json()
     assert detail["plugin"] == "LBD Demo" and detail["preset"]["rcparams"]["font.size"] == 7
     view = {"drawings": [{"type": "lbd-demo:mean_line", "options": {}}],

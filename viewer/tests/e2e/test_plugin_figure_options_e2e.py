@@ -9,7 +9,7 @@ from pathlib import Path
 from playwright.sync_api import expect
 
 from conftest import DEMO_PLUGIN
-from pageui import open_file, plot_type
+from pageui import open_file, plot_type, section
 from test_histogram_e2e import rendered
 
 CRASH = Path(__file__).resolve().parents[3] / "tests" / "plugins" / "lbd-crash"
@@ -105,3 +105,40 @@ def test_turning_a_plugin_off_and_on_draws_its_figures_again(demo_viewer, new_pa
     assert "lbd-demo-mean" not in off["svg"] and any("lbd-demo" in w for w in off["warnings"])
     on = drawn_after(lambda: page.request.post(f"{base}/api/plugins/lbd-demo/on", headers=headers))
     assert "lbd-demo-mean" in on["svg"] and not any("isn't loaded" in w for w in on["warnings"])
+
+
+def test_a_figure_a_turned_off_plugin_cant_draw_says_so_without_undo(demo_viewer, new_page):
+    """30h recheck N3: after a change of yours (a title), a plugin the figure uses is turned off and
+    the redraw is refused. That is not your change: the figure says the plugin was turned off, with
+    no Undo it (which would take back the title), the title stays, and on again it draws."""
+    page = new_page()
+    open_file(page, "a.lbd")
+    fig = body(page)
+    plugins = fig.get_by_role("group", name="From plugins")
+    sent(page, lambda: plugins.get_by_label("Add a drawing").select_option(label="Mean line (demo)"))
+    title = section(fig, "Axes").get_by_label("Title")
+    sent(page, lambda: (title.fill("Mine"), title.press("Enter")))
+    base = demo_viewer.url.split("/?")[0]
+    headers = {"X-LBD-Token": "e2e"}
+
+    # the refusal a figure can get without its plugin (whichever words the server has for it)
+    def refuse(route):
+        route.fulfill(status=400, content_type="application/json",
+                      body=json.dumps({"detail": "the drawing 'lbd-demo:mean_line' isn't loaded"}))
+
+    page.route("**/api/render", refuse)
+    with page.expect_response(lambda r: r.url.endswith("/api/render")):
+        page.request.post(f"{base}/api/plugins/lbd-demo/off", headers=headers)
+    notes = fig.get_by_role("list", name="Notes about this plot")
+    expect(notes).to_contain_text("A plugin this figure uses was turned off: the drawing 'lbd-demo:mean_line' isn't loaded")
+    expect(fig).not_to_contain_text("This change can't be drawn")
+    expect(fig.get_by_role("button", name="Undo it")).to_have_count(0)
+    expect(title).to_have_value("Mine")
+    save = fig.get_by_role("group", name="View").get_by_role("button", name="Save view")
+    expect(save).to_have_attribute("title", "This figure can't be drawn now: a plugin it uses was turned off")
+
+    page.unroute("**/api/render", refuse)
+    with page.expect_response(lambda r: r.url.endswith("/api/render") and r.ok, timeout=30_000):
+        page.request.post(f"{base}/api/plugins/lbd-demo/on", headers=headers)
+    expect(fig).not_to_contain_text("A plugin this figure uses was turned off")
+    expect(title).to_have_value("Mine")

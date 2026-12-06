@@ -9,7 +9,7 @@ Cursors, cuts and max, min and peak: reading exact numbers off a plot in Explore
 2. *The column* through cursor 1, on the map's vertical axis.
 3. **Cursor 1** (red) on a cell, **cursor 2** (blue), and the range between them.
 
-Under the plot are their values, and the differences and means between them. The inspector's
+Under the plot are their values, and the differences and means between them. The Inspector's
 **Cursors** tab has the same and more: the cursor type, typed positions, Max · Min · Peak and the
 cuts.
 

@@ -1293,7 +1293,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             </div>
           </div>
           <SidePanel
-            name="the inspector"
+            name="the Inspector"
             storageKey={INSPECTOR_KEY}
             state={insp}
             place={inspPlace}

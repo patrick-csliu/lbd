@@ -120,7 +120,7 @@ def test_the_panel_tab_is_about_the_open_file_on_explore_and_figure(demo_viewer,
     page.get_by_role("tab", name="Figure", exact=True).click()
     row(page, "b.lbd").dblclick()
     panel = page.locator(".figure-inspector")
-    panel.get_by_role("button", name=re.compile("^Show the inspector")).click()
+    panel.get_by_role("button", name=re.compile("^Show the Inspector")).click()
     panel.get_by_role("tab", name="Demo").click()
     expect(panel.locator(".plugin-facts")).to_contain_text("b.lbd")
 

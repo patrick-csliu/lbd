@@ -306,6 +306,7 @@ def _add(plugin_id: str, name: str, version: str, contributions: Any, folder: An
             continue
         presets.PLUGIN_PRESETS[preset[0]] = preset[1]
         presets.PLUGIN_PRESET_OF[preset[0]] = name
+        presets.PLUGIN_PRESET_TITLE[preset[0]] = c.title
         done.append(("presets", preset[0]))
     for c in contributions.plot_types:
         kinds.register(_plot_type(plugin_id, name, c))
@@ -356,6 +357,7 @@ def remove(plugin_id: str) -> None:
         registries[registry].pop(key, None)
         if registry == "presets":
             presets.PLUGIN_PRESET_OF.pop(key, None)
+            presets.PLUGIN_PRESET_TITLE.pop(key, None)
     PLUGINS.pop(plugin_id, None)
     HOMEPAGES.pop(plugin_id, None)
     for ref in [r for r in PART_INFO if plugin_of(r) == plugin_id]:

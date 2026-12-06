@@ -41,6 +41,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Counts LBD makes for plugins**: a plugin's counting rules (a title and a Library search, in its manifest or as `lbd.plugins.Count` from its status item's function) are counted by LBD over the whole Library and kept current as files change, without the plugin seeing the files; a click on a count opens the Library with that search. A search the Library would read as plain text (an unknown field, an unclosed quote) is refused: the plugin's card, its log and `lbd plugin check` say which rule and why.
 - **`col.<plugin-id>.<column>:`** searches a plugin's Library column (`col.lbd-demo.values:>2`), with the usual comparisons; `plugins.<plugin-id>.<column>:`, as written before, still works.
 - **The window never scrolls as a whole** (LBD's own): each part scrolls inside itself, so selecting text and dragging past the window's edge (with a translate extension's button beside the selection) no longer moves the whole window; the status bar's texts aren't selectable (an item's text is in its tooltip).
+- **A plugin's style presets show their titles** (plan 35 §16): on the Styles page and in Figure's style choice a plugin's preset is listed by its title (*Demo print*), with the name views and scripts use (`lbd-demo.print`) as its tooltip.
+- **Turning off a plugin a figure needs isn't your change** (recheck N3): when Figure can't draw a figure any more because a plugin it uses was turned off, it says *A plugin this figure uses was turned off*, keeps the last figure and your unsaved changes, and offers no **Undo it** (which took back your last change); it draws again when the plugin is on.
+- **The Inspector** is written with a capital in the viewer's buttons and tooltips (*Show the Inspector*, *Width of the Inspector*).
+
+**Figure** (plan 35)
+
+- **View as JSON… is in the View line** (plan 35 §10), at its end after **Save view**; in a narrow page it reads **JSON…**, its full name the tooltip. The link above the sections is gone.
+- **Figure's style choice lists every style name once** (plan 35 §17): the entry for "no preset chosen" takes the place of the preset it draws as (your default, the preset the file names, or *· saved in the file*), never beside it, so *default (default)* no longer shows twice. Only when the style saved in the file differs from the preset of that name here are there two entries, *· saved in the file* and *· your preset now* (or *· LBD's*, or the plugin's), with the View line's ⚠ words under the list; a preset the file names that isn't here is said (*No preset 'paper' here.*). The differences are known whichever of the two is drawn, so the list and the ⚠ don't change when you pick the other one.
 
 **Plugins** (plan 30)
 

@@ -31,6 +31,8 @@ LBD's built-in style):
 
 - Its name is `"<plugin id>.<name>"`, e.g. `lbd-demo.print`, so it never takes the name of one of
   your own presets.
+- LBD shows its `title` (on the Styles page and in Figure's style choice), with its name as the
+  tooltip; views and scripts use the name.
 - It behaves as LBD's built-in presets do: it can't be renamed or deleted; changed on the Styles
   page, it is saved as a preset file of yours (**LBD Demo, changed**) and **Reset** goes back to the
   plugin's settings.

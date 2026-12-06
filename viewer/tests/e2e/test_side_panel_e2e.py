@@ -66,7 +66,7 @@ def page_scrolls(page):
 
 def test_explore_opens_on_cursors_with_about_first_and_the_head_info_opens_about(viewer, new_page):
     page, ex = explore(viewer, new_page)
-    panel = ex.get_by_role("complementary", name="The inspector")
+    panel = ex.get_by_role("complementary", name="The Inspector")
     expect(panel).to_be_visible()                                                     # open at first
     assert tabs_of(panel) == ["About", "Cursors", "Values & axes", "Metadata", "Labels"]
     expect(panel.get_by_role("tab", name="Cursors")).to_have_attribute("aria-selected", "true")
@@ -86,12 +86,12 @@ def test_explore_opens_on_cursors_with_about_first_and_the_head_info_opens_about
 def test_figure_is_closed_at_first_and_opens_on_about(cfg, viewer, new_page, scheme):
     cfg.set_theme("system")      # follows the computer's light or dark mode (the default is light, plan 32 item 10)
     page, fig = figure(viewer, new_page, scheme=scheme)
-    panel = fig.get_by_role("complementary", name="The inspector")
+    panel = fig.get_by_role("complementary", name="The Inspector")
     expect(panel.get_by_role("tabpanel")).to_have_count(0)                            # closed at first
     expect(fig.locator(".controls-col")).not_to_contain_text("Metadata")
     before = fig.locator(".figure img").bounding_box()["width"]
     shot(page, f"panel-1920-{scheme}-closed")
-    fig.get_by_role("button", name="Show the inspector").click()
+    fig.get_by_role("button", name="Show the Inspector").click()
     assert tabs_of(panel) == ["About", "Values & axes", "Metadata", "Labels"]          # no cursors here
     expect(panel.get_by_role("tab", name="About")).to_have_attribute("aria-selected", "true")
     expect(panel.get_by_role("tabpanel", name="About")).to_contain_text("A ramp and its cosine")
@@ -105,8 +105,8 @@ def test_figure_is_closed_at_first_and_opens_on_about(cfg, viewer, new_page, sch
     panel.get_by_role("tabpanel").click()
     page.keyboard.press("Escape")                                                     # Esc closes it
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
-    expect(fig.get_by_role("button", name="Show the inspector")).to_be_focused()
-    fig.get_by_role("button", name="Show the inspector").click()                       # the tab last chosen
+    expect(fig.get_by_role("button", name="Show the Inspector")).to_be_focused()
+    fig.get_by_role("button", name="Show the Inspector").click()                       # the tab last chosen
     expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
     page.reload()                                                                     # open is remembered
     rendered(page, lambda: row(page, "ramp.lbd").dblclick())
@@ -124,7 +124,7 @@ def test_a_file_without_a_description_says_so(viewer, new_page):
 def test_values_and_axes_fold_for_every_file_and_both_pages(viewer, new_page, width):
     page, ex = explore(viewer, new_page, width=width, height=900)
     make(viewer, "other.lbd")
-    panel = ex.get_by_role("complementary", name="The inspector")
+    panel = ex.get_by_role("complementary", name="The Inspector")
     panel.get_by_role("tab", name="Values & axes").click()
     body = panel.get_by_role("tabpanel", name="Values & axes")
     axes = body.locator("[data-fold=axes]")
@@ -140,14 +140,14 @@ def test_values_and_axes_fold_for_every_file_and_both_pages(viewer, new_page, wi
     page.set_viewport_size({"width": 1920, "height": 900})                            # the Files list beside
     row(page, "other.lbd").dblclick()
     page.set_viewport_size({"width": width, "height": 900})
-    p2 = page.locator(EXPLORE).get_by_role("complementary", name="The inspector")
+    p2 = page.locator(EXPLORE).get_by_role("complementary", name="The Inspector")
     expect(p2.get_by_role("tabpanel", name="Values & axes").locator("[data-fold=axes] button")).to_have_attribute("aria-expanded", "false")
     page.get_by_role("tab", name="Figure", exact=True).click()                       # and on the other page
     page.set_viewport_size({"width": 1920, "height": 900})
     rendered(page, lambda: row(page, "ramp.lbd").dblclick())
     page.set_viewport_size({"width": width, "height": 900})
     fig = page.locator(FIGURE)
-    fig.get_by_role("button", name="Show the inspector").click()
+    fig.get_by_role("button", name="Show the Inspector").click()
     fig.get_by_role("tab", name="Values & axes").click()
     fold = fig.get_by_role("tabpanel", name="Values & axes").locator("[data-fold=axes] button")
     expect(fold).to_have_attribute("aria-expanded", "false")
@@ -162,13 +162,13 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
         page, where = explore(viewer, new_page, width=1000, height=800)
     else:
         page, where = figure(viewer, new_page, width=1000, height=800)
-        where.get_by_role("button", name="Show the inspector").click()
-    panel = where.get_by_role("complementary", name="The inspector")
+        where.get_by_role("button", name="Show the Inspector").click()
+    panel = where.get_by_role("complementary", name="The Inspector")
     expect(panel.get_by_role("tabpanel")).to_be_visible()
     box = panel.bounding_box()
     assert box["width"] > 500 and box["y"] > 300                                       # at the bottom
     assert not page_scrolls(page)
-    handle = where.get_by_label("Height of the inspector")
+    handle = where.get_by_label("Height of the Inspector")
     h0 = box["height"]
     hb = handle.bounding_box()
     page.mouse.move(hb["x"] + hb["width"] / 2, hb["y"] + hb["height"] / 2)
@@ -181,7 +181,7 @@ def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new
     assert panel.bounding_box()["height"] == pytest.approx(h0 + 40, abs=4)
     handle.dblclick()                                                                 # the default again
     assert panel.bounding_box()["height"] == pytest.approx(h0, abs=4)
-    where.get_by_role("button", name="Hide the inspector").click()
+    where.get_by_role("button", name="Hide the Inspector").click()
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
     assert panel.bounding_box()["height"] < 40                                          # closed: its slim bar
 
@@ -250,25 +250,25 @@ def test_moving_the_panel_between_its_places_keeps_its_tab_and_sizes(viewer, new
     """Plan 32 item 1: the panel is in the controls' grid at the bottom and beside the page at the
     right; moving between them keeps it open, on its tab, with the width and height chosen in each."""
     page, fig = figure(viewer, new_page, 1920, 900)
-    panel = fig.get_by_role("complementary", name="The inspector")
-    fig.get_by_role("button", name="Show the inspector").click()
+    panel = fig.get_by_role("complementary", name="The Inspector")
+    fig.get_by_role("button", name="Show the Inspector").click()
     panel.get_by_role("tab", name="Metadata").click()
-    fig.get_by_label("Width of the inspector").focus()
+    fig.get_by_label("Width of the Inspector").focus()
     page.keyboard.press("ArrowLeft")                                                  # wider by 20
     width = panel.bounding_box()["width"]
     assert width == pytest.approx(360, abs=2)
     page.set_viewport_size({"width": 1000, "height": 800})                           # to the bottom
     expect(panel).to_have_class(re.compile(r"\bbottom\b"))
     expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
-    fig.get_by_label("Height of the inspector").focus()
+    fig.get_by_label("Height of the Inspector").focus()
     page.keyboard.press("ArrowUp")                                                    # taller by 20
     height = panel.bounding_box()["height"]
     assert height == pytest.approx(260, abs=2)
     panel.get_by_role("tabpanel").click()
     page.keyboard.press("Escape")                                                     # Esc closes it there too
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
-    expect(fig.get_by_role("button", name="Show the inspector")).to_be_focused()
-    fig.get_by_role("button", name="Show the inspector").click()
+    expect(fig.get_by_role("button", name="Show the Inspector")).to_be_focused()
+    fig.get_by_role("button", name="Show the Inspector").click()
     page.set_viewport_size({"width": 1920, "height": 900})                           # back to the right
     expect(panel).to_have_class(re.compile(r"\bside\b"))
     expect(panel.get_by_role("tab", name="Metadata")).to_have_attribute("aria-selected", "true")
@@ -282,8 +282,8 @@ def test_a_short_window_the_closed_bar_keeps_its_tabs_inside(viewer, new_page):
     """Closed at the right in a short window, Explore's five tabs don't run off the window's bottom:
     the column of tabs scrolls, and the last one is reached and opens the panel."""
     page, ex = explore(viewer, new_page, 1440, 420)
-    panel = ex.get_by_role("complementary", name="The inspector")
-    ex.get_by_role("button", name="Hide the inspector").click()
+    panel = ex.get_by_role("complementary", name="The Inspector")
+    ex.get_by_role("button", name="Hide the Inspector").click()
     expect(panel.get_by_role("tabpanel")).to_have_count(0)
     tabs = panel.get_by_role("tablist").bounding_box()
     assert tabs["y"] + tabs["height"] <= 420 + 1, tabs

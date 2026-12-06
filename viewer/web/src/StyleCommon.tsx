@@ -7,9 +7,10 @@
 // window that says how the style saved in the file differs from the preset of that name on this
 // computer (20a §11.11).
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
-import type { JsonObject, PlotSpec, RenderResult, StyleCatalogue } from "./api";
+import { api } from "./api";
+import type { JsonObject, PlotSpec, RenderResult, StyleCatalogue, StyleEntry } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import { useCycleColours } from "./CycleTable";
 import { COMMON, matplotlibLayer, setByLbd } from "./styleFields";
@@ -109,6 +110,129 @@ function DiffValue({ value }: { value: unknown }) {
   return <span title={whole}>{whole}</span>;
 }
 
+/** The words for a file whose saved style differs from the preset of its name here: the View
+ * line's mark and the note under Figure's style choice say the same (plan 35 §17). */
+export function differsWords(name: string): string {
+  return `'${name}' saved in this file differs from '${name}' on this computer`;
+}
+
+/** The presets with what the pages show of them (plan 35 §16): a plugin's preset by its title, the
+ * name views and scripts use as its tooltip. Fetched again when the names change (a plugin turned on
+ * or off, a preset added); until then each is its name. */
+export function useStyleEntries(names: string[]): StyleEntry[] {
+  const [entries, setEntries] = useState<StyleEntry[] | null>(null);
+  const key = names.join("\n");
+  useEffect(() => {
+    let gone = false;
+    api.styles().then(
+      (l) => !gone && setEntries(l),
+      () => undefined, // not known: each preset shows as its name
+    );
+    return () => {
+      gone = true;
+    };
+  }, [key]);
+  return useMemo(() => names.map((n) => entries?.find((e) => e.name === n) ?? { name: n, builtin: n === "default", customized: false, default: false, renamed_from: [] }), [entries, key]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A preset as the pages show it: a plugin's by its title, else its name. */
+export const presetShown = (e: StyleEntry) => e.title ?? e.name;
+
+/** Whose a preset is now, for the second entry of a name whose saved style differs (plan 35 §17). */
+function whoseNow(e: StyleEntry | undefined): string {
+  if (!e || !e.builtin || e.customized) return "your preset now";
+  return e.plugin ? `${e.plugin}'s` : "LBD's";
+}
+
+interface ChoiceOption {
+  value: string;
+  label: string;
+  /** the preset's name, for a plugin's preset shown by its title */
+  name?: string;
+}
+
+/** Figure's "Preset or the file's style" (plan 35 §17): one entry per style name. The empty value
+ * is no preset chosen: the style saved in the file, else the preset the file names, else your
+ * default; it takes the place of the preset it reads as, never beside it. Two entries of one name
+ * only when the file's saved style differs from the preset of that name here, each saying where it
+ * comes from. */
+export function styleChoice(p: {
+  entries: StyleEntry[];
+  defaultStyle: string;
+  /** the file's style_name */
+  fileName: string | null | undefined;
+  /** the file carries a complete saved style that LBD reads */
+  inFile: boolean;
+  /** how it differs from the preset of its name here */
+  differences: number;
+}): { options: ChoiceOption[]; note: string | null; blankAs: string | null } {
+  const { entries, defaultStyle, fileName, inFile, differences } = p;
+  const here = (n: string | null | undefined) => (n ? entries.find((e) => e.name === n) : undefined);
+  const shown = (e: StyleEntry) => `${presetShown(e)}${e.name === defaultStyle ? " (default)" : ""}`;
+  const option = (e: StyleEntry, value: string, label: string): ChoiceOption => ({ value, label, ...(e.title ? { name: e.name } : {}) });
+  const named = here(fileName);
+  if (!inFile) {
+    // nothing saved: the preset the file names (when here) or your default, once, in its place
+    const blankAs = named?.name ?? defaultStyle;
+    return { options: entries.map((e) => option(e, e.name === blankAs ? "" : e.name, shown(e))), note: null, blankAs };
+  }
+  if (named && differences === 0) {
+    // saved, the same as the preset of its name: one entry, that preset
+    return {
+      options: entries.map((e) => (e.name === named.name ? option(e, "", `${shown(e)} · saved in the file`) : option(e, e.name, shown(e)))),
+      note: null,
+      blankAs: named.name,
+    };
+  }
+  if (named) {
+    // saved, and the preset of that name here differs: both, each saying where it comes from
+    const options = entries.flatMap((e) =>
+      e.name === named.name ? [option(e, "", `${presetShown(e)} · saved in the file`), option(e, e.name, `${shown(e)} · ${whoseNow(e)}`)] : [option(e, e.name, shown(e))],
+    );
+    return { options, note: differsWords(fileName!), blankAs: null };
+  }
+  // saved, and no preset of that name here (deleted, a plugin that is off): the file's own first
+  const saved: ChoiceOption = { value: "", label: `${fileName ?? "the file's style"} · saved in the file` };
+  return { options: [saved, ...entries.map((e) => option(e, e.name, shown(e)))], note: fileName ? `No preset '${fileName}' here.` : null, blankAs: null };
+}
+
+/** The style choice of Figure's Style section (plan 35 §17; plugin presets by their title, §16). */
+export function StyleChoice({ entries, defaultStyle, fileName, result, fallbackInFile, preset, setPreset }: {
+  entries: StyleEntry[];
+  defaultStyle: string;
+  fileName: string | null | undefined;
+  result: RenderResult | null;
+  /** before the first answer: whether the file carries a saved style (its header's style_base) */
+  fallbackInFile: boolean;
+  preset: string | null;
+  setPreset: (p: string | null) => void;
+}) {
+  const inFile = result?.style_in_file ?? fallbackInFile;
+  const { options, note, blankAs } = styleChoice({ entries, defaultStyle, fileName, inFile, differences: (result?.style_differences ?? []).length });
+  // a preset chosen that is what no choice draws too (the same entry): shown as that entry
+  const value = preset === null || preset === blankAs ? "" : preset;
+  const chosen = options.find((o) => o.value === value);
+  return (
+    <div className="style-choice">
+      <label className="field">
+        <span>Preset or the file's style</span>
+        <select value={value} title={chosen?.name} onChange={(e) => setPreset(e.target.value || null)}>
+          {options.map((o) => (
+            <option key={`${o.value}|${o.label}`} value={o.value} title={o.name}>
+              {o.label}
+            </option>
+          ))}
+        </select>
+      </label>
+      {note && (
+        <small className="muted style-choice-note" role="note">
+          {note}
+        </small>
+      )}
+    </div>
+  );
+}
+
 /** "'thesis' saved in this file differs from 'thesis' on this computer": the differences and the choice. */
 export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { name: string; result: RenderResult | null; usingComputer: boolean; onUse: (computer: boolean) => void; onClose: () => void }) {
   const items = result?.style_differences ?? [];
@@ -118,7 +242,7 @@ export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { 
         <p className="small">
           This file carries the style it was saved with. The preset '{name}' on this computer has other settings:
         </p>
-        {items.length > 0 ? (
+        {items.length > 0 && (
           <table className="differs-table">
             <thead>
               <tr>
@@ -143,8 +267,6 @@ export function StyleDiffers({ name, result, usingComputer, onUse, onClose }: { 
               ))}
             </tbody>
           </table>
-        ) : (
-          <p className="muted small">(Drawn with this computer's now: the differences show when the file's is drawn.)</p>
         )}
         <fieldset className="field">
           <legend>Draw with</legend>
