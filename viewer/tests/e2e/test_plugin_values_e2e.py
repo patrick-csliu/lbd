@@ -51,7 +51,7 @@ def test_a_runs_values_draw_over_the_data_open_as_panels_and_are_kept(demo_viewe
     frames(page, lambda: opens.get_by_role("button", name="Residuals").click())
     expect(panels(page)).to_have_count(2)
     expect(shown(page).locator(".panel-title .panel-name").nth(1)).to_contain_text("Residuals")
-    shown(page).locator(".panel-title").first.click()                             # the data's panel again
+    frames(page, lambda: shown(page).locator(".panel-title").first.click())      # the data's panel again (opened anew: its file changed)
     card = run_line(page)
     frames(page, lambda: card.locator("thead th", has_text="Slope").get_by_role("button", name="Plot").click())
     expect(panels(page)).to_have_count(3)
@@ -75,3 +75,29 @@ def test_with_sliders_a_run_at_every_position_holds_every_swept_axis(demo_viewer
     expect(card).to_contain_text("6 rows in all, at 3 slider positions")
     frames(page, lambda: card.locator("thead th", has_text="Slope").get_by_role("button", name="Plot").click())
     expect(panels(page)).to_have_count(2)
+
+
+def test_an_analysis_naming_its_results_shows_one_line_per_result(demo_viewer, new_page):
+    """results = "from_function" (the demo's polynomial), one trace: name, value ± error, unit,
+    the held-fixed mark and Plot per result; the summary (R²) and the points below."""
+    d = lbd.Dataset(title="one")
+    d.add_axis("B", np.array([0.0, 1.0]))
+    d.add_axis("t", np.arange(20.0), unit="s")
+    d.add_value("v", np.array([1.0, 2.0])[:, None] * np.arange(20.0)[None, :] ** 2, axes=["B", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "none", "index": {"B": 0}}       # one trace, B on a slider
+    d.save(demo_viewer.data / "one.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "one.lbd").dblclick())
+    card = processing(page).get_by_role("group", name="Demo polynomial")
+    card.get_by_label("Hold c0 at 0").select_option("true")
+    card.get_by_role("button", name="Run").click()
+    expect(card).to_contain_text("Done:", timeout=CALL_MS)
+    table = card.get_by_role("table", name="Results")
+    expect(table.locator("tbody th")).to_have_text(["c0", "c1", "c2"])
+    expect(table.locator("tbody tr").first).to_contain_text("fixed")
+    expect(table.locator("tbody tr").nth(2)).to_contain_text("V/s^2")
+    expect(card.get_by_role("list", name="Summary")).to_contain_text("r_squared = 1")
+    expect(card.get_by_role("list", name="Summary")).to_contain_text("20 points")
+    frames(page, lambda: table.locator("tbody tr").nth(2).get_by_role("button", name="Plot").click())
+    expect(panels(page)).to_have_count(2)
+    expect(shown(page).locator(".panel-title .panel-name").nth(1)).to_contain_text("c2")

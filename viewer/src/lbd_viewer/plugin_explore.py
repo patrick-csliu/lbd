@@ -456,8 +456,11 @@ def analysis_of(plugins: Any, plugin_id: str, name: str) -> Tuple[Any, Any]:
 def columns_of(c: Any, params: Dict[str, Any], units: Dict[str, str]) -> List[Dict[str, Any]]:
     """The results table's columns: each declared result (a template `center_{k}` with `count_from`
     made into `center_1`, `center_2` … from that parameter), its title and its unit (`unit`, or
-    `unit_from` the data's: x, value, t, 1/x, x/value, value/x)."""
+    `unit_from` the data's: x, value, t, 1/x, x/value, value/x). None with `results =
+    "from_function"`: the run's first answer names them (`_take`)."""
     out = []
+    if c.results_from_function:
+        return out
     for r in c.results:
         unit = r.unit if r.unit is not None else _unit_from(r.unit_from, units)
         if r.count_from:
@@ -503,12 +506,15 @@ class Row:
     values: Dict[str, np.ndarray] = field(default_factory=dict)
     slab: Optional[Dict[str, int]] = None        # a run over every slider position: this row's positions
     here: bool = True                            # at the panel's slider positions when it was run (drawn, listed)
+    fixed: List[str] = field(default_factory=list)             # results the analysis was given, not worked out
+    summary: List[Dict[str, Any]] = field(default_factory=list)   # {name, value, error, unit, fixed}: below the table
 
     def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
         out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
                "error": self.error, "warnings": self.warnings, "notes": self.notes, "call": self.call,
                "marks": self.marks if self.here else [],
-               "curves": [_drawn_curve(c, form) for c in self.curves] if self.here else [], "here": self.here}
+               "curves": [_drawn_curve(c, form) for c in self.curves] if self.here else [], "here": self.here,
+               "fixed": self.fixed, "summary": self.summary}
         return out
 
 
@@ -554,6 +560,8 @@ class Run:
     made_note: Optional[str] = None              # why they couldn't be placed on the file's axes
     keep: Optional[str] = None                   # why Keep in file isn't offered (None: it is)
     ended: bool = True                           # False while its thread works (its results are placed last)
+    named: bool = False                          # results = "from_function": the first answer names the columns
+    named_taken: bool = False                    # … and that answer has been taken
 
     def page(self, since: int = 0) -> Dict[str, Any]:
         """The rows from `since` on (at most ROWS_SENT_MAX). The state is read before the rows: a
@@ -568,7 +576,7 @@ class Run:
                 "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3),
                 "over": self.over, "positions": self.positions, "values": self.values,
                 "made": [{"name": n, "title": v.label, "unit": v.unit, "axes": list(v.axes)} for n, v in self.made.items()],
-                "made_note": self.made_note, "keep": self.keep,
+                "made_note": self.made_note, "keep": self.keep, "named": self.named,
                 **({"seed": self.seed} if self.seed is not None else {})}
 
 
@@ -721,7 +729,7 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
     run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
               title=c.title, params=params, along=along, columns=columns,
               total=per * positions, form=form, source=source, seed=seed, over=over, positions=positions,
-              values=declared,
+              values=declared, named=c.results_from_function,
               keep=None if found.manifest.declares.extra.writes else
               f"{found.name} doesn't ask LBD to keep its results in data files (its manifest: extra = {{ writes = false }})")
     run.ended = False
@@ -896,7 +904,7 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             problem = _take(row, result.value, run, c, api, full, part)
             if problem:
                 row.error = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
-                row.numbers, row.curves, row.marks, row.values = {}, [], [], {}
+                row.numbers, row.curves, row.marks, row.values, row.fixed, row.summary = {}, [], [], {}, [], []
                 try:
                     plugins.logs.lbd_line(found.id, found.version, result.call_id, "Error",
                                           f"LBD refused its answer: {row.error}")
@@ -926,12 +934,28 @@ def _t_of(g: Any, k: int) -> Optional[float]:
 def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, part: Any = None) -> Optional[str]:
     """Check an analysis's answer and put it into `row`; what is wrong, or None. `full`, `part`:
     the row's grid before and after cropping (its values are placed on `full`'s points)."""
+    from lbd.plugins.calling import SUMMARY_MAX, named_numbers_problem, same_names_problem
+
     if not isinstance(value, api.Analysis):
         return f"returned {type(value).__name__}, not an Analysis"
     problem = _take_values(row, value, run, full, part)
     if problem:
         return problem
-    declared = {col["name"]: col for col in run.columns}
+    first: List[Dict[str, Any]] = []             # results = "from_function": the columns its first answer names
+    if run.named:
+        problem = named_numbers_problem(value.numbers)
+        if problem:
+            return problem
+        clash = sorted({n.name for n in value.numbers} & {v["name"] for v in run.values})
+        if clash:
+            return f"named results as its values: {', '.join(clash)} (each needs its own name)"
+        if run.named_taken:
+            problem = same_names_problem([(col["name"], col["unit"]) for col in run.columns], value.numbers)
+            if problem:
+                return problem
+        else:
+            first = [{"name": n.name, "title": n.name, "unit": n.unit} for n in value.numbers]
+    declared = {col["name"]: col for col in (run.columns or first)}
     for n in value.numbers:
         if not isinstance(n, api.Number):
             return f"returned {type(n).__name__} among its numbers"
@@ -947,6 +971,16 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
         if v is None:
             row.notes.append(f"{n.name}: no number")
         row.numbers[n.name] = [v, err]
+        if n.fixed is True:
+            row.fixed.append(n.name)
+    problem = named_numbers_problem(getattr(value, "summary", ()), "summary numbers", SUMMARY_MAX)
+    if problem:
+        return f"(its summary) {problem}"
+    for n in value.summary:
+        v, err = _number(n.value), _number(n.error) if n.error is not None else None
+        if v is False or err is False:
+            return f"returned a summary number {n.name} that isn't a number"
+        row.summary.append({"name": n.name, "value": v, "error": err, "unit": n.unit, "fixed": n.fixed})
     complex_ok = run.source["input"] == "complex"
     total = 0
     for cv in value.curves:
@@ -970,6 +1004,8 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
             return "returned a mark that isn't at a number"
         row.marks.append({"x": x, "y": y, "label": str(m.label)})
     row.notes += [str(t) for t in value.notes][:20]
+    if run.named and not run.named_taken:
+        run.columns, run.named_taken = first, True     # the table, from its first answer taken
     return None
 
 

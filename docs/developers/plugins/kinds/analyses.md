@@ -47,6 +47,7 @@ results = [
   `"t"`, `"1/x"`, `"x/value"`, `"value/x"`) or a fixed `unit`. A name like `center_{k}` with
   `count_from = "<parameter>"` makes as many columns as that whole-number parameter says
   (`center_1`, `center_2` …; `{k}` also in its `title`); the function returns each of them.
+  `results = "from_function"` instead: the function names them in each answer (below).
 - `x-lbd-kind = "range"` with `x-lbd-crop = true`: LBD cuts the data to that range before the
   call, so the function gets only those points. `x-lbd-default` fills the range when it is left
   empty: `"view"` (the panel's horizontal range), `"cursors"` (between the two cursors), `"all"`.
@@ -69,8 +70,10 @@ results = [
 `function(grid, **parameters, [ctx]) -> Analysis`: it gets an `lbd.plugins.Grid` (and a `Context`
 if it takes `ctx`: for `ctx.rng` with `random = true`, and `ctx.check_cancel()` in a long row) and
 returns an
-`lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="")`, each a declared
-result), `curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
+`lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="", fixed=False)`, each
+a declared result; `fixed=True` marks a number it was given, not worked out), `summary` (a few
+`Number`s about the answer as a whole, shown below the table, e.g. how well a model fits),
+`curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
 `input = "complex"`, drawn in the form shown), `marks` (`Mark(x=None, y=None, label="")`, at most
 1000: only `x` is a vertical line, only `y` a horizontal line, both a point; give at least one) and
 `notes` (words for the row). A `PluginError` is that row's error; the other rows go on.
@@ -196,6 +199,59 @@ on the docs site):
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:line_fit"
 ```
+
+## Results the function names
+
+What a fit returns depends on the model chosen: a line has a slope and an offset, a peak a centre,
+a width and a height, and a model a user writes has parameters nobody knows in advance. Such an
+analysis says `results = "from_function"` in its manifest instead of a list, and its function
+names its results in each answer:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:poly_fit"
+```
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Grid, Number, Quantity
+
+
+def poly_fit(grid: Grid, degree: int = 2, hold_c0: bool = False) -> Analysis:
+    x, y = grid.x, grid.a[0]
+    first = 1 if hold_c0 else 0
+    powers = np.vander(x, degree + 1, increasing=True)[:, first:]
+    coef, *_ = np.linalg.lstsq(powers, y, rcond=None)
+    numbers = [Number("c0", 0.0, unit=grid.value.unit, fixed=True)] if hold_c0 else []
+    numbers += [Number(f"c{k}", float(coef[k - first])) for k in range(first, degree + 1)]
+    r2 = 1 - np.sum((y - powers @ coef) ** 2) / np.sum((y - y.mean()) ** 2)
+    return Analysis(numbers=numbers, summary=[Number("r_squared", float(r2))])
+
+
+t = np.linspace(0.0, 1.0, 11)
+trace = Grid(a=(3 * t**2 + 1)[None, :], x=t, value=Quantity("signal", "V"), xq=Quantity("time", "s"))
+result = poly_fit(trace, hold_c0=True)
+print([n.name for n in result.numbers], round(result.summary[0].value, 2))   # ['c0', 'c1', 'c2'] 0.84  (held at 0, c0 can't take the offset)
+```
+
+Each answer gives, per result, an `lbd.plugins.Number`: `name`, `value`, and optionally `error`
+(one standard deviation), `unit` (in stored units) and `fixed=True` for a number it was given
+rather than worked out (a parameter held fixed). LBD makes the table from the run's first answer;
+with one row shown it is one line per result (name, value ± error, unit, *fixed*, and **Plot**
+for a result over swept axes), below it the `summary` numbers and the points used. Every result is
+placed over the swept axes as a declared one is (above), so **Plot** and **Keep in file…** work per
+result.
+
+What LBD refuses, as the plugin's problem in that row (and `lbd plugin check` too):
+
+- a name that isn't a name: lowercase letters, digits and `_`, starting with a letter, at most 40
+  characters (as declared names); a name given twice; a name of one of its `values`;
+- more than 100 results, or more than 20 `summary` numbers;
+- an answer whose names differ from the run's first answer (another trace, another slider
+  position), or that gives a result in another unit: every answer of a run names the same results
+  in the same units. Run it again with other parameters for other results.
+
+`lbd plugin check` calls it once with its sample data and checks the answer's shape. Declared
+results (a list) work as before; `summary` and `fixed` are for them too.
 
 ## In an example plugin
 

@@ -16,6 +16,9 @@ form and an analysis of complex values. Each gives results a test can know exact
 - `line_fit` (Processing → Analysis): the straight line through each trace (least squares): its
   slope and offset with their errors, and as values on the trace's points the line and the
   residuals (data − line).
+- `poly_fit` (Processing → Analysis, `results = "from_function"`): a polynomial of the parameter
+  `degree` through each trace; its results are named by the function (c0 … c<degree>), c0 held
+  at 0 (`fixed`) on request, R² below the table, the polynomial drawn over the data.
 """
 
 import time
@@ -80,3 +83,29 @@ def line_fit(grid: Grid) -> Analysis:
     return Analysis(numbers=[Number("slope", slope, error=errors[0]), Number("offset", offset, error=errors[1])],
                     values={"line": line, "residuals": np.where(ok, y - line, np.nan)})
 # --8<-- [end:line_fit]
+
+
+# --8<-- [start:poly_fit]
+def poly_fit(grid: Grid, *, degree: int = 2, hold_c0: bool = False) -> Analysis:
+    """c0 + c1 x + … + c<degree> x^degree through the trace (least squares); with `hold_c0`, c0 is
+    held at 0. Its results are named here: as many as `degree` says."""
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y)
+    first = 1 if hold_c0 else 0
+    scale = float(np.max(np.abs(x))) or 1.0          # fitted in x / scale: well-conditioned for any unit
+    powers = np.vander(x / scale, degree + 1, increasing=True)[:, first:]
+    coef, *_ = np.linalg.lstsq(powers[ok], y[ok], rcond=None)
+    model = powers @ coef
+    dof = max(int(ok.sum()) - coef.size, 1)
+    cov = np.linalg.pinv(powers[ok].T @ powers[ok]) * np.sum((y[ok] - model[ok]) ** 2) / dof
+    back = scale ** -np.arange(first, degree + 1, dtype=float)     # to the stored units
+    coef, errors = coef * back, np.sqrt(np.clip(np.diag(cov), 0, None)) * back
+    xu, vu = grid.xq.unit, grid.value.unit
+    units = [vu] + [f"{vu}/{xu}" if k == 1 else f"{vu}/{xu}^{k}" for k in range(1, degree + 1)]
+    numbers = [Number("c0", 0.0, unit=units[0], fixed=True)] if hold_c0 else []
+    numbers += [Number(f"c{k}", float(coef[k - first]), error=float(errors[k - first]), unit=units[k])
+                for k in range(first, degree + 1)]
+    total = np.sum((y[ok] - np.mean(y[ok])) ** 2)
+    r2 = 1 - np.sum((y[ok] - model[ok]) ** 2) / total if total > 0 else 1.0
+    return Analysis(numbers=numbers, summary=[Number("r_squared", float(r2))], values={"polynomial": model})
+# --8<-- [end:poly_fit]

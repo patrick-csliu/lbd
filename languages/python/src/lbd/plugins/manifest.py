@@ -304,7 +304,9 @@ class Analysis(WithParameters):
     accepts: List[str] = Field(default_factory=list, description="The complex forms it accepts (empty: all).")
     along: List[Along] = Field(default_factory=lambda: ["x"], description="Along which direction it works.")
     traces: Literal["shown", "cursor1"] = Field("shown", description="Which traces it takes: the ones shown (those chosen in the panel), or the one at cursor 1.")
-    results: List[Result] = Field(default_factory=list, description="The numbers it returns, declared so LBD can make the table first.")
+    results: Union[List[Result], Literal["from_function"]] = Field(
+        default_factory=list, description='The numbers it returns, declared so LBD can make the table first; or `"from_function"`: '
+        'its function names them in each answer (`Number.name`), LBD makes the table from its first answer.')
     values: List[AnalysisValue] = Field(default_factory=list, description="Numbers it works out on the data's points (`Analysis.values`), each a value of its own.")
     min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs: a row with fewer isn't sent; it says why.")
     max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes: a row with more isn't sent; it says why.")
@@ -316,11 +318,17 @@ class Analysis(WithParameters):
     def _names_once(self):
         # each result (and its error) and each value is kept under its own name (Keep in file)
         seen: Dict[str, str] = {}
-        for what, name in [("result", r.name) for r in self.results] + [("value", v.name) for v in self.values]:
+        declared = [] if self.results_from_function else [("result", r.name) for r in self.results]
+        for what, name in declared + [("value", v.name) for v in self.values]:
             if name in seen:
                 raise ValueError(f"the {what} name {name!r} is used twice (results and values each need their own name)")
             seen[name] = what
         return self
+
+    @property
+    def results_from_function(self) -> bool:
+        """True when its function names its results in each answer (`results = "from_function"`)."""
+        return self.results == "from_function"
 
 
 class PlotValues(_Model):

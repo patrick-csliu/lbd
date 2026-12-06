@@ -350,6 +350,17 @@ def test_an_analysis_declares_its_values_each_name_once():
     assert problems(data)
 
 
+
+def test_an_analysis_may_leave_its_results_to_its_function():
+    """`results = "from_function"`: its function names them in each answer; any other text is refused."""
+    poly = mf.read(DEMO_MANIFEST).contribution("analyses", "poly_fit")
+    assert poly.results_from_function and poly.results == "from_function"
+    assert not mf.read(DEMO_MANIFEST).contribution("analyses", "line_fit").results_from_function
+    data = demo_data()
+    data["contributions"]["analyses"][0]["results"] = "from_the_function"
+    assert problems(data)
+
+
 # ---- plan 35: the keys it adds (their behaviour is built where it is used)
 
 

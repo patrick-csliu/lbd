@@ -543,7 +543,7 @@ class Checker:
         """What the answer should be, by kind; raises _Wrong saying what it was instead."""
         import numpy as np
 
-        from .api import Analysis, Grid
+        from .api import Analysis, Grid, Number
 
         v = called.value
         if kind == "operations":
@@ -553,11 +553,23 @@ class Checker:
         if kind == "analyses":
             if not isinstance(v, Analysis):
                 raise _Wrong(f"an analysis returns an lbd.plugins.Analysis, not {_plain(v)}")
-            declared = _result_names(c, args)
-            wrong = [n.name for n in v.numbers if n.name not in declared]
-            if wrong:
-                raise _Wrong(f"it returned numbers its manifest doesn't declare: {', '.join(wrong)} (declared: "
-                             f"{', '.join(sorted(declared)) or 'none'}; add them to its results)")
+            from .calling import SUMMARY_MAX, named_numbers_problem
+
+            if c.results_from_function:                  # its function names them: their shape is checked
+                problem = named_numbers_problem(v.numbers)
+                clash = sorted({n.name for n in v.numbers if isinstance(n, Number)} & {x.name for x in c.values})
+                if problem or clash:
+                    raise _Wrong(f"it {problem}" if problem else
+                                 f"it named results as its values: {', '.join(clash)} (each needs its own name)")
+            else:
+                declared = _result_names(c, args)
+                wrong = [n.name for n in v.numbers if n.name not in declared]
+                if wrong:
+                    raise _Wrong(f"it returned numbers its manifest doesn't declare: {', '.join(wrong)} (declared: "
+                                 f"{', '.join(sorted(declared)) or 'none'}; add them to its results)")
+            problem = named_numbers_problem(v.summary, "summary numbers", SUMMARY_MAX)
+            if problem:
+                raise _Wrong(f"its summary: it {problem}")
             named = {x.name for x in c.values}
             wrong = [n for n in v.values if n not in named]
             if wrong:
@@ -736,7 +748,7 @@ def _grid_for(c: Any, kind: str) -> Any:
 
 def _result_names(c: Any, args: Dict[str, Any]) -> set:
     names = set()
-    for r in c.results:
+    for r in ([] if c.results_from_function else c.results):
         if r.count_from is None:
             names.add(r.name)
         else:

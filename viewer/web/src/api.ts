@@ -2068,6 +2068,10 @@ export interface AnalysisRow {
   marks: { x: number | null; y?: number | null; label?: string }[];
   /** at the panel's slider positions when run (a run over every one: the others aren't drawn or listed) */
   here?: boolean;
+  /** results the analysis was given, not worked out (a parameter held fixed) */
+  fixed?: string[];
+  /** numbers about the answer as a whole, shown below the table (e.g. how well a model fits) */
+  summary?: { name: string; value: number | null; error: number | null; unit: string; fixed: boolean }[];
 }
 /** A value an analysis declares (plan 35 §9): numbers on the data's points. */
 export interface AnalysisValue {
@@ -2105,6 +2109,8 @@ export interface AnalysisPage {
   made_note?: string | null;
   /** why Keep in file isn't offered (null: it is) */
   keep?: string | null;
+  /** results = "from_function": its columns are the results its first answer named */
+  named?: boolean;
 }
 
 export interface ExploreFrame {

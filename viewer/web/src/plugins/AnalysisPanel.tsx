@@ -324,7 +324,8 @@ function MadePanels({ run, link }: { run: AnalysisPage; link: AnalysisLink | nul
 function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }) {
   // a run over every slider position: the rows at the slider positions shown (Copy and Save have all)
   const rows = run.rows.filter((r) => r.here !== false);
-  const plotted = new Set((run.made ?? []).map((m) => m.name));
+  // a result over swept axes is plotted as a panel (a single number isn't plottable)
+  const plotted = new Set((run.made ?? []).filter((m) => m.axes.length > 0).map((m) => m.name));
   const cols = run.columns.map((c) => {
     const nums = rows.flatMap((r) => [r.numbers[c.name]?.[0] ?? null]);
     return { ...c, fmt: columnSi(nums, c.unit, 6) };
@@ -354,7 +355,9 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
           {`${run.rows.length} rows in all, at ${run.positions} slider positions: the table shows those at the positions shown; Copy and Save as .lbd have them all.`}
         </p>
       )}
-      {rows.length > 0 && (
+      {run.named && rows.length === 1 && !rows[0].error ? (
+        <ByName run={run} row={rows[0]} link={link} plotted={plotted} />
+      ) : rows.length > 0 && (
         <table className="plugin-facts plugin-analysis-table">
           <thead>
             <tr>
@@ -393,6 +396,7 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
                       <td key={c.name} title={[...r.warnings, ...r.notes].join("\n") || undefined}>
                         {c.fmt.show(v)}
                         {e !== null && e !== undefined && <span className="muted"> ± {c.fmt.show(e)}</span>}
+                        {r.fixed?.includes(c.name) && <span className="muted" title="Given, not worked out (held fixed)"> (fixed)</span>}
                       </td>
                     );
                   })
@@ -402,6 +406,7 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
           </tbody>
         </table>
       )}
+      <Summaries rows={rows} />
       {run.rows.some((r) => r.warnings.length || r.notes.length) && (
         <ul className="muted small plugin-analysis-notes">
           {run.rows.flatMap((r) => [...r.warnings.map((w) => `${r.at}: ${w}`), ...r.notes.map((n) => `${r.at}: ${n}`)]).slice(0, 20).map((t, i) => (
@@ -410,5 +415,69 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
         </ul>
       )}
     </div>
+  );
+}
+
+/** An analysis that names its results (results = "from_function") with one row shown: one line
+ *  per result (name, value ± error, unit, fixed), each with Plot when it is over swept axes. */
+function ByName({ run, row, link, plotted }: { run: AnalysisPage; row: AnalysisRow; link: AnalysisLink | null; plotted: Set<string> }) {
+  return (
+    <table className="plugin-facts plugin-analysis-table" aria-label="Results">
+      <thead>
+        <tr>
+          <th>Name</th>
+          <th>Value</th>
+          <th>Unit</th>
+          <th />
+        </tr>
+      </thead>
+      <tbody>
+        {run.columns.map((c) => {
+          const [v, e] = row.numbers[c.name] ?? [null, null];
+          const fmt = columnSi([v, e], c.unit, 6);
+          return (
+            <tr key={c.name}>
+              <th>{c.title}</th>
+              <td title={[...row.warnings, ...row.notes].join("\n") || undefined}>
+                {fmt.show(v)}
+                {e !== null && e !== undefined && <span className="muted"> ± {fmt.show(e)}</span>}
+              </td>
+              <td>{fmt.unit}</td>
+              <td>
+                {row.fixed?.includes(c.name) && <span className="muted" title="Given, not worked out (held fixed)">fixed </span>}
+                {plotted.has(`${run.plugin}/${c.name}`) && link?.openPanel && (
+                  <button className="link small" onClick={() => link.openPanel?.([`${run.plugin}/${c.name}`])} title={`${c.title} over the swept axes, as a panel of its own`}>
+                    Plot
+                  </button>
+                )}
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+/** Below the table: each shown row's summary numbers (how well it fits, …) and its points. */
+function Summaries({ rows }: { rows: AnalysisRow[] }) {
+  const lines = rows.filter((r) => !r.error && r.summary?.length);
+  if (!lines.length) return null;
+  return (
+    <ul className="small plugin-analysis-summary" aria-label="Summary">
+      {lines.slice(0, 20).map((r) => (
+        <li key={r.index}>
+          {lines.length > 1 || rows.length > 1 ? `${r.at}: ` : ""}
+          {r.summary!
+            .map((n) => {
+              const fmt = columnSi([n.value, n.error], n.unit, 6);
+              const err = n.error !== null ? ` ± ${fmt.show(n.error)}` : "";
+              return `${n.name} = ${fmt.show(n.value)}${err}${fmt.unit ? ` ${fmt.unit}` : ""}${n.fixed ? " (fixed)" : ""}`;
+            })
+            .join(", ")}
+          {r.points !== null ? `; ${r.points} point${r.points === 1 ? "" : "s"}` : ""}
+        </li>
+      ))}
+    </ul>
   );
 }

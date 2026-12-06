@@ -1865,9 +1865,12 @@ export default function ExploreView({
       return { canvases: [pic, ...more], area: stage.current };
     },
     analysis: {
-      call: <T,>(fn: (session: string) => Promise<T>) => {
+      call: async <T,>(fn: (session: string) => Promise<T>) => {
+        // the plot opening again (its file changed on disk, e.g. after Keep in file): wait for it a little
+        for (let waited = 0; !session.current && waited < 10000; waited += 100) await new Promise((ok) => setTimeout(ok, 100));
         const sid = session.current;
-        return sid ? onSession(sid, fn).then(([, r]) => r) : Promise.reject(new Error("the plot isn't open yet"));
+        if (!sid) throw new Error("the plot isn't open yet");
+        return onSession(sid, fn).then(([, r]) => r);
       },
       context: () => {
         const m = frame.current?.meta, r = readingRef.current;

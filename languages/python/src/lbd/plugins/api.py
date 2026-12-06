@@ -146,12 +146,16 @@ class PlotData:
 
 @dataclass(frozen=True)
 class Number:
-    """One number of an analysis's results: its declared `name`, its value, optionally its error
-    (one standard deviation) and unit (stored units). NaN is allowed, with a note saying why."""
+    """One number of an analysis's results: its `name` (declared in the manifest, or, with
+    `results = "from_function"`, chosen by the function), its value, optionally its error (one
+    standard deviation), its unit (stored units) and `fixed`: True for a number the analysis was
+    given rather than worked out (a fit parameter held fixed; the table marks it). NaN is allowed,
+    with a note saying why."""
     name: str
     value: float
     error: Optional[float] = None
     unit: str = ""
+    fixed: bool = False
 
 
 @dataclass(frozen=True)
@@ -194,12 +198,21 @@ class Analysis:
     point of the grid it was given: shape `(points,)` for a per-trace analysis, else the grid's
     `(traces, points)`. NaN where it has none. LBD places them on the file's axes, so Explore shows
     each as its own panel (and one with `over_data = true` dashed over the data), plots each result
-    over the swept axes, and **Keep in file** keeps them all in the file's part for the plugin."""
+    over the swept axes, and **Keep in file** keeps them all in the file's part for the plugin.
+
+    `summary`: a few `Number`s about the answer as a whole (how well a model fits, e.g. R² and
+    reduced χ²), shown below the results table. Each has a name (lowercase, as result names);
+    its error, unit and `fixed` are optional.
+
+    With `results = "from_function"` in the manifest, `numbers` names the results itself: LBD makes
+    the table from the first answer, and every later answer of the run (another trace, another
+    slider position) names the same results in the same units."""
     numbers: Sequence[Number] = ()
     curves: Sequence[Curve] = ()
     marks: Sequence[Mark] = ()
     notes: Sequence[str] = ()
     values: Mapping[str, Any] = field(default_factory=dict)
+    summary: Sequence[Number] = ()
 
 
 @dataclass(frozen=True)

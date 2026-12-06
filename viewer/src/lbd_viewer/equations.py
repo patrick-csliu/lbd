@@ -227,8 +227,8 @@ def names_of(s, g: Grid, arrays: bool = True) -> Tuple[Dict[str, Any], List[Dict
         missing = [n for n in usable if d.values[n].data is None]
         if missing:
             loaded = [n for n, v in s.flat_data.values.items() if v.data is not None]
-            names = sorted(set(loaded) | set(missing))
-            s.flat_data = s._read(plugin_values.with_values(lbd.load(s.path, values=plugin_values.own(names)), s.path, names))
+            wanted = sorted(set(loaded) | set(missing))
+            s.flat_data = s._read(plugin_values.with_values(lbd.load(s.path, values=plugin_values.own(wanted)), s.path, wanted))
             s.data = d = rnd.for_kind(s.flat_data, s.base_kind)
     for vname in usable:
         v = d.values[vname] if d.values[vname].data is not None else header.values[vname]

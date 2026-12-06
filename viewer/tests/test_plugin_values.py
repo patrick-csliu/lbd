@@ -253,3 +253,88 @@ def test_a_plugins_file_results_may_hold_values_over_the_files_axes(viewer, swee
             store.propose(state, "lbd-demo", sweep, bad, {"contribution": "test"}, "a test")
     with pytest.raises(ValueError, match="dimension"):
         DataValue(np.zeros((2, 2)), ["power"])
+
+
+# ---- results an analysis names itself (results = "from_function"): the demo's polynomial
+
+
+def run_poly(client, o, params, **more):
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    r = client.post(f"/api/explore/{o['session']}/analyses",
+                    json={"plugin": "lbd-demo", "name": "poly_fit", "params": params, **more})
+    assert r.status_code == 200, r.text
+    end = time.monotonic() + 60
+    while True:
+        page = client.get(f"/api/explore/{o['session']}/analyses/{r.json()['run']}").json()
+        if page["state"] != "running" or time.monotonic() > end:
+            assert page["state"] == "done", page
+            return page
+        time.sleep(0.05)
+
+
+def test_an_analysis_naming_its_results_makes_the_table_from_its_first_answer(viewer, sweep):
+    client, _ = viewer
+    page = run_poly(client, open_view(client, sweep), {"degree": 2, "hold_c0": True})
+    assert page["named"] is True
+    assert page["columns"] == [{"name": "c0", "title": "c0", "unit": "dB"}, {"name": "c1", "title": "c1", "unit": "dB/Hz"},
+                               {"name": "c2", "title": "c2", "unit": "dB/Hz^2"}]
+    row = page["rows"][1]
+    assert row["fixed"] == ["c0"] and row["numbers"]["c0"] == [0.0, None]
+    assert [s["name"] for s in row["summary"]] == ["r_squared"] and row["points"] == 41
+    assert [c["label"] for c in row["curves"]] == ["Polynomial"]
+    # each named result over the swept axes, so "Plot this parameter" works per result
+    assert {"lbd-demo/c1", "lbd-demo/c1_error", "lbd-demo/c2", "lbd-demo/polynomial"} <= made_names(page)
+    c1 = plugin_values.made().of(sweep)["lbd-demo/c1"]
+    assert c1.axes == ["power"] and c1.unit == "dB/Hz"
+    # another parameter: other names, from that run's first answer
+    page = run_poly(client, open_view(client, sweep), {"degree": 1})
+    assert [c["name"] for c in page["columns"]] == ["c0", "c1"] and page["rows"][0]["fixed"] == []
+
+
+def test_a_run_over_every_slider_position_holds_each_named_result(viewer, cube):
+    client, _ = viewer
+    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "power", "index": {"B": 0}})
+    page = run_poly(client, o, {"degree": 1}, over="all")
+    assert len(page["rows"]) == 6 and not any(r["error"] for r in page["rows"])
+    c1 = plugin_values.made().of(cube)["lbd-demo/c1"]
+    assert c1.axes == ["B", "power"] and c1.data == pytest.approx(np.array([[1, 2, 3], [2, 4, 6]]) * 1e-9)
+
+
+def _named_run(values=()):
+    from lbd_viewer import plugin_explore as pe
+
+    run = pe.Run(id=0, plugin="lbd-x", plugin_name="X", version="1", name="fit", title="Fit", params={}, along="x",
+                 columns=[], total=3, form=None, source={"input": "shown", "colors": []}, named=True,
+                 values=[{"name": v, "title": v, "unit": "", "over_data": False} for v in values])
+    return run, pe
+
+
+@pytest.mark.parametrize("answers, expected", [
+    ([["a", "b"], ["b", "a"]], None),
+    ([["a", "b"], ["a", "c"]], "named its results a, c; its first answer named a, b (every answer of a run names the same results)"),
+    ([["a", "a"]], "named two of its results 'a': each name once"),
+    ([["Amp"]], "named one of its results 'Amp'"),
+    ([["model"]], "named results as its values: model"),
+    ([[f"p{k}" for k in range(101)]], "named 101 results; at most 100"),
+])
+def test_named_results_are_refused_with_the_reason(answers, expected):
+    from lbd.plugins import api
+
+    run, pe = _named_run(values=["model"])
+    problem = None
+    for k, names in enumerate(answers):
+        problem = pe._take(pe.Row(index=k, at=str(k)), api.Analysis(numbers=[api.Number(n, 1.0) for n in names]), run, None, api)
+        if problem:
+            break
+    assert (problem is None) if expected is None else problem.startswith(expected), problem
+    if expected is None:
+        assert [c["name"] for c in run.columns] == ["a", "b"]
+
+
+def test_a_named_result_in_another_unit_than_its_first_answer_is_refused():
+    from lbd.plugins import api
+
+    run, pe = _named_run()
+    assert pe._take(pe.Row(index=0, at="0"), api.Analysis(numbers=[api.Number("a", 1.0, unit="V")]), run, None, api) is None
+    problem = pe._take(pe.Row(index=1, at="1"), api.Analysis(numbers=[api.Number("a", 1.0, unit="mV")]), run, None, api)
+    assert problem == "gave a in 'mV'; its first answer gave it in 'V' (every answer of a run gives a result in the same unit)"
