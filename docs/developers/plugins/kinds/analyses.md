@@ -266,7 +266,9 @@ image**, all a map's points together. Its results are the chosen model's paramet
 function (`results = "from_function"`): a line's slope and intercept, a Gaussian's amplitude,
 centre, sigma and offset, or the parameters of a model the user wrote in a fit script. A parameter
 held fixed is marked so; R² and the reduced χ² are its `summary`; the model on the data's points
-(`fit`, drawn dashed over the data) and the residuals are its `values`. With **Refits for the
+(`fit`, drawn dashed over the data) and the residuals are its `values`. Its errors come from the
+fit's covariance, scaled by how far the points scatter around the fit (scipy's
+`absolute_sigma=False`: the data hold no errors of their own). With **Refits for the
 errors**, the errors are the spread of fits of points drawn again at random, from LBD's seed
 (`random = true`). (The two parts below are included from the example: shown on the docs site,
 `uv run mkdocs serve`, not in this page's source.)
@@ -278,6 +280,19 @@ errors**, the errors are the spread of fits of points drawn again at random, fro
 ```python
 --8<-- "examples/plugins/lbd-fit/src/lbd_fit/explore.py:fit_curve"
 ```
+
+Its **Model** offers the built-in models, then each of the user's fit scripts listed in the
+plugin's setting (`x-lbd-choices-from = "scripts"`, see [the manifest](../manifest.md)): an
+analysis gets no settings, so the script chosen reaches it as the call's `model` (its path), and is
+kept with the results. **Fit a map as an image** offers them too:
+
+```toml
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:fit_map"
+```
+
+A model with N ≥ 3 coordinates (the user's scripts may have them) has no Explore entry: a panel
+shows curves and maps. Such a fit runs from Python, `lbd_fit.fit(model, coords, values)`
+(the example's README).
 
 A trace it can't fit (too few points, a fit that doesn't converge) is that row's error, saying why;
 the other rows go on. Its tests (`tests/test_lbd_fit_in_lbd.py`) fit a known peak within its

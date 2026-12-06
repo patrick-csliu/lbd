@@ -12,14 +12,12 @@ files = { reads = "more", why = "your fit scripts: the Python files you list in 
 extra = { writes = true }          # a fit's results are kept in the data file, after you confirm
 
 # ---- its settings (Settings → Plugins → Fit) ----
-# --8<-- [start:scripts]
 [settings.scripts]
 type = "array"
 title = "Your fit scripts"
 description = "Python files, each with a function model(x, a, b, …): each is offered as a model beside the built-in ones"
 items = { x-lbd-kind = "file", title = "A fit script" }
 default = []
-# --8<-- [end:scripts]
 
 # ---- Explore → Processing → Analysis: a curve fitted trace by trace, with progress and Stop ----
 # --8<-- [start:fit_curve]
@@ -233,7 +231,6 @@ title = "Check your fit scripts"
 function = "lbd_fit.yours:check_scripts"
 
 # ---- the status bar: counts LBD makes from the metadata a fit proposes ----
-# --8<-- [start:status_item]
 [[contributions.status_items]]
 name = "fitting"
 title = "Fitting"
@@ -251,4 +248,3 @@ buttons = ["file_actions/propose_metadata", "commands/check_scripts"]
   name = "failed"
   title = "Fit failed"
   search = "meta.fit.failed:>0"
-# --8<-- [end:status_item]

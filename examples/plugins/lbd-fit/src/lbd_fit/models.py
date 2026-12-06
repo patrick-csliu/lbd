@@ -14,8 +14,10 @@ The built-in models are listed by `MODELS`; `model(name, **options)` gives one, 
 (a polynomial's degree, how many peaks a sum has).
 """
 
+import dataclasses
+import math
 from dataclasses import dataclass, field
-from typing import Any, Callable, Dict, Mapping, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.signal import find_peaks, peak_widths
@@ -38,7 +40,13 @@ class Model:
     - `bounds`: default bounds, name → (lowest, highest), None for open;
     - `units`: how each parameter's unit follows from the data's units (see `unit_of`);
     - `options`: what made it (a polynomial's degree, …), saved with a result to make it again;
-    - `source`: the script's path for a user's model, None for a built-in one.
+    - `source`: the script's path for a user's model, None for a built-in one;
+    - `settle`: what the model takes from the data it is fitted to or drawn on, or None: a
+      function of the coordinates giving the model with it settled (a decay's x_start, the
+      lowest x); `note` says what was taken, for the fit's notes;
+    - `tidy`: one way of writing parameters that can be written several ways (a 2-D Gaussian's
+      angle and widths), or None: a function of (parameters, errors, held fixed, units) giving
+      them tidied and notes.
     """
     name: str
     title: str
@@ -51,19 +59,31 @@ class Model:
     options: Mapping[str, Any] = field(default_factory=dict)
     source: Optional[str] = None
     help: str = ""
+    settle: Optional[Callable[[Sequence[np.ndarray]], "Model"]] = None
+    note: str = ""
+    tidy: Optional[Callable[..., Tuple[Dict[str, float], Dict[str, float], List[str]]]] = None
 
     def coordinate_names(self) -> Tuple[str, ...]:
         """The words that stand for the coordinates in `units`: x; x, y; x1 … xN."""
         return coordinate_names(self.dimensions)
 
+    def for_data(self, coords: Sequence[np.ndarray]) -> "Model":
+        """The model with what it takes from these data settled (`settle`), else itself."""
+        return self.settle(coords) if self.settle is not None else self
+
     def evaluate(self, coords: Sequence[np.ndarray], params: Sequence[float]) -> np.ndarray:
-        """The model at `coords` (one array per coordinate, all the same shape) with `params`."""
+        """The model at `coords` (one array per coordinate, all the same shape) with `params`
+        (what it takes from the data, from these coordinates when not settled yet)."""
+        if self.settle is not None:
+            return self.for_data(coords).evaluate(coords, params)
         if self.dimensions <= 2:
             return self.function(*coords, *params)
         return self.function(np.stack([np.asarray(c) for c in coords]), *params)
 
     def start(self, coords: Sequence[np.ndarray], values: np.ndarray):
         """What `guess` gives for these data (None without a guess)."""
+        if self.settle is not None:
+            return self.for_data(coords).start(coords, values)
         if self.guess is None:
             return None
         if self.dimensions <= 2:
@@ -86,22 +106,19 @@ def unit_of(rule: str, units: Mapping[str, str]) -> str:
 
     A rule is words joined by `*` and `/`, each word with an optional power `^k`: `x`, `y`,
     `x1` … (the coordinates' units), `value` (the values' unit) and `1` stand for those units; any
-    other word is a unit written as it is (`rad`). Examples, with x in s and the values in V:
-    `"value/x"` → `V/s`, `"1/x"` → `1/s`, `"value/x^2"` → `V/s^2`, `"rad"` → `rad`. A word whose
-    unit is empty (a count, a number without a unit) drops out."""
-    top, bottom = [], []
-    side = top
-    for token in _tokens(rule):
-        if token in ("*", "/"):
-            side = top if token == "*" else bottom
-            continue
-        word, _, power = token.partition("^")
-        unit = units.get(word, word) if word != "1" else ""
-        if unit:
-            if power and power != "1":
-                unit = f"{_grouped(unit)}^{power}"
-            side.append(unit)
-        side = top
+    other word is a unit written as it is (`rad`). Brackets group words: `/` divides by the next
+    word or bracket only, and a bracket may have a power. Examples, with x in s, y in m and the
+    values in V: `"value/x"` → `V/s`, `"1/x"` → `1/s`, `"value/x^2"` → `V/s^2`, `"rad"` → `rad`,
+    `"value/(x*y)"` → `V/(s*m)`, `"(value/x)^2"` → `(V/s)^2`. A word whose unit is empty (a count,
+    a number without a unit) drops out. Brackets that don't match raise ValueError."""
+    tokens = list(_tokens(rule))
+    top, bottom, at = _product(tokens, 0, units, rule)
+    if at != len(tokens):
+        raise ValueError(f"The unit rule {rule!r} has a ')' without its '('.")
+    return _written(top, bottom)
+
+
+def _written(top, bottom) -> str:
     if not top and not bottom:
         return ""
     above = "*".join(top) if top else "1"
@@ -111,10 +128,48 @@ def unit_of(rule: str, units: Mapping[str, str]) -> str:
     return f"{above}/{below}"
 
 
+def _product(tokens, at, units, rule):
+    """Words and brackets joined by `*` and `/` from `tokens[at]` to a `)` or the end:
+    (units above, units below, where it stopped)."""
+    top, bottom = [], []
+    side = top
+    while at < len(tokens) and tokens[at] != ")":
+        token = tokens[at]
+        if token in ("*", "/"):
+            side = top if token == "*" else bottom
+            at += 1
+            continue
+        if token == "(":
+            inner_top, inner_bottom, at = _product(tokens, at + 1, units, rule)
+            if at >= len(tokens):
+                raise ValueError(f"The unit rule {rule!r} has a '(' without its ')'.")
+            at += 1                                          # past ")"
+            power = tokens[at][1:] if at < len(tokens) and tokens[at].startswith("^") else ""
+            at += 1 if power else 0
+            if power and power != "1":                      # a bracket with a power: one unit
+                inner = _written(inner_top, inner_bottom)
+                if inner:
+                    side.append(f"({inner})^{power}")
+            else:                                            # merged, turned over below a `/`
+                side += inner_top
+                (bottom if side is top else top).extend(inner_bottom)
+        else:
+            word, _, power = token.partition("^")
+            unit = units.get(word, word) if word != "1" else ""
+            if unit:
+                if power and power != "1":
+                    unit = f"{_grouped(unit)}^{power}"
+                side.append(unit)
+            at += 1
+        side = top
+    return top, bottom, at
+
+
 def _tokens(rule: str):
+    """Words (with their power), `*`, `/`, brackets, and a bracket's power (`^2` after `)`)."""
     word = ""
     for ch in rule.replace(" ", ""):
-        if ch in "*/":
+        if ch in "*/()":
             if word:
                 yield word
             yield ch
@@ -138,7 +193,7 @@ def _sorted(x, y):
 
 
 def _baseline(y) -> float:
-    """The level around a peak: the median of the outer fifth of the points on each side."""
+    """The level around a peak: the median of the outer tenth of the points on each side."""
     n = max(1, len(y) // 10)
     return float(np.median(np.concatenate([y[:n], y[-n:]])))
 
@@ -191,25 +246,64 @@ def polynomial(degree: int) -> Model:
                  help=" + ".join(["c0", "c1·x"] + [f"c{k}·x^{k}" for k in range(2, degree + 1)]))
 
 
-def _exp_decay(x, amplitude, tau, offset):
-    return amplitude * np.exp(-x / tau) + offset
+def lowest_x(coords: Sequence[Any]) -> float:
+    """The lowest finite x of the coordinates (0 when there is none)."""
+    x = np.asarray(coords[0], dtype=float)
+    x = x[np.isfinite(x)]
+    return float(x.min()) if x.size else 0.0
 
 
-def _exp_decay_guess(x, y):
-    x, y = _sorted(x, y)
-    n = max(1, len(y) // 10)
-    offset = float(np.median(y[-n:]))
-    span = float(x[-1] - x[0]) or 1.0
-    d = y - offset
-    sign = 1.0 if np.median(d[:n]) >= 0 else -1.0
-    keep = sign * d > 0.1 * np.max(sign * d)
-    tau = span / 3
-    if keep.sum() >= 2:
-        slope = np.polyfit(x[keep], np.log(sign * d[keep]), 1)[0]
-        if slope < 0:
-            tau = -1.0 / slope
-    first = float(np.median(d[:n]))
-    return {"amplitude": first * float(np.exp(np.clip(x[0] / tau, -700, 700))), "tau": tau, "offset": offset}
+def _x_start(x_start: Optional[float]) -> Optional[float]:
+    if x_start is None:
+        return None
+    if isinstance(x_start, bool) or not isinstance(x_start, (int, float, np.integer, np.floating)) \
+            or not math.isfinite(x_start):
+        raise ValueError(f"x_start is a finite number (where x is counted from) or None (the lowest x), not {x_start!r}.")
+    return float(x_start)
+
+
+def _counted_from(make: Callable[[float], Model], x_start: Optional[float]) -> Model:
+    """A model counted from x_start; with None, settled from the data as their lowest x."""
+    if x_start is not None:
+        return make(x_start)
+
+    def settle(coords):
+        x0 = lowest_x(coords)
+        return dataclasses.replace(make(x0), note=f"x is counted from x_start = {x0:.6g}, the lowest x fitted.")
+    return dataclasses.replace(make(0.0), options={"x_start": None}, settle=settle)
+
+
+def exponential_decay(x_start: Optional[float] = None) -> Model:
+    """amplitude·exp(−(x − x_start)/tau) + offset. Counted from `x_start`, so amplitude is the
+    height above the offset there, and a decay far from x = 0 is fitted as well as one near it
+    (written from x = 0, the amplitude there could be astronomically large and its errors
+    meaningless). None: the lowest x of the data it is fitted to or drawn on (kept in the
+    result's settings, `options`)."""
+    def make(x0: float) -> Model:
+        def function(x, amplitude, tau, offset):
+            return amplitude * np.exp(-(x - x0) / tau) + offset
+
+        def guess(x, y):
+            x, y = _sorted(x, y)
+            n = max(1, len(y) // 10)
+            offset = float(np.median(y[-n:]))
+            span = float(x[-1] - x[0]) or 1.0
+            d = y - offset
+            sign = 1.0 if np.median(d[:n]) >= 0 else -1.0
+            keep = sign * d > 0.1 * np.max(sign * d)
+            tau = span / 3
+            if keep.sum() >= 2:
+                slope = np.polyfit(x[keep], np.log(sign * d[keep]), 1)[0]
+                if slope < 0:
+                    tau = -1.0 / slope
+            # the height at the first tenth's middle, taken back to x_start
+            first = float(np.median(d[:n])) * float(np.exp(np.clip((np.median(x[:n]) - x0) / tau, -700, 700)))
+            return {"amplitude": first, "tau": tau, "offset": offset}
+
+        return Model("exponential_decay", "Exponential decay", ("amplitude", "tau", "offset"), function, 1, guess,
+                     bounds={"tau": (0.0, None)}, units={"amplitude": "value", "tau": "x", "offset": "value"},
+                     options={"x_start": x0}, help="amplitude·exp(−(x − x_start)/tau) + offset")
+    return _counted_from(make, _x_start(x_start))
 
 
 def _gaussian(x, amplitude, centre, sigma, offset):
@@ -244,11 +338,25 @@ def _lorentzian_guess(x, y):
     return [amplitude, centre, width, offset]
 
 
-def _damped_sine(x, amplitude, frequency, phase, tau, offset):
-    return amplitude * np.exp(-x / tau) * np.sin(2 * np.pi * frequency * x + phase) + offset
+def damped_sine(x_start: Optional[float] = None) -> Model:
+    """amplitude·exp(−(x − x_start)/tau)·sin(2π·frequency·(x − x_start) + phase) + offset, counted
+    from `x_start` as `exponential_decay` (amplitude and phase are those at x_start)."""
+    def make(x0: float) -> Model:
+        def function(x, amplitude, frequency, phase, tau, offset):
+            return amplitude * np.exp(-(x - x0) / tau) * np.sin(2 * np.pi * frequency * (x - x0) + phase) + offset
+
+        def guess(x, y):
+            return _damped_sine_guess(x, y, x0)
+
+        return Model("damped_sine", "Damped sine", ("amplitude", "frequency", "phase", "tau", "offset"), function, 1,
+                     guess, bounds={"amplitude": (0.0, None), "frequency": (0.0, None), "tau": (0.0, None)},
+                     units={"amplitude": "value", "frequency": "1/x", "phase": "rad", "tau": "x", "offset": "value"},
+                     options={"x_start": x0},
+                     help="amplitude·exp(−(x − x_start)/tau)·sin(2π·frequency·(x − x_start) + phase) + offset")
+    return _counted_from(make, _x_start(x_start))
 
 
-def _damped_sine_guess(x, y):
+def _damped_sine_guess(x, y, x0):
     """The frequency from the strongest line of the spectrum (on an even grid), refined by trying
     frequencies near it; then amplitude and phase from a linear fit of sin and cos at that
     frequency; the decay time from how the oscillation's size falls between the two halves."""
@@ -279,9 +387,9 @@ def _damped_sine_guess(x, y):
     dt = float(np.mean(x[half:]) - np.mean(x[:half])) or span / 2
     tau = dt / np.log(a1 / a2) if a2 > 0 and a1 > a2 else 10 * span
     (s, c), _ = linear(f0, x - middle, y - offset)
-    # the oscillation's size at x = 0, from the size in the middle and the decay
-    amplitude = float(np.hypot(s, c) * np.exp(np.clip(middle / tau, -700, 700)))
-    phase = float(np.arctan2(c, s) - 2 * np.pi * f0 * middle)
+    # the oscillation's size and phase at x_start, from those in the middle and the decay
+    amplitude = float(np.hypot(s, c) * np.exp(np.clip((middle - x0) / tau, -700, 700)))
+    phase = float(np.arctan2(c, s) - 2 * np.pi * f0 * (middle - x0))
     phase = float((phase + np.pi) % (2 * np.pi) - np.pi)
     return [amplitude, f0, phase, float(tau), offset]
 
@@ -381,6 +489,26 @@ def _gaussian_2d_guess(x, y, z):
     return [amplitude, x0, y0, float(sigma_u), float(sigma_v), angle, offset]
 
 
+def _gaussian_2d_tidy(params, errors, fixed, units):
+    """One way of writing the same spot: sigma_x ≥ sigma_y (sigma_x the width along the direction
+    at `angle`) and angle in [0, π). The widths are swapped (and the angle turned by π/2) only when
+    x and y have the same unit (else each width keeps its axis's unit), and nothing is changed when
+    the angle or a width is held fixed. A spot whose widths are equal within their errors is
+    round: its angle then means little, said in a note."""
+    p, e, notes = dict(params), dict(errors), []
+    if {"angle", "sigma_x", "sigma_y"} & set(fixed):
+        return p, e, notes
+    if p["sigma_x"] < p["sigma_y"] and units.get("x", "") == units.get("y", ""):
+        p["sigma_x"], p["sigma_y"] = p["sigma_y"], p["sigma_x"]
+        e["sigma_x"], e["sigma_y"] = e["sigma_y"], e["sigma_x"]
+        p["angle"] += np.pi / 2
+    p["angle"] = float(p["angle"] % np.pi)
+    spread = e["sigma_x"] + e["sigma_y"] if np.isfinite(e["sigma_x"] + e["sigma_y"]) else 0.0
+    if abs(p["sigma_x"] - p["sigma_y"]) <= max(spread, 1e-3 * max(abs(p["sigma_x"]), abs(p["sigma_y"]))):
+        notes.append("sigma_x and sigma_y are equal within their errors: the spot is round, so its angle means little.")
+    return p, e, notes
+
+
 def _plane(x, y, slope_x, slope_y, offset):
     return slope_x * x + slope_y * y + offset
 
@@ -398,27 +526,18 @@ def _fixed_models() -> Dict[str, Model]:
     return {m.name: m for m in [
         Model("line", "Line", ("slope", "intercept"), _line, 1, _line_guess,
               units={"slope": "value/x", "intercept": "value"}, help="slope·x + intercept"),
-        Model("exponential_decay", "Exponential decay", ("amplitude", "tau", "offset"), _exp_decay, 1,
-              _exp_decay_guess, bounds={"tau": (0.0, None)},
-              units={"amplitude": "value", "tau": "x", "offset": "value"},
-              help="amplitude·exp(−x/tau) + offset"),
         Model("gaussian", "Gaussian", ("amplitude", "centre", "sigma", "offset"), _gaussian, 1,
               _gaussian_guess, bounds={"sigma": (0.0, None)}, units={**peak_units, "sigma": "x"},
               help="amplitude·exp(−(x − centre)²/(2·sigma²)) + offset"),
         Model("lorentzian", "Lorentzian", ("amplitude", "centre", "fwhm", "offset"), _lorentzian, 1,
               _lorentzian_guess, bounds={"fwhm": (0.0, None)}, units={**peak_units, "fwhm": "x"},
               help="amplitude·(fwhm/2)²/((x − centre)² + (fwhm/2)²) + offset"),
-        Model("damped_sine", "Damped sine", ("amplitude", "frequency", "phase", "tau", "offset"),
-              _damped_sine, 1, _damped_sine_guess,
-              bounds={"amplitude": (0.0, None), "frequency": (0.0, None), "tau": (0.0, None)},
-              units={"amplitude": "value", "frequency": "1/x", "phase": "rad", "tau": "x", "offset": "value"},
-              help="amplitude·exp(−x/tau)·sin(2π·frequency·x + phase) + offset"),
         Model("gaussian_2d", "2-D Gaussian (with rotation)",
               ("amplitude", "x0", "y0", "sigma_x", "sigma_y", "angle", "offset"), _gaussian_2d, 2,
               _gaussian_2d_guess, bounds={"sigma_x": (0.0, None), "sigma_y": (0.0, None)},
               units={"amplitude": "value", "x0": "x", "y0": "y", "sigma_x": "x", "sigma_y": "y",
                      "angle": "rad", "offset": "value"},
-              help="a 2-D Gaussian whose axes are turned by angle, on an offset"),
+              help="a 2-D Gaussian whose axes are turned by angle, on an offset", tidy=_gaussian_2d_tidy),
         Model("plane", "Plane (background)", ("slope_x", "slope_y", "offset"), _plane, 2, _plane_guess,
               units={"slope_x": "value/x", "slope_y": "value/y", "offset": "value"},
               help="slope_x·x + slope_y·y + offset"),
@@ -427,15 +546,17 @@ def _fixed_models() -> Dict[str, Model]:
 
 #: The built-in models' names, with the options a name takes (`model(name, **options)`).
 MODELS: Dict[str, Dict[str, Any]] = {
-    "line": {}, "polynomial": {"degree": 2}, "exponential_decay": {}, "gaussian": {},
-    "lorentzian": {}, "damped_sine": {}, "gaussian_sum": {"count": 2}, "lorentzian_sum": {"count": 2},
+    "line": {}, "polynomial": {"degree": 2}, "exponential_decay": {"x_start": None}, "gaussian": {},
+    "lorentzian": {}, "damped_sine": {"x_start": None}, "gaussian_sum": {"count": 2}, "lorentzian_sum": {"count": 2},
     "gaussian_2d": {}, "plane": {},
 }
 
 
 def model(name: str, **options) -> Model:
     """A built-in model by its name (`MODELS`), with its options: `polynomial` takes `degree`
-    (2–5), `gaussian_sum` and `lorentzian_sum` take `count` (how many peaks); the others none."""
+    (2–5), `gaussian_sum` and `lorentzian_sum` take `count` (how many peaks),
+    `exponential_decay` and `damped_sine` take `x_start` (where x is counted from; None, the
+    default: the lowest x of the data); the others none."""
     if name not in MODELS:
         raise ValueError(f"There is no built-in model {name!r}; the built-in models are: {', '.join(MODELS)}.")
     unknown = set(options) - set(MODELS[name])
@@ -447,4 +568,8 @@ def model(name: str, **options) -> Model:
         return polynomial(chosen["degree"])
     if name in ("gaussian_sum", "lorentzian_sum"):
         return peak_sum(name.split("_")[0], chosen["count"])
+    if name == "exponential_decay":
+        return exponential_decay(chosen["x_start"])
+    if name == "damped_sine":
+        return damped_sine(chosen["x_start"])
     return _fixed_models()[name]

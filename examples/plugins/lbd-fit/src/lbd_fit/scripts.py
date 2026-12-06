@@ -36,7 +36,7 @@ import types
 from pathlib import Path
 from typing import Optional, Union
 
-from .models import Model, coordinate_names
+from .models import Model, coordinate_names, unit_of
 
 
 #: A parameter's name as LBD takes a result's name (lowercase letters, digits and _, from a letter).
@@ -154,6 +154,10 @@ def _model_of(path: Path, module) -> Model:
         if not isinstance(rule, str):
             raise ScriptError(path, _line_of(source_lines(path), "units"),
                               f"the unit of {name!r} is a text (\"value/x\"), not {rule!r}.")
+        try:
+            unit_of(rule, {})
+        except ValueError as e:
+            raise ScriptError(path, _line_of(source_lines(path), "units"), f"the unit of {name!r}: {e}") from None
 
     doc = (module.__doc__ or "").strip().splitlines()
     title = ns.get("title") or (doc[0].strip() if doc else "") or path.stem

@@ -54,5 +54,13 @@ print(magnitude_squared(np.array([[3 + 4j, 1j]]), axis=1))     # [[25.  1.]]
   [Analyses](analyses.md).
 
 `examples/plugins/lbd-fit` in LBD's repository has this value form as a plugin would ship it,
-titled **|value|² (magnitude squared)** (`explore.py`, `magnitude_squared`): a fit needs real
-numbers, and this is one more form to fit complex values in.
+titled **|value|² (magnitude squared)**: a fit needs real numbers, and this is one more form to fit
+complex values in. (Included from the example: shown on the docs site, not in this page's source.)
+
+```toml
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:magnitude_squared"
+```
+
+```python
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/explore.py:magnitude_squared"
+```

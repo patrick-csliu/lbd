@@ -98,6 +98,30 @@ function = "lbd_demo.analysis:peak_fit"
   x-lbd-default = "view"
 ```
 
+A choice that offers what the user listed in a setting (`x-lbd-choices-from`): the form shows
+**Line**, **Gaussian**, then one entry per file of **Your models**, by its file name.
+
+```toml
+[settings.models]
+type = "array"
+title = "Your models"
+items = { x-lbd-kind = "file", title = "A model file" }
+default = []
+
+[[contributions.analyses]]
+name = "fit"
+title = "Fit"
+function = "my_fit.explore:fit"
+offered_on = ["curve"]
+
+  [contributions.analyses.parameters.model]
+  type = "string"
+  title = "Model"
+  x-lbd-choices-from = "models"
+  oneOf = [{ const = "line", title = "Line" }, { const = "gaussian", title = "Gaussian" }]
+  default = "line"
+```
+
 ## Keys for a plugin's functions
 
 Only the user gives keys. A file action or an action on several files that may have one says

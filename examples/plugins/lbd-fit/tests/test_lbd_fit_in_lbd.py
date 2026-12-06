@@ -107,8 +107,10 @@ def test_a_curve_is_fitted_with_its_parameters_named_by_the_model_and_its_values
     assert list(got) == ["amplitude", "centre", "sigma", "offset"]
     assert abs(got["centre"].value - CENTRE) < 5 * got["centre"].error and got["centre"].unit == "s"
     assert got["amplitude"].unit == "V" and not any(n.fixed for n in result.numbers)
-    assert [(n.name, n.unit) for n in result.summary] == [("r_squared", ""), ("reduced_chi_squared", "V²")]
-    assert result.summary[0].value > 0.99
+    assert [(n.name, n.unit) for n in result.summary] == [("r_squared", ""), ("reduced_chi_squared", "V²"),
+                                                          ("n_points", "")]
+    assert result.summary[0].value > 0.99 and result.summary[2].value == len(X)
+    assert result.notes == ["errors from the fit's covariance (no refits: the run's seed is unused)"]
     assert set(result.values) == {"fit", "residuals"} and result.values["fit"].shape == X.shape
     np.testing.assert_allclose(result.values["fit"] + result.values["residuals"], peak())
 
@@ -140,6 +142,20 @@ def test_refits_give_the_errors_and_the_same_seed_gives_the_same_numbers():
 
     first = errors(7)
     assert first == errors(7) and first != errors(8) and all(0 < e < 0.1 for e in first)
+
+
+def test_refits_need_lbds_seed_and_the_points_fitted_leave_missing_ones_out():
+    """Review A8: refits without a context (LBD's seed) are refused, saying so; n_points counts the
+    points fitted, not the missing ones the trace holds; without refits the seed is said unused."""
+    from lbd_fit.explore import fit_curve
+
+    with pytest.raises(PluginError, match="refits draw points at random with LBD's seed"):
+        fit_curve(grid(peak()), model="gaussian", refits=5)
+    y = peak()
+    y[:10] = np.nan
+    result = fit_curve(grid(y), model="gaussian")
+    assert {n.name: n.value for n in result.summary}["n_points"] == len(X) - 10
+    assert result.notes == ["10 points with a missing or infinite value or coordinate left out."]
 
 
 def test_the_models_options_and_a_sum_of_peaks():
@@ -388,7 +404,7 @@ def test_in_the_viewer_a_sweep_is_fitted_kept_in_the_file_proposed_as_metadata_a
     assert page["state"] == "done" and page["named"] is True, page
     assert [c["name"] for c in page["columns"]] == ["amplitude", "centre", "sigma", "offset"]
     assert [row["numbers"]["centre"][0] for row in page["rows"]] == pytest.approx(centres, abs=0.01)
-    assert [s["name"] for s in page["rows"][0]["summary"]] == ["r_squared", "reduced_chi_squared"]
+    assert [s["name"] for s in page["rows"][0]["summary"]] == ["r_squared", "reduced_chi_squared", "n_points"]
     assert [c["label"] for c in page["rows"][0]["curves"]] == ["the fitted curve"]                  # dashed over the data
     assert {"lbd-fit/fit", "lbd-fit/residuals", "lbd-fit/centre", "lbd-fit/centre_error"} <= {m["name"] for m in page["made"]}
 

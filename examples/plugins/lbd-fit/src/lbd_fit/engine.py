@@ -15,6 +15,11 @@ Each takes the model (a `Model`, or a built-in model's name), and as keywords:
 - `start`: starting values that replace the model's guess, {"centre": 3.2};
 - `sigma`: each point's error (same shape as the values), for weights and an absolute reduced χ².
 
+The parameters' errors are one standard deviation from the fit's covariance. Without `sigma` they
+are scaled by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the
+reduced χ² taken as 1); with `sigma` they follow from the points' errors as given
+(`absolute_sigma=True`).
+
 Points with a missing (NaN) or infinite value or coordinate are left out, and counted
 (`left_out`). What can't be fitted raises `FitError` (too few points, a fit that doesn't converge,
 …) saying what happened and what to try; in a sweep, a curve that can't be fitted is marked
@@ -257,6 +262,11 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
     y = values[usable]
     s = weights[usable] if weights is not None else None
     notes: List[str] = []
+    model = model.for_data(pts)                  # what it takes from the data (a decay's x_start)
+    if model.note:
+        notes.append(model.note)
+    words = dict(units or {})
+    known = {w: words.get(w, "") for w in coordinate_names(model.dimensions) + ("value",)}
 
     try:
         # starting values: given, else the model's guess, else 1 (inside the bounds)
@@ -309,6 +319,7 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
         with warnings.catch_warnings(record=True) as said:
             warnings.simplefilter("always")
             try:
+                # curve_fit's x is a placeholder: f takes the coordinates (any number) from pts
                 popt, pcov = curve_fit(f, np.zeros(n), y, p0=p0, sigma=s, absolute_sigma=s is not None,
                                        bounds=(lo, hi), method="trf", x_scale="jac")
             except RuntimeError as e:
@@ -326,6 +337,9 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
     params = dict(zip(model.parameters, full(popt)))
     errors = {name: 0.0 for name in model.parameters}
     errors.update(dict(zip(free, (float(e) for e in errs))))
+    if model.tidy is not None:                   # one way of writing what can be written several ways
+        params, errors, more = model.tidy(params, errors, tuple(fixed), known)
+        notes += more
 
     fitted = np.asarray(model.evaluate(coords, list(params.values())), dtype=float)
     fitted = np.array(np.broadcast_to(fitted, values.shape))
@@ -340,8 +354,6 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
         notes.append(f"{left_out} point{'s' if left_out != 1 else ''} with a missing or infinite value "
                      "or coordinate left out.")
 
-    words = dict(units or {})
-    known = {w: words.get(w, "") for w in coordinate_names(model.dimensions) + ("value",)}
     return FitResult(
         model=model.name, title=model.title,
         parameters={k: float(v) for k, v in params.items()}, errors=errors,
@@ -378,7 +390,10 @@ def fit_image(model: Union[Model, str], x, y, values, **keywords) -> FitResult:
 
 
 def curve(model: Union[Model, str], parameters: Mapping[str, float], *coords) -> np.ndarray:
-    """The model with `parameters` (name → value) at `coords`, e.g. a fitted curve on a finer x."""
+    """The model with `parameters` (name → value) at `coords`, e.g. a fitted curve on a finer x.
+    For a fit's parameters, give the model as fitted, `model(r.model, **r.settings["options"])`:
+    a decay is counted from the x_start it was fitted with (a model left to settle it takes the
+    lowest of these coords)."""
     model = _model(model)
     missing = [n for n in model.parameters if n not in parameters]
     if missing:
@@ -424,6 +439,7 @@ def fit_sweep(model: Union[Model, str], x, values, axis: int = -1, *,
         raise FitError(f"There is no axis {axis} in values of {values.ndim} axes.")
     axis = axis % values.ndim
     x = np.asarray(x, dtype=float)
+    model = model.for_data([x])                  # one x_start (a decay's) for every curve: the lowest x
     v = np.moveaxis(values, axis, -1)
     if x.ndim == 1:
         if len(x) != v.shape[-1]:

@@ -7,8 +7,8 @@ together.
 
 | Part (kind) | Where you find it | Code |
 |---|---|---|
-| Analyses, **Fit a curve** (each trace, or every curve of a sweep with **At every slider position**) and **Fit a map as an image**: the model's parameters, named by the model, with their errors (held fixed or bounded in **More**), R² and the reduced χ² below; progress and **Stop** | Explore → Processing → **Analysis** | `explore.py: fit_curve, fit_map` |
-| Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random | the analysis's seed, shown beside its progress and kept with its results | `explore.py: refitted` (`ctx.rng`) |
+| Analyses, **Fit a curve** (each trace, or every curve of a sweep with **At every slider position**) and **Fit a map as an image**: the model's parameters, named by the model, with their errors (held fixed or bounded in **More**), R², the reduced χ² and the points fitted below; progress and **Stop** | Explore → Processing → **Analysis** | `explore.py: fit_curve, fit_map` |
+| Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random (LBD records a seed for every run of it; without refits a note says the seed is unused) | the analysis's seed, shown beside its progress and kept with its results | `explore.py: refitted` (`ctx.rng`) |
 | Values on the data's points, the fitted curve (drawn dashed over the data) and the residuals, each opened alone by **Show the fitted curve alone** and **Show the residuals (data − fit) alone**; each parameter plotted over the swept axes (**Plot this parameter**) | the analysis's card | `explore.py: answer` |
 | Results kept in the file: **Keep in file…** keeps the parameters, their errors, the fit and the residuals in `/plugins/lbd-fit/`, after you confirm; the Figure page and every language draw them | the analysis's card | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
@@ -16,7 +16,7 @@ together.
 | A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
 | A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
 | A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |
-| A status item, **Not fitted: N**, with the counts **Not fitted yet** and **Fit failed** (LBD counts them from the metadata above) | the status bar | `lbd-plugin.toml`, `yours.py: status` |
+| A status item, **Not fitted: N**, with the counts **Not fitted yet** and **Fit failed** (LBD counts them from the metadata above: a file with a fit kept but no fit metadata proposed yet counts as not fitted) | the status bar | `lbd-plugin.toml`, `yours.py: status` |
 
 It lists one package beyond LBD's own, `scipy` (`pyproject.toml`): when the plugin is added from a
 wheel or a bundle, LBD installs scipy into the plugin's own folder.
@@ -67,7 +67,8 @@ print(r.r_squared, r.reduced_chi_squared, r.n_points)
 - **A map as one image** (`fit_image(model, x, y, values)`, rows along y as in a heatmap): all
   points are fitted together by a model of two coordinates.
 - **More coordinates** (`fit(model, coords, values)`): one array per coordinate; for your own
-  models of three or more coordinates.
+  models of three or more coordinates. Explore has no entry for them (a panel shows curves and
+  maps): such a fit runs from Python, on the data read with `lbd.load`.
 
 Every fit takes, as keywords: `units` (the data's units, for the parameters'), `fixed` (parameters
 held at a value; their error is 0), `bounds` (`(lowest, highest)`, `None` for open; they replace
@@ -75,10 +76,16 @@ the model's own), `start` (starting values instead of the model's guess) and `si
 error: weights, and a reduced χ² without a unit, near 1 for a good fit). Without `sigma` the
 reduced χ² is the residuals' variance, in the values' unit squared.
 
+The errors are one standard deviation from the fit's covariance. Without `sigma` they are scaled
+by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the reduced χ² taken
+as 1); with `sigma` they follow from the points' errors as given (`absolute_sigma=True`).
+
 Missing (NaN) or infinite points are left out and counted (`left_out`, and a note). What can't be
 fitted raises `FitError` saying why and what to try: no usable points, fewer points than free
 parameters, complex values, a model that doesn't fit the data's coordinates, a fit that didn't
-converge. A result's `settings` hold the model and its settings, enough to make the fit again.
+converge. A result's `settings` hold the model and its settings, enough to make the fit again:
+`lbd_fit.model(r.model, **r.settings["options"])` is the model as fitted, and
+`lbd_fit.curve(that_model, r.parameters, finer_x)` draws the fit on another x.
 
 ## Built-in models
 
@@ -89,13 +96,23 @@ A parameter's unit follows from the axis's and the values' units.
 |---|---|---|
 | `line` | slope·x + intercept | slope, intercept |
 | `polynomial` (`degree` 2–5) | c0 + c1·x + … + cN·x^N | c0 … cN |
-| `exponential_decay` | amplitude·exp(−x/tau) + offset | amplitude, tau (> 0), offset |
+| `exponential_decay` (`x_start`) | amplitude·exp(−(x − x_start)/tau) + offset | amplitude, tau (> 0), offset |
 | `gaussian` | amplitude·exp(−(x − centre)²/(2·sigma²)) + offset | amplitude, centre, sigma (> 0), offset |
 | `lorentzian` | amplitude·(fwhm/2)²/((x − centre)² + (fwhm/2)²) + offset | amplitude, centre, fwhm (> 0), offset |
-| `damped_sine` | amplitude·exp(−x/tau)·sin(2π·frequency·x + phase) + offset | amplitude, frequency, phase (rad), tau, offset |
+| `damped_sine` (`x_start`) | amplitude·exp(−(x − x_start)/tau)·sin(2π·frequency·(x − x_start) + phase) + offset | amplitude, frequency, phase (rad), tau, offset |
 | `gaussian_sum`, `lorentzian_sum` (`count` 1–20) | `count` peaks on one offset | amplitude_1, centre_1, sigma_1 (fwhm_1), …, offset |
-| `gaussian_2d` (a map) | a 2-D Gaussian whose axes are turned by `angle` | amplitude, x0, y0, sigma_x, sigma_y, angle (rad), offset |
+| `gaussian_2d` (a map) | a 2-D Gaussian whose axes are turned by `angle` | amplitude, x0, y0, sigma_x ≥ sigma_y, angle (rad, 0 to π), offset |
 | `plane` (a map) | slope_x·x + slope_y·y + offset | slope_x, slope_y, offset |
+
+A decay and a damped sine are counted from `x_start`: by default the lowest x fitted (kept in the
+result's `settings["options"]`, and said in a note), so amplitude (and phase) are those at the data's
+start, and a decay far from x = 0 is fitted as well as one near it; give `x_start` to count from
+another x (`lbd_fit.model("exponential_decay", x_start=0)`). A 2-D Gaussian can be written several
+ways (the widths swapped and the angle turned by π/2, or turned by π); a fit gives one:
+sigma_x ≥ sigma_y, sigma_x the width along the direction at `angle` from the x axis, and the angle in
+[0, π). The widths are swapped only when x and y have the same unit, and nothing is changed when
+the angle or a width is held fixed. When the widths are equal within their errors a note says
+the spot is round, so its angle means little.
 
 How they guess: a line and a polynomial by linear least squares; a peak from the data's largest
 peak or dip above the level at the edges and its width at half height; a sum from the most
@@ -136,7 +153,8 @@ units = {"amplitude": "value", "rate": "1/x"}   # optional
   gets the usable points as flat arrays. Without a guess, the parameters start at 1.
 - **Units:** words joined by `*` and `/`, each with an optional power `^k`: `x`, `y` (`x1`, `x2`, …
   for more coordinates) and `value` stand for the data's units, `1` for none; any other word is a
-  unit as written (`rad`).
+  unit as written (`rad`). `/` divides by the next word only; brackets group (`value/(x*y)`,
+  `(value/x)^2`).
 - **A parameter's name** is a result's name in LBD: lowercase letters, digits and `_`, starting with a
   letter, at most 40 characters; a script with another name is refused, saying so.
 - **A script that can't be used says what and where** (`ScriptError`, with the file and the line):

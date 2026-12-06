@@ -59,13 +59,15 @@ def squared(unit: str) -> str:
 
 def answer(r, value_unit: str, *, errors=None, notes=()) -> Analysis:
     """A fit's result as LBD's answer: each parameter a result named by the model (held ones marked),
-    the goodness of fit below the table, the model and the residuals as values on the data's points."""
+    the goodness of fit and the points fitted (missing ones left out) below the table, the model
+    and the residuals as values on the data's points."""
     errors = errors or r.errors
     numbers = [Number(n, r.parameters[n], error=None if n in r.fixed else errors[n], unit=r.units.get(n, ""),
                       fixed=n in r.fixed) for n in r.parameters]
     summary = [Number("r_squared", r.r_squared),
                Number("reduced_chi_squared", r.reduced_chi_squared,
-                      unit="" if r.settings.get("weighted") else squared(value_unit))]
+                      unit="" if r.settings.get("weighted") else squared(value_unit)),
+               Number("n_points", r.n_points)]
     return Analysis(numbers=numbers, summary=summary, notes=[*r.notes, *notes],
                     values={"fit": r.fitted, "residuals": r.residuals})
 
@@ -99,19 +101,24 @@ def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, fixe
     if refits:
         errors, note = refitted(m, x, y, r, refits, ctx, units=units, fixed=keep, bounds=limits)
         notes.append(note)
+    elif ctx is not None:                          # random = true: LBD records a seed for every run
+        notes.append("errors from the fit's covariance (no refits: the run's seed is unused)")
     return answer(r, grid.value.unit, errors=errors, notes=notes)
 # --8<-- [end:fit_curve]
 
 
 def refitted(m, x, y, r, refits: int, ctx, **keywords):
     """The parameters' errors as the spread (one standard deviation) of `refits` fits of the
-    usable points drawn again at random with replacement (a bootstrap), from the fitted values."""
+    usable points drawn again at random with replacement (a bootstrap), from the fitted values.
+    The points are drawn with LBD's seed (`ctx.rng`), so the same seed gives the same errors."""
+    if ctx is None:
+        raise PluginError("refits draw points at random with LBD's seed (ctx.rng); call it with ctx, or with refits = 0")
     ok = np.flatnonzero(np.isfinite(x) & np.isfinite(y))
+    m = m.for_data([x[ok]])                         # counted from the same x_start as the fit (a decay)
     free = [n for n in m.parameters if n not in r.fixed]
     found = []
     for _ in range(int(refits)):
-        if ctx is not None:
-            ctx.check_cancel()
+        ctx.check_cancel()
         pick = ctx.rng.choice(ok, size=ok.size, replace=True)
         try:
             again = engine.fit_curve(m, x[pick], y[pick], start={n: r.parameters[n] for n in free}, **keywords)
