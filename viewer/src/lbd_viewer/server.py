@@ -58,7 +58,7 @@ from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from . import labels, library_labels  # noqa: E402
 from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
-from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
+from .library import ARRAY_SUMMARY, IndexBusy, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer, needs_plugins  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
@@ -2375,6 +2375,11 @@ def create_app(state: AppState) -> FastAPI:
     @app.exception_handler(lbd.LBDError)
     async def _lbd_error(request: Request, exc: lbd.LBDError):
         return _answer(request, exc, 400, {"detail": str(exc)})
+
+    @app.exception_handler(IndexBusy)
+    async def _index_busy(request: Request, exc: IndexBusy):
+        # another program holds the Library index: kept as it is, said; the next request tries again
+        return _answer(request, exc, 503, {"detail": str(exc)}, cause=lbd.io.THE_COMPUTER)
 
     def _with_problems(exc: Exception) -> Dict[str, Any]:
         """The answer of a refused setting: its text, and each problem with the setting's path (an
