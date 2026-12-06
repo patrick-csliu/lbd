@@ -298,12 +298,12 @@ class OpenWindow:
     - `key`: what this copy is for (an image's name, a value's name): opening the same page for the
       same key again brings that copy to the front instead of opening another. Without a key, each
       opening is a new copy. The page's `copies` limits how many are open at once.
-    - `title`: the copy's own words in its title bar ("Values · S21"), at most 60 characters.
+    - `title`: the copy's own words in its title bar ("Values · A"), at most 60 characters.
 
     The window's screen gets the key, the title and the file through `lbd.context()`.
 
         def show_values(ctx, path):
-            return [OpenWindow("values", key=name, title=name) for name in ("S21", "S11")]
+            return [OpenWindow("values", key=name, title=name) for name in ("A", "B")]
     """
     page: str
     key: Optional[str] = None

@@ -13,11 +13,11 @@ const copy = (id, key, opened, more = {}) => ({
 });
 
 test("the same page for the same key brings that copy to the front; another key opens a new copy", () => {
-  const open = [copy("a", "S21", 1)];
-  assert.deepEqual(opening(open, "demo", "values", "S21", "any"), { do: "front", id: "a" });
-  assert.deepEqual(opening(open, "demo", "values", "S11", "any"), { do: "new" });
-  assert.deepEqual(opening(open, "demo", "other", "S21", "any"), { do: "new" });   // another page
-  assert.deepEqual(opening(open, "else", "values", "S21", "any"), { do: "new" });   // another plugin
+  const open = [copy("a", "V1", 1)];
+  assert.deepEqual(opening(open, "demo", "values", "V1", "any"), { do: "front", id: "a" });
+  assert.deepEqual(opening(open, "demo", "values", "V2", "any"), { do: "new" });
+  assert.deepEqual(opening(open, "demo", "other", "V1", "any"), { do: "new" });   // another page
+  assert.deepEqual(opening(open, "else", "values", "V1", "any"), { do: "new" });   // another plugin
 });
 
 test("without a key, each opening is a new copy", () => {
@@ -61,7 +61,7 @@ test("a copy kept for a reload is refitted to the manifest now", () => {
 });
 
 test("places are kept per plugin, page and key, the oldest dropped past the limit", () => {
-  assert.equal(placeKey("demo", "values", "S21"), "demo/values/S21");
+  assert.equal(placeKey("demo", "values", "V1"), "demo/values/V1");
   assert.equal(placeKey("demo", "values", null), "demo/values/");
   let places = {};
   for (let i = 0; i < PLACES_MAX + 5; i++) places = withPlace(places, `k${i}`, { rect, size: [420, 360] });
@@ -85,12 +85,12 @@ test("the files closed since: their copies close", () => {
 });
 
 test("a window's title and key are checked", () => {
-  assert.equal(titleProblem("S21"), null);
+  assert.equal(titleProblem("V1"), null);
   assert.equal(titleProblem("x".repeat(TITLE_MAX)), null);
   assert.match(titleProblem("x".repeat(TITLE_MAX + 1)), /at most 60 characters/);
   assert.match(titleProblem(5), /is a text/);
   assert.equal(keyProblem(undefined), null);
-  assert.equal(keyProblem("S21"), null);
+  assert.equal(keyProblem("V1"), null);
   assert.match(keyProblem(3), /is a text/);
   assert.match(keyProblem("x".repeat(201)), /at most 200/);
 });
