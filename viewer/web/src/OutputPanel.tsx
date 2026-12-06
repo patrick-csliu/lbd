@@ -1,8 +1,15 @@
 // The Output panel (plan 30 §3b, §3d.3): LBD's log, shown like VS Code's Output panel. Its views
 // come from the server (/api/output: Your files and actions, LBD, All; plugins add theirs); the
-// lines are filtered by text (`!text` leaves out), level and cause. Opened from **≣ Output** at
-// the left of the status bar (which counts new warnings and errors) or ☰ → Help → Output; it lies
-// over the page's lower part (the Inspector at the bottom included) and doesn't move the page.
+// lines are filtered by view, text (`!text` leaves out) and level; each line says its cause.
+// Opened from **≣ Output** at the left of the status bar (which counts the new warnings and
+// errors) or ☰ → Output; it lies over the page's lower part (the Inspector at the bottom included)
+// and doesn't move the page.
+//
+// Opening and seeing (plan 35 §7): only opening a closed panel may change the user's choices (view,
+// levels, search, one call), and only when there are new warnings or errors: then it shows them all
+// and scrolls to the first (`openingChoices`). While open, nothing moves: lines the choices show
+// come in, with "↓ N new" when not following. A warning or error is seen (and leaves the count) only
+// once shown in the open panel, so one hidden by the view stays counted.
 //
 // Plugins (plan 30c, 1d): each plugin with a log has a view of its own (its plugin.log, from the
 // server like the others); a plugin's line names who wrote it (the plugin, or LBD about it) and
@@ -13,24 +20,19 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { api, ViewerUnreachable } from "./api";
-import type { ApiError, Cause, LogLevel, LogLine, OutputAnswer, OutputView } from "./api";
+import type { ApiError, LogLevel, LogLine, OutputAnswer, OutputView } from "./api";
 import { Popover } from "./menu";
 import { useResizable } from "./resizable";
 import { useToast } from "./toast";
 import { CloseButton } from "./ui/buttons";
 import { FilterBox } from "./ui/FilterBox";
 import { TextDialog } from "./ui/messages";
+import { matches, newer, openingChoices } from "./outputRules";
 import "./output.css";
 
+export { idKey, matches, newer } from "./outputRules";
+
 export const LEVELS: LogLevel[] = ["Trace", "Debug", "Info", "Warning", "Error"];
-const CAUSE_NAMES: [Cause | "LBD", string][] = [
-  ["your action", "Your action"],
-  ["your file", "Your file"],
-  ["the computer", "The computer"],
-  ["a bug in LBD", "A bug in LBD"],
-  ["a plugin", "A plugin"],
-  ["LBD", "LBD itself"],
-];
 
 // ---- the store: the log's lines (all views), read by a long poll, shared by the bar and ☰ ----
 
@@ -40,8 +42,12 @@ const KEEP = 5000;
 interface Snapshot {
   open: boolean;
   lines: LogLine[];
-  /** lines up to this id were seen (shown while the panel was open, or there when the page came) */
+  /** lines up to this id aren't new (there when the page came) */
   seenUpTo: string | null;
+  /** the warnings and errors after `seenUpTo` that were shown in the open panel (plan 35 §7) */
+  seen: ReadonlySet<string>;
+  /** counts each opening of the closed panel (not by Show in Output): the panel's opening rules */
+  opening: number;
   views: OutputAnswer["views"];
   version: string;
   file: string;
@@ -52,7 +58,7 @@ interface Snapshot {
   show: { plugin: string; call: number | null; n: number } | null;
 }
 
-let snap: Snapshot = { open: false, lines: [], seenUpTo: null, views: [], version: "", file: "", problem: null, show: null };
+let snap: Snapshot = { open: false, lines: [], seenUpTo: null, seen: new Set(), opening: 0, views: [], version: "", file: "", problem: null, show: null };
 const listeners = new Set<() => void>();
 const set = (change: Partial<Snapshot>) => {
   snap = { ...snap, ...change };
@@ -63,18 +69,6 @@ const subscribe = (f: () => void) => {
   start();
   return () => listeners.delete(f);
 };
-
-/** Ids order the lines: their time, then their place among the lines of that millisecond. */
-export function idKey(id: string): [string, number] {
-  const [t, k] = id.split("#");
-  return [t, Number(k) || 0];
-}
-export function newer(a: string, b: string | null): boolean {
-  if (b === null) return true;
-  const [ta, ka] = idKey(a);
-  const [tb, kb] = idKey(b);
-  return ta > tb || (ta === tb && ka > kb);
-}
 
 let started = false;
 async function start() {
@@ -88,14 +82,16 @@ async function start() {
       const lines = first ? r.lines : [...snap.lines, ...r.lines];
       if (r.lines.length) last = r.lines[r.lines.length - 1].id;
       const kept = lines.slice(-KEEP);
+      const keptIds = new Set(kept.map((l) => l.id));
       set({
         lines: kept,
         views: r.views,
         version: r.version,
         file: r.file,
         problem: null,
-        // what was there when the page came isn't new; while the panel is open, nothing is
-        seenUpTo: first || snap.open ? (last ?? snap.seenUpTo) : snap.seenUpTo,
+        // what was there when the page came isn't new; later lines are seen only once shown
+        seenUpTo: first ? last : snap.seenUpTo,
+        seen: kept.length < lines.length ? new Set([...snap.seen].filter((id) => keptIds.has(id))) : snap.seen,
       });
       first = false;
     } catch (e) {
@@ -108,8 +104,7 @@ async function start() {
 /** **Show in Output** after a plugin's failure: the panel opens on the plugin's view, showing
  * only the lines of that call (all of the plugin's with `call` null). */
 export function showInOutput(plugin: string, call: number | null) {
-  const lastId = snap.lines.length ? snap.lines[snap.lines.length - 1].id : snap.seenUpTo;
-  set({ open: true, seenUpTo: lastId, show: { plugin, call, n: (snap.show?.n ?? 0) + 1 } });
+  set({ open: true, show: { plugin, call, n: (snap.show?.n ?? 0) + 1 } });
 }
 
 /** The link **Show in Output** under a plugin's failure (an ApiError that names a plugin). */
@@ -123,9 +118,21 @@ export function ShowInOutput({ error }: { error: unknown }) {
   );
 }
 
+/** Opens or closes the panel; opening a closed one applies the opening rules (plan 35 §7). */
 export function setOutputOpen(value: boolean) {
-  const lastId = snap.lines.length ? snap.lines[snap.lines.length - 1].id : snap.seenUpTo;
-  set({ open: value, ...(value ? { seenUpTo: lastId } : {}) });
+  if (value === snap.open) return;
+  set({ open: value, ...(value ? { opening: snap.opening + 1 } : {}) });
+}
+
+/** The warnings and errors not seen yet: what the status bar counts and an opening shows. */
+export function unseen(s: Pick<Snapshot, "lines" | "seenUpTo" | "seen">): LogLine[] {
+  return s.lines.filter((l) => (l.level === "Warning" || l.level === "Error") && newer(l.id, s.seenUpTo) && !s.seen.has(l.id));
+}
+
+/** These warnings and errors were shown in the open panel. */
+function markSeen(ids: string[]) {
+  const fresh = ids.filter((id) => !snap.seen.has(id));
+  if (fresh.length) set({ seen: new Set([...snap.seen, ...fresh]) });
 }
 
 function useOutput() {
@@ -134,11 +141,11 @@ function useOutput() {
 
 // ---- the status bar's item ----
 
-/** **≣ Output** at the left of the status bar: new warnings and errors since last looked at; red
- * when an error is new. */
+/** **≣ Output** at the left of the status bar: the warnings and errors not yet shown in the panel
+ * (only those, plan 35 §7); red when an error is new. A click opens the panel, or closes it. */
 export function OutputButton() {
   const s = useOutput();
-  const fresh = s.lines.filter((l) => newer(l.id, s.seenUpTo));
+  const fresh = unseen(s);
   const errors = fresh.filter((l) => l.level === "Error").length;
   const warnings = fresh.filter((l) => l.level === "Warning").length;
   const counts = [errors ? `${errors} new error${errors === 1 ? "" : "s"}` : "", warnings ? `${warnings} new warning${warnings === 1 ? "" : "s"}` : ""].filter(Boolean).join(", ");
@@ -159,15 +166,6 @@ export function OutputButton() {
 
 // ---- the panel ----
 
-/** The filter box's words: "text" keeps lines with it, "!text" leaves them out; several, comma-separated. */
-export function matches(text: string, filter: string): boolean {
-  const parts = filter.split(",").map((p) => p.trim()).filter(Boolean);
-  const want = parts.filter((p) => !p.startsWith("!")).map((p) => p.toLowerCase());
-  const not = parts.filter((p) => p.startsWith("!") && p.length > 1).map((p) => p.slice(1).toLowerCase());
-  const t = text.toLowerCase();
-  return (!want.length || want.some((w) => t.includes(w))) && !not.some((w) => t.includes(w));
-}
-
 /** Where a line comes from, as in its file: its cause, or a plugin's id, version, who wrote it and its call. */
 const channel = (l: LogLine) => (l.plugin ? `[${l.plugin} ${l.plugin_version ?? ""}] [${l.who ?? "plugin"}]` : `[${l.cause}]`);
 const callTag = (l: LogLine) => (l.plugin && l.call != null ? ` [call ${l.call}]` : "");
@@ -182,7 +180,6 @@ export function OutputPanel() {
   const [shown, setShown] = useState<Set<LogLevel>>(() => new Set<LogLevel>(["Info", "Warning", "Error"]));
   const [levelMenu, setLevelMenu] = useState(false);
   const levelButton = useRef<HTMLButtonElement>(null);
-  const [cause, setCause] = useState<string>("");
   const [filter, setFilter] = useState("");
   const [follow, setFollow] = useState(true);
   const [clearedAt, setClearedAt] = useState<string | null>(null);
@@ -192,6 +189,14 @@ export function OutputPanel() {
   /** a plugin's view showing only one call's lines (a click on its call, or Show in Output) */
   const [onlyCall, setOnlyCall] = useState<number | null>(null);
   const [debugProblem, setDebugProblem] = useState<string | null>(null);
+  /** while not following: the last line when it stopped; lines after it that the choices show are "↓ N new" */
+  const [newAfter, setNewAfter] = useState<string | null>(null);
+  /** the new warnings and errors an opening brought, marked for a few seconds */
+  const [marked, setMarked] = useState<ReadonlySet<string>>(new Set());
+  /** the line an opening scrolls to (once drawn) */
+  const [scrollTarget, setScrollTarget] = useState<string | null>(null);
+  /** where the list was scrolled when the panel closed */
+  const place = useRef(0);
   const body = useRef<HTMLDivElement>(null);
   const page = useRef<HTMLElement | null>(document.body);
   const height = useResizable({ key: "lbd.outputHeight", initial: 260, min: 120, maxShare: 0.85, side: "bottom", container: page });
@@ -208,12 +213,13 @@ export function OutputPanel() {
           (pluginOfView === null ? !l.plugin || causesOfView === null : l.plugin === pluginOfView) &&
           (onlyCall === null || l.call === onlyCall) &&
           (causesOfView === null || causesOfView.includes(l.cause)) &&
-          (!cause || l.cause === cause) &&
           shown.has(l.level) &&
           matches(`${l.text} ${l.detail}`, filter),
       ),
-    [s.lines, clearedAt, pluginOfView, onlyCall, causesOfView, cause, shown, filter],
+    [s.lines, clearedAt, pluginOfView, onlyCall, causesOfView, shown, filter],
   );
+  const lastId = s.lines.length ? s.lines[s.lines.length - 1].id : null;
+  const newCount = follow ? 0 : visible.filter((l) => newer(l.id, newAfter)).length;
 
   // Show in Output: the plugin's view, only that call, nothing else hiding its lines
   const show = s.show;
@@ -222,14 +228,63 @@ export function OutputPanel() {
     setView(show.plugin);
     setOnlyCall(show.call);
     setClearedAt(null);
-    setCause("");
     setFilter("");
     setFollow(true);
   }, [show]);
 
+  // Opening the closed panel (plan 35 §7): with new warnings or errors, the choices that show them
+  // and the first of them; with none, as it was left (at the end if it was following).
   useEffect(() => {
-    if (follow && body.current) body.current.scrollTop = body.current.scrollHeight;
-  }, [visible, follow, s.open]);
+    if (!s.opening) return;
+    const fresh = unseen(snap);
+    if (!fresh.length) {
+      if (follow) return;
+      setNewAfter(lastId);
+      if (body.current) body.current.scrollTop = place.current;
+      return;
+    }
+    const c = openingChoices({ view, shown, filter, onlyCall, clearedAt }, fresh, views, snap.lines);
+    setView(c.view);
+    setShown(new Set(c.shown));
+    setFilter(c.filter);
+    setOnlyCall(c.onlyCall);
+    setClearedAt(c.clearedAt);
+    setFollow(false);
+    setNewAfter(lastId);
+    setMarked(new Set(fresh.map((l) => l.id)));
+    setScrollTarget(fresh[0].id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [s.opening]);
+
+  // the scroll an opening asked for, once its line is drawn; following only if that is the end
+  useEffect(() => {
+    const el = body.current;
+    if (!scrollTarget || !el) return;
+    const line = el.querySelector<HTMLElement>(`[data-id="${CSS.escape(scrollTarget)}"]`);
+    if (!line) {
+      if (!visible.some((l) => l.id === scrollTarget)) setScrollTarget(null);    // gone from the page's lines
+      return;
+    }
+    el.scrollTop = line.offsetTop - el.offsetTop - 4;
+    setFollow(el.scrollHeight - el.scrollTop - el.clientHeight < 8);
+    setScrollTarget(null);
+  }, [scrollTarget, visible]);
+
+  useEffect(() => {
+    if (!marked.size) return;
+    const t = window.setTimeout(() => setMarked(new Set()), 4000);
+    return () => window.clearTimeout(t);
+  }, [marked]);
+
+  useEffect(() => {
+    if (follow && !scrollTarget && body.current) body.current.scrollTop = body.current.scrollHeight;
+  }, [visible, follow, s.open, scrollTarget]);
+
+  // seen: the warnings and errors the open panel shows (not those below, behind "↓ N new")
+  useEffect(() => {
+    if (!s.open) return;
+    markSeen(visible.filter((l) => (l.level === "Warning" || l.level === "Error") && (follow || !newer(l.id, newAfter))).map((l) => l.id));
+  }, [s.open, visible, follow, newAfter]);
 
   if (!s.open) return null;
 
@@ -313,19 +368,14 @@ export function OutputPanel() {
             </Popover>
           )}
         </div>
-        <select value={cause} onChange={(e) => setCause(e.target.value)} aria-label="Cause">
-          <option value="">Every cause</option>
-          {CAUSE_NAMES.filter(([c]) => causesOfView === null || causesOfView.includes(c)).map(([c, name]) => (
-            <option key={c} value={c}>
-              {name}
-            </option>
-          ))}
-        </select>
         <span className="spacer" />
         <button className="icon" title="Clear: hide the lines so far, to watch only new ones (the log keeps them; Show them again brings them back)" aria-label="Clear" onClick={() => setClearedAt(s.lines.length ? s.lines[s.lines.length - 1].id : null)}>
           ⌫
         </button>
-        <button className={"icon" + (follow ? " on" : "")} aria-pressed={follow} aria-label="Follow new lines" title={follow ? "Following new lines (click to stop)" : "Follow new lines"} onClick={() => setFollow(!follow)}>
+        <button className={"icon" + (follow ? " on" : "")} aria-pressed={follow} aria-label="Follow new lines" title={follow ? "Following new lines (click to stop)" : "Follow new lines"} onClick={() => {
+          if (follow) setNewAfter(lastId);
+          setFollow(!follow);
+        }}>
           ⤓
         </button>
         <button className="icon" title="Copy the shown lines" aria-label="Copy the shown lines" onClick={copy}>
@@ -366,14 +416,19 @@ export function OutputPanel() {
         onScroll={(e) => {
           const el = e.currentTarget;
           const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 8;
-          if (atEnd !== follow) setFollow(atEnd);
+          place.current = el.scrollTop;
+          if (scrollTarget) return;
+          if (atEnd !== follow) {
+            setFollow(atEnd);
+            if (!atEnd) setNewAfter(lastId);
+          }
         }}
       >
         {visible.length === 0 ? (
-          <p className="muted small output-empty">{clearedAt !== null ? "No new lines yet." : `No lines${hidden.length || filter || cause || causesOfView ? " match the filters" : ""}.`}</p>
+          <p className="muted small output-empty">{clearedAt !== null ? "No new lines yet." : `No lines${hidden.length || filter || causesOfView ? " match the filters" : ""}.`}</p>
         ) : (
           visible.map((l) => (
-            <div key={l.id} className={"output-line level-" + l.level.toLowerCase()} data-cause={l.cause}>
+            <div key={l.id} className={"output-line level-" + l.level.toLowerCase() + (marked.has(l.id) ? " output-new" : "")} data-cause={l.cause} data-id={l.id}>
               <span className="output-time">{l.time}</span>
               <span className="output-level">{l.level.toUpperCase()}</span>
               <span className="output-channel">{channel(l)}</span>
@@ -404,6 +459,17 @@ export function OutputPanel() {
           ))
         )}
       </div>
+      {newCount > 0 && (
+        <button
+          className="output-new-lines"
+          title="Scroll to the newest line and follow new lines"
+          onClick={() => {
+            setFollow(true);
+          }}
+        >
+          ↓ {newCount} new
+        </button>
+      )}
       {report !== null && (
         <TextDialog
           title="Report"
