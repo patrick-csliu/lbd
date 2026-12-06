@@ -244,10 +244,19 @@ def test_keep_in_file_writes_values_the_figure_page_and_lbd_plot_draw(viewer, sw
     # the Figure page lists and draws them like the file's own values
     listed = {v["name"]: v for v in client.get("/api/file", params={"path": str(sweep)}).json()["values"]}
     assert listed["lbd-demo/slope"]["kept"] is True
-    r = client.post("/api/render", json={"path": str(sweep), "spec": {"values": ["v", "lbd-demo/line"], "x": "f",
-                                                                     "series": "p"}})
-    assert r.status_code == 200, r.text
+    # the kept fitted line is drawn over the data (review B2): for each trace, the Figure page's
+    # drawing and lbd.plot's hold the data and its fitted line
     import lbd.plot as lp
+
+    data_v = lbd.load(sweep).values["v"].data
+    for k in range(3):
+        spec = {"kind": "curve", "values": ["v", "lbd-demo/line"], "x": "f", "index": {"p": k}}
+        r = client.post("/api/render", json={"path": str(sweep), "spec": spec})
+        assert r.status_code == 200, r.text
+        assert r.json()["spec"]["values"] == spec["values"] and not r.json()["warnings"]
+        ys = [line.get_ydata() for line in lp.plot(str(sweep), **spec).axes[0].lines]
+        assert len(ys) == 2 and ys[0] == pytest.approx(data_v[k])
+        assert ys[1] == pytest.approx(data_v[k], abs=1e-6)          # the fit of a straight line is it
 
     fig = lp.plot(str(sweep), values="lbd-demo/slope")
     assert fig.axes[0].lines[0].get_ydata() == pytest.approx([1e-9, 2e-9, 3e-9])

@@ -563,3 +563,32 @@ def test_in_the_viewer_one_curve_or_a_map_kept_in_the_file_is_proposed_as_metada
     assert r.status_code == 200, r.text
     (proposal,) = r.json()["proposals"]
     assert {c["key"]: c["new_text"] for c in proposal["changes"]} == {"fit/model": model, "fit/curves": "1", "fit/failed": "0"}
+
+
+def test_in_the_viewer_a_fit_over_a_range_puts_its_values_back_on_every_point_nan_outside(viewer):
+    """Review B3: Fit range crops the points the plugin is given; the fitted curve and the residuals
+    it returns are put back on the file's points, NaN outside the range, on the page and in the file."""
+    client, data = viewer
+    d = lbd.Dataset(title="ranged")
+    d.add_axis("time", X, unit="s")
+    d.add_value("signal", peak(), axes="time", unit="V")
+    path = d.save(data / "ranged.lbd")
+    o = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1,
+                                          "spec": {"kind": "curve", "x": "time"}}).json()
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    page = run_page(client, o["session"], {"model": "gaussian", "fit_range": [2.0, 8.0]})
+    assert page["state"] == "done", page
+    inside = (X >= 2.0) & (X <= 8.0)
+    assert page["rows"][0]["summary"][2]["value"] == inside.sum()           # n_points: those in the range
+    (curve,) = page["rows"][0]["curves"]
+    y = np.asarray(curve["y"], dtype=float)
+    assert len(y) == len(X) and np.isnan(y[~inside]).all() and np.isfinite(y[inside]).all()
+
+    asked = client.post(f"/api/explore/{o['session']}/analyses/{page['run']}/keep")
+    assert asked.status_code == 200, asked.text
+    client.post(f"/api/plugins/proposals/{asked.json()['proposals'][0]['id']}", json={}).raise_for_status()
+    kept = lbd.plugin_data(path, "lbd-fit")
+    for name in ("fit", "residuals"):
+        a = np.asarray(kept[name], dtype=float)
+        assert a.shape == X.shape and np.isnan(a[~inside]).all() and np.isfinite(a[inside]).all(), name
+    assert np.nanmax(np.abs(kept["fit"] - peak())) < 0.1                   # the fit, on the points it was fitted

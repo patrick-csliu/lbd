@@ -66,7 +66,8 @@ def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodnes
     import numpy as np
     from pageui import row
     from test_explore_e2e import frames
-    from test_plugin_explore_e2e import processing
+    from test_panels_e2e import panels, shown
+    from test_plugin_explore_e2e import drawn_and_hidden, processing
 
     viewer.state.plugins.use_options(dev_folders=[FIT])
     x = np.linspace(0.0, 10.0, 201)
@@ -92,6 +93,45 @@ def test_a_curve_is_fitted_in_explore_with_the_models_parameters_and_the_goodnes
     values = card.get_by_role("group", name="Its values")
     expect(values.get_by_role("button")).to_have_text(["Show the fitted curve alone", "Show the residuals (data − fit) alone"])
 
+    # review B7: the fit drawn dashed over the data, and the fitted curve alone as a panel
+    ((drawn, hidden),) = drawn_and_hidden(page, card, [".explore-overlay"])
+    assert drawn != hidden
+    card.get_by_role("button", name="Show on plot").click()
+    frames(page, lambda: values.get_by_role("button", name="Show the fitted curve alone").click())
+    expect(panels(page)).to_have_count(2)
+    expect(shown(page).locator(".panel-title .panel-name").nth(1)).to_contain_text("fitted curve")
+
+
+def test_in_a_sweep_plot_this_parameter_opens_it_over_the_swept_axis(viewer, new_page):
+    """Review B7: Fit a curve over a sweep; Plot this parameter opens the parameter (here the
+    centre, one per trace) as a panel of its own."""
+    import lbd
+    import numpy as np
+    from pageui import row
+    from test_explore_e2e import frames
+    from test_panels_e2e import panels, shown
+    from test_plugin_explore_e2e import processing
+
+    viewer.state.plugins.use_options(dev_folders=[FIT])
+    x = np.linspace(0.0, 10.0, 201)
+    centres = np.array([3.0, 4.0, 5.0])
+    d = lbd.Dataset(title="Peaks")
+    d.add_axis("B", np.array([0.0, 1.0, 2.0]), unit="T")
+    d.add_axis("t", x, unit="s")
+    d.add_value("v", 0.3 + 2.0 * np.exp(-0.5 * ((x[None, :] - centres[:, None]) / 0.7) ** 2), axes=["B", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "B"}
+    d.save(viewer.data / "peaks.lbd")
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "peaks.lbd").dblclick())
+    card = processing(page).get_by_role("group", name="Fit a curve")
+    card.get_by_label("Model").select_option("gaussian")
+    card.get_by_role("button", name="Run").click()
+    expect(card).to_contain_text("Done: 3 of 3 rows", timeout=CALL_MS)
+    table = card.get_by_role("table", name="Results")
+    expect(table.locator("tbody th").nth(1)).to_have_text("centre")
+    frames(page, lambda: table.locator("tbody tr").nth(1).get_by_role("button", name="Plot this parameter").click())
+    expect(panels(page)).to_have_count(2)
+    expect(shown(page).locator(".panel-title .panel-name").nth(1)).to_contain_text("centre")
 
 def test_your_fit_scripts_are_offered_in_model_beside_the_built_in_models(viewer, new_page, tmp_path):
     """Review A1: each script of the setting Your fit scripts is a choice of Model, by its file name,
