@@ -1,8 +1,10 @@
-// Settings → Plugins (plan 30d, 2b): one card per plugin the viewer found, drawn from its manifest
-// (plugins.ts): on or off, what it adds and what it declares, where it comes from and its version,
-// its settings form (SchemaForm), Check, Report and Remove, and its crashes (with the crash
-// question asked again after Don't ask again). Above the cards: Add a plugin… and Start without
-// plugins. Nothing of a plugin runs here: what it adds and declares is read from its manifest.
+// Settings → Plugins (plan 30d, 2b; plan 35 §4): one card per plugin the viewer found, drawn from
+// its manifest (plugins.ts), information only: on or off, what it adds and what it declares, where
+// it comes from and its version, its crashes (with the crash question asked again after Don't ask
+// again), Check, Report, Save as file… and Remove, and links to its own page and its keys. Above
+// the cards: Add a plugin… and Start without plugins. Each plugin's own page in Settings
+// (PluginPage) holds what you set for it: its settings form (SchemaForm) and its automations.
+// Nothing of a plugin runs here: what it adds and declares is read from its manifest.
 
 import { useEffect, useState } from "react";
 
@@ -17,7 +19,9 @@ import { Switch } from "../settingsUi";
 import { useToast } from "../toast";
 import { Note, Problem, TextDialog } from "../ui/messages";
 import { addsOf } from "./adds";
-import { AddPluginDialog } from "./AddPluginDialog";
+import { AddPluginDialog, bytes } from "./AddPluginDialog";
+import { keyableFunctions, openKeyboardShortcuts } from "../KeyboardShortcuts";
+import { openSettingsAt, pluginSection } from "../SettingsDialog";
 import { PluginAutomations } from "./Automations";
 import { readPlugins, setPluginOn, startWithoutPlugins, usePlugins, valueText } from "./plugins";
 import type { Plugin } from "./plugins";
@@ -130,12 +134,57 @@ function removeBlocked(plugin: Plugin): string | null {
   return null;
 }
 
+/** Why Save as file… can't be used for this plugin (null: it can): only a plugin added to LBD's
+ * plugin folder is an installed package LBD can save whole (plugin_state.py `save_blocked`). */
+function saveBlocked(plugin: Plugin): string | null {
+  if (plugin.info.plugin_dev || plugin.info.source === "development") return "Used from its project folder (development): make its file there (uv build makes its wheel)";
+  if (plugin.info.source === "environment") return "Installed in LBD's Python, not added to LBD: share it from where you got it";
+  return null;
+}
+
+/** The plugin has something to set on its page: settings (its manifest's form) or automations. */
+function hasSettings(plugin: Plugin): boolean {
+  return (Object.keys(plugin.settings).length > 0 && plugin.info.manifest !== null) || plugin.parts.automations.length > 0;
+}
+
+/** A plugin's card in Settings → Plugins (plan 35 §4): information only (name, version, where it
+ * comes from, what it adds and declares, its problems), on/off, Check, Report…, Save as file…
+ * and Remove…; links to its own page in Settings and to the keys its functions can have. */
 export function PluginCard({ plugin, version, platform }: { plugin: Plugin; version: string; platform: string }) {
+  return <PluginAbout plugin={plugin} version={version} platform={platform} card />;
+}
+
+/** A plugin's own page in Settings (plan 35 §4): its information and on/off, Check, Report… (as
+ * its card), then its settings form and its automations, when it has them. Its settings can be
+ * filled in while it is off (the form is its manifest's; nothing of it runs). */
+export function PluginPage({ plugin, version, platform }: { plugin: Plugin; version: string; platform: string }) {
+  const settings = Object.keys(plugin.settings).length > 0 && plugin.info.manifest !== null;
+  // opened: read again (a crash, while muted, changes the count without telling the pages)
+  useEffect(() => {
+    void readPlugins();
+  }, []);
+  return (
+    <PluginAbout plugin={plugin} version={version} platform={platform} card={false}>
+      {settings && (
+        <div className="settings-group plugin-own-settings">
+          <h4>Its settings</h4>
+          <PluginSettingsForm plugin={plugin} />
+        </div>
+      )}
+      {plugin.info.on && plugin.parts.automations.length > 0 && <PluginAutomations plugin={plugin} />}
+    </PluginAbout>
+  );
+}
+
+/** What the card and the plugin's page share: its information, its problems and LBD's buttons;
+ * `card`: also Save as file…, Remove… and the links; `children`: the page's settings, below. */
+function PluginAbout({ plugin, version, platform, card, children }: { plugin: Plugin; version: string; platform: string; card: boolean; children?: React.ReactNode }) {
   const toast = useToast();
   const askFirst = useAskFirst();
   const info = plugin.info;
   const [checked, setChecked] = useState<PluginCheck | { failed: string } | null>(null);
   const [report, setReport] = useState<string | null | false>(false);
+  const [saving, setSaving] = useState(false);
   const failed = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
   const turn = async (on: boolean) => {
@@ -188,6 +237,18 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
         toast(settings === "remove" ? `${plugin.name} and its settings were removed.` : `${plugin.name} was removed; its settings are kept.`);
       },
     });
+  // Save as file… (plan 35 §19a.3): the exact package installed, to send with data or keep with a paper
+  const saveAsFile = async () => {
+    setSaving(true);
+    try {
+      const r = await api.pluginSaveAsFile(plugin.id);
+      if (r.path) toast(`${plugin.name} ${plugin.version} was saved as ${r.path} (${bytes(r.size ?? null)}). Anyone can add it with Add a plugin….`);
+    } catch (e) {
+      toast(`${plugin.name} wasn't saved as a file: ${failed(e)}`, "error");
+    } finally {
+      setSaving(false);
+    }
+  };
   // Report: a text for the plugin's author, shown before it is copied (nothing is sent)
   const openReport = async () => {
     setReport(null);
@@ -211,8 +272,10 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
     );
   };
   const blocked = removeBlocked(plugin);
+  const unsaved = saveBlocked(plugin);
+  const keyable = keyableFunctions(plugin).length;
   return (
-    <div className="plugin-card" role="group" aria-label={plugin.name}>
+    <div className={card ? "plugin-card" : "plugin-card plugin-page"} role="group" aria-label={plugin.name}>
       <div className="plugin-card-head">
         <div>
           <strong>{plugin.name}</strong>{" "}
@@ -230,14 +293,7 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
           Turned off because its files changed since you turned it on ({info.changed.join(", ")}). Turn it on again to use it as it is now.
         </Note>
       )}
-      <PluginFacts plugin={plugin} />
-      {info.on && plugin.parts.automations.length > 0 && <PluginAutomations plugin={plugin} />}
-      {Object.keys(plugin.settings).length > 0 && info.usable && (
-        <details>
-          <summary>Its settings</summary>
-          <PluginSettingsForm plugin={plugin} />
-        </details>
-      )}
+      <PluginFacts plugin={plugin} addsOpen={card} />
       {(info.crashes > 0 || info.muted) && (
         <div className="small plugin-crashes">
           Stopped working {info.crashes} time{info.crashes === 1 ? "" : "s"}.
@@ -268,10 +324,31 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
         <button onClick={() => void openReport()} title="A text for the plugin's author, shown before you copy it">
           Report…
         </button>
-        <button className="danger" onClick={remove} disabled={blocked !== null} title={blocked ?? `Remove ${plugin.name} from LBD`}>
-          Remove…
-        </button>
+        {card && (
+          <>
+            <button onClick={() => void saveAsFile()} disabled={unsaved !== null || saving} title={unsaved ?? "The plugin as it is installed here, with the packages it needs, as one .lbdplugin file: to send with data or keep with a paper. Anyone adds it with Add a plugin…"}>
+              {saving ? "Saving…" : "Save as file…"}
+            </button>
+            <button className="danger" onClick={remove} disabled={blocked !== null} title={blocked ?? `Remove ${plugin.name} from LBD`}>
+              Remove…
+            </button>
+          </>
+        )}
       </div>
+      {card && (hasSettings(plugin) || keyable > 0) && (
+        <div className="plugin-card-links small">
+          {hasSettings(plugin) && (
+            <button className="link small" onClick={() => openSettingsAt(pluginSection(plugin.id))} title={`${plugin.name}'s own page in Settings: its settings${plugin.parts.automations.length ? " and automations" : ""}`}>
+              Settings…
+            </button>
+          )}
+          {keyable > 0 && (
+            <button className="link small" onClick={() => openKeyboardShortcuts(plugin.id)} title="Give them keys in Keyboard shortcuts">
+              {keyable} function{keyable === 1 ? "" : "s"} can have a key
+            </button>
+          )}
+        </div>
+      )}
       {checked !== null &&
         ("failed" in checked ? (
           <Problem>Not checked: {checked.failed}</Problem>
@@ -282,6 +359,7 @@ export function PluginCard({ plugin, version, platform }: { plugin: Plugin; vers
             Checked: {checked.name} {checked.version} can be used by this LBD ({version}): its manifest, its plugin API and the Python it needs are fine.
           </Note>
         ))}
+      {children}
       {report !== false && (
         <TextDialog
           title={`Report about ${plugin.name}`}

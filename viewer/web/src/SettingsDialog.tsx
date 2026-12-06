@@ -2,8 +2,15 @@
 // right. Only the right side scrolls; "Find a setting" searches every section; a dot marks a
 // section with a setting not at its default, and "Reset this section…" puts it back.
 // The server keeps the settings (config.py; SETTINGS_SECTIONS lists each section's settings).
+// The side list is in groups, as Obsidian's (plan 35 §4): LBD's own sections under "LBD", then
+// under "Plugins" one entry per plugin found (on or off, with settings or not), each opening that
+// plugin's own page (PluginPage: its information, on/off, Check, Report, its settings and
+// automations). Without plugins the Plugins group isn't shown.
 
-import { PluginSettings } from "./plugins/PluginCard";
+import { PluginPage, PluginSettings } from "./plugins/PluginCard";
+import { usePlugins } from "./plugins/plugins";
+import type { Plugin } from "./plugins/plugins";
+import { PluginIcon } from "./ActivityBar";
 import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
@@ -24,11 +31,48 @@ import { CloseButton } from "./ui/buttons";
 import { UpdateSettings } from "./Updates";
 import { applyPluginTheme } from "./theme";
 
-export type SettingsSection = "about" | "plugins" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
+export type LbdSection = "about" | "plugins" | "general" | "display" | "library" | "sidebar" | "explore" | "memory" | "measurements";
+/** One of LBD's sections, or a plugin's own page (`plugin:<id>`). */
+export type SettingsSection = LbdSection | `plugin:${string}`;
+
+/** A plugin's page in Settings (plan 35 §4). */
+export function pluginSection(id: string): SettingsSection {
+  return `plugin:${id}`;
+}
+
+/** `text` names a section (from the address, `#settings/<section>`, or this tab's last one). */
+export function isSection(text: string | null | undefined): text is SettingsSection {
+  return !!text && (SECTIONS.some((x) => x.id === text) || /^plugin:[a-z0-9-]+$/.test(text));
+}
+
+/** The icon of each of LBD's sections in the side list (as Obsidian's): a plain sign. */
+const ICONS: Record<LbdSection, string> = {
+  general: "⚙",
+  display: "▭",
+  library: "▤",
+  sidebar: "◧",
+  explore: "∿",
+  memory: "▦",
+  measurements: "◔",
+  plugins: "⧉",
+  about: "ⓘ",
+};
+
+// Settings opened from elsewhere (a plugin's links: ☰ → Tools, the crash question, its card): App listens
+const OPEN_EVENT = "lbd-open-settings";
+/** Open ⚙ Settings at `section` (it opens, or shows that section if it is open). */
+export function openSettingsAt(section: SettingsSection) {
+  window.dispatchEvent(new CustomEvent<SettingsSection>(OPEN_EVENT, { detail: section }));
+}
+export function onOpenSettingsAt(open: (section: SettingsSection) => void): () => void {
+  const f = (e: Event) => open((e as CustomEvent<SettingsSection>).detail);
+  window.addEventListener(OPEN_EVENT, f);
+  return () => window.removeEventListener(OPEN_EVENT, f);
+}
 
 /** The sections, and for "Find a setting" every setting in them: its name and the words it is
  * found by (its help, and other words people use). */
-export const SECTIONS: { id: SettingsSection; title: string; settings: { id: string; name: string; words: string }[] }[] = [
+export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; name: string; words: string }[] }[] = [
   {
     id: "general",
     title: "General",
@@ -136,8 +180,8 @@ const LAST_KEY = "lbd-settings-section";
 /** The section to open first: the one shown last in this browser tab, or General. */
 export function lastSection(): SettingsSection {
   try {
-    const s = sessionStorage.getItem(LAST_KEY) as SettingsSection | null;
-    if (s && SECTIONS.some((x) => x.id === s)) return s;
+    const s = sessionStorage.getItem(LAST_KEY);
+    if (isSection(s)) return s;
   } catch {
     /* storage unavailable */
   }
@@ -217,26 +261,60 @@ export function SettingsDialog({
   // a found setting: shown in its section and lit up for a moment
   useEffect(() => {
     if (!flash) return;
-    const el = body.current?.querySelector<HTMLElement>(`[data-setting="${flash}"]`);
-    el?.scrollIntoView({ block: "center" });
-    el?.classList.add("found");
-    const t = window.setTimeout(() => {
-      el?.classList.remove("found");
-      setFlash(null);
-    }, 1600);
+    // a plugin's setting is a field of its form, which comes once its values are read: looked for a moment
+    const selector = flash.startsWith("field:") ? `[data-field="${CSS.escape(flash.slice(6))}"]` : `[data-setting="${CSS.escape(flash)}"]`;
+    let el: HTMLElement | null = null;
+    let tries = 0;
+    let t = 0;
+    const look = () => {
+      el = body.current?.querySelector<HTMLElement>(selector) ?? null;
+      if (!el && ++tries < 20) {
+        t = window.setTimeout(look, 100);
+        return;
+      }
+      el?.scrollIntoView({ block: "center" });
+      el?.classList.add("found");
+      t = window.setTimeout(() => {
+        el?.classList.remove("found");
+        setFlash(null);
+      }, 1600);
+    };
+    look();
     return () => window.clearTimeout(t);
   }, [flash, section]);
 
   const changed = changedSections(state);
+  const store = usePlugins();
+  // the Plugins group: every plugin found, on or off (none with --no-plugins: the group isn't shown)
+  const plugins = store.enabled ? store.all : [];
+  const shownPlugin = section.startsWith("plugin:") ? plugins.find((p) => pluginSection(p.id) === section) : undefined;
   const needle = find.trim().toLowerCase();
   const found = useMemo(
     () =>
       needle
-        ? SECTIONS.flatMap((s) => s.settings.filter((x) => `${x.name} ${x.words} ${s.title}`.toLowerCase().includes(needle)).map((x) => ({ section: s, setting: x })))
+        ? [
+            ...SECTIONS.flatMap((s) => s.settings.filter((x) => `${x.name} ${x.words} ${s.title}`.toLowerCase().includes(needle)).map((x) => ({ section: s.id as SettingsSection, where: s.title, setting: x }))),
+            ...plugins.flatMap((p) => pluginFindings(p).filter((x) => `${x.name} ${x.words}`.toLowerCase().includes(needle)).map((x) => ({ section: pluginSection(p.id), where: p.name, setting: x }))),
+          ]
         : [],
-    [needle],
+    [needle, plugins],
   );
-  const title = SECTIONS.find((s) => s.id === section)!.title;
+  const title = section.startsWith("plugin:") ? (shownPlugin?.name ?? section.slice("plugin:".length)) : SECTIONS.find((s) => s.id === section)!.title;
+  const tab = (id: SettingsSection, text: string, icon: React.ReactNode) => (
+    <button key={id} role="tab" aria-selected={id === section} className={id === section ? "on" : ""} onClick={() => onSection(id)}>
+      <span className="settings-entry">
+        <span className="settings-icon" aria-hidden="true">
+          {icon}
+        </span>
+        {text}
+      </span>
+      {changed.has(id) && (
+        <span className="changed-dot" title="Changed from the default" aria-label="(changed)">
+          ●
+        </span>
+      )}
+    </button>
+  );
 
   // a reset that would switch a setting that asks first says so (18.7)
   const reset = () => {
@@ -303,36 +381,42 @@ export function SettingsDialog({
           {needle ? (
             <ul className="settings-found" aria-label="Settings found">
               {found.length === 0 && <li className="muted small">Nothing found</li>}
-              {found.map(({ section: s, setting }) => (
-                <li key={setting.id} data-found={setting.id}>
+              {found.map(({ section: s, where, setting }) => (
+                <li key={`${s} ${setting.id}`} data-found={setting.id}>
                   <button
                     className="link"
                     onClick={() => {
-                      onSection(s.id);
+                      onSection(s);
                       setFlash(setting.id);
                       setFind("");
                     }}
                   >
-                    {setting.name} <span className="muted small">· {s.title}</span>
+                    {setting.name} <span className="muted small">· {where}</span>
                   </button>
                 </li>
               ))}
             </ul>
           ) : (
-            <div className="settings-sections" role="tablist" aria-orientation="vertical">
-              {SECTIONS.map((s) => (
-                <button key={s.id} role="tab" aria-selected={s.id === section} className={s.id === section ? "on" : ""} onClick={() => onSection(s.id)}>
-                  {s.title}
-                  {changed.has(s.id) && (
-                    <span className="changed-dot" title="Changed from the default" aria-label="(changed)">
-                      ●
-                    </span>
-                  )}
-                </button>
-              ))}
+            <div className="settings-sections">
+              <div className="settings-list-title" aria-hidden="true">
+                LBD
+              </div>
+              <div role="tablist" aria-orientation="vertical" aria-label="LBD">
+                {SECTIONS.map((s) => tab(s.id, s.title, ICONS[s.id]))}
+              </div>
+              {plugins.length > 0 && (
+                <>
+                  <div className="settings-list-title" aria-hidden="true">
+                    Plugins
+                  </div>
+                  <div role="tablist" aria-orientation="vertical" aria-label="Plugins">
+                    {plugins.map((p) => tab(pluginSection(p.id), p.name, <PluginIcon plugin={p.info.on ? p : undefined} iconOf={p.info.manifest?.icon ? { kind: "", name: "" } : null} title={p.name} />))}
+                  </div>
+                </>
+              )}
             </div>
           )}
-          {section !== "about" && section !== "plugins" && (
+          {section !== "about" && section !== "plugins" && !section.startsWith("plugin:") && (
           <button className="link small settings-reset" onClick={reset} disabled={!changed.has(section)} title={changed.has(section) ? undefined : "Every setting here is at its default"}>
             Reset this section…
           </button>
@@ -388,6 +472,12 @@ export function SettingsDialog({
           {section === "memory" && <MemorySettings settings={state.memory} onSettings={onSettings} />}
           {section === "measurements" && <MeasurementSettings settings={state.measurements} onSettings={onSettings} />}
           {section === "plugins" && <PluginSettings version={state.version_shown ?? state.version} platform={state.platform} />}
+          {section.startsWith("plugin:") &&
+            (shownPlugin ? (
+              <PluginPage key={shownPlugin.id} plugin={shownPlugin} version={state.version_shown ?? state.version} platform={state.platform} />
+            ) : (
+              <p className="muted small">{store.revision < 0 ? "Reading the plugins…" : `There is no plugin ${title} in LBD now (it was removed, or LBD runs without plugins). Its settings are kept until it is removed with them.`}</p>
+            ))}
           {section === "about" && (
             <SettingsGroup title="Versions">
               <Setting id="about.version" name="LBD Viewer">
@@ -405,6 +495,20 @@ export function SettingsDialog({
       {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     </dialog>
   );
+}
+
+/** What "Find a setting" finds of a plugin (plan 35 §4): the plugin itself, by its name and
+ * description, and each of its settings, by its title and description; each opens its page. */
+function pluginFindings(p: Plugin): { id: string; name: string; words: string }[] {
+  const text = (v: unknown) => (typeof v === "string" ? v : "");
+  return [
+    { id: `plugin:${p.id}`, name: p.name, words: `${p.id} plugin ${text(p.info.metadata.summary)}` },
+    ...Object.entries(p.settings).map(([key, schema]) => ({
+      id: `field:${key}`,
+      name: text(schema.title) || key,
+      words: `${key} ${text(schema.description)} ${p.name}`,
+    })),
+  ];
 }
 
 /** Rebuild the Library (plan 29 item 4 row 13): "something unexpected happened, I need to reset".

@@ -17,7 +17,7 @@ import { Note, Problem } from "../ui/messages";
 import { PluginFacts } from "./PluginCard";
 import { previewPlugin, readPlugins } from "./plugins";
 
-function bytes(n: number | null): string {
+export function bytes(n: number | null): string {
   if (n === null) return "size not known";
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(1)} GB`;
   if (n >= 1 << 20) return `${(n / (1 << 20)).toFixed(1)} MB`;

@@ -93,6 +93,17 @@ def open_settings(page: Page, section: str):
     return dialog
 
 
+def plugin_page(page: Page, name: str):
+    """Settings → the Plugins group → the plugin `name`: its own page (plan 35 §4), opening the
+    Settings dialog first if it isn't open. Returns the page's group (its information, buttons,
+    settings and automations)."""
+    dialog = page.get_by_role("dialog", name="Settings")
+    if not dialog.is_visible():
+        page.locator("button[aria-label=Settings]").click()
+    dialog.get_by_role("tablist", name="Plugins").get_by_role("tab", name=name, exact=True).click()
+    return dialog.get_by_role("tabpanel", name=name).get_by_role("group", name=name)
+
+
 def type_json(where, text):
     """Replace the text of a JSON box (CodeMirror, JsonEditor.tsx) by `text`: select all, then
     insert. (`fill` sometimes inserts at the cursor the editor just moved to a marked problem.)"""

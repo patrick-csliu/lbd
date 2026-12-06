@@ -9,7 +9,7 @@ import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
 import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
-import { lastSection, SECTIONS, SettingsDialog, SettingsSection } from "./SettingsDialog";
+import { isSection, lastSection, onOpenSettingsAt, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
 import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
@@ -250,11 +250,13 @@ function Shell() {
       if (p && fileKind(p) === "lbd") setRecent((r) => (r[0] === p ? r : [p, ...r.filter((x) => x !== p)].slice(0, RECENT_MAX)));
   }, [active, exploreActive]);
   // ⚙ Settings: the section shown, or null (closed); #settings/<section> in the address opens it
+  // (a plugin's page: #settings/plugin:<id>, plan 35 §4)
   const [settingsSection, setSettingsSection] = useState<SettingsSection | null>(() => {
-    const m = /^#settings(?:\/(\w+))?$/.exec(window.location.hash);
-    return m ? (SECTIONS.some((x) => x.id === m[1]) ? (m[1] as SettingsSection) : lastSection()) : null;
+    const m = /^#settings(?:\/([\w:-]+))?$/.exec(window.location.hash);
+    return m ? (isSection(m[1]) ? m[1] : lastSection()) : null;
   });
   const openSettings = useCallback((section?: SettingsSection) => setSettingsSection(section ?? lastSection()), []);
+  useEffect(() => onOpenSettingsAt(openSettings), [openSettings]);   // a plugin's links (its card, the crash question)
   // Ctrl+, (⌘, on macOS) opens the settings, as in most programs (F-1217)
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
@@ -282,8 +284,8 @@ function Shell() {
   useEffect(() => onOpenCalibration(() => openSettings("display")), [openSettings]);
   useEffect(() => {
     const onHash = () => {
-      const m = /^#settings(?:\/(\w+))?$/.exec(window.location.hash);
-      if (m) setSettingsSection(SECTIONS.some((x) => x.id === m[1]) ? (m[1] as SettingsSection) : lastSection());
+      const m = /^#settings(?:\/([\w:-]+))?$/.exec(window.location.hash);
+      if (m) setSettingsSection(isSection(m[1]) ? m[1] : lastSection());
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);

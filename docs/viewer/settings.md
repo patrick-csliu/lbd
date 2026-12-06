@@ -124,7 +124,11 @@ See [Writing while measuring](../getting-started/writing-while-measuring.md).
 
 | Setting | What it does |
 |---|---|
-| **Plugins** | One card per plugin: on or off, what it adds and declares, its settings, **Check**, **Report…**, **Remove…**, and how often it stopped working. **Add a plugin…** adds one from its file or folder, off until you turn it on; **Start without plugins…** turns them all off until LBD is started again. |
+| **Plugins** | One card per plugin: on or off, what it adds and declares, **Check**, **Report…**, **Save as file…**, **Remove…**, and how often it stopped working. **Add a plugin…** adds one from its file or folder, off until you turn it on; **Start without plugins…** turns them all off until LBD is started again. |
+
+Below LBD's own sections, the list has a **Plugins** group: one entry per plugin, on or off, each
+opening the plugin's own page with its settings and background automation
+([A plugin's own page](plugins.md#a-plugins-own-page-in-settings)).
 
 See [Plugins](plugins.md).
 

@@ -5,7 +5,7 @@ search:
 # Background automation
 
 An automation is work done by itself on each new file in a folder. It is off until the user
-turns it on for one folder on the plugin's card in Settings → **Plugins**, choosing the folder its
+turns it on for one folder on the plugin's own page in Settings (the **Plugins** group of the side list), choosing the folder its
 results go into. It reads and acts, but never edits a measurement file.
 
 (The manifest parts and code included on this page from LBD's test plugin or an example are shown
@@ -38,7 +38,7 @@ on the docs site, `uv run mkdocs serve`, not in this page's source.)
 - A `.lbd.writing` file is waited for: it is acted on once its measurement finished. A file whose
   size or time still changes between two looks (being copied or synced) waits too.
 - Each file is a [job](jobs.md), one after another. A failed one shows in Jobs with the plugin's
-  words; the next file is still acted on. The card shows the last file and how it ended.
+  words; the next file is still acted on. The plugin's page in Settings shows the last file and how it ended.
 - The file is only read: the plugin's process refuses writing, renaming or deleting it, and
   anything in the watched folder, whatever kind of file it is (and any `.lbd` file anywhere).
 - Both folders are inside your folders (the Library's). The output folder can't be the watched
@@ -46,11 +46,11 @@ on the docs site, `uv run mkdocs serve`, not in this page's source.)
   other: an output folder can't be (or be inside, or hold) another automation's watched folder,
   and a watched folder can't be another's output folder. A `.lbd` file an automation made (its
   [`/meta/derived_from`](../derived-from.md)) is never acted on. A rule read back from LBD's
-  settings is checked again before each use; one that no longer fits is skipped, and its card
-  says why.
+  settings is checked again before each use; one that no longer fits is skipped, and the
+  plugin's page says why.
 - LBD's own temporary files in the folder (with `.tmp-` in their name) are left alone.
 - A call that worked with warnings (a refusal of the file watcher, `ctx.warn`) shows in Jobs as
-  "done with warnings", and on the card.
+  "done with warnings", and on the plugin's page.
 - While the plugin is off nothing runs; turned on again, the files that came meanwhile are taken
   as there before.
 

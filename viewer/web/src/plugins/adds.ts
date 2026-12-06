@@ -79,8 +79,8 @@ export function addsOf(plugin: Plugin): string[] {
   add(p.themes.length, () => line("Settings → General → Colours", p.themes));
 
   // background work and settings
-  add(p.automations.length, () => `Background automation, off until turned on for a folder here: ${quoted(p.automations)}`);
-  add(Object.keys(plugin.settings).length, () => `Settings here: ${Object.keys(plugin.settings).length}`);
+  add(p.automations.length, () => `Background automation, off until turned on for a folder in Settings → ${plugin.name}: ${quoted(p.automations)}`);
+  add(Object.keys(plugin.settings).length, () => `Settings → ${plugin.name}: ${Object.keys(plugin.settings).length} setting${Object.keys(plugin.settings).length === 1 ? "" : "s"}`);
   return out;
 }
 

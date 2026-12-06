@@ -252,7 +252,7 @@ function KeyboardShortcuts({ plugin: first, onClose }: { plugin: string | null; 
   const [said, setSaid] = useState<{ row: string; text: string } | null>(null);
 
   useEffect(() => {
-    ref.current?.showModal();
+    if (ref.current && !ref.current.open) ref.current.showModal();
   }, []);
 
   // every function that allows a key, of every plugin found (on or off), and the keys of plugins
@@ -271,6 +271,8 @@ function KeyboardShortcuts({ plugin: first, onClose }: { plugin: string | null; 
   // opened from a plugin's card: its functions are shown, the first one's Set key… focused
   useLayoutEffect(() => {
     if (!first) return;
+    // shown first: a closed dialog's buttons can't take the focus, and showModal would move it
+    if (ref.current && !ref.current.open) ref.current.showModal();
     const el = ref.current?.querySelector<HTMLElement>(`[data-plugin="${CSS.escape(first)}"] button`);
     el?.scrollIntoView({ block: "center" });
     el?.focus();

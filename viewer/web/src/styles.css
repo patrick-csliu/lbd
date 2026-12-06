@@ -1047,6 +1047,14 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .settings-sections button:hover { background: var(--border); }
 .settings-sections button.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
 .changed-dot { color: var(--accent); font-size: 9px; }
+/* the side list's groups, as Obsidian's (plan 35 §4): a small grey title over each, an icon per entry */
+.settings-list-title { font-size: 11px; font-weight: 600; color: var(--muted); padding: 10px 10px 2px; }
+.settings-list-title:first-child { padding-top: 0; }
+.settings-sections [role="tablist"] { display: flex; flex-direction: column; gap: 2px; }
+.settings-entry { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.settings-icon { display: inline-flex; justify-content: center; align-items: center; width: 16px; height: 16px; flex: none; color: var(--muted); font-size: 13px; }
+.settings-icon img { width: 16px; height: 16px; }
+.settings-sections button.on .settings-icon { color: var(--accent); }
 .settings-found { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .settings-found button { text-align: left; padding: 5px 8px; width: 100%; border-radius: var(--radius); color: var(--text); }
 .settings-found button:hover { background: var(--border); }
@@ -1116,6 +1124,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
   .settings-dialog-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-nav { border-right: none; border-bottom: 1px solid var(--border); padding: 8px; }
   .settings-sections { flex-direction: row; overflow-x: auto; }
+  .settings-sections [role="tablist"] { flex-direction: row; flex: none; }   /* one row for both groups, scrolled together */
+  .settings-list-title { display: none; }
   .settings-sections button { white-space: nowrap; }
   .settings-reset { display: none; }
   .settings-main { padding: 12px 16px 20px; }
@@ -1362,6 +1372,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-field .check.auto { font-size: 12px; white-space: nowrap; }
 /* a fixed number of numbers (the legend position: across, up) */
 .style-pair { display: flex; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.schema-file { display: flex; gap: 6px; min-width: 0; flex: 1 1 auto; }
+.schema-file input { flex: 1 1 8em; min-width: 0; }
 .style-pair-item { display: flex; gap: 4px; align-items: center; font-size: 12px; color: var(--muted); }
 .style-pair-item input { width: 5.5em; }
 .style-pair-item input.bad { border-color: var(--danger); }

@@ -49,7 +49,7 @@ export function AppMenu(props: {
         ...pluginPages([p]).map((page) => ({ label: page.part.title, hint: "page", onClick: () => props.onPage(page.key) })),   // plan 30d, 2c
         // plan 30e, 3e: a page that opens as a floating window
         ...p.parts.pages.filter((w) => w.opens === "window").map((w) => ({ label: w.title, hint: "window", onClick: () => openPluginWindow(p, w) })),
-        ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings("plugins") }] : []),
+        ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings(`plugin:${p.id}`) }] : []),
       ],
     }));
 

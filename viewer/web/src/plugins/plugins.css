@@ -114,6 +114,10 @@
 
 /* ---- Settings → Plugins: the card's buttons, the Add dialog, the crash question (plan 30d, 2b) ---- */
 .plugin-card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.plugin-card-links { display: flex; flex-wrap: wrap; gap: 14px; }
+/* a plugin's own page in Settings (plan 35 §4): the card's information without its frame */
+.plugin-card.plugin-page { border: none; padding: 0; }
+.plugin-own-settings .schema-form { margin-top: 4px; }
 .plugin-card .msg { margin: 0; }
 .add-plugin-dialog { width: min(560px, calc(100vw - 32px)); }
 .add-plugin-folder { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
