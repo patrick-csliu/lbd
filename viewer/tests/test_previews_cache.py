@@ -272,3 +272,24 @@ def test_the_newest_selected_file_is_drawn_first(tmp_path, cfg, monkeypatch):
     assert w.p._next("now") is None                                # the others: as rows near it
     assert {w.p._queue[p][0] for p in paths[:-1]} == {previews.NEAR}
     w.p.close()
+
+
+def test_a_picture_asked_for_isnt_drawn_after_every_file(tmp_path, cfg, monkeypatch):
+    """A file already waiting as one of every file (setting "all") and then asked for, as a
+    picture in view or the selected file, is raised: drawn before the rest of the Library, not
+    after it (it waited behind the whole Library: a picture view stayed "Drawing…")."""
+    w = World(tmp_path, cfg, mode="all")
+    monkeypatch.setattr(w.p, "start", lambda: None)                # look at the queue, draw nothing
+    paths = [w.add(f"{i:02d}.lbd") for i in range(20)]
+    w.p._refill()                                                  # every file waits
+    assert {w.p._queue[p][0] for p in paths} == {previews.ALL}
+    in_view, selected = paths[-1], paths[-2]
+    assert w.p.answer(in_view, now=False) == {"state": "drawing"}
+    assert w.p.answer(selected, now=True) == {"state": "drawing"}
+    assert w.p._queue[in_view][0] == previews.NEAR and w.p._queue[selected][0] == previews.NOW
+    assert w.p._next("now") == selected
+    assert w.p._next("background") == in_view                      # before the 18 others
+    w.p.answer(paths[0], now=True)                                 # asked again while waiting: kept
+    w.p.answer(paths[0], now=False)
+    assert w.p._queue[paths[0]][0] == previews.NOW
+    w.p.close()
