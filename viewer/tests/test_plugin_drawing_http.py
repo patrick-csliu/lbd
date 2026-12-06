@@ -251,12 +251,12 @@ def test_a_preview_never_loads_a_plugin(viewer, polar_file):
 
 
 def test_explore_opens_a_file_whose_saved_view_is_a_plugins_plot_type(viewer, polar_file):
-    """Explore shows LBD's own plot types only: such a file opens with one of them, never with the
-    plugin's code (nothing of a plugin runs in the server)."""
+    """With the plugin on, such a file opens in Explore with the plugin's plot type, drawn by the
+    plugin drawing worker: nothing of a plugin runs in the server."""
     client, _ = viewer
     r = client.post("/api/explore", json={"path": str(polar_file), "width": 300, "height": 200})
     assert r.status_code == 200, r.text
-    assert r.json()["spec"]["kind"] in ("curve", "heatmap")
+    assert r.json()["spec"]["kind"] == "lbd-demo:polar"
     assert no_demo_code()
 
 
