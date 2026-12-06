@@ -63,7 +63,7 @@ def test_every_key_by_page_from_one_list(viewer, new_page):
 
 def test_a_plugin_function_gets_a_key_only_the_user_gives_and_clashes_are_refused(demo_viewer, new_page):
     page = new_page("Library")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()                        # the plugins are read
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()                        # the plugins are read
     box = shortcuts(page)
     for where in ("Library", "Explore", "Figure"):                                              # where a file action is offered
         expect(section(box, where).locator('[data-plugin="lbd-demo"]')).to_contain_text(FIT)
@@ -94,7 +94,7 @@ def test_a_plugin_function_gets_a_key_only_the_user_gives_and_clashes_are_refuse
 def test_a_key_another_function_has_is_refused_naming_it_and_a_removed_plugins_key_stays(demo_viewer, new_page):
     demo_viewer.state.config.set_plugin_keys([{"plugin": "lbd-gone", "function": "actions/run", "key": "Alt+R"}])
     page = new_page("Library")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
     box = shortcuts(page)
     gone = section(box, "Library").locator('[data-plugin="lbd-gone"]')
     expect(gone).to_contain_text("plugin off")                                                   # greyed, kept
@@ -106,7 +106,7 @@ def test_a_key_another_function_has_is_refused_naming_it_and_a_removed_plugins_k
 def test_the_key_runs_the_function_on_its_pages_only_and_not_while_its_plugin_is_off(demo_viewer, new_page):
     demo_viewer.state.config.set_plugin_keys([{"plugin": "lbd-demo", "function": "file_actions/fit_file", "key": "Ctrl+Shift+F"}])
     page = new_page("Figure")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
     page.keyboard.press("Control+Shift+F")                                                      # Figure, no file open
     expect(toast(page, "“Fit this file…” works on one file: none is chosen; open it in Figure")).to_be_visible()
     open_file(page, "a.lbd")

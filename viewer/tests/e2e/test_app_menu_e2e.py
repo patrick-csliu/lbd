@@ -68,7 +68,7 @@ def test_plugins_submenu_and_tools(demo_viewer, new_page):
 
 def test_submenus_by_keyboard_and_hover(demo_viewer, new_page):
     page = new_page("Library")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()                     # the plugins are read
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()                     # the plugins are read
     menu_ = app_menu(page)
     expect(menu_.get_by_role("menuitem", name="Add a folder…")).to_be_focused()
     page.keyboard.press("End")
@@ -99,7 +99,7 @@ def test_submenus_by_keyboard_and_hover(demo_viewer, new_page):
 
 def test_a_submenu_beside_its_menu_on_the_left_when_no_room_and_inside_a_narrow_window(demo_viewer, new_page):
     page = new_page("Library")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()                     # the plugins are read
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()                     # the plugins are read
     menu_ = app_menu(page)
     menu_.get_by_role("menuitem", name="Tools", exact=True).click()
     outer, sub = menu_.bounding_box(), page.get_by_role("menu", name="Tools").bounding_box()

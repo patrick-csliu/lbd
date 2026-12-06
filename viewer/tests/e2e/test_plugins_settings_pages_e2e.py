@@ -37,7 +37,7 @@ def test_the_side_list_in_groups_and_without_plugins_no_plugins_group(viewer, ne
 
 def test_a_plugin_has_its_own_page_off_too_and_its_settings_are_set_while_off(demo_viewer, new_page):
     page = new_page("Explore")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()    # the plugins were read
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()    # the plugins were read
     dialog = open_settings(page, "General")
     expect(dialog.locator(".settings-list-title")).to_have_text(["LBD", "Plugins"])
     entry = dialog.get_by_role("tablist", name="Plugins").get_by_role("tab", name="LBD Demo", exact=True)
@@ -75,7 +75,7 @@ def test_a_plugins_own_icon_shows_in_the_list_on_and_off(demo_viewer, new_page):
     object.__setattr__(found.manifest, "icon", "ui/runs.svg")
     try:
         page = new_page("Explore")
-        expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+        expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
         dialog = open_settings(page, "General")
         entry = dialog.get_by_role("tablist", name="Plugins").get_by_role("tab", name="LBD Demo", exact=True)
         expect(entry.locator(".settings-icon img")).to_be_visible()
@@ -91,7 +91,7 @@ def test_a_plugins_own_icon_shows_in_the_list_on_and_off(demo_viewer, new_page):
 
 def test_the_card_is_information_with_links_to_its_page_and_its_keys(demo_viewer, new_page):
     page = new_page("Library")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
     card = open_settings(page, "Plugins").get_by_role("group", name="LBD Demo")
     expect(card).to_contain_text("What it adds")
     expect(card.get_by_text("Its settings", exact=True)).to_have_count(0)         # the settings: on its page
@@ -128,7 +128,7 @@ def test_a_plugin_without_settings_has_settings_on_its_card_too(viewer, new_page
 
 def test_search_finds_a_plugin_and_its_settings(demo_viewer, new_page):
     page = new_page("Explore")
-    expect(page.locator(".status-bar .plugin-status")).to_be_visible()
+    expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
     dialog = open_settings(page, "General")
     find = dialog.get_by_label("Find a setting")
     find.fill("digits")
