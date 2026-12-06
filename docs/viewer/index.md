@@ -41,8 +41,8 @@ It has three workspaces, switched at the top left:
 11. *The View line:* what is shown and its look; **↶ / ↷** undo and redo; **Save view** stores
     the plot inside the `.lbd` file. See
     [Saving a view](saving-and-exporting.md#saving-a-view-into-the-file).
-12. *The inspector:* the file's description and details, values, axes, metadata and labels, in a
-    panel of its own. See [Figure → The inspector](plotting.md#the-inspector).
+12. *The Inspector:* the file's description and details, values, axes, metadata and labels, in a
+    panel of its own. See [Figure → The Inspector](plotting.md#the-inspector).
 
 In a window narrower than 700 px, Styles, Language modules, the plugins' pages and **Help** are in
 the **⋯** menu (Library, Explore and Figure stay), so the page never scrolls sideways.
@@ -142,7 +142,7 @@ takes the place of Ctrl.
 | | ? | the list of mouse actions and keys |
 | Figure | Ctrl+S | Save view |
 | | Ctrl+Z, Ctrl+Y | undo, redo (outside a text field) |
-| | Esc | cancels placing an annotation; closes the inspector when the focus is in it |
+| | Esc | cancels placing an annotation; closes the Inspector when the focus is in it |
 | JSON windows | Ctrl+Enter | Apply |
 | | Shift+Alt+F | Format |
 | | Ctrl+Space | suggestions |

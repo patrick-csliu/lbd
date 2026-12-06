@@ -35,8 +35,8 @@ def test_the_inspector_stays_at_the_right_as_without_the_bar(viewer, new_page, w
         expect(sidebar).to_be_hidden()                  # a narrow window: Files floats, closed
     a = area(page)
     assert a["bar"] and 1060 <= a["page"] < 1100        # under 1100 px only because of the bar
-    expect(explore(page).get_by_label("Width of the inspector")).to_be_visible()
-    expect(explore(page).get_by_label("Height of the inspector")).to_have_count(0)
+    expect(explore(page).get_by_label("Width of the Inspector")).to_be_visible()
+    expect(explore(page).get_by_label("Height of the Inspector")).to_have_count(0)
     expect(explore(page).locator(".controls-toggle")).to_be_hidden()      # the controls beside the plot
 
 

@@ -142,7 +142,7 @@ export function SidePanel({
   height = 240,
   className = "",
 }: {
-  /** what the panel is called in its buttons and to screen readers: "the inspector" */
+  /** what the panel is called in its buttons and to screen readers: "the Inspector" */
   name: string;
   /** the page's key (the sizes: `<key>-w`, `<key>-h`) */
   storageKey: string;

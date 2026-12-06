@@ -138,7 +138,7 @@ export const KEY_SECTIONS: KeySection[] = [
         rows: [
           { keys: "Ctrl+S", what: "Save view", combos: ["Mod+S"] },
           { keys: "Ctrl+Z, Ctrl+Y (Ctrl+Shift+Z)", what: "undo, redo (outside a text field)", combos: ["Mod+Z", "Mod+Y", "Mod+Shift+Z"] },
-          { keys: "Esc", what: "cancels placing an annotation; closes the inspector when the focus is in it" },
+          { keys: "Esc", what: "cancels placing an annotation; closes the Inspector when the focus is in it" },
         ],
       },
       { title: "Files sidebar", rows: FILE_LIST_KEYS },
