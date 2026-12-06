@@ -937,16 +937,19 @@ def plugin_panel_tab(page: Page, url: str, ctx) -> None:
 @plugin_shot
 def plugin_tools_and_jobs(page: Page, url: str, ctx) -> None:
     fresh(page, url, "Explore")
-    page.get_by_role("button", name="App menu").click()
-    menu = page.get_by_role("menu", name="App menu")
-    menu.get_by_role("menuitem", name="LBD Demo").click()          # ☰ → Tools → LBD Demo
-    page.locator(".app-menu-subpanel").wait_for()
-    mark(page, [(1, ".app-menu-subpanel", 0, "tr")])
-    box = page.locator(".app-menu-panel").first.bounding_box()
-    sub = page.locator(".app-menu-subpanel").bounding_box()
-    save(page, PLUGINS_IMG / "plugin-tools.png",
-         clip={"x": max(0, box["x"] - 16), "y": 0, "width": min(1280 - max(0, box["x"] - 16), sub["x"] + sub["width"] - box["x"] + 64),
-               "height": max(box["y"] + box["height"], sub["y"] + sub["height"]) + 16})
+    page.get_by_role("button", name="App menu").click()                # ☰ → Tools ▸ LBD Demo ▸ (plan 35 §1)
+    boxes = [page.get_by_role("menu", name="App menu")]
+    for name in ("Tools", "LBD Demo"):
+        boxes[-1].get_by_role("menuitem", name=name, exact=True).click()
+        boxes.append(page.get_by_role("menu", name=name, exact=True))
+    menu = boxes[-1]
+    menu.wait_for()
+    mark(page, [(1, ".context-menu[aria-label='LBD Demo']", 0, "tr")])
+    rects = [b.bounding_box() for b in boxes]
+    left = max(0, min(r["x"] for r in rects) - 16)
+    right = min(1280, max(r["x"] + r["width"] for r in rects) + 64)
+    bottom = min(800, max(r["y"] + r["height"] for r in rects) + 16)
+    save(page, PLUGINS_IMG / "plugin-tools.png", clip={"x": left, "y": 0, "width": right - left, "height": bottom})
     mark(page, [])
     menu.get_by_role("menuitem", name="Count slowly").click()       # long work: listed in Jobs
     jobs = page.locator(".status-bar .jobs-item button").first
@@ -968,7 +971,7 @@ def plugin_tools_and_jobs(page: Page, url: str, ctx) -> None:
 @plugin_shot
 def plugin_page(page: Page, url: str, ctx) -> None:
     fresh(page, url, "Library")
-    page.get_by_role("navigation", name="Settings pages").get_by_role("button", name="Demo page").click()
+    page.get_by_role("navigation", name="Plugin pages").get_by_role("button", name="Demo page").click()
     page.locator(".plugin-page-body h2", has_text="Demo page").wait_for()
     expand(page, "examples")
     page.locator(".row-label", has_text="sweep.lbd").first.dblclick()
@@ -976,7 +979,7 @@ def plugin_page(page: Page, url: str, ctx) -> None:
     page.mouse.move(640, 600)
     page.wait_for_timeout(600)
     mark(page, [
-        (1, "nav.pages.secondary button.active", 0, "b"),
+        (1, "nav.plugin-pages button.active", 0, "b"),
         (2, ".sidebar", 0, "r"),
         (3, "[aria-label='Files in Demo page'] .tab", 0, "b"),
         (4, ".plugin-page-body", 0, "tr"),
