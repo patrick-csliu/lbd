@@ -6,8 +6,10 @@ Its core is plain Python on numpy arrays, with scipy for the fitting:
 - `lbd_fit.scripts`: users' own models from a Python file (`load_script`);
 - `lbd_fit.engine`: the fits (`fit_curve`, `fit_sweep`, `fit_image`, `fit`, `curve`).
 
-Importing the package does nothing else. (Its manifest, lbd-plugin.toml, and pyproject.toml come
-with what it adds to Explore and the Figure page.)
+What it adds to LBD is in its manifest (lbd-plugin.toml), each part in its own module, which LBD
+imports on first use: `lbd_fit.explore` (Explore), `lbd_fit.drawing` (figures), `lbd_fit.files`
+(a file's actions), `lbd_fit.yours` (your fit scripts, the status item). Importing the package
+loads only the core.
 """
 
 from .engine import FitError, FitResult, SweepResult, curve, fit, fit_curve, fit_image, fit_sweep

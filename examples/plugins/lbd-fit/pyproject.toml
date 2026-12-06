@@ -1,0 +1,20 @@
+# An example plugin for LBD: fits models to curves, sweeps of curves and maps in Explore. See README.md.
+[project]
+name = "lbd-fit"
+version = "0.1.0"
+description = "Fits models to your data in Explore (curves, every curve of a sweep, maps as one image), with built-in models or your own fit scripts."
+requires-python = ">=3.11"
+license = { text = "MIT" }
+# Packages it needs beyond LBD's own (numpy, h5py, matplotlib): a range, not one exact version.
+# LBD installs scipy into the plugin's own folder when the plugin is added.
+dependencies = ["scipy>=1.11"]
+
+[project.entry-points."lbd.plugins"]
+lbd-fit = "lbd_fit:lbd-plugin.toml"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lbd_fit"]

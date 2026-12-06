@@ -1,10 +1,34 @@
-# lbd-fit: an example plugin (being built)
+# lbd-fit: an example plugin
 
 Fits models to your data: one curve, every curve of a sweep, or a map as one image, with built-in
 models or your own fit scripts. It is an example of a plugin for LBD and isn't part of LBD or
-installed with it. So far this folder holds the plugin's **fitting core**, plain Python on numpy
-arrays with scipy (`curve_fit`, least squares); what it adds to Explore and the Figure page comes
-next, with its manifest (`lbd-plugin.toml`) and `pyproject.toml`.
+installed with it. LBD's developer docs (Plugins) say what each part is; this plugin uses them
+together.
+
+| Part (kind) | Where you find it | Code |
+|---|---|---|
+| An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
+| A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
+| A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
+| A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
+| A setting, **Your fit scripts**, and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py` |
+| A status item, **Not fitted: N**, with the counts **Not fitted yet** and **Fit failed** (LBD counts them from the metadata above) | the status bar | `lbd-plugin.toml`, `yours.py: status` |
+
+It lists one package beyond LBD's own, `scipy` (`pyproject.toml`): when the plugin is added from a
+wheel or a bundle, LBD installs scipy into the plugin's own folder.
+
+## Try it
+
+From LBD's repository, with a viewer that loads it from this folder (on for that run; scipy must
+be installed in LBD's Python, as it is in LBD's development environment):
+
+```bash
+lbd-view --dev --plugin-dev examples/plugins/lbd-fit
+```
+
+## The fitting core
+
+The fits themselves are plain Python on numpy arrays, with scipy (`curve_fit`, least squares):
 
 | Module | What it does |
 |---|---|
@@ -79,8 +103,10 @@ standing out of the edge's level); a plane by linear least squares.
 ## Your own fit scripts
 
 A fit script is a Python file with a function `model` of the coordinates and then the parameters.
-It is not an LBD plugin: the plugin will keep such files in its settings and offer their models
-beside the built-in ones. `lbd_fit.load_script(path)` reads one into a model:
+It is not an LBD plugin: you list such files in the plugin's setting **Your fit scripts**
+(Settings → Plugins → Fit, each with **Choose…**), and their models are offered beside the
+built-in ones; ☰ → Tools → Fit → **Check your fit scripts** says what each holds, or what is wrong
+with it (also in the plugin's log). `lbd_fit.load_script(path)` reads one into a model:
 
 ```python
 import numpy as np
@@ -118,3 +144,10 @@ fixed seed) within five times its reported errors; sweeps give the swept axes' s
 curve that can't be fitted with its position; the 2-D Gaussian and the plane are fitted as images;
 users' scripts (a curve, a map, three coordinates; broken, failing, of a wrong signature); held
 parameters and bounds; bad input. Run them with `uv run pytest examples/plugins/lbd-fit/tests`.
+
+`tests/test_lbd_fit_in_lbd.py`: the plugin's parts, called directly, in the plugin's own process as
+LBD calls them, and in a viewer that loads the plugin from this folder: the background subtracted
+(missing values kept, a trace too short said by name), |value|², the model curve on a figure (and
+parameters that don't fit the model said), the metadata proposed from a kept fit and written only
+after confirming, your fit scripts checked (one that can't be used said with its file and line),
+and the status item's counts made by LBD.
