@@ -135,3 +135,23 @@ def test_the_hosts_a_plugin_names_are_shown_before_it_is_added_and_on_its_card(v
     add.get_by_role("button", name="Add", exact=True).click()
     expect(add).to_have_count(0)
     expect(settings.get_by_role("group", name="Online")).to_contain_text(said)
+
+
+def test_save_as_file_on_its_card_gives_the_package_as_installed(viewer, new_page, tmp_path, monkeypatch):
+    """Plan 35 §19a.3: Save as file… on the card of a plugin added from a file: a .lbdplugin with
+    the plugin's wheel, which Add a plugin… reads (here: what it would add, as for any bundle)."""
+    plugins = viewer.state.plugins
+    wheel = str(plugin_wheel(HELLO, tmp_path / "wheels"))
+    shown = shown_body(plugins.preview(wheel), wheel)
+    plugins.add(wheel, shown["packages"], shown["sha256"])
+    out = tmp_path / "out"
+    out.mkdir()
+    asked = []
+    monkeypatch.setattr(server, "native_save_dialog", lambda folder, name, fmt, title, fallback: asked.append(name) or str(out / name))
+    page = new_page("Explore")
+    card = open_settings(page, "Plugins").get_by_role("group", name="Hello")
+    card.get_by_role("button", name="Save as file…").click()
+    saved = out / "lbd-hello-0.1.0.lbdplugin"
+    expect(toast(page, f"Hello 0.1.0 was saved as {saved}")).to_be_visible()
+    assert asked == ["lbd-hello-0.1.0.lbdplugin"]
+    assert plugins.preview(str(saved))["plugins"][0]["id"] == "lbd-hello"       # a plugin file Add a plugin… reads

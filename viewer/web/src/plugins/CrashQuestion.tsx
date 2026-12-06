@@ -12,6 +12,7 @@ import { api, ApiError } from "../api";
 import { useFocusReturn } from "../overlay";
 import { showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
+import { openSettingsAt, pluginSection } from "../SettingsDialog";
 import { pluginsChanged } from "./plugins";
 
 /** One question, as the server sends it. */
@@ -106,7 +107,18 @@ function CrashDialog({ q }: { q: CrashAsk }) {
       <p className="crash-what">{q.what}</p>
       <p className="small">
         {q.name} {q.version} has stopped working {q.count === 1 ? "once" : `${q.count} times`}. Keep it on (it starts again at its next use), or turn it off: its parts
-        leave every page until you turn it on in Settings → Plugins.{" "}
+        leave every page until you turn it on in{" "}
+        <button
+          className="link small"
+          onClick={() => {
+            openSettingsAt(pluginSection(q.plugin));
+            later();
+          }}
+          title={`${q.name}'s page in Settings: on or off, Check, Report and its settings`}
+        >
+          Settings → {q.name}
+        </button>
+        .{" "}
         <button
           className="link small"
           onClick={() => {

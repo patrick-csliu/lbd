@@ -6,7 +6,7 @@ off when added), and Start without plugins. Plugins loaded as with `lbd-view --p
 import re
 from pathlib import Path
 
-from pageui import app_menu, open_settings, toast
+from pageui import app_menu, open_settings, plugin_page, toast
 from playwright.sync_api import Page, expect
 
 from lbd_viewer import server
@@ -32,11 +32,11 @@ def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new
     on.click()
     expect(page.locator(".status-bar .plugin-status")).to_have_text("Demo: 0 starred")
 
-    demo.get_by_text("Its settings", exact=True).click()
-    digits = demo.get_by_label("Digits shown in results")
+    own = plugin_page(page, "LBD Demo")                                 # its settings: on its own page (plan 35 §4)
+    digits = own.get_by_label("Digits shown in results")
     digits.fill("6")
     digits.press("Enter")
-    expect(demo.locator(".src-chip.changed")).to_be_visible()                # set by you, not the default
+    expect(own.locator(".src-chip.changed")).to_be_visible()                 # set by you, not the default
     page.keyboard.press("Escape")                                       # the Settings dialog closes
     menu = app_menu(page, "Tools", "LBD Demo")                          # ☰ → Tools → LBD Demo
     menu.get_by_role("menuitem", name="Show its settings").click()
@@ -138,6 +138,6 @@ def test_automations_that_can_t_be_read_are_said_and_turn_on_stays_off(demo_view
     page = new_page("Explore")
     page.route("**/api/plugin-automations", lambda route: route.fulfill(
         status=500, content_type="application/json", body='{"detail": "the settings can\'t be read now"}'))
-    demo = card(page, "LBD Demo")
+    demo = plugin_page(page, "LBD Demo")                                # its automations: on its own page (plan 35 §4)
     expect(demo.get_by_role("alert")).to_contain_text("Couldn't read the automations: the settings can't be read now")
     expect(demo.get_by_role("button", name="Turn on for a folder…")).to_be_disabled()

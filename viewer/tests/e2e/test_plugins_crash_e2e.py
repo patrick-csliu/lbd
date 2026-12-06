@@ -63,3 +63,14 @@ def test_turn_it_off_removes_its_parts(viewer, new_page):
     card = open_settings(page, "Plugins").get_by_role("group", name=NAME)
     expect(card.get_by_role("switch", name="On")).not_to_be_checked()
     expect(card).to_contain_text("Stopped working 1 time.")
+
+
+def test_the_question_s_link_opens_its_page_in_settings(viewer, new_page):
+    """Plan 35 §4: the crash question's link opens the plugin's own page in Settings."""
+    viewer.state.plugins.use_options(dev_folders=[CRASH])
+    page = new_page("Explore")
+    end_its_process(page)
+    question(page).get_by_role("button", name=f"Settings → {NAME}").click()
+    expect(question(page)).to_have_count(0)                             # asked again at its next crash
+    own = page.get_by_role("dialog", name="Settings").get_by_role("tabpanel", name=NAME)
+    expect(own.get_by_role("group", name=NAME)).to_contain_text("Stopped working 1 time.")

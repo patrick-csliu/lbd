@@ -205,7 +205,8 @@ A setting that doesn't fit is refused: `{"values": {"name": ""}}` answers 400 wi
 `name should have at least 1 character`.
 
 In the viewer's window the same command is **☰ → Tools → Hello → Say hello**: its answer shows as
-a message named by the plugin, and Settings → Plugins has its card with its setting.
+a message named by the plugin; Settings → Plugins has its card, and its own page in Settings (the
+**Plugins** group of the list) has its setting.
 
 ## 7. Added, not developed
 

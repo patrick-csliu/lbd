@@ -196,6 +196,17 @@ LBD never updates a plugin by itself: an update is the user adding a newer versi
 Versions are compared by Python's rules (PEP 440): `1.10.0` is newer than `1.9.0`, and `2.0.0rc1`
 older than `2.0.0`. See [Versions](versioning.md) for what a version change promises.
 
+## Saved from LBD as a file
+
+**Save as file…** on a plugin's card (Settings → **Plugins**) gives the plugin back as one bundle,
+`<id>-<version>.lbdplugin`: a wheel of the plugin and a wheel of each package installed with it,
+each made from the files in its folder in LBD's plugin folder. Every file is checked against its
+package's `RECORD` first: a file changed since it was added stops the save, with its name. Files
+the package didn't install (compiled `.pyc` files written while the plugin ran, its scripts) are
+left out. So a user can send the exact plugin they used with their data, and whoever adds that
+file gets the same files, offline. It is offered only for a plugin added from a file; a plugin
+used from its project folder is built there (`uv build`).
+
 ## What removing keeps
 
 **Remove…** in the plugin's card ends its process and deletes its folder in LBD's plugin folder:

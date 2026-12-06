@@ -72,7 +72,7 @@ Add a plugin only if you trust where it comes from ([Trust](#trust-a-plugin-is-a
 
 ## Turning a plugin on and off
 
-Turn a plugin on with **On** on its card (Settings → Plugins). It stays on when LBD
+Turn a plugin on with **On** on its card (Settings → Plugins) or on its own page in Settings. It stays on when LBD
 starts again. Nothing of it runs until you first use one of its parts (open its view, run its
 command, pick its plot type); then it runs in a process of its own (and a second one for long
 work, such as a conversion), which ends after 10 minutes without work.
@@ -83,7 +83,13 @@ type is drawn without it (and says so) until it is on again.
 
 ## Settings → Plugins
 
-⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin:
+The list on the left of ⚙ Settings is in two groups: **LBD** (LBD's own sections, **Plugins**
+among them) and, below it, **Plugins**, with one entry per plugin you added, on or off. Each
+entry opens that plugin's own page ([below](#a-plugins-own-page-in-settings)). Without plugins the
+second group isn't shown.
+
+⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin. The card
+says what the plugin is; what you set for it is on its own page.
 
 - **On**: turns the plugin on or off. Off, all its parts leave every page at once, in every
   browser tab, and its process ends. A plugin you add is off until you turn it on.
@@ -94,8 +100,6 @@ type is drawn without it (and says so) until it is on again.
 - **What it declares**: whether it uses the internet (and the hosts it says it connects to),
   reads files besides those LBD gives it, and asks LBD to save results into data files. These are
   the author's statements; LBD checks some of them, not all (the hosts it doesn't check).
-- **Its settings**, when it has some: a form like LBD's own. A value you set is marked; emptied,
-  the setting goes back to the plugin's default. The plugin gets the new value at its next call.
 - **Check** reads the plugin again from disk and says whether this LBD and its Python can use it,
   or what is wrong.
 - **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
@@ -105,15 +109,42 @@ type is drawn without it (and says so) until it is on again.
   settings: *Keep them* (adding the plugin again brings them back) or *Remove them too*. LBD
   doesn't remove a plugin given with `--plugin-dev` (start the viewer without it) or one installed
   in LBD's Python (uninstall it there: `pip uninstall <its package>`); it says so.
+- **Save as file…** saves the plugin as it is installed here, with the packages it installed, as
+  one `.lbdplugin` file: to send with your data or keep with a paper. Anyone adds it with
+  **Add a plugin…** (it asks the same trust question as any plugin file), also without internet.
+  Only for a plugin added from a file; one used from its project folder is made into a file there
+  (`uv build`, [Packaging](../developers/plugins/packaging.md)). If a file of the installed plugin
+  was changed since it was added, nothing is saved and LBD says which file.
+- **Settings…** opens its own page, when it has settings or a background automation.
+- *N functions can have a key*: a link to ☰ → **Keyboard shortcuts…**, at that plugin's functions
+  ([below](#keys-for-a-plugins-functions)), for a plugin that lets you give its functions keys.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
   the files; turn it on again to use it as it is now.
 - How often it stopped working, and **Ask again** when you chose not to be asked
   ([When a plugin stops working](#when-a-plugin-stops-working)).
-- Its **Background automation**, for a plugin that has one
-  ([below](#long-work-exports-automation-and-a-plugins-own-page)).
 
 A plugin that can't be used (made for another LBD or Python, a mistake in it) shows why on its
 card, and its **On** can't be switched.
+
+### A plugin's own page in Settings
+
+Every plugin has a page of its own in Settings, under the **Plugins** group, also when it is off
+and when it has nothing to set. ☰ → **Tools** → the plugin → *(its name)* **settings…**, the
+**Settings…** link on its card and the link in [the question when it stops
+working](#when-a-plugin-stops-working) open it too, and **Find a setting** finds a plugin by its
+name and description and each of its settings by its name. The page shows, top to bottom:
+
+1. what its card shows about it: its name, version, where it comes from, what it adds and
+   declares, its problems;
+2. **On**, **Check** and **Report…** (**Save as file…** and **Remove…** are on its card only);
+3. **Its settings**, when it has some: a form like LBD's own. A value you set is marked; emptied,
+   the setting goes back to the plugin's default. The plugin gets the new value at its next call.
+   You can fill them in while the plugin is off (nothing of it runs for that), so a plugin that
+   needs a folder or a choice first can be set up before you turn it on. A setting that is a file
+   has **Choose…** beside it: the system's file dialog, starting in your first folder (or type the
+   path);
+4. its **Background automation**, for a plugin that is on and has one
+   ([below](#long-work-exports-automation-and-a-plugins-own-page)).
 
 In the ☰ menu, **Plugins ▸** has **Manage plugins…** (this page), **Add a plugin…** and **Start
 without plugins…**, and **Tools ▸** has one submenu per plugin that is on, with its commands, its
@@ -141,7 +172,7 @@ When a plugin's process ends unexpectedly or a call takes far too long, every op
 asks: *(the plugin) stopped working*. **Keep it on** (it starts again at its next use), or
 **Turn it off**. **Don't ask again for this plugin** stops the question for that plugin; its card
 still counts how often it stopped, and **Ask again** turns the question back on. Answered in one
-browser tab, the question leaves the others.
+browser tab, the question leaves the others. Its link opens the plugin's own page in Settings.
 
 To find out more, or to tell the plugin's author:
 
@@ -276,11 +307,11 @@ Without such a plugin, Explore has no Analysis block.
   first file, never over another file, with one row per file and, in its metadata, which plugin
   made it and from which files. Its path is said when it is saved.
 - *Background automation:* a plugin's automation is off until you turn it on for a folder, on
-  the plugin's card under **Background automation** (**Turn on for a folder…**): you choose the
+  the plugin's own page in Settings under **Background automation** (**Turn on for a folder…**): you choose the
   folder to watch and the folder its results go into. Each new file in the watched folder (not
   its subfolders) is then acted on once, as a job in **Jobs**; a file still being measured or
   copied waits. The files there before are left alone. The file is only read; what the plugin
-  makes is saved as new files in the folder you chose. The card shows the last file and how it
+  makes is saved as new files in the folder you chose. Its page shows the last file and how it
   ended; **Turn off** stops it for that folder. The automation runs only while the viewer runs,
   only on this computer.
 - *A plugin's own page:* a page a plugin adds in the top bar (or as a floating window, from the

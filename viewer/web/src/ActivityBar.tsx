@@ -70,13 +70,13 @@ export function ActivityBar({ side, items, open, onOpen }: { side: "left" | "rig
 
 /** A plugin's icon (its SVG or PNG, read from its package), or the first letter of the view's title
  * while there is none (or it can't be read). */
-function PluginIcon({ plugin, iconOf, title }: { plugin?: Plugin; iconOf?: { kind: string; name: string } | null; title: string }) {
+export function PluginIcon({ plugin, iconOf, title }: { plugin?: Plugin; iconOf?: { kind: string; name: string } | null; title: string }) {
   const [url, setUrl] = useState<string | null>(null);
   const id = plugin?.id;
   const kind = iconOf?.kind;
   const name = iconOf?.name;
   useEffect(() => {
-    if (!id || !kind || !name) return;
+    if (!id || kind === undefined || name === undefined) return;   // kind "": the plugin's own icon (Settings' list)
     let live = true;
     let made: string | null = null;
     api.pluginIcon(id, kind, name).then(

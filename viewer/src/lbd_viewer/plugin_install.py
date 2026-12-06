@@ -1710,3 +1710,127 @@ class Adding:
                 except OSError:
                     left.append(version)
         return left
+
+
+# ---- Save as file (plan 35 §19a.3): the plugin as it is installed, as a bundle to add elsewhere
+
+# a `.dist-info`'s files that say how it was installed, not what was installed: never in a saved wheel
+_INSTALL_RECORDS = {"RECORD", "RECORD.jws", "RECORD.p7s", "INSTALLER", "REQUESTED", "direct_url.json"}
+
+
+def _tag_text(wheel_file: Path) -> str:
+    """A wheel's tags for its file name (`py3-none-any`), from its `.dist-info/WHEEL`'s `Tag:` lines."""
+    py, abi, plat = [], [], []
+    try:
+        lines = wheel_file.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    for line in lines:
+        key, _, value = line.partition(":")
+        if key.strip() == "Tag" and value.strip().count("-") == 2:
+            for part, seen in zip(value.strip().split("-"), (py, abi, plat)):
+                if part not in seen:
+                    seen.append(part)
+    if not py:
+        return "py3-none-any"
+    return "-".join(".".join(sorted(x)) for x in (py, abi, plat))
+
+
+def _installed_files(folder: Path, dist_info: str) -> List[Tuple[str, Path, Optional[Tuple[str, str]]]]:
+    """[(name in the wheel, file on disk, its RECORD checksum)] of one package installed in
+    `folder`, read from its RECORD: what `install_wheel` (or `uv`) put there, at the name it had
+    in its wheel (a `.data/purelib` or `platlib` file at the top). Files it didn't install (its
+    scripts, compiled `.pyc` files the plugin's process wrote) and the install's own records are
+    left out."""
+    import csv
+    import io
+
+    record = folder / dist_info / "RECORD"
+    try:
+        text = record.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as e:
+        raise _refused(f"{record} can't be read ({e}); the package's files can't be listed. Remove the plugin and "
+                       "add it again.", status=409, cause=lbd.io.THE_COMPUTER) from None
+    data = dist_info[: -len(".dist-info")] + ".data"
+    out, seen = [], set()
+    for row in csv.reader(io.StringIO(text)):
+        if not row or not row[0]:
+            continue
+        parts = PurePosixPath(row[0].replace("\\", "/")).parts
+        if not parts or ".." in parts or parts[0].endswith(":") or row[0].startswith("/"):
+            continue                                        # outside the folder (a script): never installed here
+        if parts[0] == data:
+            if len(parts) < 3 or parts[1] not in ("purelib", "platlib"):
+                continue
+            parts = parts[2:]
+        if parts[0] == dist_info and parts[-1] in _INSTALL_RECORDS:
+            continue
+        algo, _, digest = (row[1] if len(row) > 1 else "").partition("=")
+        if not digest and parts[0] != dist_info:
+            continue                                        # a compiled file listed without a checksum
+        name = "/".join(parts)
+        if name not in seen:
+            seen.add(name)
+            out.append((name, folder.joinpath(*parts), (algo, digest) if digest else None))
+    return out
+
+
+def _wheel_from_installed(folder: Path, dist_info: str, out: Path) -> Path:
+    """A wheel of one package installed in `folder`, made from its files as they are there, in
+    `out`; refused when a file is missing or differs from its checksum (changed since it was added)."""
+    stem = dist_info[: -len(".dist-info")]
+    path = out / f"{stem}-{_tag_text(folder / dist_info / 'WHEEL')}{WHEEL}"
+    rows = []
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, disk, recorded in _installed_files(folder, dist_info):
+            if not disk.is_file():
+                raise _refused(f"{stem}'s file {name} is missing from {folder}; nothing was saved. Remove the plugin and "
+                               "add it again.", status=409, cause=lbd.io.THE_COMPUTER)
+            data = disk.read_bytes()
+            if recorded is not None:
+                algo, digest = recorded
+                if algo not in RECORD_HASHES or _b64(hashlib.new(algo, data).digest()) != digest:
+                    raise _refused(f"{stem}'s file {name} in {folder} isn't the file that was added (it was changed); "
+                                   "nothing was saved. Add the plugin again from its original file to share it.",
+                                   status=409, cause=lbd.io.THE_COMPUTER)
+            zf.writestr(name, data)
+            rows.append(f"{name},sha256={_b64(hashlib.sha256(data).digest())},{len(data)}")
+        rows.append(f"{dist_info}/RECORD,,")
+        zf.writestr(f"{dist_info}/RECORD", "\n".join(rows) + "\n")
+    return path
+
+
+def _is_plugin_package(dist_info: Path) -> bool:
+    """A `.dist-info` with an `lbd.plugins` entry point (a plugin's package, not one it needs)."""
+    try:
+        text = (dist_info / "entry_points.txt").read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
+    return any(p.group == GROUP for p in _WheelDistribution({"entry_points.txt": text}).entry_points)
+
+
+def write_bundle(folder: Path, target: Path) -> List[str]:
+    """Save the plugin installed in `folder` (`<plugins>/<id>/<version>/`) as a bundle at `target`
+    (`.lbdplugin`): its wheel and a wheel of each package installed with it, each made from the
+    installed files (checked against its RECORD), so Add a plugin… elsewhere adds exactly this
+    (offline, as any bundle). Written beside `target` first and put in its place whole. The names
+    of the wheels, the plugin's first."""
+    import tempfile
+
+    infos = [p for p in folder.iterdir() if p.is_dir() and p.name.endswith(".dist-info")]
+    infos.sort(key=lambda p: (not _is_plugin_package(p), p.name.lower()))
+    if not infos or not _is_plugin_package(infos[0]):
+        raise _refused(f"{folder} holds no plugin package; nothing was saved. Remove the plugin and add it again.",
+                       status=409, cause=lbd.io.THE_COMPUTER)
+    temp = target.with_name(f"{target.name}.lbd-saving-{secrets.token_hex(4)}")
+    with tempfile.TemporaryDirectory(prefix="lbd-saving-") as scratch:
+        try:
+            wheels = [_wheel_from_installed(folder, info.name, Path(scratch)) for info in infos]
+            with zipfile.ZipFile(temp, "w", zipfile.ZIP_STORED) as zf:   # wheels are compressed already
+                for w in wheels:
+                    zf.write(w, w.name)
+            os.replace(temp, target)
+        finally:
+            with contextlib.suppress(OSError):
+                temp.unlink(missing_ok=True)
+    return [w.name for w in wheels]

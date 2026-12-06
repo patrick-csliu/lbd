@@ -33,7 +33,7 @@ shown below (`path`, `target`, `source`).
 | [`commands`](commands.md) | ☰ → **Tools** → the plugin | `f(**parameters, [ctx])` (with `on = "selected_files"`: *files* too) | none (a job) |
 | [`file_actions`](file-and-batch-actions.md) | a file's right-click menu; the selected file's box in the Library | `f(file, **parameters, [ctx])` | none (a job) |
 | [`actions`](file-and-batch-actions.md) | the Library's selection; ☰ → **Tools** | `f(files, **parameters, [ctx])` | none (a job) |
-| [`automations`](automation.md) | Settings → Plugins → the plugin's card → **Background automation** | `f(file, **parameters, [ctx])`, once per new file in a folder | none (a job) |
+| [`automations`](automation.md) | Settings → the plugin's own page → **Background automation** | `f(file, **parameters, [ctx])`, once per new file in a folder | none (a job) |
 | [`views`](../places.md#views-in-the-side-bars) | the left or right bar of work pages | `f([ctx])` returns a list of rows | 10 s |
 | [`inspector_tabs`](../places.md#a-tab-in-the-inspector) | a tab of Explore's or Figure's Inspector | `f([file], [ctx])` returns `[name, value]` pairs | 10 s |
 | [`status_items`](../places.md#status-items) | the status bar; a click opens its box | `f([ctx])` returns a short text, or `[name, value]` rows and `Count`s (optional with `text` and counts from the manifest) | 10 s |

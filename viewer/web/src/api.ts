@@ -2470,6 +2470,11 @@ export const api = {
   /** The crash question's Don't ask again for this plugin: set, or undone (`muted` false). */
   pluginMute: (id: string, muted: boolean) =>
     call<{ muted: boolean; revision: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/mute`, { muted }),
+  /** Save as file… (plan 35 §19a.3): the plugin as installed, as a .lbdplugin where the Save dialog says; `path` null when cancelled. */
+  pluginSaveAsFile: (id: string) =>
+    call<{ path: string | null; wheels?: string[]; size?: number }>("POST", `/api/plugins/${encodeURIComponent(id)}/save-as-file`),
+  /** A plugin form's file field, Choose…: the system's file dialog from your first folder; `path` null when cancelled (501: none here). */
+  pluginPickSettingFile: () => call<{ path: string | null }>("POST", "/api/plugins/pick-setting-file"),
   /** Start without plugins: until the viewer stops, as `lbd-view --no-plugins`. */
   pluginsStartWithout: () => call<{ enabled: false; revision: number }>("POST", "/api/plugins/start-without"),
   /** The Explore view LBD remembers for a file (its database, never the file); `note` says why

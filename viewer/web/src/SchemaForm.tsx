@@ -8,9 +8,12 @@
 // layer's in the Styles form, the schema's `default` in SchemaForm), shown as a grey placeholder or
 // as the first choice. Numbers are typed freely and applied when you leave the field or press
 // Enter, and only when they are numbers in the field's range: otherwise the field says why and
-// nothing is stored.
+// nothing is stored. A file field is a typed path with a Choose… button beside it (the system's
+// file dialog, starting in your folders; plan 30 leftover #17).
 
 import { useId, useState } from "react";
+
+import { api } from "./api";
 
 import { Icon } from "./icons";
 import type { SchemaNode } from "./jsonTools";
@@ -20,6 +23,7 @@ import { titleOf } from "./styleLayers.ts";
 import type { Json, JsonObject, Source } from "./styleLayers.ts";
 import { RemoveButton } from "./ui/buttons";
 import { FoldMark } from "./ui/Fold";
+import { useToast } from "./toast";
 
 export { numberProblem, rangeText, shownValue };
 
@@ -215,7 +219,9 @@ export function SchemaControl({ field, defs = {}, label, value, below, placehold
     );
   } else if (field.kind === "number") {
     control = <NumberInput id={id} title={label} node={node} value={value === null ? undefined : (value as number | undefined)} placeholder={placeholder} onChange={onChange} auto={value === null} />;
-  } else if (field.kind === "text" || field.kind === "file") {
+  } else if (field.kind === "file") {
+    control = <FileInput id={id} label={label} value={value} placeholder={value === null ? "automatic" : placeholder || "a file's path"} onChange={onChange} />;
+  } else if (field.kind === "text") {
     const list = node["x-choices"] === "cmap" && lists?.cmaps ? "style-form-cmap" : node["x-choices"] === "marker" && lists?.markers ? "style-form-marker" : undefined;
     control = (
       <input
@@ -223,7 +229,7 @@ export function SchemaControl({ field, defs = {}, label, value, below, placehold
         aria-label={id ? undefined : label}
         list={list}
         value={value === undefined || value === null ? "" : String(value)}
-        placeholder={value === null ? "automatic" : placeholder || (field.kind === "file" ? "a file's path" : "")}
+        placeholder={value === null ? "automatic" : placeholder}
         onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)}
       />
     );
@@ -279,6 +285,32 @@ export function SchemaControl({ field, defs = {}, label, value, below, placehold
         </label>
       )}
     </>
+  );
+}
+
+/** A file's path (`x-lbd-kind: file`): typed, or chosen with Choose… in the system's file dialog,
+ * which starts in your first folder. Where there is no dialog, it says so and the path is typed. */
+function FileInput({ id, label, value, placeholder, onChange }: { id?: string; label: string; value: Json | undefined; placeholder: string; onChange: (v: Json | undefined) => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const choose = async () => {
+    setBusy(true);
+    try {
+      const { path } = await api.pluginPickSettingFile();
+      if (path) onChange(path);
+    } catch (e) {
+      toast(`No file was chosen: ${e instanceof Error ? e.message : String(e)}. Type or paste the file's path instead.`, "error");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <span className="schema-file">
+      <input id={id} aria-label={id ? undefined : label} value={value === undefined || value === null ? "" : String(value)} placeholder={placeholder} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value)} />
+      <button type="button" onClick={() => void choose()} disabled={busy} aria-label={`Choose a file for ${label}`} title="Choose the file in the system's dialog, starting in your folders">
+        Choose…
+      </button>
+    </span>
   );
 }
 

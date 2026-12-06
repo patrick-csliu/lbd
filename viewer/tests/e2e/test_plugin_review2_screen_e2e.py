@@ -13,7 +13,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from pageui import open_settings, toast
+from pageui import plugin_page, toast
 from playwright.sync_api import Page, expect
 
 PAGE = "Demo page"
@@ -131,8 +131,7 @@ AUTOMATION = {"plugin": "lbd-demo", "name": "note_new_file", "folder": "C:/data/
 
 
 def automations_card(page: Page):
-    return open_settings(page, "Plugins").get_by_role("group", name="LBD Demo").get_by_role(
-        "group", name="Demo note of each new file")
+    return plugin_page(page, "LBD Demo").get_by_role("group", name="Demo note of each new file")   # its own page (plan 35 §4)
 
 
 def test_an_automation_s_card_says_skipped_and_warnings(demo_viewer, new_page):
@@ -165,7 +164,7 @@ def test_a_failed_refresh_of_the_automations_turns_turn_on_off(demo_viewer, new_
             route.fulfill(status=200, content_type="application/json", body=json.dumps({"automations": []}))
 
     page.route("**/api/plugin-automations", answer)
-    demo = open_settings(page, "Plugins").get_by_role("group", name="LBD Demo")
+    demo = plugin_page(page, "LBD Demo")
     turn_on = demo.get_by_role("group", name="Demo note of each new file").get_by_role("button", name="Turn on for a folder…")
     expect(turn_on).to_be_enabled()
     failing["now"] = True
