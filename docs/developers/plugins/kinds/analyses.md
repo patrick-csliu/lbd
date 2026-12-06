@@ -133,21 +133,3 @@ print(result.numbers[0])     # Number(name='centre', value=1.0, error=0.001, uni
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").
-
-## In an example plugin
-
-`examples/plugins/lbd-peaks` in LBD's repository finds peaks without fitting: one row per trace,
-as many peaks as its parameter `peaks` says (`count_from`), and errors from random noise whose
-seed LBD records (`random = true`). (The two parts below are included from the example: shown on
-the docs site, `uv run mkdocs serve`, not in this page's source.)
-
-```toml
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:find_peaks"
-```
-
-```python
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/explore.py:find_peaks"
-```
-
-A peak it doesn't find is a NaN with a note saying why. Its tests (`tests/test_lbd_peaks.py`) find a
-known peak within a stated tolerance and get the same numbers from the same seed.

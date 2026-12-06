@@ -59,4 +59,12 @@ Keys under `derived_from` are refused: that is LBD's own note of where a file ca
   written.
 - The log of the plugin records what changed: each key, old → new.
 
-`examples/plugins/lbd-peaks` in LBD's repository proposes the number of peaks and where the highest is (`files.py`, `propose_metadata`).
+`examples/plugins/lbd-fit` in LBD's repository proposes metadata from the fit kept in the file:
+the model, how many curves were fitted, how many failed and the lowest R² (`files.py`,
+`propose_metadata`). A file without a kept fit gets a text saying so. The Library can search the
+entries (`meta.fit.failed:>0`), and the plugin's status item counts the files by them
+([Status items](../places.md#status-items)).
+
+```python
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/files.py:propose_metadata"
+```

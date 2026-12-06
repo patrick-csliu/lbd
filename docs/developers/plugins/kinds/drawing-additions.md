@@ -61,15 +61,16 @@ the numbers shown (as the example below does).
 
 ## In an example plugin
 
-`examples/plugins/lbd-peaks` in LBD's repository draws error bars: the mean of the traces shown at
-each point, with a bar of their spread. A drawing addition gets only the values the view draws, so
-its bars come from the traces themselves. A `PluginError` it raises (here: a figure of one trace)
-stops the whole figure, which LBD says with the plugin's words.
+`examples/plugins/lbd-fit` in LBD's repository draws a model curve: one of its built-in models
+with the parameters the user writes in the options, across the x of the values shown, dashed. It
+fits nothing (the plugin fits in Explore); it draws a model to compare with the data. A
+`PluginError` it raises (here: parameters that don't fit the model, such as one missing) stops the
+whole figure, which LBD says with the plugin's words.
 
 ```toml
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:error_bars"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:model_curve"
 ```
 
 ```python
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/drawing.py:error_bars"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/drawing.py:model_curve"
 ```

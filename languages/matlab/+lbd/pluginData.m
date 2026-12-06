@@ -2,7 +2,7 @@ function r = pluginData(path, pluginId)
 %LBD.PLUGINDATA  The results a plugin of LBD Viewer saved in a file (its group
 %/plugins/<pluginId>, spec 1.10): a struct of everything in the group, or [] if the file has
 %none from that plugin.
-%   r = lbd.pluginData("sweep.lbd", "lbd-peaks"); r.version
+%   r = lbd.pluginData("sweep.lbd", "lbd-fit"); r.version
 %   Fields plugin, version, written (texts) and from (what made the results: the JSON object read
 %   as a struct), then the results: attributes as metadata are read, datasets as arrays (in
 %   MATLAB's order, as values are), groups as structs of the same. A name that isn't a valid
@@ -13,7 +13,7 @@ arguments
     pluginId (1,1) string
 end
 if pluginId == "" || contains(pluginId, "/") || any(pluginId == [".", ".."])
-    error('lbd:invalid', 'pluginId must be a plugin''s id, such as "lbd-peaks" (no "/"), not "%s"', pluginId);
+    error('lbd:invalid', 'pluginId must be a plugin''s id, such as "lbd-fit" (no "/"), not "%s"', pluginId);
 end
 [~, name, ext] = fileparts(path);
 base = name + ext;

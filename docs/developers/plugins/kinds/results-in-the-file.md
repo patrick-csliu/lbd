@@ -72,5 +72,3 @@ several files) beside its other answer.
 
 A script reads the part with the Python module's plugin-data function (`lbd.plugin_data`); LBD
 readers otherwise ignore `/plugins`, and writers keep it.
-
-`examples/plugins/lbd-peaks` in LBD's repository keeps the peaks of a file's first value in the file (`files.py`, `keep_peaks`).

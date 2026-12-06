@@ -109,14 +109,16 @@ print(turn(grid).a)          # [[-2.+1.j  0.+3.j]]
 
 ## In an example plugin
 
-`examples/plugins/lbd-peaks` in LBD's repository smooths each trace with scipy's Savitzky–Golay
-filter, leaving missing values missing. (The parts included from the test plugin and the example
-are shown on the docs site, `uv run mkdocs serve`, not in this page's source.)
+`examples/plugins/lbd-fit` in LBD's repository subtracts a fitted background from each trace: a
+constant, a line or a polynomial, fitted by least squares with the plugin's own fitting core,
+leaving missing values missing. A trace it can't fit (fewer points than the polynomial needs) is
+a `PluginError` naming that trace. (The parts included from the test plugin and the example are
+shown on the docs site, `uv run mkdocs serve`, not in this page's source.)
 
 ```toml
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/lbd-plugin.toml:smooth"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:subtract_background"
 ```
 
 ```python
---8<-- "examples/plugins/lbd-peaks/src/lbd_peaks/explore.py:smooth"
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/explore.py:subtract_background"
 ```

@@ -135,7 +135,7 @@ Warnings during a call (`ctx.warn`, `warnings.warn(..., PluginWarning)`, a libra
 are kept with that call and shown with the plugin's name where its result is shown.
 
 Drawing parts (plot types, drawing additions, axis formats, plot options) are said the same way:
-a `PluginError` in its words ("Peaks 0.1.0: error bars need two or more traces …"), another
+a `PluginError` in its words ("Fit 0.1.0: give centre, sigma, offset too …"), another
 exception as "… failed while drawing: ValueError: … It is a problem in the plugin, not in LBD or
 your data", and their warnings beside the figure. Every picture or export drawn with a plugin's
 part is a call in that plugin's log (asked, warnings, worked or failed with the traceback); when a

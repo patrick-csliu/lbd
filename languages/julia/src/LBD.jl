@@ -2386,11 +2386,11 @@ or `nothing` if the file has none from that plugin. Everything in the group: `"p
 Dict), then the results: attributes as metadata are read, datasets as arrays (in Julia's order,
 as values are), groups as dicts of the same. Reads only that group, not the file's data.
 
-    LBD.plugin_data("sweep.lbd", "lbd-peaks")["version"]
+    LBD.plugin_data("sweep.lbd", "lbd-fit")["version"]
 """
 function plugin_data(path::AbstractString, plugin_id::AbstractString)
     (isempty(plugin_id) || occursin('/', plugin_id) || plugin_id in (".", "..")) && throw(LBDError(
-        "plugin_id must be a plugin's id, such as \"lbd-peaks\" (no '/'), not \"$plugin_id\""))
+        "plugin_id must be a plugin's id, such as \"lbd-fit\" (no '/'), not \"$plugin_id\""))
     isfile(path) || throw(LBDError("no such file: $path"))
     why = marked_error(path)                   # HDF5's "open for writing" mark (spec §7.1)
     why === nothing || throw(why)

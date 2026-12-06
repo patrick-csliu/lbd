@@ -443,18 +443,18 @@ def test_test_all_checks_the_demo_and_every_example_plugin(load_module, monkeypa
 
     ta = load_module("scripts/test_all.py")
     names = [p.name for p in ta.plugin_projects()]
-    assert names[0] == "lbd-demo" and {"lbd-hello", "lbd-peaks", "lbd-textdata"} <= set(names[1:])
+    assert names[0] == "lbd-demo" and {"lbd-fit", "lbd-hello", "lbd-textdata"} <= set(names[1:])
     ran = []
 
     def fake(cmd, cwd, env=None, limit=None):
         ran.append(cmd[1:5])
-        code = 1 if cmd[-1].endswith("lbd-peaks") else 0
+        code = 1 if cmd[-1].endswith("lbd-fit") else 0
         return subprocess.CompletedProcess(cmd, code, f"checked {cmd[-1]}", "")
 
     monkeypatch.setattr(ta, "run", fake)
     status, out = ta.plugin_checks()
     assert status == "FAILED" and len(ran) == len(names) and ran[0] == ["-m", "lbd.cli", "plugin", "check"]
-    assert "lbd plugin check examples/plugins/lbd-peaks:" in out
+    assert "lbd plugin check examples/plugins/lbd-fit:" in out
 
 
 def test_test_all_stops_a_command_that_hangs(load_module, tmp_path):
