@@ -32,6 +32,10 @@ Every error and warning carries its cause, written in the log with it:
 | *your file* | the file breaks a rule of the file format; it was cut short; a newer LBD made it |
 | *the computer* | the disk is full; the file is open in another program; a folder is missing; little free memory |
 | *a bug in LBD* | anything LBD didn't expect: please report it |
+| *a plugin* | a plugin failed or broke a rule (its line names the plugin); see [A plugin's view](#a-plugins-view) |
+
+LBD's own lines (started, settings read, folders opened) say *LBD* where the cause stands: they
+are about LBD itself, not a problem anyone caused.
 
 A message about your file ends with the rule of the [file format](../format.md) it
 breaks, e.g. *its id 'hello' is not a UUID; reading it without one (the file format's rule: §1.1)*,
@@ -47,8 +51,8 @@ values or its title. Nothing is sent: **Copy** puts the text on the clipboard, f
 ## The Output panel
 
 ≣ **Output** at the left end of the status bar, at the bottom of every page, opens it (also
-☰ → **Output**). The status bar counts the warnings (⚠) and errors (⊗) that are new since you
-last looked; it is red when an error is new.
+☰ → **Output**); while the panel is open, a click on **Output** closes it. The status bar counts
+only warnings (⚠) and errors (⊗): those not yet shown in the panel. It is red when an error is new.
 
 Next to it, **Jobs** appears while long work runs in the background (such as Explore's Save as CSV),
 with the number running. It opens the list of jobs: each one's progress, what it does now and
@@ -68,16 +72,36 @@ Its bar, from the left:
   separated by commas.
 - **Levels** ▾: which levels show: Trace, Debug, Info, Warning, Error (Info and up at first); the
   button says how many are hidden. LBD writes from Info up.
-- The cause: only the lines of one cause.
 - **Clear** (⌫): hides the lines so far, to watch only new ones; the log keeps them, and **Show
   them again** brings them back.
-- **Follow new lines** (⤓): stays at the end as new lines come. Scrolling up stops it.
+- **Follow new lines** (⤓): stays at the end as new lines come. Scrolling up stops it; scrolling
+  to the end starts it again.
 - Copy the shown lines (⧉), open the log's folder (📂), and **Report** (✉): a text with the shown
   lines and LBD's version, shown before you copy it. File paths are in it: take out what you
   don't want to share.
 
 A line shows its time, level (errors red, warnings amber), cause and message; a traceback is
 folded under its line (**details**).
+
+### Opening it, and what counts as seen
+
+While the panel is open, LBD never changes your choices (view, levels, search, one call): new
+lines appear in the list when your choices show them. When you don't follow new lines, a small
+**↓ N new** button at the bottom says how many came below; a click scrolls there and follows.
+
+Opening the closed panel:
+
+- **With new warnings or errors** (those the status bar counts), it shows them all. It keeps your
+  view if it holds them all, else takes the view that does (*All* when they are in several);
+  turns on Warning and Error under **Levels** ▾ (other levels stay as you chose); and empties the
+  search box or leaves one call only when that hides one of them. Lines hidden by **Clear**
+  before them stay hidden. It scrolls to the first of them and marks them for a few seconds
+  (a thin bar at their left).
+- **With nothing new**, it opens as you left it: the same view, levels, search and place (at the
+  end if it was following new lines).
+
+A warning or error counts as seen, and leaves the status bar's count, only once the open panel
+showed it. One that your view, levels or search hide stays counted, so the next opening shows it.
 
 ### A plugin's view
 

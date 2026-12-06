@@ -34,6 +34,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **Labels of several files say where they differ**: a tag or user only some have shows *f · 1 of 3*, projects that differ *3 different* before **Set**, a mixed star *1 of 3*, and comments that differ a note under the box (*3 different comments · typing replaces all*) that stays while you type; each note's ⓘ, and the heading's, say what a change does (pointed at, or reached with Tab).
 - **No file selected**: a click on the list's empty space (List and Pictures), or **Esc** in the list, clears the selection, as in Windows Explorer and macOS Finder; a row, a column title or the scroll bar isn't empty space. The right side then says *No file selected*, as when the Library starts.
+- **Output: one menu, and opening shows what is new** (plan 35 §6, §7): the cause menu is gone (the view menu is the one control; each line still says its cause). The status bar's **Output** counts only warnings and errors, and one counts as seen only once the open panel showed it. Opening the closed panel with new ones shows them all (the view that holds them, Warning and Error on, a search that hid one emptied), scrolls to the first and marks them a moment; with nothing new it opens as you left it. While open, LBD changes none of your choices: a **↓ N new** button says what came below; a click on **Output** closes it.
 
 **Plugins** (plan 30)
 

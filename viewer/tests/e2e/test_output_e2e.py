@@ -1,7 +1,11 @@
 """Plan 30 §3b, §3d.3: the status bar's ≣ Output counts new warnings and errors (red for a new
-error) and opens the Output panel (☰ → Help → Output too); the panel's views, level, cause and text
-filters show the right lines; Clear hides them until Show them again; it follows new lines; it lies
-over the Inspector at the bottom and closes."""
+error) and opens the Output panel (☰ → Output too); the panel's views, level and text filters show
+the right lines; Clear hides them until Show them again; it follows new lines; it lies over the
+Inspector at the bottom and closes.
+
+Plan 35 §6, §7: no cause menu; the count is warnings and errors only, seen only once shown; only
+opening the closed panel changes the choices, and only to show new warnings or errors (scrolled to
+the first, marked a moment); with nothing new it opens as left; while open, "↓ N new"."""
 
 import re
 
@@ -26,8 +30,10 @@ def button(page):
 def test_the_count_rises_resets_on_looking_and_is_red_for_an_error(viewer, new_page):
     page = new_page()
     expect(button(page)).to_have_text(re.compile(r"^\s*≣\s*Output\s*$"))          # what was there: not new
+    log.write("Info", "an info line isn't counted", cause=YOUR_FILE)                # plan 35 §7.2
     log.write("Warning", "a warning for the count", cause=YOUR_FILE)
     expect(button(page)).to_contain_text("⚠ 1", timeout=30_000)                  # the long poll brings it
+    expect(button(page)).not_to_contain_text("2")
     expect(button(page)).not_to_have_class(re.compile("has-errors"))
     log.write("Error", "an error for the count", cause=LBD_BUG)
     expect(button(page)).to_contain_text("⊗ 1", timeout=30_000)
@@ -38,6 +44,10 @@ def test_the_count_rises_resets_on_looking_and_is_red_for_an_error(viewer, new_p
     expect(button(page)).not_to_have_class(re.compile("has-errors"))
     output(page).get_by_role("button", name="Close the Output panel").click()
     expect(output(page)).to_have_count(0)
+    button(page).click()
+    expect(output(page)).to_be_visible()
+    button(page).click()                                                         # open: a click closes it
+    expect(output(page)).to_have_count(0)
 
 
 def test_help_output_in_the_menu_opens_it(viewer, new_page):
@@ -46,7 +56,7 @@ def test_help_output_in_the_menu_opens_it(viewer, new_page):
     expect(output(page)).to_be_visible()
 
 
-def test_views_levels_causes_and_text_filter_the_lines(viewer, new_page):
+def test_views_levels_and_text_filter_the_lines(viewer, new_page):
     log.write("Warning", "fv one about a file", cause=YOUR_FILE)
     log.write("Info", "fv two about an action", cause=YOUR_ACTION)
     log.write("Error", "fv three a bug", cause=LBD_BUG)
@@ -67,10 +77,9 @@ def test_views_levels_causes_and_text_filter_the_lines(viewer, new_page):
     box.fill("fv, !bug")
     expect(lines(page)).to_have_count(2)
     box.fill("")
-    # the cause filter
-    output(page).get_by_label("Cause").select_option(label="Your file")
-    expect(lines(page).filter(has_text="fv ")).to_have_count(1)
-    output(page).get_by_label("Cause").select_option(label="Every cause")
+    # one menu, the views: no cause menu (plan 35 §6); each line still says its cause
+    expect(output(page).get_by_label("Cause")).to_have_count(0)
+    expect(lines(page).filter(has_text="fv one").locator(".output-channel")).to_have_text("[your file]")
     # levels: Info hidden
     output(page).get_by_role("button", name=re.compile("^Levels")).click()
     output(page).get_by_role("checkbox", name="Info").uncheck()
@@ -126,3 +135,95 @@ def test_it_covers_the_inspector_at_the_bottom_and_closes(viewer, new_page):
     assert hit                                                                    # on top of it
     out.get_by_role("button", name="Close the Output panel").click()
     expect(out).to_have_count(0)
+
+
+def ready(page):
+    """The page has read the log (lines written from now on are new): a warning comes, is looked at."""
+    log.write("Warning", "the page reads the log", cause=YOUR_FILE)
+    expect(button(page)).to_contain_text("⚠", timeout=30_000)
+    button(page).click()
+    expect(button(page)).not_to_contain_text("⚠")
+    button(page).click()
+    expect(output(page)).to_have_count(0)
+
+
+def levels_button(page):
+    return output(page).get_by_role("button", name=re.compile("^Levels"))
+
+
+def test_a_warning_hidden_by_the_view_stays_counted_and_the_next_opening_shows_it(viewer, new_page):
+    page = new_page()
+    ready(page)
+    button(page).click()
+    out = output(page)
+    out.get_by_label("View").select_option(label="LBD")
+    box = out.get_by_role("searchbox", name="Find in the lines")
+    box.fill("nothing such")
+    levels_button(page).click()
+    out.get_by_role("checkbox", name="Warning").uncheck()
+    page.keyboard.press("Escape")
+    log.write("Warning", "hidden by the view", cause=YOUR_FILE)
+    expect(button(page)).to_contain_text("⚠ 1", timeout=30_000)                 # not shown: still new
+    page.wait_for_timeout(300)
+    expect(button(page)).to_contain_text("⚠ 1")
+    expect(out.get_by_label("View")).to_have_value("lbd")                     # open: nothing changes
+    expect(box).to_have_value("nothing such")
+    button(page).click()                                                        # closes
+    expect(out).to_have_count(0)
+    button(page).click()                                                        # opening: shows it
+    expect(out.get_by_label("View")).to_have_value("files")
+    expect(box).to_have_value("")
+    expect(levels_button(page)).to_have_text(re.compile(r"^Levels \(2 hidden\)"))  # Warning on again
+    line = lines(page).filter(has_text="hidden by the view")
+    expect(line).to_have_count(1)
+    expect(line).to_have_class(re.compile("output-new"))                       # marked a moment
+    expect(button(page)).not_to_contain_text("⚠")                              # shown: seen
+    expect(line).not_to_have_class(re.compile("output-new"), timeout=10_000)
+
+
+def test_opening_with_nothing_new_keeps_the_choices(viewer, new_page):
+    page = new_page()
+    ready(page)
+    button(page).click()
+    out = output(page)
+    out.get_by_label("View").select_option(label="LBD")
+    out.get_by_role("searchbox", name="Find in the lines").fill("abc")
+    button(page).click()
+    log.write("Info", "an info line, not new for the count", cause=YOUR_FILE)
+    page.wait_for_timeout(500)
+    button(page).click()
+    expect(out.get_by_label("View")).to_have_value("lbd")
+    expect(out.get_by_role("searchbox", name="Find in the lines")).to_have_value("abc")
+
+
+def test_opening_scrolls_to_the_first_new_warning_and_new_lines_wait_below(viewer, new_page):
+    page = new_page()
+    ready(page)
+    for i in range(5):
+        log.write("Info", f"early {i}", cause=YOUR_FILE)
+    log.write("Warning", "the first new warning", cause=YOUR_FILE)
+    for i in range(80):
+        log.write("Info", f"later {i}", cause=YOUR_FILE)
+    log.write("Warning", "the second new warning", cause=YOUR_FILE)
+    expect(button(page)).to_contain_text("⚠ 2", timeout=30_000)
+    button(page).click()
+    out = output(page)
+    body = out.locator(".output-body")
+    first = lines(page).filter(has_text="the first new warning")
+    expect(first).to_be_visible()
+    page.wait_for_timeout(300)
+    b, f = body.bounding_box(), first.bounding_box()
+    assert b["y"] <= f["y"] < b["y"] + b["height"] / 3                          # at the top of the list
+    follow = out.get_by_role("button", name="Follow new lines")
+    expect(follow).to_have_attribute("aria-pressed", "false")                  # not the end
+    expect(button(page)).not_to_contain_text("⚠")
+    for i in range(3):
+        log.write("Info", f"come while reading {i}", cause=YOUR_FILE)
+    more = out.get_by_role("button", name="↓ 3 new")
+    expect(more).to_be_visible(timeout=30_000)
+    assert abs(body.bounding_box()["y"] - b["y"]) < 1 and abs(first.bounding_box()["y"] - f["y"]) < 1   # nothing moved
+    more.click()
+    expect(follow).to_have_attribute("aria-pressed", "true")
+    expect(more).to_have_count(0)
+    page.wait_for_timeout(300)
+    assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 10
