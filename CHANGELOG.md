@@ -21,7 +21,6 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A plugin can't reach your own viewer from a viewer with scratch settings** (recheck N1): besides the viewer's own files, a plugin's process may neither read nor change LBD's default settings, local data (the Library) and runtime folders (the running viewer's record with its token), and it can't connect to any LBD Viewer running on this computer, found by its record or its mark.
 - **A plugin's right bar doesn't move the side panel** (recheck N6): the panel's right-or-bottom rule counts only the left bar, as the layout's other width rules do, so both change at the same widths with a plugin's right view too.
 - **An external link already in a plugin's own HDF5 file can't write a measurement file** (recheck N2): reading through it works (LBD opens the linked file read-only); changing data, attributes or objects through it is refused like any other write.
-- **A plugin's refusals and LBD's writes for it are said once in Output** (recheck N5): LBD's own log keeps them as records (`[record]`), which Output's All and the status bar's count leave out; they are read in the plugin's log.
 - **Plugins add no section to the Library any more**: `library_sections` is no longer a kind (a manifest
   that has it is refused, saying to use a status item's counts instead); counts a plugin wants shown are
   rules LBD counts in the Library, in its status item's box.
@@ -46,7 +45,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Labels of several files say where they differ**: a tag or user only some have shows *f · 1 of 3*, projects that differ *3 different* before **Set**, a mixed star *1 of 3*, and comments that differ a note under the box (*3 different comments · typing replaces all*) that stays while you type; each note's ⓘ, and the heading's, say what a change does (pointed at, or reached with Tab).
 - **No file selected**: a click on the list's empty space (List and Pictures), or **Esc** in the list, clears the selection, as in Windows Explorer and macOS Finder; a row, a column title or the scroll bar isn't empty space. The right side then says *No file selected*, as when the Library starts.
 - **Output: one menu, and opening shows what is new** (plan 35 §6, §7): the cause menu is gone (the view menu is the one control; each line still says its cause). The status bar's **Output** counts only warnings and errors, and one counts as seen only once the open panel showed it. Opening the closed panel with new ones shows them all (the view that holds them, Warning and Error on, a search that hid one emptied), scrolls to the first and marks them a moment; with nothing new it opens as you left it. While open, LBD changes none of your choices: a **↓ N new** button says what came below; a click on **Output** closes it.
-- **A plugin's status item opens a box**: a click on its text in the status bar opens a small box above it (▴ on the item; Esc, a click outside or a second click closes it) with the counts LBD made for it, the state its function gives (rows of name and value) and its buttons (the plugin's own commands, file actions or pages). An item's `text` shows a count in the bar ("Demo: 3 starred"), `hide_when_zero` hides it while a count is 0, and `refresh` asks its function again on a timer while it is on screen (not after a failure).
+- **A plugin's status item opens a box**: a click on its text in the status bar opens a small box above it (▴ on the item; Esc, a click outside or a second click closes it) with the counts LBD made for it, the state its function gives (rows of name and value) and its buttons (the plugin's own commands, file actions or pages). An item's `text` shows a count in the bar ("Demo: 3 starred"), `hide_when_zero` hides it while a count is 0 (and until it is counted), and `refresh` asks its function again on a timer while it is on screen (not after a failure).
 - **Counts LBD makes for plugins**: a plugin's counting rules (a title and a Library search, in its manifest or as `lbd.plugins.Count` from its status item's function) are counted by LBD over the whole Library and kept current as files change, without the plugin seeing the files; a click on a count opens the Library with that search. A search the Library would read as plain text (an unknown field, an unclosed quote) is refused: the plugin's card, its log and `lbd plugin check` say which rule and why.
 - **`col.<plugin-id>.<column>:`** searches a plugin's Library column (`col.lbd-demo.values:>2`), with the usual comparisons; `plugins.<plugin-id>.<column>:`, as written before, still works.
 - **The window never scrolls as a whole** (LBD's own): each part scrolls inside itself, so selecting text and dragging past the window's edge (with a translate extension's button beside the selection) no longer moves the whole window; the status bar's texts aren't selectable (an item's text is in its tooltip).
@@ -66,8 +65,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Figure → Data → From plugins**: a plugin plot type's own options, the options plugins add to LBD's plot types (a tick each) and drawing additions (**+ Add drawing…**) are set in forms made from the plugin's manifest, instead of only in **View as JSON…**. A plugin's failure shown on a plot (Explore or Figure) has **Show in Output**, which opens the plugin's log at that call.
 - **An analysis runs only from Explore** (Processing → Analysis), which gives it the data shown: called from a page or a plugin's screen (`lbd.call("analyses/…")`) LBD refuses and says where to run it, instead of running it without data and blaming the plugin.
 - **A Library preview drawn without a plugin's saved view says so**: *needs <plugin>* beside when it was drawn (previews never run plugins). A figure open in Figure that uses a plugin is drawn again when the plugin is turned off or on. A plugin's failure is said once in Output (in its own log), not also in LBD's.
-- **The left bar doesn't change the layout**: its 40 px aren't counted in Explore's and Figure's width rules, so the inspector stays at the right, the controls beside the plot and Figure's Export row on one line at the same window widths as before the bar; the View line's *Look* shortens before the line wraps.
-- **`lbd plugin dev` beside a running viewer** (plan 30g): a development viewer never takes over or removes the running viewer's record, so files you double-click keep going to your viewer; `lbd plugin dev` doesn't start one on the same settings as a running viewer (two viewers on one Library), and says how to use scratch settings.
+- **The left bar doesn't change the layout**: its 40 px aren't counted in Explore's and Figure's width rules, so the Inspector stays at the right, the controls beside the plot and Figure's Export row on one line at the same window widths as before the bar; the View line's *Look* shortens before the line wraps.
 - **Plugin tools without matplotlib** (plan 30g): `lbd plugin check` and `lbd.plugins.testing` say that LBD's `plot` extra is needed (a plugin's process loads it as LBD Viewer's does) instead of failing while starting.
 - **Plugin forms in narrow places** (plan 30h, P-2): a plugin's parameters in Explore's Analysis cards and plugin operations fit the controls at any width, with no sideways scroll: in a narrow card each name is above its input and the inputs take the card's width; a value you set has a small mark that takes the default again (the grey "default" / "not set" chips are gone from plugin forms); a plugin operation's longer name wraps by words.
 - **LBD's log** (`viewer.log`, next to LBD's database) holds LBD's own lines (started, settings
@@ -88,8 +86,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   with the message, the file's structure (never its data) and LBD's version, shown before copying.
 - **The status bar and the Output panel.** A status bar at the bottom of every page has **≣ Output**,
   counting the warnings and errors that are new since you last looked (red for a new error). It
-  opens the Output panel (also ☰ → Help → **Output**): LBD's log, by view (*Your files and actions*,
-  *LBD*, *All*), level, cause and text (`!text` leaves out), with Clear and **Show them again**,
+  opens the Output panel (also ☰ → **Output**): LBD's log, by view (*Your files and actions*,
+  *LBD*, *All*), level and text (`!text` leaves out; each line says its cause), with Clear and **Show them again**,
   following new lines, copy, the log's folder and **Report**. It lies over the page's lower part
   and is closed with its **×**; its height is dragged and remembered.
 - **Jobs** in the status bar, while long work runs in the background: each job's progress and
@@ -154,10 +152,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   answers the plugin routes of the HTTP API (`/api/plugins`).
 - **A plugin's parts in the window come from its manifest**, drawn by LBD in LBD's own look and
   only while the plugin is on: turning a plugin on or off (or saving its settings) shows in every
-  open browser tab at once, without reloading. ☰ → Plugins turns each plugin on or off; ☰ → Tools
-  has one submenu per plugin with its commands, each answering with a message named by the plugin;
-  Settings → Plugins has a card per plugin (on or off, what it adds and declares, its settings;
-  the hosts it says it connects to, `[declares.network] hosts`, shown but not checked).
+  open browser tab at once, without reloading. A plugin is turned on or off on its card or its own
+  page in Settings; ☰ → Tools has one submenu per plugin with its commands, each answering with a
+  message named by the plugin; Settings → Plugins has a card per plugin (on or off, what it adds and
+  declares; the hosts it says it connects to, `[declares.network] hosts`, shown but not checked),
+  and the plugin's own page in Settings its settings.
   Its views in the side bars, its actions on a file, its tab in Explore's
   Inspector and its status bar item show what its functions return; a failure there names the plugin,
   with **Show in Output**. A plugin's parts carry no mark of their own: its card lists them. With no
@@ -211,26 +210,27 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   changes the setting too.
 - **A plugin's long work in Jobs.** A plugin's command, file action or action on selected files
   that runs longer than a second, or reports progress, is listed in the status bar's **Jobs** with
-  its progress and **Stop**; a failed one has **Show in Output**. A plugin's status item that
-  fails shows ⚠ with the plugin's name; a click shows its log in Output.
-- **A plugin's own pages** in the top bar (after Styles and Language modules; in the ⋯ menu of a
-  narrow window) and in ☰ → Tools. A work page with files has the left bar's **Files**, listing
+  its progress and **Stop**; a failed one has **Show in Output**. A plugin's status item whose
+  function fails shows ⚠ with the plugin's name (a click: **Show in Output**, its log at that
+  call); one with its own `text` keeps its counts and says the failure in its box.
+- **A plugin's own pages** in the top bar (a work page after Figure, a settings-like page after
+  Language modules; in the ⋯ menu of a narrow window) and in ☰ → Tools. A work page with files has the left bar's **Files**, listing
   the kinds of file it names (its own endings too, `GET /api/list?also=`), and its own file tabs,
   which follow Figure's rules (one browser tab per file, Move to another page). Every file
   list's right-click offers **Open in** the page. Its own content comes in a later version.
 - **Settings → Plugins** shows a card per plugin: on or off, its version (*development* for one
-  given with `--plugin-dev`) and where it comes from, what it adds and declares, its settings (a
-  value you set is marked; emptied, it goes back to the plugin's default), **Check** (its manifest
+  given with `--plugin-dev`) and where it comes from, what it adds and declares, **Check** (its manifest
   and the versions it needs, read again), **Report…** (a text for its author with the last lines
   of its log, shown before copying) and **Remove…**. It says how often the plugin stopped working
   and, after *Don't ask again*, offers **Ask again**. **Add a plugin…** reads a plugin's project
   folder and lists what it adds and declares before anything is added or run; the plugin is off
   until you turn it on. **Start without plugins…** turns every plugin off until LBD is started
-  again, as `lbd-view --no-plugins`; your open files stay open.
-- **☰ → File** opens LBD's own tools: *Add a folder…* (the Library's Add folder), *Open a file…*
-  (the Files view), *Check folders now* and *Rebuild the Library…*. ☰ → Plugins has *Add a
-  plugin…* and *Start without plugins…*; ☰ → Help → *Report a problem* opens the docs' page on
-  reporting a problem.
+  again, as `lbd-view --no-plugins`; your open files stay open. Its settings (a value you set is
+  marked; emptied, it goes back to the plugin's default) are on the plugin's own page in Settings.
+- **The ☰ menu** opens LBD's own tools: *Add a folder…* (the Library's Add folder), *Open a file…*
+  (the system's Open dialog; the file opens in Explore), *Check folders now* and *Rebuild the
+  Library…*. ☰ → Plugins ▸ has *Manage plugins…*, *Add a plugin…* and *Start without plugins…*;
+  ☰ → *Report a problem* opens the docs' page on reporting a problem.
 - **When a plugin stops working**, every open browser tab asks *<plugin> stopped working*: **Keep
   it on** or **Turn it off**, with **Don't ask again for this plugin** and **Show in Output**;
   answered in one tab, the question leaves the others. LBD's test plugin for failures gains a
@@ -253,7 +253,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   (data, style files, images) and **Open in Explore** for data files, as before plugins, also in a
   plugin page's own Recent.
 - When the plugins can't be read (the viewer was busy or restarting), the page tries again after 2
-  s, then less often, and ☰ → Plugins offers **Read the plugins again**; turning a plugin on or off
+  s, then less often, and ☰ → Plugins ▸ offers **Read the plugins again**; turning a plugin on or off
   shows its parts as soon as the answer comes. A plugin's view over the page keeps the keyboard's
   Tab inside it, as the Files drawer does.
 - A plugin's setting or parameter written as `oneOf` of `const` values is a choice list showing each
