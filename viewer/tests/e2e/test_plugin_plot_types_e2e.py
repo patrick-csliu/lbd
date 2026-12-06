@@ -10,7 +10,7 @@ import pytest
 from pageui import open_file, plot_type, row
 from playwright.sync_api import Page, expect
 from test_explore_e2e import explore, frames
-from test_reading_e2e import cursor_answer
+from test_reading_e2e import cursor_answer_where
 
 CALL_MS = 40_000   # a plugin's first drawing starts its process (seconds on a busy Windows machine)
 RECORD = {"lbd-demo": {"version": "0.1.0", "name": "LBD Demo", "homepage": "https://example.org/lbd-demo",
@@ -87,8 +87,13 @@ def test_explore_lists_the_plugins_types_and_steps_has_cursors(demo_viewer, pola
     with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
         explore_kind(page).select_option("lbd-demo:steps")
     expect(explore(page).locator(".explore-note")).to_have_text("drawn by LBD Demo 0.1.0", timeout=CALL_MS)
-    answer = cursor_answer(page, lambda: explore(page).get_by_role("button", name="Max").click())
-    assert "1.5" in str(answer) or "12" in str(answer)
+    def at_the_max(answer):                       # trace p = 2 peaks at f = 1.5 with 12 (see `polar`)
+        c = (answer.get("cursors") or [{}])[0]
+        return c.get("x") == pytest.approx(1.5) and c.get("y") == pytest.approx(12) and c.get("trace") == 2
+
+    answer = cursor_answer_where(page, lambda: explore(page).get_by_role("button", name="Max").click(), at_the_max,
+                                 timeout_ms=CALL_MS)
+    assert answer["cursors"][0]["index"] == {"f": 10, "p": 2}
     expect(explore(page).locator(".explore-readout").first).to_contain_text("12")
     expect(explore(page).locator(".explore-hidden")).to_have_count(0)
 
