@@ -135,4 +135,5 @@ ui = "ui/index.html"
 kind = "work"
 files = true
 file_kinds = ["lbd", ".table.txt"]
+files_list = "folders"                # its Files view opens on Folders, where its text tables are
 # --8<-- [end:page]

@@ -227,6 +227,7 @@ ui = "ui/index.html"
 kind = "work"
 files = true
 file_kinds = ["lbd", "image", ".demo.txt"]
+files_list = "folders"
 ```
 
 | Key | Means |
@@ -234,6 +235,8 @@ file_kinds = ["lbd", "image", ".demo.txt"]
 | `kind` | `"work"` (default): a work page, with the left bar; `"settings"`: a settings-like page without it |
 | `files` | `true`: LBD's **Files** view is in its left bar, and it has a row of file tabs |
 | `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo.txt"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
+| `files_list` | the list its Files view opens on the first time: `"library"` (default, the Library selection) or `"folders"`; after that the user's choice on the page is kept (in that browser tab) |
+| `empty_folders` | its **Folders**: `"show"` (default) every folder, or `"hide"` the folders that hold none of its `file_kinds`, in them or below them |
 | `ui` | the page's own content: an HTML file in the package, shown sandboxed ([A plugin's own screen](kinds/own-screen.md)) |
 | `opens` | `"page"` (default): in the top bar; `"window"`: a floating window, opened from ☰ → Tools → the plugin |
 
@@ -244,8 +247,19 @@ A work page with `files = true` follows LBD's rules for files:
   open; a tab's menu closes it or moves it to another browser tab. A file is open in one browser
   tab at a time, so its changes can't conflict.
 - Every file list's **Open in …** offers the page for the files it lists.
-- Without `"lbd"` in `file_kinds`, its Files view offers only **Folders** and its own **Recent**:
-  the Library and Starred list data files.
+- Its lists follow `file_kinds`. The **Library selection** lists `.lbd` files only, always, and
+  **Starred** the starred `.lbd` files (only data files have a star): both are offered when
+  `file_kinds` has `"lbd"`. **Folders** and **Recent** list the page's kinds. Without `"lbd"` in
+  `file_kinds`, its Files view offers only **Folders** and its own **Recent**, of its own kinds.
+- With `files_list = "folders"` while **Folders** is off in Settings → **Files sidebar**, the Files
+  view opens on what is offered, and LBD shows one line at its top: *This page lists its files in
+  Folders, which is off: Settings → Files sidebar.*, with the way there. The line goes once
+  Folders is on. LBD says it, so the page needs no code for it.
+- With `empty_folders = "hide"`, LBD looks through the folders in the background, folder by folder,
+  and a folder shows once a file of the page's kinds is found in it or below it; while LBD still
+  looks, *Looking through folders…* stands at the tree's end. A folder LBD can't read (offline, no
+  permission) shows, marked ⚠, rather than vanish. The folders you added always show.
 - A file of its own kinds (an ending such as `.demo.txt`) added to a folder shows when the folder is
-  opened again: LBD watches folders for the kinds of file it knows.
+  opened again: LBD watches folders for the kinds of file it knows. With `empty_folders = "hide"`,
+  LBD looks again every ten seconds, so a folder that gets such a file shows by itself.
 - When its plugin is turned off, the page closes and its files are given back.

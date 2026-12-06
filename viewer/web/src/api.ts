@@ -2463,6 +2463,10 @@ export const api = {
     call<PluginKeysAnswer>("PUT", "/api/plugin-keys", { plugin, function: fn, key }),
   list: (path: string, endings: string[] = []) =>
     call<DirListing>("GET", "/api/list", undefined, endings.length ? { path, also: endings.join(",") } : { path }),
+  /** Whether a folder holds a file of these kinds, in it or below it; null: some of it couldn't be
+   *  read (plan 35 §11: a plugin page's Folders with `empty_folders = "hide"`). */
+  holds: (path: string, kinds: string[]) =>
+    call<{ holds: boolean | null; error: string | null }>("GET", "/api/holds", undefined, { path, kinds: kinds.join(",") }),
   /** What changed on disk: see watch.ts. Reads only sizes and times; never opens a file. */
   changes: (files: string[], dirs: string[]) => call<Changes>("POST", "/api/changes", { files, dirs }),
   search: (root: string, q: string) => call<SearchResult>("GET", "/api/search", undefined, { root, q }),
