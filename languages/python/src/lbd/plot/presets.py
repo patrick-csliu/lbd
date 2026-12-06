@@ -228,11 +228,11 @@ class PresetStore:
         return check_name(name) in _given()
 
     def plugin_of(self, name: str) -> Optional[str]:
-        """The name of the plugin that brings the preset `name` (plan 30), or None."""
+        """The name of the plugin that brings the preset `name`, or None."""
         return PLUGIN_PRESET_OF.get(check_name(name))
 
     def title_of(self, name: str) -> Optional[str]:
-        """The title a plugin gives its preset `name` (plan 35 §16), or None (LBD's and yours: the name)."""
+        """The title a plugin gives its preset `name`, or None (LBD's and yours: the name)."""
         return PLUGIN_PRESET_TITLE.get(check_name(name))
 
     def is_customized(self, name: str) -> bool:
