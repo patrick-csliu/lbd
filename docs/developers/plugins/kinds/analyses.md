@@ -184,7 +184,10 @@ When a run ends, LBD places its values and its results on the file's axes, as va
 
 The card then offers a button per declared value, **Show <value's title> alone** (so a value's
 `title` should read well there: "the fitted curve", "the residuals"), and **Plot this parameter**
-for each result over swept axes; each opens a panel of the file's Explore tab. These values stay in the viewer's
+for each result over swept axes; each opens a panel of the file's Explore tab. A result placed
+with its error (each `Number`'s `error`) has a value `<name>_error` beside it; opened as curves, the
+result is drawn with that error as error bars (in its colour; a curve of more than 2000 points
+without them), and over two axes, as a map, the error is a value of its own. These values stay in the viewer's
 memory until it stops or the analysis runs again on that file, and only Explore shows them.
 They can be placed only when the panel shows one value on the file's own fixed axes, as stored
 along x (no operation changed the horizontal axis, no value drawn against another); otherwise the

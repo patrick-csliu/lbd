@@ -294,8 +294,9 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
   results become values of the file in Explore, named after the plugin (`lbd-fit/fit`): one drawn
   dashed over the data where the plugin says so, and a button for each, named after it (**Show Residuals alone**),
   which opens it as a panel of its own. **Plot** in a result's column (**Plot this parameter** on a
-  result's line) opens that result as a panel: over the traces' axis a curve, over two swept axes a
-  map. An analysis that names its results shows them one per line for one curve: in a sweep, the
+  result's line) opens that result as a panel: over the traces' axis a curve, with its error as
+  error bars (where the analysis gives one), over two swept axes a map (its error is then a value
+  of its own, `<name>_error`). An analysis that names its results shows them one per line for one curve: in a sweep, the
   curve at cursor 1 (the first until a cursor is set), with every row's table under **All rows**. With sliders, **At every slider
   position** runs it at each, so its results hold every swept axis (the table shows the rows at the
   positions shown; **Copy** and **Save as .lbd** have them all). These values stay while the viewer
