@@ -283,6 +283,12 @@ class Pool:
                 self._cond.notify()
             raise
 
+    @property
+    def busy(self) -> bool:
+        """A worker is running a task now (work that can wait leaves the pool to it)."""
+        with self._cond:
+            return bool(self._busy)
+
     def _give_back(self, w: _Worker) -> None:
         with self._cond:
             self._busy.discard(w)

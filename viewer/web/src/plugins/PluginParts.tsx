@@ -605,7 +605,9 @@ function StatusItem({ plugin, part, onPage, onLibrarySearch }: { plugin: Plugin;
                       {r.title}
                     </button>
                   )}
-                  <span className="plugin-status-count">{r.refused ? "⚠" : r.count === null ? "…" : r.count}</span>
+                  <span className="plugin-status-count" title={r.unchecked ? `Not counted now: ${r.unchecked}. LBD counts it again shortly.` : undefined}>
+                    {r.refused || r.unchecked ? "⚠" : r.count === null ? "…" : r.count}
+                  </span>
                 </div>
               ))}
             </section>

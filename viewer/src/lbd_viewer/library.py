@@ -838,10 +838,12 @@ def close_pattern_pool() -> None:
         pool.close()
 
 
+_LIST_HINT = " (the list shows what it found; narrow the search with other parts first)"
+
+
 def _not_checked(n: int, why: str = "the pattern took too long") -> Dict[str, Any]:
     return {"start": 0, "end": 0, "as_text": False,
-            "message": f"{why}: {n} file{'s' if n != 1 else ''} not checked "
-                       "(the list shows what it found; narrow the search with other parts first)"}
+            "message": f"{why}: {n} file{'s' if n != 1 else ''} not checked{_LIST_HINT}"}
 
 
 @dataclass
@@ -1807,15 +1809,21 @@ class LibraryIndex:
                 "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
                 + unchecked}
 
-    def count(self, q: str) -> int:
+    def count(self, q: str, if_free: bool = False) -> Tuple[Optional[int], Optional[str]]:
         """How many files of the whole Library the search text `q` finds (as the Library lists
-        them with no folder chosen): a status item's count (plan 35 §18). A search
-        `search.refused` refuses isn't counted: check it first."""
+        them with no folder chosen): a status item's count (plan 35 §18), and why it isn't the
+        whole count, or None. A search whose /patterns/ left files unchecked (the time limit, the
+        workers busy) found too few: (that number, the note). `if_free`: a search with a pattern
+        isn't counted while the pattern workers are running someone's search: (None, why). A
+        search `search.refused` refuses isn't counted: check it first."""
         tree, _ = self._search(None, q)
-        resolved, _ = self._patterns(tree)            # in a worker, before the index is locked
+        if if_free and any(t.regex for t in _terms(tree)) and pattern_pool().busy:
+            return None, "the Library's search is busy with a pattern"
+        resolved, unchecked = self._patterns(tree)    # in a worker, before the index is locked
         where, args = self._where(tree, resolved)
         with self._lock:
-            return self._connect().execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+            n = self._connect().execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+        return n, "; ".join(u["message"].removesuffix(_LIST_HINT) for u in unchecked) or None
 
     # ---- the Library's columns from plugins (plan 30e, 3d; plugin_library.py runs the extractors)
 

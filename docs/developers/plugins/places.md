@@ -247,6 +247,13 @@ quote, a bad pattern) is refused: it isn't counted, and the plugin's card in Set
 and its log say which count and why. `lbd plugin check` checks the manifest's searches, and those
 of the `Count`s the function returns, the same way. A plugin has at most 20 counts in all.
 
+LBD keeps the counts current after the Library changes, giving way to the user's own work: not
+while it indexes folders, at most every 2 s, and a count with a `/pattern/` not while a search is
+checking one. A count is never shown too low: when a pattern couldn't check every file in time
+(or wasn't counted now), the count shows `?` in the bar and ⚠ in its box, the tooltip saying why,
+and LBD counts it again after 30 s. Patterns are the slowest searches: a count narrowed by other
+fields first (`date:`, `points:`) is checked on fewer files.
+
 A function that fails shows the plugin's name with ⚠ in place of the item; its tooltip says what
 happened, and a click shows the plugin's log for that call in the Output panel.
 

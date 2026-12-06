@@ -167,3 +167,31 @@ def test_refresh_asks_on_its_timer_not_after_a_failure_and_hide_when_zero(viewer
     page.wait_for_timeout(12_000)
     log = viewer.state.plugins.logs.files()["lbd-ticks"].read_text(encoding="utf-8")
     assert log.count("asked: status_items/ticks") == 2
+
+
+PATTERN_ITEMS = '''
+[[contributions.status_items]]
+name = "found"
+title = "Found"
+text = "Found: {found}"
+counts = [{ name = "found", title = "Files named cube", search = "name:/cube/" }]
+'''
+
+
+def test_a_count_a_pattern_couldnt_finish_shows_no_number_but_why(viewer, new_page, tmp_path, monkeypatch):
+    """Safety review 1: a count whose /pattern/ left files unchecked would be too low. The bar shows
+    "?" and the box ⚠, its tooltip saying why; never a number that is too low."""
+    from lbd_viewer.library import LibraryIndex
+
+    monkeypatch.setattr(LibraryIndex, "count", lambda self, q, if_free=False:
+                        (None, "the pattern took too long: 3 files not checked"))
+    folder = make_plugin(tmp_path / "plugins", "lbd-found", "", PATTERN_ITEMS, name="LBD Found")
+    viewer.state.plugins.use_options(dev_folders=[folder])
+    page = new_page("Library")
+    found = page.locator(".status-bar .plugin-status", has_text="Found")
+    expect(found).to_have_text("Found: ?", timeout=CALL_MS)
+    found.click()
+    row = page.get_by_role("dialog", name="Found").locator(".plugin-status-row", has_text="Files named cube")
+    expect(row.locator(".plugin-status-count")).to_have_text("⚠")
+    expect(row.locator(".plugin-status-count")).to_have_attribute(
+        "title", "Not counted now: the pattern took too long: 3 files not checked. LBD counts it again shortly.")

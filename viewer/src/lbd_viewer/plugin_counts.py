@@ -10,9 +10,17 @@ A plugin registers **counting rules**, each a title and a Library search, in two
   (shown, settings saved, plugins changed, its `refresh`).
 
 LBD's Library index runs each search over the whole Library (`LibraryIndex.count`, the number the
-Library lists for that search) and keeps the counts current: after each change of the index (its
+Library lists for that search) and keeps the counts current: after a change of the index (its
 `generation`), the counts are made again in a thread of their own, and when one changed the pages
-are told (`status_counts_changed`, with a revision), as other changes are pushed. No timer.
+are told (`status_counts_changed`, with a revision), as other changes are pushed. Counting gives
+way to the user's own work: it waits while the Library is being indexed, starts `MIN_GAP`
+seconds after the last counting at the earliest, and a rule with a /pattern/ isn't counted while
+the pattern workers run a search (it is "not counted now"). `GET /api/plugins/status-counts` (`answer()`) serves the counts
+last made; it counts only a rule never counted before, one at a time.
+
+A count is never shown too low: when a rule's /pattern/ left files unchecked (its time limit, the
+workers busy), its count is null with `unchecked` saying why, and it is counted again after
+`RETRY` seconds.
 
 A search that isn't valid (`search.refused`: an unknown field, an unclosed quote, a bad
 pattern) is refused: not counted, said once in the plugin's log and in its `problems` (the card
@@ -24,6 +32,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -34,6 +43,8 @@ from .search import refused as search_refused
 log = logging.getLogger("lbd_viewer")
 
 QUIET = 0.3          # seconds: changes of the index closer than this are counted once
+MIN_GAP = 2.0        # seconds: between the end of one counting of the rules and the next
+RETRY = 30.0         # seconds: a count not made now, or not whole, is made again after this
 
 
 @dataclass(frozen=True)
@@ -66,13 +77,16 @@ class StatusCounts:
         self.library, self.plugins, self.logs, self.broadcast = library, plugins, logs, broadcast
         self._lock = threading.RLock()
         self._from_function: Dict[Tuple[str, str], List[Rule]] = {}   # (plugin id, item) -> rules
-        self._counts: Dict[str, Tuple[int, int]] = {}                  # search -> (generation, count)
+        # search -> (generation, count or None, why it isn't the whole count or None)
+        self._counts: Dict[str, Tuple[int, Optional[int], Optional[str]]] = {}
+        self._counting = threading.Lock()                              # one count at a time
         self._said: set = set()                                        # (plugin id, version, problem) logged
         self._last: Optional[Dict[str, Any]] = None                    # the last answer the pages were told
         self.revision = 0
         self._wake = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self._stop = False
+        self._stopped = threading.Event()                              # the thread's waits end at once
 
     # -- the rules
 
@@ -111,25 +125,44 @@ class StatusCounts:
 
     # -- the counts
 
-    def _count(self, q: str) -> Optional[int]:
-        lib = self.library()
-        generation = lib.generation
-        with self._lock:
-            kept = self._counts.get(q)
-        if kept is not None and kept[0] == generation:
-            return kept[1]
-        try:
-            n = lib.count(q)
-        except Exception as e:                     # the index is being made again, closed: said, not counted now
-            log.warning("A plugin's count %r couldn't be made now: %s", q, e)
-            return None
-        with self._lock:
-            self._counts[q] = (generation, n)
-        return n
+    def _count(self, q: str, fresh: bool) -> Tuple[Optional[int], Optional[str]]:
+        """The count of `q` and why it isn't whole (None). `fresh` (the thread): made again when
+        the index changed since, or when it wasn't whole; otherwise (a page asking) the count last
+        made is served, and only a search never counted is counted now."""
+        def kept_one() -> Optional[Tuple[int, Optional[int], Optional[str]]]:
+            with self._lock:
+                return self._counts.get(q)
 
-    def answer(self) -> Dict[str, Any]:
+        lib = self.library()
+        kept = kept_one()
+        if kept is not None and (not fresh or (kept[0] == lib.generation and kept[2] is None)):
+            return kept[1], kept[2]
+        with self._counting:
+            kept = kept_one()                      # counted meanwhile, for another page
+            if kept is not None and not fresh:
+                return kept[1], kept[2]
+            generation = lib.generation
+            try:
+                n, unchecked = lib.count(q, if_free=fresh)
+            except Exception as e:                 # the index is busy, being made again, closed: said, counted again later
+                log.warning("A plugin's count %r couldn't be made now: %s", q, e)
+                n, unchecked = None, str(e) or type(e).__name__
+            if unchecked is not None:
+                n = None                           # never a count too low
+        with self._lock:
+            self._counts[q] = (generation, n, unchecked)
+        return n, unchecked
+
+    def _entry(self, r: Rule, why: Optional[str], fresh: bool) -> Dict[str, Any]:
+        n, unchecked = (None, None) if why else self._count(r.search, fresh)
+        return {"name": r.name, "title": r.title, "search": r.search, "source": r.source,
+                "count": n, "refused": why, "unchecked": unchecked}
+
+    def answer(self, fresh: bool = False) -> Dict[str, Any]:
         """`GET /api/plugins/status-counts`: {"revision", "plugins": {id: {"items": {item: [{name,
-        title, search, source, count (null: not counted), refused (why, or null)}]}, "problems"}}}."""
+        title, search, source, count (null: not counted), refused (why, or null), unchecked (why
+        the count isn't known now, or null)}]}, "problems"}}}. `fresh`: the thread's counting
+        (see `_count`)."""
         plugins: Dict[str, Any] = {}
         for found in self.plugins():
             if not found.manifest.contributions.status_items:
@@ -137,9 +170,7 @@ class StatusCounts:
             items, problems = self._rules(found)
             self._say(found, problems)
             plugins[found.id] = {
-                "items": {name: [{"name": r.name, "title": r.title, "search": r.search, "source": r.source,
-                                  "count": None if why else self._count(r.search), "refused": why}
-                                 for r, why in rules] for name, rules in items.items()},
+                "items": {name: [self._entry(r, why, fresh) for r, why in rules] for name, rules in items.items()},
                 "problems": problems}
         with self._lock:
             news = self._last is not None and plugins != self._last
@@ -177,22 +208,38 @@ class StatusCounts:
 
     def stop(self) -> None:
         self._stop = True
+        self._stopped.set()
         self._wake.set()
         if self._thread is not None:
             self._thread.join(timeout=5)
             self._thread = None
 
+    def _indexing(self) -> bool:
+        status = getattr(self.library(), "status", None) or {}
+        return bool(status.get("indexing"))
+
     def _run(self) -> None:
+        last = -MIN_GAP
+        again: Optional[float] = None             # a count not whole: made again then
         while not self._stop:
-            self._wake.wait()
+            self._wake.wait(None if again is None else max(0.0, again - time.monotonic()))
             if self._stop:
                 return
             self._wake.clear()
             self._wake.wait(QUIET)                 # a burst of changes (a scan) is counted once
+            # the user's work first: not while the Library is indexed, at most every MIN_GAP
+            while not self._stop and (self._indexing() or time.monotonic() < last + MIN_GAP):
+                self._stopped.wait(min(1.0, max(0.05, last + MIN_GAP - time.monotonic())))
             self._wake.clear()
             if self._stop:
                 return
+            again = None
             try:
-                self.answer()                      # tells the pages when a count changed
+                answer = self.answer(fresh=True)   # tells the pages when a count changed
             except Exception:                      # never ends the thread: said, tried at the next change
                 log.exception("The plugins' status counts couldn't be made")
+                continue
+            finally:
+                last = time.monotonic()
+            if any(c["unchecked"] for p in answer["plugins"].values() for rules in p["items"].values() for c in rules):
+                again = time.monotonic() + RETRY
