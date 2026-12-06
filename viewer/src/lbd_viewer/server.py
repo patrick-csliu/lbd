@@ -704,6 +704,9 @@ class FilePlotBody(_Body):
     style_from: Optional[str] = None
     # the version of the preset the page drew with (render's preset_version): checked (F-2004)
     preset_version: Optional[str] = None
+    # the plugin's plot type the figure on show is drawn as the fallback of (its `drawn_as.type`,
+    # the plugin isn't here): the view is saved as that type (plan 35 §19a). Not sent: as given.
+    drawn_as: Optional[str] = None
 
 
 class PagePathBody(_Body):
@@ -3256,15 +3259,23 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(400, "nothing to change: send spec, style and/or style_name")
         if isinstance(changes.get("spec"), dict):      # answers sent back with the settings aren't saved
             changes["spec"] = {k: v for k, v in changes["spec"].items() if k not in rnd.ANSWER_KEYS}
-            # a plugin's plot type drawn as its fallback (the plugin isn't here): saved as the plugin's
-            # type, so the file keeps what it needs where the plugin is (plan 35 §19a)
+            # a plugin's plot type drawn as its fallback (the plugin isn't here), as the page says
+            # (`drawn_as`): saved as the plugin's type, so the file keeps what it needs where the
+            # plugin is (plan 35 §19a). Otherwise the type is saved as given, and the record keeps
+            # only the parts the view uses: a plain type the user chose stays plain.
+            spec = changes["spec"]
             try:
-                shown = rnd.drawn_as_type(changes["spec"].get("kind"),
-                                          rnd.plugin_parts.check_shape(changes["spec"].get("plugins") or {}))
+                record = rnd.plugin_parts.check_shape(spec.get("plugins") or {})
             except ValueError:
-                shown = None                           # (a wrong record: refused with the view below)
-            if shown is not None:
-                changes["spec"] = {**changes["spec"], "kind": shown}
+                record = None                          # (a wrong record: refused with the view below)
+            if body.drawn_as is not None:
+                if record is None or rnd.drawn_as_type(spec.get("kind"), record) != body.drawn_as:
+                    raise HTTPException(400, f"drawn_as {body.drawn_as!r} isn't a plot type this view is drawn as the "
+                                             f"fallback of (its kind is {spec.get('kind')!r}); draw it again, then save")
+                changes["spec"] = {**spec, "kind": body.drawn_as}
+            elif record:
+                kept = rnd.plugin_parts.record(rnd.plugin_parts.parts_of(spec), record)
+                changes["spec"] = {**{k: v for k, v in spec.items() if k != "plugins"}, **({"plugins": kept} if kept else {})}
         if body.style_from not in (None, "file", "computer"):
             raise HTTPException(400, f"style_from must be 'file' or 'computer', not {body.style_from!r}")
         if "spec" in changes:

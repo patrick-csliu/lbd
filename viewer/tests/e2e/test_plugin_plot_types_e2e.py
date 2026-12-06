@@ -48,6 +48,23 @@ def test_without_the_plugin_the_figure_is_its_fallback_marked_and_says_where_to_
     assert polar.read_bytes() == before                                              # the file never changed
 
 
+def test_save_view_of_a_figure_drawn_as_the_fallback_keeps_the_plugins_type(viewer, polar, new_page):
+    """Safety review 8: the page says the figure on show is drawn as the fallback (`drawn_as`), so
+    Save view keeps the plugin's plot type in the file, with the change made."""
+    from pageui import section, toast
+
+    page = new_page()
+    open_file(page, "polar.lbd")
+    figure = page.locator("main:not([hidden]) .tab-body:not([hidden])")
+    expect(figure.locator(".drawn-as")).to_have_text("drawn as Curves: needs LBD Demo 0.1.0")
+    title = section(figure, "Axes").get_by_label("Title")
+    title.fill("Changed here")
+    title.press("ControlOrMeta+s")
+    expect(toast(page, "Saved this view into the file")).to_be_visible()
+    saved = lbd.load(polar).plot
+    assert saved["kind"] == "lbd-demo:polar" and saved["axes"]["title"] == "Changed here"
+
+
 def test_with_the_plugin_on_there_is_no_mark(demo_viewer, polar, new_page):
     page = new_page()
     open_file(page, "polar.lbd")

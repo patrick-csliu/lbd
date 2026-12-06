@@ -229,12 +229,32 @@ def test_a_plugin_turned_off_is_said_and_its_type_drawn_as_its_fallback(viewer, 
     again = client.post("/api/render", json={"path": str(polar_file), "spec": r["spec"]}).json()      # the page sends it back
     assert again["spec"]["kind"] == "curve" and again["spec"]["drawn_as"]["needs"] == "LBD Demo 0.1.0"
     title = {**again["spec"], "axes": {**again["spec"].get("axes", {}), "title": "Changed here"}}
-    client.put("/api/file/plot", json={"path": str(polar_file), "spec": title}).raise_for_status()   # Save view
+    client.put("/api/file/plot", json={"path": str(polar_file), "spec": title,                       # Save view, as
+                                       "drawn_as": again["spec"]["drawn_as"]["type"]}).raise_for_status()  # the page marks it
     saved = lbd.load(polar_file).plot
     assert saved["kind"] == "lbd-demo:polar" and saved["axes"]["title"] == "Changed here"     # still the plugin's type
     assert saved["plugins"] == RECORD and saved["lbd"]["lbd-demo:polar"] == {"unit_circle": True}
     assert "lbd-demo:polar" not in {k["name"] for k in client.post("/api/kinds", json={"path": str(polar_file)}).json()["kinds"]}
     assert lbd.load(polar_file).plot["kind"] == "lbd-demo:polar"            # the file is not changed
+
+
+def test_save_view_keeps_the_plugins_type_only_as_the_page_says(viewer, polar_file):
+    """Safety review 8: Save view saves a plugin's plot type drawn as its fallback as that type only
+    when the page says the figure is drawn so (`drawn_as`); a view of the fallback type sent without
+    it is saved as given, plain, its record without the plot type (it draws unmarked after). A
+    `drawn_as` the view isn't drawn as is refused."""
+    client, _ = viewer
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    spec = client.post("/api/render", json={"path": str(polar_file)}).json()["spec"]
+    assert spec["drawn_as"]["type"] == "lbd-demo:polar"
+    r = client.put("/api/file/plot", json={"path": str(polar_file), "spec": spec, "drawn_as": "lbd-demo:other"})
+    assert r.status_code == 400 and "isn't a plot type this view is drawn as" in r.json()["detail"]
+    assert lbd.load(polar_file).plot["kind"] == "lbd-demo:polar"                    # nothing written
+    client.put("/api/file/plot", json={"path": str(polar_file), "spec": spec}).raise_for_status()
+    saved = lbd.load(polar_file).plot
+    assert saved["kind"] == "curve" and "lbd-demo:polar" not in str(saved.get("plugins"))
+    again = client.post("/api/render", json={"path": str(polar_file)}).json()["spec"]
+    assert again["kind"] == "curve" and "drawn_as" not in again
 
 
 def test_a_preview_never_loads_a_plugin(viewer, polar_file):
