@@ -302,6 +302,14 @@ Below these, the results: attributes (as in `/meta`, §1.4: text, numbers, lists
 datasets (arrays, in the dimension order of §2, complex numbers as in §3) and groups holding the
 same, named as §4 says. An attribute and a dataset or group of one group don't share a name.
 
+A dataset directly in a plugin's group that has the attributes of a value (§1.3: `axes`, `unit`,
+`label`) is a value over the file's fixed axes, one number per point of the axes it names. LBD
+Viewer and the Python module's plotting show it beside the file's values, named
+`<plugin-id>/<name>` (e.g. a fitted curve over the data, a fit's parameter over the swept axes);
+one whose axes aren't fixed axes of the file, or whose shape doesn't fit them, is left out with a
+warning. Readers still leave it out when loading the file; the plugin-data function reads it as
+any dataset.
+
 - **Readers** loading a file ignore `/plugins` (§6). Each language module reads one plugin's group
   whole when asked, with its plugin-data function (named in its Reference, e.g. Python's
   `lbd.plugin_data`): the attributes, `from` read as an object, the datasets as arrays, the groups

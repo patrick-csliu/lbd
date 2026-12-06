@@ -62,6 +62,7 @@ from .library import ARRAY_SUMMARY, LibraryIndex, writing_status  # noqa: E402
 from .previews import PreviewCache, PreviewError, Previewer, needs_plugins  # noqa: E402
 from . import jobs, live, memory, reading, screen, summaries, versions, workers  # noqa: E402
 from . import plugin_draw  # noqa: E402  (plan 30, 3c: figures with plugins' drawing parts)
+from . import plugin_values  # noqa: E402  (plan 35 §9: values plugins keep in a file or made in Explore)
 from . import plugin_host  # noqa: E402  (plan 30, 1b: plugin failures, the crash question)
 from . import plugin_theme  # noqa: E402  (plan 30, 3c: a plugin's colour theme)
 from . import plugin_keys  # noqa: E402  (plan 35 §1: keys the user gives to plugins' functions)
@@ -858,6 +859,7 @@ class AnalysisBody(_Body):
     along: Optional[str] = None           # "x" or "traces" (None: its first)
     trace: Optional[int] = None           # cursor 1's trace (traces = "cursor1")
     seed: Optional[int] = None            # random = true: the seed to use (None: LBD chooses one)
+    over: str = "shown"                   # "shown": the slider positions shown; "all": every one (plan 35 §9)
 
 
 class AnalysisSaveBody(_Body):
@@ -3099,7 +3101,7 @@ def create_app(state: AppState) -> FastAPI:
         return foreign.copy if foreign is not None else p
 
     @app.get("/api/file")
-    def get_file(path: str = Query(...)):
+    def get_file(path: str = Query(...), explore: bool = Query(False)):
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"not a file: {path}")
@@ -3108,7 +3110,13 @@ def create_app(state: AppState) -> FastAPI:
             summary = read_summary(foreign.copy)
             return {**summary, "path": str(p), "name": p.name, "read_only": foreign.info(),
                     "warnings": [foreign.note()] + foreign.warnings + summary["warnings"]}
-        return read_summary(p)
+        summary = read_summary(p)
+        if summary.get("rescue") or scan.is_writing(p.name):
+            return summary
+        # the values plugins keep in the file, and in Explore those an analysis made (plan 35 §9)
+        with collect_warnings() as said:
+            theirs = plugin_values.listed(p, summary["values"], explore)
+        return {**summary, "values": summary["values"] + theirs, "warnings": _merged(summary["warnings"], said)}
 
     @app.get("/api/axis")
     def get_axis(path: str = Query(...), name: str = Query(...)):
@@ -3558,8 +3566,21 @@ def create_app(state: AppState) -> FastAPI:
         if plugins is None:
             raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
         run = plugin_explore.start_analysis(s, plugins, body.plugin, body.name, body.params, body.along, body.trace,
-                                            body.seed)
+                                            body.seed, body.over)
         return run.page()
+
+    @app.post("/api/explore/{session_id}/analyses/{run_id}/keep")
+    def explore_analysis_keep(session_id: str, run_id: int):
+        """Keep in file (plan 35 §9): the run's results as values in the file's part for its plugin,
+        proposed as a plugin's results are (written only once the user confirms)."""
+        from . import plugin_explore, plugin_results
+
+        s = _session(session_id)
+        run = plugin_explore.run_of(s, run_id)
+        try:
+            return {"proposals": [plugin_explore.keep_in_file(state, s, run)]}
+        except plugin_results.Refused as e:
+            raise HTTPException(409, str(e)) from None
 
     @app.get("/api/explore/{session_id}/analyses/{run_id}")
     def explore_analysis(session_id: str, run_id: int, since: int = Query(0, ge=0)):

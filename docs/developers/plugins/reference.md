@@ -59,6 +59,10 @@ need the extra `plugins`: the `lbd` wheel installed with it ([Installing
     options:
       heading_level: 3
 
+::: lbd.plugins.DataValue
+    options:
+      heading_level: 3
+
 ::: lbd.plugins.MetaProposal
     options:
       heading_level: 3

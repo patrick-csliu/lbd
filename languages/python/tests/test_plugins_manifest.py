@@ -337,6 +337,19 @@ def test_an_analysis_result_counted_by_a_parameter_is_a_template():
     assert any("'centre_{k}' is not a name" in p for p in problems(data))
 
 
+def test_an_analysis_declares_its_values_each_name_once():
+    """Plan 35 §9: `values` (numbers on the data's points), each name unique among results and values."""
+    line = mf.read(DEMO_MANIFEST).contribution("analyses", "line_fit")
+    assert [(v.name, v.unit_from, v.over_data) for v in line.values] == [("line", "value", True),
+                                                                         ("residuals", "value", False)]
+    data = demo_data()
+    peak = data["contributions"]["analyses"][0]
+    peak["values"] = [{"name": "centre", "title": "Centre curve"}]
+    assert any("'centre' is used twice" in p for p in problems(data))
+    peak["values"] = [{"name": "model", "title": "Model", "over_data": "yes"}]
+    assert problems(data)
+
+
 # ---- plan 35: the keys it adds (their behaviour is built where it is used)
 
 

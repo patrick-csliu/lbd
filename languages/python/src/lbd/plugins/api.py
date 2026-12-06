@@ -24,7 +24,7 @@ plugin's worker loads.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Sequence, Tuple
@@ -186,12 +186,20 @@ class Mark:
 @dataclass(frozen=True)
 class Analysis:
     """What an analysis returns: its `numbers` (each a declared result, with its error), `curves`
-    and `marks` LBD draws over the data, and `notes` (a few words each: "the width is less than two
-    points: poorly resolved"). A per-trace analysis returns one for its trace."""
+    and `marks` LBD draws over the data, `values` and `notes` (a few words each: "the width is less
+    than two points: poorly resolved"). A per-trace analysis returns one for its trace.
+
+    `values`: {name: numbers} for each value the manifest declares (`values = [...]`): numbers the
+    analysis worked out on the data's own points (a model computed there, the residuals), one per
+    point of the grid it was given: shape `(points,)` for a per-trace analysis, else the grid's
+    `(traces, points)`. NaN where it has none. LBD places them on the file's axes, so Explore shows
+    each as its own panel (and one with `over_data = true` dashed over the data), plots each result
+    over the swept axes, and **Keep in file** keeps them all in the file's part for the plugin."""
     numbers: Sequence[Number] = ()
     curves: Sequence[Curve] = ()
     marks: Sequence[Mark] = ()
     notes: Sequence[str] = ()
+    values: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -210,13 +218,45 @@ class FileResults:
 
     - `file`: the path of the file (one the call was given).
     - `results`: {name: value}: a number, a text, a list of numbers or of texts (kept as
-      attributes, as metadata is), a numpy array (a dataset), or a dict of the same (a group).
+      attributes, as metadata is), a numpy array (a dataset), a `DataValue` (numbers over the
+      file's axes, plotted like its values; at the top only), or a dict of the same (a group).
     - `text`: a few words saying what they are ("3 peaks found"), shown when asking.
 
     The plugin's manifest must declare `extra = { writes = true }`."""
     file: str
     results: Mapping[str, Any]
     text: str = ""
+
+
+@dataclass(frozen=True)
+class DataValue:
+    """A result kept in a data file as data: numbers over the file's own axes, in
+    `FileResults.results`. LBD writes it as a value of the file format (spec §1.3: a dataset with
+    `axes`, `unit` and `label`) in the plugin's part, so every page of LBD and `lbd.plot` plot it
+    like the file's own values, named `<plugin-id>/<name>`: a parameter over the swept axes as a
+    curve or a map, a computed curve over the data. Other programs read it with the plugin-data
+    function, as every result.
+
+    - `data`: one number per point of `axes` (shape: their lengths, in that order); a single
+      number with `axes` empty.
+    - `axes`: names of the file's fixed axes (not an axis group's), outer to inner.
+    - `unit`, `label`: as a value's (stored units: "Hz", not "GHz")."""
+    data: Any
+    axes: Sequence[str] = ()
+    unit: str = ""
+    label: str = ""
+
+    def __post_init__(self):
+        a = np.asarray(self.data)
+        axes = (self.axes,) if isinstance(self.axes, str) else tuple(self.axes)
+        if a.dtype.kind not in "biufc":
+            raise ValueError(f"DataValue: the data should be numbers, not {a.dtype}")
+        if a.ndim != len(axes):
+            raise ValueError(f"DataValue: {a.ndim} dimension(s) of data for {len(axes)} axes ({', '.join(axes) or 'none'})")
+        if not all(isinstance(n, str) and n for n in axes) or len(set(axes)) != len(axes):
+            raise ValueError(f"DataValue: the axes should be the names of the file's axes, each once, not {list(axes)}")
+        object.__setattr__(self, "data", a)
+        object.__setattr__(self, "axes", axes)
 
 
 @dataclass(frozen=True)

@@ -359,6 +359,26 @@ results = [{ name = "points", title = "Points with a value" }]
   maximum = 5
   default = 0.01
 
+# a straight line through each trace: its numbers, and values on the data's points (plan 35 §9):
+# the line drawn dashed over the data, and the residuals, each also a panel of its own
+# --8<-- [start:line_fit]
+[[contributions.analyses]]
+name = "line_fit"
+title = "Demo straight line"
+function = "lbd_demo.explore_calls:line_fit"
+per_trace = true
+offered_on = ["curve", "heatmap"]
+min_points = 3
+results = [
+  { name = "slope", title = "Slope", unit_from = "value/x" },
+  { name = "offset", title = "Offset", unit_from = "value" },
+]
+values = [
+  { name = "line", title = "Straight line", over_data = true },
+  { name = "residuals", title = "Residuals" },
+]
+# --8<-- [end:line_fit]
+
 # ---- the Library: columns made from each file's header (right-click the column titles) ----
 # --8<-- [start:extractor]
 [[contributions.extractors]]

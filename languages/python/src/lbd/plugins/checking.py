@@ -558,7 +558,13 @@ class Checker:
             if wrong:
                 raise _Wrong(f"it returned numbers its manifest doesn't declare: {', '.join(wrong)} (declared: "
                              f"{', '.join(sorted(declared)) or 'none'}; add them to its results)")
-            return f"an Analysis with {', '.join(n.name for n in v.numbers) or 'no numbers'}"
+            named = {x.name for x in c.values}
+            wrong = [n for n in v.values if n not in named]
+            if wrong:
+                raise _Wrong(f"it returned values its manifest doesn't declare: {', '.join(wrong)} (declared: "
+                             f"{', '.join(sorted(named)) or 'none'}; add them to its values)")
+            values = f" and the values {', '.join(v.values)}" if v.values else ""
+            return f"an Analysis with {', '.join(n.name for n in v.numbers) or 'no numbers'}{values}"
         if kind == "value_forms":
             z = args["z"]
             if not isinstance(v, np.ndarray) or v.shape != z.shape or np.iscomplexobj(v):

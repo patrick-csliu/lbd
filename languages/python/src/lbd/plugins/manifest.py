@@ -285,6 +285,17 @@ class Result(_Model):
         return self
 
 
+class AnalysisValue(_Model):
+    """Numbers an analysis works out on the data's own points (a model computed there, the
+    residuals): a value LBD places on the file's axes (Explore shows it as its own panel, Keep in
+    file keeps it)."""
+    name: Name = Field(description="Its name (unique among the analysis's results and values).")
+    title: Title = Field(description="What it is, as its panel and the card show it.")
+    unit_from: Optional[Literal["x", "value", "t", "1/x", "x/value", "value/x"]] = Field("value", description="Its unit, from the data's.")
+    unit: Optional[str] = Field(None, description="A fixed unit instead.")
+    over_data: bool = Field(False, description="True: drawn dashed over the data in the panel analysed, as its curves are.")
+
+
 class Analysis(WithParameters):
     """Numbers from data (e.g. a fit), in Explore's Processing → Analysis."""
     per_trace: bool = Field(False, description="True: called once per shown trace.")
@@ -294,11 +305,22 @@ class Analysis(WithParameters):
     along: List[Along] = Field(default_factory=lambda: ["x"], description="Along which direction it works.")
     traces: Literal["shown", "cursor1"] = Field("shown", description="Which traces it takes: the ones shown (those chosen in the panel), or the one at cursor 1.")
     results: List[Result] = Field(default_factory=list, description="The numbers it returns, declared so LBD can make the table first.")
+    values: List[AnalysisValue] = Field(default_factory=list, description="Numbers it works out on the data's points (`Analysis.values`), each a value of its own.")
     min_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Fewest points it needs: a row with fewer isn't sent; it says why.")
     max_points: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most points it takes: a row with more isn't sent; it says why.")
     max_traces: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most traces one call takes (without `per_trace`): with more shown, the run is refused.")
     seconds: Optional[Annotated[float, Field(gt=0, le=300)]] = Field(None, description="Time limit per call (default 30 s, at most 300).")
     random: bool = Field(False, description="True: it gets a random generator whose seed LBD records.")
+
+    @model_validator(mode="after")
+    def _names_once(self):
+        # each result (and its error) and each value is kept under its own name (Keep in file)
+        seen: Dict[str, str] = {}
+        for what, name in [("result", r.name) for r in self.results] + [("value", v.name) for v in self.values]:
+            if name in seen:
+                raise ValueError(f"the {what} name {name!r} is used twice (results and values each need their own name)")
+            seen[name] = what
+        return self
 
 
 class PlotValues(_Model):

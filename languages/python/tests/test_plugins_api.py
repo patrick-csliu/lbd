@@ -117,3 +117,16 @@ def test_log_levels_trace_to_error(caplog):
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("TRACE", "t"), ("DEBUG", "d"), ("INFO", "i x"), ("WARNING", "w"), ("ERROR", "e")]
     assert logging.getLevelName(5) == "TRACE"
+
+
+def test_a_data_value_is_numbers_over_named_axes():
+    import numpy as np
+    from lbd.plugins import DataValue
+
+    v = DataValue(np.zeros((2, 3)), ["power", "f"], unit="V", label="Fit")
+    assert v.axes == ("power", "f") and v.data.shape == (2, 3)
+    assert DataValue(1.5).axes == () and DataValue([1.0, 2.0], "f").axes == ("f",)
+    for data, axes, words in ((np.zeros(3), ["a", "b"], "dimension"), (np.array(["x"]), ["a"], "numbers"),
+                              (np.zeros((2, 2)), ["a", "a"], "each once")):
+        with pytest.raises(ValueError, match=words):
+            DataValue(data, axes)

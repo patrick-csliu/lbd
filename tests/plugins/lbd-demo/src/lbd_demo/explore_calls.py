@@ -13,6 +13,9 @@ form and an analysis of complex values. Each gives results a test can know exact
   along the traces its largest value is (a mark there), and half the column as a curve;
 - `noisy_mean` (Processing → Analysis, `random = true`): the trace's mean plus one number from
   `ctx.rng`, so the same seed gives the same result.
+- `line_fit` (Processing → Analysis): the straight line through each trace (least squares): its
+  slope and offset with their errors, and as values on the trace's points the line and the
+  residuals (data − line).
 """
 
 import time
@@ -64,3 +67,16 @@ def slow_count(grid: Grid, *, wait: float = 0.01) -> Analysis:
     """The number of points of the trace with a value, after waiting `wait` seconds."""
     time.sleep(wait)
     return Analysis(numbers=[Number("points", float(np.isfinite(grid.a[0]).sum()))])
+
+
+# --8<-- [start:line_fit]
+def line_fit(grid: Grid) -> Analysis:
+    """The straight line through the trace's points that have a value."""
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y)
+    (slope, offset), cov = np.polyfit(x[ok], y[ok], 1, cov="unscaled" if ok.sum() < 4 else True)
+    errors = np.sqrt(np.clip(np.diag(cov), 0, None))
+    line = slope * x + offset
+    return Analysis(numbers=[Number("slope", slope, error=errors[0]), Number("offset", offset, error=errors[1])],
+                    values={"line": line, "residuals": np.where(ok, y - line, np.nan)})
+# --8<-- [end:line_fit]

@@ -31,6 +31,7 @@ import lbd
 from lbd.plot import render as rnd
 
 from .operations import Grid, Quantity
+from . import plugin_values
 
 MAX_LENGTH = 500
 
@@ -220,12 +221,14 @@ def names_of(s, g: Grid, arrays: bool = True) -> Tuple[Dict[str, Any], List[Dict
     plotted_axes = d.values[spec["values"][0]].axes
     header = rnd.for_kind(s.header, s.base_kind)       # as the plot sees it (curves: real axes, 16.41)
     usable = [n for n, v in header.values.items()
-              if n not in names and v.axes and sorted(v.axes) == sorted(plotted_axes)]
+              if n not in names and v.axes and sorted(v.axes) == sorted(plotted_axes)
+              and "/" not in n]                       # a plugin's value (plugin_values.py): no name an equation can use
     if arrays and lined_up:                           # the viewer reads only what plots need: read these too
         missing = [n for n in usable if d.values[n].data is None]
         if missing:
             loaded = [n for n, v in s.flat_data.values.items() if v.data is not None]
-            s.flat_data = s._read(lbd.load(s.path, values=sorted(set(loaded) | set(missing))))
+            names = sorted(set(loaded) | set(missing))
+            s.flat_data = s._read(plugin_values.with_values(lbd.load(s.path, values=plugin_values.own(names)), s.path, names))
             s.data = d = rnd.for_kind(s.flat_data, s.base_kind)
     for vname in usable:
         v = d.values[vname] if d.values[vname].data is not None else header.values[vname]

@@ -58,7 +58,7 @@ FILE_KINDS = ("converters", "readers")         # their datasets come back as .lb
 DISPLAY_KINDS = ("views", "inspector_tabs", "status_items")
 DISPLAY_MAX = 256 * 1024
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal")
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "DataValue", "MetaProposal")
 SMALL = 1 << 20          # arrays up to 1 MB go through the pipe; bigger ones by shared memory
 
 
@@ -350,12 +350,21 @@ def crop(grid: Any, contribution: Any, params: Mapping[str, Any]) -> Any:
     range's low to its high end (both kept)."""
     import dataclasses
 
+    keep = crop_mask(grid.x, contribution, params)
+    if keep is not None:
+        grid = dataclasses.replace(grid, a=grid.a[:, keep], x=grid.x[keep])
+    return grid
+
+
+def crop_mask(x: Any, contribution: Any, params: Mapping[str, Any]) -> Any:
+    """Which points of `x` `crop` keeps (a boolean array), or None when it keeps them all."""
+    keep = None
     for key, schema in (getattr(contribution, "parameters", None) or {}).items():
         if schema.get("x-lbd-kind") == "range" and schema.get("x-lbd-crop") and params.get(key) is not None:
             lo, hi = sorted(float(v) for v in params[key])
-            keep = (grid.x >= lo) & (grid.x <= hi)
-            grid = dataclasses.replace(grid, a=grid.a[:, keep], x=grid.x[keep])
-    return grid
+            here = (x >= lo) & (x <= hi)
+            keep = here if keep is None else keep & here
+    return keep
 
 
 def points_problem(contribution: Any, grid: Any) -> Tuple[int, Optional[str]]:

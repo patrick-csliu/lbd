@@ -59,6 +59,10 @@ results = [
   numbers as shown.
 - `along = ["traces"]`: it works across the traces (LBD turns the grid: `grid.x` is the traces'
   coordinate, and a row is one point of the horizontal axis).
+- `values`: numbers it works out on the data's own points, each a value of its own (below):
+  `name`, `title`, its unit (`unit_from`, `"value"` when not given, or a fixed `unit`) and
+  `over_data = true` to have it drawn dashed over the data. A name is used once among `results`
+  and `values`.
 
 ## The function
 
@@ -133,6 +137,65 @@ print(result.numbers[0])     # Number(name='centre', value=1.0, error=0.001, uni
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").
+
+## Values on the data's points, and results over the swept axes
+
+A fit gives more than numbers: the model computed on the data's points, the residuals. An
+analysis declares such values in its manifest and returns them in `Analysis.values`, one number per
+point it was given (`(points,)` per trace; the grid's `(traces, points)` without `per_trace`; NaN
+where it has none). With a range LBD crops to, they are given for the points it got, and LBD puts
+them back in place (NaN outside the range).
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Grid, Number, Quantity
+
+
+def line_fit(grid: Grid) -> Analysis:
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y)
+    slope, offset = np.polyfit(x[ok], y[ok], 1)
+    line = slope * x + offset
+    return Analysis(numbers=[Number("slope", slope), Number("offset", offset)],
+                    values={"line": line, "residuals": np.where(ok, y - line, np.nan)})
+
+
+t = np.linspace(0.0, 1.0, 11)
+trace = Grid(a=(2 * t + 1)[None, :], x=t, value=Quantity("signal", "V"), xq=Quantity("time", "s"))
+result = line_fit(trace)
+print(round(result.numbers[0].value, 6), float(np.nanmax(np.abs(result.values["residuals"]))) < 1e-9)  # 2.0 True
+```
+
+When a run ends, LBD places its values and its results on the file's axes, as values named
+`<plugin-id>/<name>` (a result's error, where it gave one, as `<name>_error`):
+
+- a declared value over the axes of the value analysed: a panel of it shows the model alone, or
+  the residuals, with the cursors, cuts and read-outs of any value;
+- a result over those axes without the horizontal one (per trace) or without the traces' too
+  (one call for all traces): over the traces' axis a curve, over two swept axes a map;
+- with sliders, the card's **At every slider position** runs the analysis at each position (the
+  same traces at each, the panel's operations and complex form applied there too), so its results
+  hold every swept axis; at most 1000 positions and 20 000 rows. The table shows the rows at the
+  positions shown, and only they are drawn; **Copy** has them all, each saying where, and
+  **Save as .lbd** writes the placed values over the file's axes.
+
+The card then offers a button per declared value under **Open as a panel**, and **Plot** in each
+result's column; each opens a panel of the file's Explore tab. These values stay in the viewer's
+memory until it stops or the analysis runs again on that file, and only Explore shows them.
+They can be placed only when the panel shows one value on the file's own fixed axes, as stored
+along x (no operation changed the horizontal axis, no value drawn against another); otherwise the
+card says why and the results stay in the table.
+
+**Keep in file…** (for a plugin whose manifest declares `extra = { writes = true }`) proposes
+them as the plugin's results in the data file, each a value over the file's axes
+([Results kept in the file](results-in-the-file.md)): asked first, written by LBD, replacing the
+plugin's earlier results there. Kept, they are listed and plotted like the file's own values, on
+the Figure page and by `lbd.plot` too. LBD's test plugin's straight line does all of this (shown
+on the docs site):
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:line_fit"
+```
 
 ## In an example plugin
 
