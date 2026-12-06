@@ -118,3 +118,44 @@ def test_a_view_records_the_plugins_its_parts_come_from(tmp_path):
         warnings.simplefilter("error")
         plt.close(lp.plot(again, style="default"))
         plt.close(lp.plot(again, kind="scatter", plugins={"lbd-demo": "1.2.0"}, style="default"))
+
+
+def add_value(path, name, data, axes, plugin_id="lbd-demo", unit="", label=None):
+    """A value over the file's axes in a plugin's part (plan 35 §9, spec §1.10: §1.3's attributes)."""
+    with h5py.File(path, "r+") as f:
+        g = f.require_group("plugins").require_group(plugin_id)
+        ds = g.create_dataset(name, data=data)
+        ds.attrs["axes"] = axes
+        ds.attrs["unit"] = unit
+        ds.attrs["label"] = label or name
+
+
+def test_values_a_plugin_keeps_are_plotted_like_the_files_own(tmp_path):
+    import lbd.plot as lp
+    from lbd.plot import render
+
+    p = measured(tmp_path / "m.lbd")
+    add_value(p, "fit", np.arange(4.0) ** 2 + 0.5, "x", label="Fit")
+    add_value(p, "mean", np.float64(3.5), "", label="Mean")
+    header = render.file_header(p)
+    assert list(header.values) == ["y", "lbd-demo/fit", "lbd-demo/mean"]
+    assert header.values["lbd-demo/fit"].data is None and header.values["lbd-demo/fit"].label == "Fit"
+    d = render.file_values(p, ["y", "lbd-demo/fit"])
+    assert d.values["lbd-demo/fit"].data == pytest.approx(np.arange(4.0) ** 2 + 0.5)
+    fig = lp.plot(str(p), values=["y", "lbd-demo/fit"])
+    assert len(fig.axes[0].lines) == 2
+    # a reader loading the file leaves them out (spec §6); plugin_data reads them as arrays
+    assert list(lbd.load(p).values) == ["y"] and lbd.plugin_data(p, "lbd-demo")["fit"].shape == (4,)
+    # the default plot is still the file's first value
+    assert lp.plot(str(p)).axes[0].get_ylabel().startswith("y")
+
+
+def test_a_kept_value_that_doesnt_fit_the_files_axes_is_said_and_left_out(tmp_path):
+    from lbd.plot import render
+
+    p = measured(tmp_path / "m.lbd")
+    add_value(p, "short", np.arange(3.0), "x")
+    add_value(p, "elsewhere", np.arange(4.0), "t")
+    with pytest.warns(LBDWarning, match="isn't one number per point") as said:
+        header = render.file_header(p)
+    assert len(said) == 2 and list(header.values) == ["y"]

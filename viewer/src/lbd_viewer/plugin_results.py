@@ -110,7 +110,9 @@ def contents_text(results: Dict[str, Any]) -> str:
 
     def walk(d: Dict[str, Any]) -> None:
         for v in d.values():
-            if isinstance(v, dict):
+            if _is_data_value(v):
+                counts["value over the file's axes"] = counts.get("value over the file's axes", 0) + 1
+            elif isinstance(v, dict):
                 counts["group"] = counts.get("group", 0) + 1
                 walk(v)
             elif isinstance(v, np.ndarray):
@@ -126,6 +128,9 @@ def contents_text(results: Dict[str, Any]) -> str:
     parts = [f"{n} {word}{'s' if n != 1 else ''}" for word, n in
              (("number", counts.get("number", 0)), ("text", counts.get("text", 0)), ("list", counts.get("list", 0)),
               ("group", counts.get("group", 0))) if n]
+    n = counts.get("value over the file's axes", 0)
+    if n:
+        parts.insert(0, f"{n} value{'s' if n != 1 else ''} over the file's axes")
     if arrays:
         size = f"{arrays[0]} numbers" if len(arrays) == 1 else f"{sum(arrays)} numbers in all"
         parts.append(f"{len(arrays)} array{'s' if len(arrays) != 1 else ''} of {size}")
@@ -133,6 +138,32 @@ def contents_text(results: Dict[str, Any]) -> str:
 
 
 # ---- checking what a plugin handed back
+
+def _is_data_value(v: Any) -> bool:
+    return type(v).__name__ == "DataValue" and type(v).__module__ == "lbd.plugins.api"
+
+
+def check_data_values(path: Path, results: Dict[str, Any]) -> None:
+    """Each `DataValue` of the results over the file's fixed axes, one number per point (plan 35
+    §9); Refused naming the first that isn't."""
+    import h5py
+
+    mine = {k: v for k, v in results.items() if _is_data_value(v)}
+    if not mine:
+        return
+    with h5py.File(path, "r") as f:
+        g = f.get("axes")
+        lengths = {n: int(a.shape[0]) for n, a in g.items()
+                   if isinstance(a, h5py.Dataset) and a.ndim == 1} if isinstance(g, h5py.Group) else {}
+    for name, v in mine.items():
+        unknown = [a for a in v.axes if a not in lengths]
+        if unknown:
+            raise Refused(f"results/{name}: {path.name} has no fixed axis {unknown[0]!r} (its fixed axes: "
+                          f"{', '.join(lengths) or 'none'})")
+        want = tuple(lengths[a] for a in v.axes)
+        if tuple(v.data.shape) != want:
+            raise Refused(f"results/{name}: its data has the shape {tuple(v.data.shape)}; over "
+                          f"{', '.join(v.axes) or 'no axes'} it needs one number per point, {want}")
 
 def _name_problem(name: Any, top: bool) -> Optional[str]:
     from lbd.io import _NAME_RE
@@ -160,7 +191,15 @@ def checked_results(results: Any, where: str = "results", top: bool = True) -> D
         if problem:
             raise Refused(f"{where}: {problem}")
         here = f"{where}/{name}"
-        if isinstance(v, dict):
+        if _is_data_value(v):
+            if not top:
+                raise Refused(f"{here}: a DataValue is kept at the top of the results, not in a group")
+            data = np.asarray(v.data)
+            if data.dtype.kind == "b":
+                raise Refused(f"{here}: a DataValue holds numbers, not true and false")
+            out[name] = type(v)(_normalize_dtype(data, here, quiet=True), list(v.axes), unit=str(v.unit),
+                                label=str(v.label))
+        elif isinstance(v, dict):
             out[name] = checked_results(v, here, top=False)
         elif isinstance(v, np.ndarray) and v.ndim > 0:
             if v.dtype.kind not in "biufc":
@@ -393,6 +432,7 @@ class Proposals:
             results = checked_results(dict(item.results) if hasattr(item.results, "items") else item.results)
             if not results:
                 raise Refused("it handed back no results to keep (an empty dict)")
+            _read(path, lambda q: check_data_values(q, results))
             return Proposal(kind="results", payload=results, text=str(item.text or ""),
                             olds={"replaces": found.id in {p["plugin"] for p in _read(path, parts)}}, **common)
         import lbd
@@ -421,6 +461,34 @@ class Proposals:
             _log(state, found, call_id, "Info", f"proposed metadata for {path} that it has already: nothing to ask")
             return None
         return Proposal(kind="meta", payload=new, text=str(item.why or ""), olds=olds, **common)
+
+    def propose(self, state: Any, plugin_id: str, path: Path, results: Dict[str, Any], origin: Dict[str, Any],
+                text: str) -> Dict[str, Any]:
+        """A proposal LBD makes itself from what a plugin worked out in Explore (Keep in file, plan
+        35 §9): results to keep in the file's part for the plugin, checked as a plugin's would
+        be, asked as every proposal; its page entry."""
+        from . import versions
+
+        found = state.plugins.get_on(plugin_id)
+        if not found.manifest.declares.extra.writes:
+            raise Refused(f"{found.name} {found.version} doesn't ask LBD to keep its results in data files "
+                          "(its manifest declares extra = { writes = false })")
+        path = Path(path).resolve()
+        try:
+            state.check_allowed(str(path))
+        except Exception as e:                         # noqa: BLE001 - the HTTP refusal's words
+            raise Refused(f"{path.name}: {getattr(e, 'detail', e)}") from None
+        if path.name.lower().endswith(".writing") or path.suffix.lower() != ".lbd" or not path.is_file():
+            raise Refused(f"{path.name} isn't a finished .lbd data file: only those keep results")
+        results = checked_results(results)
+        _read(path, lambda q: check_data_values(q, results))
+        p = Proposal(id=0, kind="results", plugin=found.id, plugin_name=found.name, version=found.version, call_id=None,
+                     path=path, file_version=_read(path, versions.content), made=time.monotonic(), payload=results,
+                     text=text, origin=origin, olds={"replaces": found.id in {q["plugin"] for q in _read(path, parts)}})
+        self._keep(p)
+        _log(state, found, None, "Info", f"LBD proposed keeping the results of {origin.get('contribution')} in {path}: "
+                                         f"shown to the user (proposal {p.id})")
+        return p.page()
 
     # -- the page's answer
 
@@ -489,9 +557,16 @@ def _now_text() -> str:
 
 
 def _results_change(p: Proposal):
+    import h5py
+
     def write(group: Any, results: Dict[str, Any]) -> None:
         for name, v in results.items():
-            if isinstance(v, dict):
+            if _is_data_value(v):                       # a value over the file's axes (spec §1.3 attributes)
+                ds = group.create_dataset(name, data=v.data)
+                ds.attrs.create("axes", ",".join(v.axes), dtype=h5py.string_dtype("utf-8"))
+                ds.attrs.create("unit", v.unit, dtype=h5py.string_dtype("utf-8"))
+                ds.attrs.create("label", v.label or name, dtype=h5py.string_dtype("utf-8"))
+            elif isinstance(v, dict):
                 write(group.create_group(name), v)
             elif isinstance(v, tuple):                  # a boolean array: uint8 with lbd_bool (spec §3)
                 ds = group.create_dataset(name, data=v[0])

@@ -2424,6 +2424,64 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
         return out
 
 
+def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
+    """The values plugins keep in a file (spec §1.10): each dataset directly in a plugin's group
+    `/plugins/<id>/` that has the value attributes of §1.3 (`axes`, `unit`, `label`) over the
+    file's fixed axes, as an `lbd.Value` named `<id>/<name>` (a name no value of the file can
+    have), with its data when `data` (True: all; a list: the values of those names). Plotting code shows them beside the file's values (lbd.plot,
+    LBD Viewer); `load` and `info` leave them out, as the spec says. A dataset whose axes aren't
+    the file's fixed axes, or whose shape doesn't fit them, is left out with a warning naming it."""
+    path = Path(path)
+    out: Dict[str, Value] = {}
+    with _open(path, "r") as f:
+        top = f.get("plugins")
+        if not isinstance(top, h5py.Group):
+            return out
+        axes = f.get("axes")
+        lengths = {n: int(a.shape[0]) for n, a in axes.items()
+                   if isinstance(a, h5py.Dataset) and a.ndim == 1} if isinstance(axes, h5py.Group) else {}
+        for pid in sorted(top):
+            g = top[pid]
+            if not isinstance(g, h5py.Group):
+                continue
+            for name in sorted(g):
+                ds = g[name]
+                if not isinstance(ds, h5py.Dataset) or "axes" not in ds.attrs:
+                    continue
+                where = f"/plugins/{pid}/{name}"
+                names = _axes_list(_attr_str(ds, "axes", "", path))
+                want = tuple(lengths.get(a, -1) for a in names)
+                if any(a not in lengths for a in names) or len(set(names)) != len(names) or tuple(ds.shape) != want \
+                        or str(ds.dtype) not in _ALLOWED_DTYPES:
+                    _warn(f"{path.name}: {where} names the axes '{','.join(names)}', but its shape {tuple(ds.shape)} "
+                          "isn't one number per point of those fixed axes of the file (or its numbers aren't of a "
+                          "stored type); it isn't shown as a value", cause=YOUR_FILE, rule="1.10")
+                    continue
+                full = f"{pid}/{name}"
+                read = data is True or (not isinstance(data, bool) and full in data)
+                v = Value(full, ds[()] if read else None, names, unit=_attr_str(ds, "unit", "", path),
+                          label=_attr_str(ds, "label", name, path), shape=tuple(ds.shape), dtype=str(ds.dtype))
+                if read and not isinstance(v.data, np.ndarray):
+                    v.data = np.asarray(v.data)
+                out[v.name] = v
+    return out
+
+
+def with_plugin_values(d: "Dataset", path: Optional[PathLike] = None, data: Any = True) -> "Dataset":
+    """`d` (read from `path`, by default `d.path`) with the values plugins keep in its file
+    (`_plugin_values`; `data` as there) added beside its own, named `<plugin-id>/<name>`; `d`
+    itself is changed and returned. A value read already (with its data) is kept. Only plotting code adds them: a dataset holding them isn't saved (their names
+    aren't value names), and the file keeps them in `/plugins` anyway."""
+    where = path if path is not None else d.path
+    if where is None:
+        return d
+    for name, v in _plugin_values(where, data).items():
+        if name not in d.values or (d.values[name].data is None and v.data is not None):
+            v._owner = d
+            d.values[name] = v
+    return d
+
+
 def _read_plugin_group(g: h5py.Group, path: Path, where: str) -> Dict[str, Any]:
     """A group of a plugin's results (spec §1.10): its attributes as metadata are read, its
     datasets as arrays, its groups the same way."""

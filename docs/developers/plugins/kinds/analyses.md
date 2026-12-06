@@ -47,6 +47,7 @@ results = [
   `"t"`, `"1/x"`, `"x/value"`, `"value/x"`) or a fixed `unit`. A name like `center_{k}` with
   `count_from = "<parameter>"` makes as many columns as that whole-number parameter says
   (`center_1`, `center_2` …; `{k}` also in its `title`); the function returns each of them.
+  `results = "from_function"` instead: the function names them in each answer (below).
 - `x-lbd-kind = "range"` with `x-lbd-crop = true`: LBD cuts the data to that range before the
   call, so the function gets only those points. `x-lbd-default` fills the range when it is left
   empty: `"view"` (the panel's horizontal range), `"cursors"` (between the two cursors), `"all"`.
@@ -59,14 +60,20 @@ results = [
   numbers as shown.
 - `along = ["traces"]`: it works across the traces (LBD turns the grid: `grid.x` is the traces'
   coordinate, and a row is one point of the horizontal axis).
+- `values`: numbers it works out on the data's own points, each a value of its own (below):
+  `name`, `title`, its unit (`unit_from`, `"value"` when not given, or a fixed `unit`) and
+  `over_data = true` to have it drawn dashed over the data. A name is used once among `results`
+  and `values`.
 
 ## The function
 
 `function(grid, **parameters, [ctx]) -> Analysis`: it gets an `lbd.plugins.Grid` (and a `Context`
 if it takes `ctx`: for `ctx.rng` with `random = true`, and `ctx.check_cancel()` in a long row) and
 returns an
-`lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="")`, each a declared
-result), `curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
+`lbd.plugins.Analysis` of `numbers` (`Number(name, value, error=None, unit="", fixed=False)`, each
+a declared result; `fixed=True` marks a number it was given, not worked out), `summary` (a few
+`Number`s about the answer as a whole, shown below the table, e.g. how well a model fits),
+`curves` (`Curve(x, y, label)`, at most 100 000 points; complex `y` only with
 `input = "complex"`, drawn in the form shown), `marks` (`Mark(x=None, y=None, label="")`, at most
 1000: only `x` is a vertical line, only `y` a horizontal line, both a point; give at least one) and
 `notes` (words for the row). A `PluginError` is that row's error; the other rows go on.
@@ -133,6 +140,118 @@ print(result.numbers[0])     # Number(name='centre', value=1.0, error=0.001, uni
 
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").
+
+## Values on the data's points, and results over the swept axes
+
+A fit gives more than numbers: the model computed on the data's points, the residuals. An
+analysis declares such values in its manifest and returns them in `Analysis.values`, one number per
+point it was given (`(points,)` per trace; the grid's `(traces, points)` without `per_trace`; NaN
+where it has none). With a range LBD crops to, they are given for the points it got, and LBD puts
+them back in place (NaN outside the range).
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Grid, Number, Quantity
+
+
+def line_fit(grid: Grid) -> Analysis:
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y)
+    slope, offset = np.polyfit(x[ok], y[ok], 1)
+    line = slope * x + offset
+    return Analysis(numbers=[Number("slope", slope), Number("offset", offset)],
+                    values={"line": line, "residuals": np.where(ok, y - line, np.nan)})
+
+
+t = np.linspace(0.0, 1.0, 11)
+trace = Grid(a=(2 * t + 1)[None, :], x=t, value=Quantity("signal", "V"), xq=Quantity("time", "s"))
+result = line_fit(trace)
+print(round(result.numbers[0].value, 6), float(np.nanmax(np.abs(result.values["residuals"]))) < 1e-9)  # 2.0 True
+```
+
+When a run ends, LBD places its values and its results on the file's axes, as values named
+`<plugin-id>/<name>` (a result's error, where it gave one, as `<name>_error`):
+
+- a declared value over the axes of the value analysed: a panel of it shows the model alone, or
+  the residuals, with the cursors, cuts and read-outs of any value;
+- a result over those axes without the horizontal one (per trace) or without the traces' too
+  (one call for all traces): over the traces' axis a curve, over two swept axes a map;
+- with sliders, the card's **At every slider position** runs the analysis at each position (the
+  same traces at each, the panel's operations and complex form applied there too), so its results
+  hold every swept axis; at most 1000 positions and 20 000 rows. The table shows the rows at the
+  positions shown, and only they are drawn; **Copy** has them all, each saying where, and
+  **Save as .lbd** writes the placed values over the file's axes.
+
+The card then offers a button per declared value under **Open as a panel**, and **Plot** in each
+result's column; each opens a panel of the file's Explore tab. These values stay in the viewer's
+memory until it stops or the analysis runs again on that file, and only Explore shows them.
+They can be placed only when the panel shows one value on the file's own fixed axes, as stored
+along x (no operation changed the horizontal axis, no value drawn against another); otherwise the
+card says why and the results stay in the table.
+
+**Keep in file…** (for a plugin whose manifest declares `extra = { writes = true }`) proposes
+them as the plugin's results in the data file, each a value over the file's axes
+([Results kept in the file](results-in-the-file.md)): asked first, written by LBD, replacing the
+plugin's earlier results there. Kept, they are listed and plotted like the file's own values, on
+the Figure page and by `lbd.plot` too. LBD's test plugin's straight line does all of this (shown
+on the docs site):
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:line_fit"
+```
+
+## Results the function names
+
+What a fit returns depends on the model chosen: a line has a slope and an offset, a peak a centre,
+a width and a height, and a model a user writes has parameters nobody knows in advance. Such an
+analysis says `results = "from_function"` in its manifest instead of a list, and its function
+names its results in each answer:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:poly_fit"
+```
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Grid, Number, Quantity
+
+
+def poly_fit(grid: Grid, degree: int = 2, hold_c0: bool = False) -> Analysis:
+    x, y = grid.x, grid.a[0]
+    first = 1 if hold_c0 else 0
+    powers = np.vander(x, degree + 1, increasing=True)[:, first:]
+    coef, *_ = np.linalg.lstsq(powers, y, rcond=None)
+    numbers = [Number("c0", 0.0, unit=grid.value.unit, fixed=True)] if hold_c0 else []
+    numbers += [Number(f"c{k}", float(coef[k - first])) for k in range(first, degree + 1)]
+    r2 = 1 - np.sum((y - powers @ coef) ** 2) / np.sum((y - y.mean()) ** 2)
+    return Analysis(numbers=numbers, summary=[Number("r_squared", float(r2))])
+
+
+t = np.linspace(0.0, 1.0, 11)
+trace = Grid(a=(3 * t**2 + 1)[None, :], x=t, value=Quantity("signal", "V"), xq=Quantity("time", "s"))
+result = poly_fit(trace, hold_c0=True)
+print([n.name for n in result.numbers], round(result.summary[0].value, 2))   # ['c0', 'c1', 'c2'] 0.84  (held at 0, c0 can't take the offset)
+```
+
+Each answer gives, per result, an `lbd.plugins.Number`: `name`, `value`, and optionally `error`
+(one standard deviation), `unit` (in stored units) and `fixed=True` for a number it was given
+rather than worked out (a parameter held fixed). LBD makes the table from the run's first answer;
+with one row shown it is one line per result (name, value ± error, unit, *fixed*, and **Plot**
+for a result over swept axes), below it the `summary` numbers and the points used. Every result is
+placed over the swept axes as a declared one is (above), so **Plot** and **Keep in file…** work per
+result.
+
+What LBD refuses, as the plugin's problem in that row (and `lbd plugin check` too):
+
+- a name that isn't a name: lowercase letters, digits and `_`, starting with a letter, at most 40
+  characters (as declared names); a name given twice; a name of one of its `values`;
+- more than 100 results, or more than 20 `summary` numbers;
+- an answer whose names differ from the run's first answer (another trace, another slider
+  position), or that gives a result in another unit: every answer of a run names the same results
+  in the same units. Run it again with other parameters for other results.
+
+`lbd plugin check` calls it once with its sample data and checks the answer's shape. Declared
+results (a list) work as before; `summary` and `fixed` are for them too.
 
 ## In an example plugin
 

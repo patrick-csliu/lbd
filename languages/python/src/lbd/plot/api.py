@@ -713,9 +713,9 @@ def plot(data, kind: Optional[str] = None, values: Union[None, str, Sequence[str
         # the header's notes (a newer format, unknown saved settings) and the plot's checks come
         # again below, when the values are read: said once (F-1004)
         with lbd.io._quiet(lbd.LBDWarning):
-            header = lbd.info(data)
+            header = _r.file_header(data)            # with the values plugins keep in it (spec §1.10)
             resolved = _r.resolve_spec(header, full_spec)
-        d = lbd.load(data, values=_r.needed_values(header, resolved))
+        d = _r.file_values(data, _r.needed_values(header, resolved), say=True)
     elif isinstance(data, lbd.Dataset):
         d = data
     else:

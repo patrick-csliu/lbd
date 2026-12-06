@@ -64,6 +64,8 @@ CURVE_POINTS_MAX = 100_000                # an analysis's curve, at most
 MARKS_MAX = 1000                          # an analysis's marks per call, at most
 ROWS_SENT_MAX = 2000                      # rows of a run the page gets in one answer
 RUNS_KEPT = 8                             # finished runs kept per session (for Save as .lbd)
+POSITIONS_MAX = 1000                      # slider positions a run over every one takes, at most
+ROWS_MAX = 20_000                         # rows (calls) of one run, at most
 
 
 def _plugin_failure():
@@ -454,8 +456,11 @@ def analysis_of(plugins: Any, plugin_id: str, name: str) -> Tuple[Any, Any]:
 def columns_of(c: Any, params: Dict[str, Any], units: Dict[str, str]) -> List[Dict[str, Any]]:
     """The results table's columns: each declared result (a template `center_{k}` with `count_from`
     made into `center_1`, `center_2` … from that parameter), its title and its unit (`unit`, or
-    `unit_from` the data's: x, value, t, 1/x, x/value, value/x)."""
+    `unit_from` the data's: x, value, t, 1/x, x/value, value/x). None with `results =
+    "from_function"`: the run's first answer names them (`_take`)."""
     out = []
+    if c.results_from_function:
+        return out
     for r in c.results:
         unit = r.unit if r.unit is not None else _unit_from(r.unit_from, units)
         if r.count_from:
@@ -497,11 +502,19 @@ class Row:
     marks: List[Dict[str, Any]] = field(default_factory=list)    # {x, y, label}
     t: Optional[float] = None                    # the trace's coordinate (a map's row: where its marks go)
     seed: Optional[int] = None                   # `random = true`: this row's seed (`row_seed`)
+    # plan 35 §9: its declared values on the grid's points (per trace: (points,); else (traces, points))
+    values: Dict[str, np.ndarray] = field(default_factory=dict)
+    slab: Optional[Dict[str, int]] = None        # a run over every slider position: this row's positions
+    here: bool = True                            # at the panel's slider positions when it was run (drawn, listed)
+    fixed: List[str] = field(default_factory=list)             # results the analysis was given, not worked out
+    summary: List[Dict[str, Any]] = field(default_factory=list)   # {name, value, error, unit, fixed}: below the table
 
     def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
         out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
                "error": self.error, "warnings": self.warnings, "notes": self.notes, "call": self.call,
-               "marks": self.marks, "curves": [_drawn_curve(c, form) for c in self.curves]}
+               "marks": self.marks if self.here else [],
+               "curves": [_drawn_curve(c, form) for c in self.curves] if self.here else [], "here": self.here,
+               "fixed": self.fixed, "summary": self.summary}
         return out
 
 
@@ -540,18 +553,30 @@ class Run:
     stop: threading.Event = field(default_factory=threading.Event)
     started: float = field(default_factory=time.monotonic)
     seconds: float = 0.0
+    over: str = "shown"                          # "shown": the panel's slider positions; "all": every one
+    positions: int = 1                           # slider positions run over
+    values: List[Dict[str, Any]] = field(default_factory=list)   # its declared values: name, title, unit, over_data
+    made: Dict[str, Any] = field(default_factory=dict)          # plan 35 §9: on the file's axes (computed_values)
+    made_note: Optional[str] = None              # why they couldn't be placed on the file's axes
+    keep: Optional[str] = None                   # why Keep in file isn't offered (None: it is)
+    ended: bool = True                           # False while its thread works (its results are placed last)
+    named: bool = False                          # results = "from_function": the first answer names the columns
+    named_taken: bool = False                    # … and that answer has been taken
 
     def page(self, since: int = 0) -> Dict[str, Any]:
         """The rows from `since` on (at most ROWS_SENT_MAX). The state is read before the rows: a
         row added meanwhile comes with the next page, asked for while the state is "running";
         the page asks on until it has `done` rows (review 30e #10)."""
-        state = self.state
+        state = self.state if self.ended else "running"     # done once its results are placed too
         done = len(self.rows)
         rows = self.rows[since:min(done, since + ROWS_SENT_MAX)]
         return {"run": self.id, "plugin": self.plugin, "version": self.version, "name": self.name, "title": self.title,
                 "state": state, "error": self.error, "error_call": self.error_call, "done": done,
                 "total": self.total, "columns": self.columns, "since": since, "rows": [r.page(self.form, self.source["colors"]) for r in rows],
                 "kind": self.source["kind"], "along": self.along, "seconds": round(self.seconds, 3),
+                "over": self.over, "positions": self.positions, "values": self.values,
+                "made": [{"name": n, "title": v.label, "unit": v.unit, "axes": list(v.axes)} for n, v in self.made.items()],
+                "made_note": self.made_note, "keep": self.keep, "named": self.named,
                 **({"seed": self.seed} if self.seed is not None else {})}
 
 
@@ -604,11 +629,14 @@ def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
 
 
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
-                   along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None) -> Run:
+                   along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None,
+                   over: str = "shown") -> Run:
     """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
     rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`).
     `seed`: for an analysis that makes random numbers (`random = true`), the seed to make them with
-    (None: LBD chooses one); every row's call gets it, and the run keeps it (its page, Save as .lbd)."""
+    (None: LBD chooses one); every row's call gets it, and the run keeps it (its page, Save as .lbd).
+    `over`: "shown" (the panel's slider positions) or "all" (every slider position, plan 35 §9:
+    the same traces at each, so its results are over every swept axis)."""
     from lbd.plugins import api
 
     from .plugin_host import check_seed, new_seed
@@ -625,6 +653,8 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
     along = along or c.along[0]
     if along not in c.along:
         raise ExploreError(f"{c.title} runs {' or '.join(c.along)}, not {along}")
+    if over not in ("shown", "all"):
+        raise ExploreError(f"an analysis runs over the slider positions shown or all of them, not {over!r}")
     with s.lock:
         kind = s.view.name
         if kind not in EXPLORE_KINDS or kind not in c.offered_on:
@@ -650,7 +680,19 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
         source = {"kind": kind, "path": str(s.path), "file": s.path.name, "id": s.data.id, "title": s.data.title,
                   "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_shown(),
                   "x_name": s.axis_names()[0], "t_name": s.axis_names()[1], "value": s.spec["values"][0],
-                  "colors": s.trace_colors()}
+                  "colors": s.trace_colors(), "index": dict(s.spec.get("index") or {}),
+                  "values_shown": list(s.spec["values"]), "settings": copy.deepcopy(s.settings or {}),
+                  "asked": dict(s.asked), "value_axes": list(s.data.values[s.spec["values"][0]].axes),
+                  "fixed": {n: len(a.data) for n, a in s.header.axes.items()
+                            if a.group is None and getattr(a, "point_of", None) is None},
+                  "axes_data": {n: np.asarray(a.data) for n, a in s.header.axes.items() if a.group is None},
+                  "axis_units": {n: a.unit for n, a in s.header.axes.items()}}
+        sliders = [a for a in source["index"] if a in source["value_axes"]]
+        positions = 1
+        for a in sliders:
+            positions *= len(s.header.axes[a].data)
+        if over == "all" and not sliders:
+            over = "shown"                           # no slider: the positions shown are all of them
     if along == "traces":
         if g.ragged or g.t is None or g.a.shape[0] < 2:
             raise ExploreError(f"{c.title} along the traces needs several traces sharing one horizontal axis")
@@ -670,14 +712,86 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
         raise ExploreError(f"{c.title} takes at most {c.max_traces} traces; {len(shown)} are shown: choose fewer")
     units = {"x": g.xq.unit if g.xq else "", "value": g.value.unit if g.value else "", "t": g.tq.unit if g.tq else ""}
     columns = columns_of(c, params, units)
-    source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind)
+    per = len(shown) if c.per_trace else 1
+    if over == "all":
+        if positions > POSITIONS_MAX:
+            raise ExploreError(f"{c.title} over every slider position would run at {positions:,} positions; at most "
+                               f"{POSITIONS_MAX:,}: run it at the positions shown, or save a part of the data first")
+        if positions * per > ROWS_MAX:
+            raise ExploreError(f"{c.title} over every slider position would make {positions * per:,} rows; at most "
+                               f"{ROWS_MAX:,}: choose fewer traces, or run it at the positions shown")
+    else:
+        positions = 1
+    source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind,
+                  sliders=sliders if over == "all" else [], contribution=c)
+    declared = [{"name": v.name, "title": v.title, "unit": v.unit if v.unit is not None else _unit_from(v.unit_from, units),
+                 "over_data": v.over_data} for v in c.values]
     run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
               title=c.title, params=params, along=along, columns=columns,
-              total=len(shown) if c.per_trace else 1, form=form, source=source, seed=seed)
+              total=per * positions, form=form, source=source, seed=seed, over=over, positions=positions,
+              values=declared, named=c.results_from_function,
+              keep=None if found.manifest.declares.extra.writes else
+              f"{found.name} doesn't ask LBD to keep its results in data files (its manifest: extra = {{ writes = false }})")
+    run.ended = False
+    if getattr(s, "read_only", None) is not None and run.keep is None:
+        run.keep = "this file is read by a plugin's reader: convert it to .lbd to keep results in it"
     _keep(s, run)
     threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api), name=f"analysis-{run.id}",
                      daemon=True).start()
     return run
+
+
+def _turned(g: Any, along: str) -> Any:
+    """The grid as the analysis works on it: across the traces, turned (its x the traces')."""
+    if along != "traces":
+        return g
+    return replace(g, a=g.a.T, x=g.t, t=g.x, xq=g.tq, tq=g.xq, labels=None)
+
+
+def _slabs(run: Run, s: Any, c: Any, g: Any) -> Any:
+    """(slider positions or None, the grid there): the panel's grid alone, or (a run over every
+    slider position) the grid at each, made by a private session of the same file with the panel's
+    settings (its operations, chosen traces, complex form)."""
+    src = run.source
+    if run.over != "all":
+        yield None, g
+        return
+    from .explore import ExploreSession
+
+    sliders = src["sliders"]
+    lengths = [len(src["axes_data"][a]) for a in sliders]
+    w = ExploreSession(s.path, s.version, {**src["asked"], "index": dict(src["index"])}, s.base_style, 120, 120, 1.0,
+                       saved_view=s.saved_view, view_keys=s.view_keys, looks=s.looks, point_px=s.point_px)
+    w.plugins = getattr(s, "plugins", None)
+    try:
+        for combo in itertools.product(*(range(n) for n in lengths)):
+            if run.stop.is_set():
+                return
+            slab = dict(zip(sliders, combo))
+            with w.lock:
+                w.set_spec({**src["asked"], "index": {**src["index"], **slab}})
+                w.apply(copy.deepcopy(src["settings"]))
+                chosen = w.chosen_traces()
+                here = _complex_grid(w, chosen) if c.input == "complex" else w.grid_shown(chosen)
+            yield slab, _turned(here, run.along)
+    finally:
+        w.close()
+
+
+def _slab_text(run: Run, slab: Optional[Dict[str, int]]) -> str:
+    """Where a row of a run over every slider position is: "B = 3 mT, …" (prefixed units)."""
+    if not slab:
+        return ""
+    from lbd.plot.units import prefix_scale
+
+    parts = []
+    for a, i in slab.items():
+        data = run.source["axes_data"][a]
+        v = float(data[i])
+        unit = run.source.get("axis_units", {}).get(a, "")
+        f, u = prefix_scale(np.asarray(data, dtype=float), unit, warn=False) if unit else (1.0, unit)
+        parts.append(f"{a} = {v * f:.6g}{(' ' + u) if u else ''}")
+    return ", ".join(parts)
 
 
 def _keep(s: Any, run: Run) -> None:
@@ -709,25 +823,53 @@ def stop(plugins: Any, run: Run) -> None:
             pass
 
 
+def _todo(run: Run, s: Any, c: Any, g: Any, shown: List[int]) -> Any:
+    """(row, the grid it is called with, where its points are in the grid's x) for each call."""
+    for slab, here in _slabs(run, s, c, g):
+        ats = _at_texts(here)
+        where = _slab_text(run, slab)
+        at_slab = slab is None or all(run.source["index"].get(a) == i for a, i in slab.items())
+        if c.per_trace:
+            for k in shown:
+                at = f"{where}; {ats[k]}" if where else ats[k]
+                row = Row(index=k, at=at, t=_t_of(here, k), slab=slab, here=at_slab,
+                          seed=None if run.seed is None else row_seed(run.seed, k if slab is None else
+                                                                      _slab_number(run, slab) * here.a.shape[0] + k))
+                if k >= here.a.shape[0] or not np.isfinite(here.a[k]).any():
+                    row.error = "no value here"
+                    yield row, None, None
+                    continue
+                yield row, replace(here, a=here.a[k:k + 1], t=None if here.t is None else np.asarray(here.t)[k:k + 1],
+                                   labels=[here.labels[k]] if here.labels and len(here.labels) == here.a.shape[0] else None), here
+        else:
+            text = f"{len(shown)} trace{'s' if len(shown) != 1 else ''}"
+            row = Row(index=-1, at=f"{where}; {text}" if where else text, slab=slab, here=at_slab,
+                      seed=None if run.seed is None else row_seed(run.seed, -1 if slab is None else _slab_number(run, slab)))
+            yield row, here, here
+
+
+def _slab_number(run: Run, slab: Dict[str, int]) -> int:
+    """A slab's number among the run's (for its rows' seeds)."""
+    n = 0
+    for a in run.source["sliders"]:
+        n = n * len(run.source["axes_data"][a]) + slab[a]
+    return n
+
+
 def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
     from lbd.plugins.calling import points_problem
 
     hosting = _plugin_failure()
-    ats = _at_texts(g)
     where = str(s.user_file())                     # the user's file, never LBD's copy of a foreign one
     try:
-        if c.per_trace:
-            todo = [(k, ats[k], replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1],
-                                        labels=[g.labels[k]] if g.labels and len(g.labels) == g.a.shape[0] else None))
-                    for k in shown]
-        else:
-            todo = [(-1, f"{len(shown)} trace{'s' if len(shown) != 1 else ''}", g)]
-        for k, at, part in todo:
+        for row, part, whole in _todo(run, s, c, g, shown):
             if run.stop.is_set():
                 run.state = "stopped"
                 return
-            row = Row(index=k, at=at, t=_t_of(g, k),
-                      seed=None if run.seed is None else row_seed(run.seed, k))
+            if part is None:
+                run.rows.append(row)
+                continue
+            full = part
             part = _crop(part, c, run.params)
             row.points, problem = points_problem(c, part)     # too few or too many: not called
             if problem:
@@ -759,22 +901,27 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
                 continue
             run.call = None
             row.call, row.warnings = result.call_id, list(result.warnings)
-            problem = _take(row, result.value, run, c, api)
+            problem = _take(row, result.value, run, c, api, full, part)
             if problem:
                 row.error = f"{_who(found)} ({c.title}) {problem}: a problem in the plugin"
-                row.numbers, row.curves, row.marks = {}, [], []
+                row.numbers, row.curves, row.marks, row.values, row.fixed, row.summary = {}, [], [], {}, [], []
                 try:
                     plugins.logs.lbd_line(found.id, found.version, result.call_id, "Error",
                                           f"LBD refused its answer: {row.error}")
                 except Exception:                    # noqa: BLE001 - a log that fails mustn't hide the answer
                     pass
             run.rows.append(row)
-        run.state = "done"
+        run.state = "stopped" if run.stop.is_set() else "done"
     except Exception as e:                           # noqa: BLE001 - said on the page, never lost
         run.state, run.error = "failed", f"{type(e).__name__}: {e}" if not isinstance(e, ExploreError) else str(e)
     finally:
         run.call = None
+        try:
+            _place(run, s)                           # plan 35 §9: its results on the file's axes
+        except Exception as e:                       # noqa: BLE001 - said on the card, never lost
+            run.made, run.made_note = {}, f"its results couldn't be placed on the file's axes ({e})"
         run.seconds = time.monotonic() - run.started
+        run.ended = True
 
 
 def _t_of(g: Any, k: int) -> Optional[float]:
@@ -784,11 +931,31 @@ def _t_of(g: Any, k: int) -> Optional[float]:
     return v if math.isfinite(v) else None
 
 
-def _take(row: Row, value: Any, run: Run, c: Any, api: Any) -> Optional[str]:
-    """Check an analysis's answer and put it into `row`; what is wrong, or None."""
+def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, part: Any = None) -> Optional[str]:
+    """Check an analysis's answer and put it into `row`; what is wrong, or None. `full`, `part`:
+    the row's grid before and after cropping (its values are placed on `full`'s points)."""
+    from lbd.plugins.calling import SUMMARY_MAX, named_numbers_problem, same_names_problem
+
     if not isinstance(value, api.Analysis):
         return f"returned {type(value).__name__}, not an Analysis"
-    declared = {col["name"]: col for col in run.columns}
+    problem = _take_values(row, value, run, full, part)
+    if problem:
+        return problem
+    first: List[Dict[str, Any]] = []             # results = "from_function": the columns its first answer names
+    if run.named:
+        problem = named_numbers_problem(value.numbers)
+        if problem:
+            return problem
+        clash = sorted({n.name for n in value.numbers} & {v["name"] for v in run.values})
+        if clash:
+            return f"named results as its values: {', '.join(clash)} (each needs its own name)"
+        if run.named_taken:
+            problem = same_names_problem([(col["name"], col["unit"]) for col in run.columns], value.numbers)
+            if problem:
+                return problem
+        else:
+            first = [{"name": n.name, "title": n.name, "unit": n.unit} for n in value.numbers]
+    declared = {col["name"]: col for col in (run.columns or first)}
     for n in value.numbers:
         if not isinstance(n, api.Number):
             return f"returned {type(n).__name__} among its numbers"
@@ -804,6 +971,16 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any) -> Optional[str]:
         if v is None:
             row.notes.append(f"{n.name}: no number")
         row.numbers[n.name] = [v, err]
+        if n.fixed is True:
+            row.fixed.append(n.name)
+    problem = named_numbers_problem(getattr(value, "summary", ()), "summary numbers", SUMMARY_MAX)
+    if problem:
+        return f"(its summary) {problem}"
+    for n in value.summary:
+        v, err = _number(n.value), _number(n.error) if n.error is not None else None
+        if v is False or err is False:
+            return f"returned a summary number {n.name} that isn't a number"
+        row.summary.append({"name": n.name, "value": v, "error": err, "unit": n.unit, "fixed": n.fixed})
     complex_ok = run.source["input"] == "complex"
     total = 0
     for cv in value.curves:
@@ -827,7 +1004,49 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any) -> Optional[str]:
             return "returned a mark that isn't at a number"
         row.marks.append({"x": x, "y": y, "label": str(m.label)})
     row.notes += [str(t) for t in value.notes][:20]
+    if run.named and not run.named_taken:
+        run.columns, run.named_taken = first, True     # the table, from its first answer taken
     return None
+
+
+def _take_values(row: Row, value: Any, run: Run, full: Any, part: Any) -> Optional[str]:
+    """An answer's `values` (plan 35 §9): each declared, one number per point given; put on the
+    row's points before cropping (NaN outside the range), and one with `over_data` among the curves
+    drawn over the data."""
+    from lbd.plugins.calling import crop_mask
+
+    given = getattr(value, "values", None) or {}
+    if not hasattr(given, "items"):
+        return f"returned values as {type(given).__name__}, not a dict {{name: numbers}}"
+    declared = {v["name"]: v for v in run.values}
+    if not given:
+        return None
+    if full is None or part is None:
+        return "returned values where LBD takes none"
+    keep = crop_mask(np.asarray(full.x), _contribution_of(run), run.params)
+    for name, numbers in given.items():
+        if name not in declared:
+            return f"returned the value {name!r}, which it doesn't declare ({', '.join(declared) or 'none'})"
+        a = np.asarray(numbers)
+        if a.dtype.kind not in "biufc" or (a.dtype.kind == "c" and run.source["input"] != "complex"):
+            return f"returned the value {name} as {a.dtype}, not real numbers"
+        want = part.a.shape[1:] if row.index >= 0 else part.a.shape
+        if a.shape != tuple(want):
+            return f"returned the value {name} of shape {a.shape}; one number per point given is {tuple(want)}"
+        out = np.full((full.a.shape[1],) if row.index >= 0 else full.a.shape, np.nan + (0j if a.dtype.kind == "c" else 0.0))
+        if keep is None:
+            out[...] = a
+        else:
+            out[..., keep] = a
+        row.values[name] = out
+        if declared[name]["over_data"]:
+            for y in (out[None, :] if out.ndim == 1 else out):
+                row.curves.append({"x": np.asarray(full.x, dtype=float), "y": y, "label": declared[name]["title"]})
+    return None
+
+
+def _contribution_of(run: Run) -> Any:
+    return run.source.get("contribution")
 
 
 def _number(v: Any) -> Any:
@@ -838,6 +1057,120 @@ def _number(v: Any) -> Any:
     if math.isinf(v):
         return False
     return None if math.isnan(v) else v
+
+
+# ---- its results on the file's axes (plan 35 §9) ---------------------------------------------------
+
+
+def _placeable(run: Run) -> Optional[str]:
+    """Why a run's results can't be placed on the file's axes, or None when they can: the panel
+    shows one value, on the file's own fixed axes, the analysed grid on them as stored."""
+    src, g = run.source, run.source["grid"]
+    x, t, fixed = src["x_name"], src["t_name"], src["fixed"]
+    if len(src["values_shown"]) != 1:
+        return "the panel shows several values"
+    if any(a not in fixed for a in src["value_axes"]):
+        return "the value's axes aren't all fixed axes of the file (an axis group, or a data point's dimensions)"
+    if x is None or x not in src["value_axes"] or len(src["axes_data"][x]) != len(g.x)             or not np.array_equal(np.asarray(g.x, dtype=float), np.asarray(src["axes_data"][x], dtype=float)):
+        return "its horizontal axis isn't the file's (an operation changed it, or a value is drawn against another)"
+    if g.a.shape[0] > 1:
+        if t is None or t not in src["value_axes"] or g.t is None or len(src["axes_data"][t]) != g.a.shape[0]                 or not np.array_equal(np.asarray(g.t, dtype=float), np.asarray(src["axes_data"][t], dtype=float)):
+            return "its traces aren't along an axis of the file"
+    return None
+
+
+def _place(run: Run, s: Any) -> None:
+    """The run's values and results on the file's axes (`run.made`, named `<plugin>/<name>`), held
+    for Explore's panels (plugin_values.made) until a newer run of the analysis replaces them: each
+    declared value over the value's axes, each result (and its error) over them without the
+    horizontal axis (and without the traces' for a run over all traces at once). NaN where no row
+    gave one. Else `run.made_note` says why they stay in the table."""
+    from . import plugin_values
+
+    src = run.source
+    rows = [r for r in run.rows if not r.error]
+    if not run.values and not run.columns:
+        return
+    why = _placeable(run)
+    if why:
+        run.made_note = f"Its results stay in the table: {why}."
+        return
+    if not rows:
+        return
+    axes, x, t = src["value_axes"], src["x_name"], src["t_name"]
+    lengths = {a: src["fixed"][a] for a in axes}
+
+    def at(row: Row, k: int, without: Tuple[str, ...]) -> Tuple[Any, ...]:
+        out: List[Any] = []
+        for a in axes:
+            if a in without:
+                continue
+            if a == x:
+                out.append(slice(None))
+            elif a == t:
+                out.append(k)
+            else:
+                out.append((row.slab or {}).get(a, src["index"].get(a, 0)))
+        return tuple(out)
+
+    made: Dict[str, Any] = {}
+    for v in run.values:
+        have = [r for r in rows if v["name"] in r.values]
+        if not have:
+            continue
+        cplx = any(np.iscomplexobj(r.values[v["name"]]) for r in have)
+        arr = np.full([lengths[a] for a in axes], np.nan + (0j if cplx else 0.0))
+        for r in have:
+            y = r.values[v["name"]]
+            for k, line in ((r.index, y),) if r.index >= 0 else enumerate(y):
+                arr[at(r, max(k, 0), ())] = line
+        made[f"{run.plugin}/{v['name']}"] = lbd.Value(f"{run.plugin}/{v['name']}", arr, list(axes), unit=v["unit"],
+                                                      label=v["title"], shape=arr.shape, dtype=str(arr.dtype))
+    without = (x,) if run.source["per_trace"] else tuple(a for a in (x, t) if a)
+    raxes = [a for a in axes if a not in without]
+    for col in run.columns:
+        val = np.full([lengths[a] for a in raxes], np.nan)
+        err = np.full([lengths[a] for a in raxes], np.nan)
+        any_err = False
+        for r in rows:
+            v, e = r.numbers.get(col["name"], [None, None])
+            where = at(r, max(r.index, 0), without)
+            if v is not None:
+                val[where] = v
+            if e is not None:
+                err[where], any_err = e, True
+        name = f"{run.plugin}/{col['name']}"
+        made[name] = lbd.Value(name, val, list(raxes), unit=col["unit"], label=col["title"], shape=val.shape,
+                               dtype=str(val.dtype))
+        if any_err:
+            ename = f"{name}_error"
+            made[ename] = lbd.Value(ename, err, list(raxes), unit=col["unit"], label=f"{col['title']} error",
+                                    shape=err.shape, dtype=str(err.dtype))
+    run.made = made
+    if made:
+        plugin_values.made().put(s.path, run.plugin, run.name, made)
+
+
+def keep_in_file(state: Any, s: Any, run: Run) -> Dict[str, Any]:
+    """Ask to keep a run's results in the file (Keep in file): a proposal of the file's part for
+    the plugin (plugin_results), each placed value a `DataValue`, written only after the user
+    confirms (the page's usual dialog)."""
+    from lbd.plugins.api import DataValue
+
+    from . import plugin_results
+
+    if run.state == "running" or not run.ended:
+        raise ExploreError("the analysis is still running: wait for it, or Stop it, then keep its results")
+    if run.keep:
+        raise ExploreError(f"Keep in file isn't possible: {run.keep}")
+    if not run.made:
+        raise ExploreError(run.made_note or "the analysis has no results to keep")
+    values = {n.split("/", 1)[1]: DataValue(v.data, list(v.axes), unit=v.unit, label=v.label) for n, v in run.made.items()}
+    origin = {"kind": "analyses", "contribution": run.name, "parameters": run.params, "over": run.over,
+              "steps": run.source["steps"], **({"seed": run.seed} if run.seed is not None else {})}
+    n = sum(1 for r in run.rows if not r.error)
+    text = f"{run.title}: {n} row{'s' if n != 1 else ''} of results, as values over the file's axes"
+    return plugin_results.for_state(state).propose(state, run.plugin, s.user_file(), values, origin, text)
 
 
 # ---- Copy and Save as .lbd ----------------------------------------------------------------------
@@ -852,7 +1185,7 @@ def copy_text(run: Run) -> str:
         head += [f"{col['title']}{unit}", f"{col['title']} error{unit}"]
     head += ["points", "problem"]
     lines = ["\t".join(head)]
-    for r in run.rows:
+    for r in run.rows:                           # (a run over every slider position: `at` says where)
         cells = [r.at]
         for col in run.columns:
             v, e = r.numbers.get(col["name"], [None, None])
@@ -899,6 +1232,8 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     - `/meta/derived_from`: where it came from (`lbd.plugins.derived`), with `steps`: what made the
       numbers analysed, then the analysis."""
     src, g = run.source, run.source["grid"]
+    if run.over == "all":
+        return _made_dataset(run)
     notes: List[str] = []
     rows = [r for r in run.rows]
     shown = run.source["shown"]
@@ -991,6 +1326,44 @@ def results_dataset(run: Run) -> Tuple[Any, List[str]]:
     if src["id"]:
         d._parent_id = src["id"]                     # a new measurement made from the source (format 1.1)
     return d, notes
+
+
+def _made_dataset(run: Run) -> Tuple[Any, List[str]]:
+    """Save as .lbd of a run over every slider position: its results on the file's axes (`run.made`,
+    each axis as the file has it), with where they came from."""
+    from lbd.plugins import derived
+
+    src = run.source
+    if not run.made:
+        raise ExploreError(run.made_note or "the analysis has no results to save")
+    d = lbd.Dataset(title=f"{src['title'] or Path(src['file']).stem} – {run.title}",
+                    description=f"{run.title} ({run.plugin_name} {run.version}) on '{src['file']}' at every slider "
+                                f"position, saved by LBD Viewer's Explore view.")
+    taken: set = set()
+    for v in run.made.values():
+        for a in v.axes:
+            if a not in taken:
+                d.add_axis(a, np.asarray(src["axes_data"][a]), unit=src["axis_units"].get(a, ""))
+                taken.add(a)
+    names: Dict[str, str] = {}
+    for full, v in run.made.items():
+        names[full] = _name(full.split("/", 1)[1], taken)
+        d.add_value(names[full], v.data, axes=list(v.axes), unit=v.unit, label=v.label)
+    errors = {names[n]: names[f"{n}_error"] for n in run.made if f"{n}_error" in run.made}
+    step = {"analysis": f"{run.plugin}:{run.name}", "plugin": run.plugin, "version": run.version, "title": run.title,
+            "parameters": run.params, "along": run.along, "form": run.form, "over": "all",
+            "rows": [{"trace": r.index if r.index >= 0 else None, "at": r.at, "points": r.points, "error": r.error,
+                      **({"seed": r.seed} if r.seed is not None else {})} for r in run.rows],
+            "stopped": run.state == "stopped", **({"seed": run.seed} if run.seed is not None else {})}
+    d.meta = {"derived_from": derived.note(
+        plugin=run.plugin, plugin_version=run.version, contribution=f"analyses/{run.name}", parameters=run.params,
+        sources=[{"file": src["file"], "id": src["id"] or ""}], steps=src["steps"] + [step], errors=errors,
+        seed=run.seed)}
+    if src["meta"]:
+        d.meta["source_meta"] = src["meta"]
+    if src["id"]:
+        d._parent_id = src["id"]
+    return d, ["the data analysed isn't in it: it is in the file it came from"]
 
 
 def save_results(run: Run, path: Path) -> Tuple[Path, List[str]]:

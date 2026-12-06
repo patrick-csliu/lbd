@@ -58,8 +58,8 @@ FILE_KINDS = ("converters", "readers")         # their datasets come back as .lb
 DISPLAY_KINDS = ("views", "inspector_tabs", "status_items")
 DISPLAY_MAX = 256 * 1024
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "MetaProposal", "Count",
-         "OpenWindow")
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "DataValue", "MetaProposal",
+         "Count", "OpenWindow")
 SMALL = 1 << 20          # arrays up to 1 MB go through the pipe; bigger ones by shared memory
 
 
@@ -351,12 +351,68 @@ def crop(grid: Any, contribution: Any, params: Mapping[str, Any]) -> Any:
     range's low to its high end (both kept)."""
     import dataclasses
 
+    keep = crop_mask(grid.x, contribution, params)
+    if keep is not None:
+        grid = dataclasses.replace(grid, a=grid.a[:, keep], x=grid.x[keep])
+    return grid
+
+
+def crop_mask(x: Any, contribution: Any, params: Mapping[str, Any]) -> Any:
+    """Which points of `x` `crop` keeps (a boolean array), or None when it keeps them all."""
+    keep = None
     for key, schema in (getattr(contribution, "parameters", None) or {}).items():
         if schema.get("x-lbd-kind") == "range" and schema.get("x-lbd-crop") and params.get(key) is not None:
             lo, hi = sorted(float(v) for v in params[key])
-            keep = (grid.x >= lo) & (grid.x <= hi)
-            grid = dataclasses.replace(grid, a=grid.a[:, keep], x=grid.x[keep])
-    return grid
+            here = (x >= lo) & (x <= hi)
+            keep = here if keep is None else keep & here
+    return keep
+
+
+NAMED_RESULTS_MAX = 100      # results an analysis with results = "from_function" may name
+SUMMARY_MAX = 20             # numbers of an answer's summary
+
+
+def named_numbers_problem(numbers: Any, what: str = "results", most: int = NAMED_RESULTS_MAX) -> Optional[str]:
+    """Why numbers an analysis named itself (`results = "from_function"`, or an answer's
+    `summary`) are refused, or None: each an `lbd.plugins.Number` named as a manifest name is
+    (lowercase letters, digits and '_', starting with a letter, at most 40 characters), each name
+    once, at most `most` of them, `fixed` true or false. Shared by `lbd plugin check` and LBD Viewer."""
+    from .api import Number
+    from .manifest import NAME_PATTERN
+
+    numbers = list(numbers or ())
+    if len(numbers) > most:
+        return f"named {len(numbers)} {what}; at most {most}"
+    seen = set()
+    for n in numbers:
+        if not isinstance(n, Number):
+            return f"returned {type(n).__name__} among its {what}, not an lbd.plugins.Number"
+        if not isinstance(n.name, str) or not NAME_PATTERN.match(n.name):
+            return (f"named one of its {what} {n.name!r}: a name is lowercase letters, digits and '_', starting with "
+                    f"a letter, at most 40 characters (e.g. 'center')")
+        if n.name in seen:
+            return f"named two of its {what} {n.name!r}: each name once"
+        seen.add(n.name)
+        if not isinstance(n.fixed, bool):
+            return f"gave {n.name} fixed = {n.fixed!r}; fixed is True or False"
+        if not isinstance(n.unit, str):
+            return f"gave {n.name} the unit {n.unit!r}; a unit is a text"
+    return None
+
+
+def same_names_problem(first: Sequence[Tuple[str, str]], numbers: Any) -> Optional[str]:
+    """Why an answer's self-named results differ from the run's first answer (`first`: its names
+    and units, in order), or None: every answer of a run names the same results in the same units."""
+    mine = [(n.name, n.unit) for n in numbers]
+    if sorted(x for x, _ in mine) != sorted(x for x, _ in first):
+        return (f"named its results {', '.join(x for x, _ in mine) or 'none'}; its first answer named "
+                f"{', '.join(x for x, _ in first) or 'none'} (every answer of a run names the same results)")
+    units = dict(first)
+    for name, unit in mine:
+        if unit != units[name]:
+            return (f"gave {name} in {unit or 'no unit'!r}; its first answer gave it in {units[name] or 'no unit'!r} "
+                    f"(every answer of a run gives a result in the same unit)")
+    return None
 
 
 def points_problem(contribution: Any, grid: Any) -> Tuple[int, Optional[str]]:

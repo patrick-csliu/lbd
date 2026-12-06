@@ -202,8 +202,9 @@ def _op_blocks(job: Job, path: Any, version: str, spec: Dict[str, Any], style: A
                wanted: Dict[str, Any]) -> Iterator[Tuple[int, np.ndarray]]:
     """(series number, numbers), the operations and equations `wanted` done, from a private session."""
     from ..explore import ExploreError, ExploreSession
+    from ..plugin_values import header as with_theirs
 
-    header = rnd.flat(lbd.info(path))
+    header = rnd.flat(with_theirs(path, lbd.info(path)))     # a plugin's values too (plan 35 §9)
 
     def curves(name: str, steps: Dict[str, int]) -> Dict[str, Any]:
         axes = _whole(header.values[name], spec)
