@@ -2943,7 +2943,7 @@ def create_app(state: AppState) -> FastAPI:
         previews = {**state.previews.status, "mode": previews_mode(cfg.settings()["library"])}
         return {**lib.status, "generation": lib.generation, "notes": notes, "previews": previews,
                 "unreachable": lib.away_folders(),
-                "left_behind": lib.left_behind(), "convertible": lib.convertible()}
+                "left_behind": lib.left_behind(), "convertible": plugin_files.with_readers(state._plugins, lib.convertible())}
 
     @app.post("/api/library/left-behind/trash")
     def library_left_behind_trash(body: PathsBody):

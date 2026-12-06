@@ -759,6 +759,11 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .library-labels-editor h3 { margin: 0 0 6px; font-size: 13px; }
 .label-row { display: grid; grid-template-columns: 76px 1fr; align-items: start; gap: 8px; margin: 6px 0; font-size: 13px; }
 .label-row .star-button { grid-column: 1 / span 2; justify-self: start; }
+/* labels of several files (plan 35 §14): where they differ, a short note (one line, its words in an ⓘ) */
+.label-row .star-line { grid-column: 1 / span 2; display: flex; align-items: center; gap: 8px; }
+.label-row .star-line .star-button { grid-column: auto; }
+.labels-differ-note { white-space: nowrap; }
+.comment-differ { margin: -2px 0 6px 84px; color: var(--warn); white-space: normal; }
 .star-button.on { color: var(--star); font-weight: 600; }
 .label-name { color: var(--muted); padding-top: 2px; }
 .label-chips { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; position: relative; }

@@ -9,7 +9,7 @@
 // over). The converter's parameters are a form (SchemaForm). Convert runs it as a job (status bar →
 // Jobs: progress, Stop) and says how it ended; a file that failed offers Show in Output.
 
-import { useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
 import { api } from "../api";
 import type { Convertible, ConverterChoice, ConvertPlanFile, JsonObject } from "../api";
@@ -189,19 +189,85 @@ function Form({ files, choices, first, onChange }: { files: ConvertPlanFile[]; c
   );
 }
 
-/** The Library's status line (plan 30e): files in its folders that a plugin's converter takes
- *  (their ending, and their first bytes when headers are read). Nothing without plugins. */
-export function ConvertibleNote({ convertible }: { convertible: Convertible | undefined }) {
-  const toast = useToast();
+/** The Library's status line (plan 30e; plan 35 §13): files in its folders that a plugin's
+ *  converter takes (their ending, and their first bytes when headers are read), named with the
+ *  plugins that take them; **Show…** lists them (ConvertibleList). Nothing without plugins. The
+ *  Library itself lists .lbd files only. */
+export function ConvertibleNote({ convertible, onExplore }: { convertible: Convertible | undefined; onExplore: (path: string) => void }) {
+  const [showing, setShowing] = useState(false);
   if (!convertible || convertible.count === 0) return null;
   const n = convertible.count;
-  const shown = convertible.files.map((f) => f.path);
+  const names = (convertible.plugins ?? []).map((p) => p.name).join(", ");
   return (
-    <span className="library-convertible" title={shown.join("\n") + (shown.length < n ? `\n… and ${n - shown.length} more` : "")}>
-      {n === 1 ? "1 file" : `${n.toLocaleString()} files`} can be converted to .lbd.{" "}
-      <button className="link" onClick={() => void askConvert(toast, shown)}>
-        Convert…
+    <span className="library-convertible" title="Files in the Library's folders that a plugin can convert to .lbd files (the Library lists .lbd files only)">
+      {n === 1 ? "1 file" : `${n.toLocaleString()} files`} can be converted to .lbd{names ? ` (${names})` : ""}.{" "}
+      <button className="link" onClick={() => setShowing(true)}>
+        Show…
       </button>
+      {showing && <ConvertibleList convertible={convertible} onExplore={onExplore} onClose={() => setShowing(false)} />}
     </span>
+  );
+}
+
+function folderOf(path: string): string {
+  const k = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
+  return k > 0 ? path.slice(0, k) : path;
+}
+
+function nameOf(path: string): string {
+  return path.slice(Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\")) + 1);
+}
+
+/** The files a converter takes, as a short list of their own (plan 35 §13): each with its folder
+ *  and the plugin that takes it, **Convert to .lbd…** for one or all; a double-click opens one
+ *  read-only in Explore when a reader of a plugin that is on takes it. It follows the status: a
+ *  file converted leaves the list. */
+function ConvertibleList({ convertible, onExplore, onClose }: { convertible: Convertible; onExplore: (path: string) => void; onClose: () => void }) {
+  const toast = useToast();
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  const files = convertible.files;
+  const more = convertible.count - files.length;
+  return (
+    <dialog ref={ref} className="confirm-dialog convertible-list" onCancel={onClose} aria-labelledby="convertible-title">
+      <h3 id="convertible-title">Files that can be converted to .lbd</h3>
+      <p className="small">
+        In the Library's folders: a plugin that is on can convert them to new .lbd files, next to each. The Library lists .lbd files only.
+        {files.some((f) => f.reader) ? " Double-click one to open it read-only in Explore." : ""}
+      </p>
+      <ul className="convertible-files" aria-label="Files that can be converted">
+        {files.map((f) => (
+          <li
+            key={f.path}
+            title={`${f.path}\n${f.reader ? "Double-click: open it read-only in Explore" : "No reader of a plugin that is on opens it: convert it to see it"}`}
+            onDoubleClick={() => {
+              if (!f.reader) return;
+              onClose();
+              onExplore(f.path);
+            }}
+          >
+            <span className="convertible-name">{nameOf(f.path)}</span>
+            <span className="convertible-folder muted small">{folderOf(f.path)}</span>
+            <span className="convertible-plugin muted small">{(f.plugins ?? []).join(", ")}</span>
+            <button className="small" onClick={() => void askConvert(toast, [f.path])}>
+              Convert to .lbd…
+            </button>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <p className="muted small">… and {more.toLocaleString()} more (the first {files.length.toLocaleString()} are listed)</p>}
+      <div className="dialog-buttons">
+        <button type="button" onClick={onClose} autoFocus>
+          Close
+        </button>
+        {files.length > 1 && (
+          <button type="button" className="primary" onClick={() => void askConvert(toast, files.map((f) => f.path))}>
+            Convert all {files.length.toLocaleString()} to .lbd…
+          </button>
+        )}
+      </div>
+    </dialog>
   );
 }

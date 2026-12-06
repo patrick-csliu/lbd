@@ -12,6 +12,7 @@ import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
 import type { MenuEntry } from "../menu";
 import { useJobs } from "../JobsButton";
+import { askConvert } from "./ConvertDialog";
 import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
 import { Problem } from "../ui/messages";
@@ -188,58 +189,134 @@ function offeredOn(plugin: Plugin, part: FileActionPart, path: string | undefine
   return path === undefined || endsWithAny(path, fileActionSuffixes(plugin, part));
 }
 
+/** A file action that only runs its plugin's converter (plan 30e): LBD's own Convert to .lbd…
+ *  does the same, so it isn't offered a second time where LBD's is (plan 35 §13). */
+function runsConverter(part: Contribution): boolean {
+  return !part.function && !!(part as FileActionPart).converter;
+}
+
+/** The converters of the plugins that are on that take any of `paths` by its ending: LBD offers
+ *  **Convert to .lbd…** by itself on such files (plan 35 §13; the dialog asks which converter
+ *  when several take them, and says why a file can't be converted). */
+export function convertersFor(on: Plugin[], paths: string[]): { plugin: Plugin; title: string }[] {
+  return on.flatMap((plugin) =>
+    plugin.parts.converters.filter((c) => paths.some((p) => endsWithAny(p, c.suffixes))).map((c) => ({ plugin, title: c.title ?? c.name })),
+  );
+}
+
+/** What the converters are, for LBD's Convert to .lbd…'s tooltip. */
+function convertersTip(found: { plugin: Plugin; title: string }[]): string {
+  return `Convert to a new .lbd file next to it, with ${found.map((c) => `${c.title} (${c.plugin.name})`).join(" or ")}. The file itself is not changed.`;
+}
+
 /** What the plugins offer for `paths`: one file, its file actions; several, the actions on
- *  selected files. Each with its plugin, in the plugins' order. */
-function offeredFor(on: Plugin[], paths: string[]): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
+ *  selected files. Each with its plugin, in the plugins' order (as Settings → Plugins lists them),
+ *  each plugin's in its manifest's order. `converting`: LBD's own Convert to .lbd… is offered, so
+ *  a plugin's file action that only runs its converter is left out (it adds nothing twice). */
+function offeredFor(on: Plugin[], paths: string[], converting = false): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
   const one = paths.length === 1;
   return on
     .map((plugin) =>
       one
-        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(plugin, a, paths[0])) }
+        ? { plugin, kind: "file_actions" as const, parts: plugin.parts.file_actions.filter((a) => offeredOn(plugin, a, paths[0]) && !(converting && runsConverter(a))) }
         : { plugin, kind: "actions" as const, parts: plugin.parts.actions as Contribution[] },
     )
     .filter((b) => b.parts.length > 0);
 }
 
-/** The plugins' actions for the selected files, under their details in the Library: one box per
- * plugin. One file: its file actions (they get its path); several: the actions on selected files
- * (they get every path). */
+/** About this many lines of actions are shown; the rest fold under "+ N more" (plan 35 §12). */
+export const ACTIONS_LINES = 4;
+const ACTIONS_ALL_KEY = "lbd-library-actions-all";
+
+function allShownAtFirst(): boolean {
+  try {
+    return localStorage.getItem(ACTIONS_ALL_KEY) === "yes";
+  } catch {
+    return false; // storage unavailable: folded, as at first
+  }
+}
+
+/** The selected files' actions, under their details in the Library (plan 35 §12): one quiet group,
+ *  **Actions**, like the labels' rows: LBD's own Convert to .lbd… when a converter takes the file,
+ *  then one line per plugin, its name small and grey, its buttons side by side, small, wrapping.
+ *  After about ACTIONS_LINES lines the rest fold under "+ N more" (remembered in this browser).
+ *  One file: its file actions (they get its path); several: the actions on selected files (they
+ *  get every path). Nothing without plugins. */
 export function PluginActionsBox({ paths }: { paths: string[] }) {
   const { on } = usePlugins();
   const toast = useToast();
+  const [all, setAll] = useState(allShownAtFirst);
+  const converters = convertersFor(on, paths);
+  const lines = offeredFor(on, paths, converters.length > 0);
+  if (converters.length === 0 && lines.length === 0) return null;
+  const room = Math.max(1, ACTIONS_LINES - (converters.length > 0 ? 1 : 0));
+  const folded = !all && lines.length > room;
+  const shown = folded ? lines.slice(0, room) : lines;
+  const hidden = lines.slice(shown.length).reduce((n, b) => n + b.parts.length, 0);
+  const showAll = (yes: boolean) => {
+    setAll(yes);
+    try {
+      localStorage.setItem(ACTIONS_ALL_KEY, yes ? "yes" : "no");
+    } catch {
+      /* storage unavailable: not remembered */
+    }
+  };
   return (
-    <>
-      {offeredFor(on, paths).map(({ plugin, kind, parts }) => (
-        <div key={plugin.id} className="plugin-box" role="group" aria-label={plugin.name}>
-          <div className="plugin-box-head">
-            <strong>{plugin.name}</strong>
+    <div className="label-row plugin-actions" role="group" aria-label="Actions">
+      <span className="label-name">Actions</span>
+      <div className="plugin-action-lines">
+        {converters.length > 0 && (
+          <div className="plugin-action-line">
+            <button className="small" title={convertersTip(converters)} onClick={() => void askConvert(toast, paths)}>
+              Convert to .lbd…
+            </button>
           </div>
-          <div className="plugin-box-actions">
+        )}
+        {shown.map(({ plugin, kind, parts }) => (
+          <div key={plugin.id} className="plugin-action-line" role="group" aria-label={plugin.name}>
+            <span className="plugin-action-name muted small">{plugin.name}</span>
             {parts.map((a) => (
-              <button key={a.name} title={a.help ?? undefined} onClick={() => void runAndSay(toast, plugin, kind, a, {}, paths)}>
+              <button key={a.name} className="small" title={a.help ? `${a.help} (${plugin.name})` : plugin.name} onClick={() => void runAndSay(toast, plugin, kind, a, {}, paths)}>
                 {a.title}
               </button>
             ))}
           </div>
-        </div>
-      ))}
-    </>
+        ))}
+        {folded && (
+          <button className="link small plugin-actions-more" onClick={() => showAll(true)} title={lines.slice(shown.length).map((b) => b.plugin.name).join(", ")}>
+            + {hidden} more
+          </button>
+        )}
+        {all && lines.length > room && (
+          <button className="link small plugin-actions-more" onClick={() => showAll(false)}>
+            Fewer
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
 /** The plugins' entries for the right-click menu of a file (`paths`: it alone) or of several
- * selected files, after LBD's own, behind a line. The tooltip names the plugin. */
+ * selected files, after LBD's own, behind a line: LBD's own **Convert to .lbd…** first when a
+ * converter of a plugin that is on takes them (plan 35 §13), then the plugins'. The tooltip names
+ * the plugin. */
 export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuEntry[] {
   const files = typeof paths === "string" ? [paths] : paths;
-  const entries: MenuEntry[] = offeredFor(pluginsNow().on, files).flatMap(({ plugin, kind, parts }) =>
-    parts.map((part) => ({
-      label: part.title,
-      title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
-      onClick: () => void runAndSay(toast, plugin, kind, part, {}, files),
-    })),
-  );
+  const on = pluginsNow().on;
+  const converters = convertersFor(on, files);
+  const entries: MenuEntry[] = [
+    ...(converters.length > 0 ? [{ label: "Convert to .lbd…", title: convertersTip(converters), onClick: () => void askConvert(toast, files) }] : []),
+    ...offeredFor(on, files, converters.length > 0).flatMap(({ plugin, kind, parts }) =>
+      parts.map((part) => ({
+        label: part.title,
+        title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
+        onClick: () => void runAndSay(toast, plugin, kind, part, {}, files),
+      })),
+    ),
+  ];
   return entries.length ? ["-", ...entries] : [];
 }
 

@@ -57,6 +57,7 @@ def test_each_kind_of_the_demo_is_called_or_said_why_not(demo):
     assert demo["exporters/value_list"].text.startswith("wrote ")
     assert demo["file_actions/convert"].status == checking.SKIPPED
     assert "checked as converters/demo_table" in demo["file_actions/convert"].text
+    assert "no longer needed: LBD offers Convert to .lbd… by itself" in demo["file_actions/convert"].text   # plan 35 §13
     assert demo["converters/demo_table"].text.startswith("1 dataset(s), written by LBD")
     assert demo["converters/demo_table, read in every language"].text == "read by python"
     assert demo["style_presets/print"].status == checking.OK

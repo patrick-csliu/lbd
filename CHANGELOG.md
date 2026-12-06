@@ -26,6 +26,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **New manifest keys** (read and checked by `lbd plugin check`; what they do is built with the parts that use them): a status item's `counts` (a title and a Library search each, at most 20 per plugin), `text` with `{count}` placeholders, `hide_when_zero`, `buttons` and `refresh` (at least 10 s), and its `function` is optional with `text`; a page's `files_list`, `empty_folders`, and a window page's `size`, `resizable` and `copies`; a plot type's `fallback` (one of LBD's own plot types, required) and `explore_cursors`; `shortcut = true` on actions and file actions (a key named by the plugin, or a key on a command, is refused: only the user assigns keys). A development plugin's homepage is read from `[project.urls]` as an installed one's is.
 - **A plugin's refusals and LBD's writes for it are said once in Output** (recheck N5): LBD's own log keeps them as records (`[record]`), which Output's All and the status bar's count leave out; they are read in the plugin's log. The same for LBD removing a plugin's results as you asked, and for a plugin's drawing parts left out.
 - **A stale installed copy of a plugin is said** (after plan 30e): `lbd plugin check` (a `warning` line) and `lbd-view --plugin-dev` (in the plugin's log and the terminal) warn when the plugin's package can also be imported from somewhere other than its project folder, which its process would use instead of the source, naming both places and how to remove the copy.
+- **The selected file's Actions**: plugins' actions under the Library's selected file are one quiet group, **Actions** (a line per plugin, its name small and grey, small buttons side by side, wrapping), in the order of Settings → Plugins; after about 4 lines the rest fold under *+ N more*, remembered in the browser. No more cards per plugin.
+- **Convert to .lbd… is LBD's own**: offered on every file a converter of a plugin that is on takes, in its right-click menu, under the selected file's **Actions** and on Explore's note of a file opened read-only (several converters: the dialog asks which). A plugin's file action naming its converter is no longer needed (it adds nothing twice; `lbd plugin check` says so); lbd-textdata no longer has one. The Library's status line names the plugins, "1 file can be converted to .lbd (Text tables). **Show…**", and **Show…** lists those files (folder, plugin, **Convert to .lbd…** one or all; a double-click opens one read-only in Explore) instead of converting files you couldn't see. The Library still lists `.lbd` files only.
+- **Open in Explore** on a file a plugin's reader opens shows it in Explore, read-only; it opened in Figure, which said it couldn't show it as an image.
+
+**Library** (plan 35)
+
+- **Labels of several files say where they differ**: a tag or user only some have shows *f · 1 of 3*, projects that differ *3 different* before **Set**, a mixed star *1 of 3*, and comments that differ a note under the box (*3 different comments · typing replaces all*) that stays while you type; each note's ⓘ, and the heading's, say what a change does (pointed at, or reached with Tab).
+- **No file selected**: a click on the list's empty space (List and Pictures), or **Esc** in the list, clears the selection, as in Windows Explorer and macOS Finder; a row, a column title or the scroll bar isn't empty space. The right side then says *No file selected*, as when the Library starts.
 
 **Plugins** (plan 30)
 
@@ -415,6 +423,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Fixed**
 
 - MATLAB: closing an `lbd.Writer` could rarely fail with "Invalid timer object" when its flush timer fired at that moment; it closes normally now.
+- Library: several browser tabs opening a new Library index at once could update its tables twice, then log that the index "couldn't be read" and build it again (or fail to, with the file in use); the update now runs once (plan 35, P-8).
 
 ## 3.1.1 (2026-12-03)
 

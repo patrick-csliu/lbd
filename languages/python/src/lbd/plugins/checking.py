@@ -445,7 +445,10 @@ class Checker:
             given = self._copies(sample)
             args = {"path": str(given[0])}
         elif kind == "file_actions" and c.converter is not None:
-            raise _Skip(f"it runs the converter {c.converter!r} (checked as converters/{c.converter})")
+            # plan 35 §13: LBD offers Convert to .lbd… itself on every file a converter takes
+            raise _Skip(f"it runs the converter {c.converter!r} (checked as converters/{c.converter}); it is no longer "
+                        f"needed: LBD offers Convert to .lbd… by itself on every file a converter takes, so you can "
+                        f"remove it (LBD shows it once either way)")
         elif kind in ("file_actions", "automations", "inspector_tabs", "commands"):
             suffixes = list(getattr(c, "suffixes", None) or [".lbd"])
             sample = self._lbd if ".lbd" in suffixes else _sample_for(self.samples, suffixes)

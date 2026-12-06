@@ -4,7 +4,7 @@ search:
 ---
 # File actions and actions on several files
 
-A file action is in a file's right-click menu and in the selected file's actions box (the
+A file action is in a file's right-click menu and under the selected file's **Actions** (the
 Library). An action on several files is offered for the Library's selection, and in ☰ →
 **Tools**. Files reach these actions only through the one parameter LBD fills:
 `x-lbd-kind = "file"` (a file action: that file) or `x-lbd-kind = "files"` (an action: the

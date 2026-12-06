@@ -331,6 +331,12 @@ export function pageLists(part: PagePart, path: string): boolean {
   );
 }
 
+/** Whether a file that isn't LBD's is opened in Explore through a plugin's reader (its ending;
+ *  LBD checks its signature when it opens it): Explore takes it, read-only (plan 30e). */
+export function readerTakes(path: string): boolean {
+  return !isLbdName(path) && contributions(pluginsNow().on, "readers").some(({ part }) => endsWithAny(path, part.suffixes));
+}
+
 /** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's; for a
  *  file that isn't LBD's and that a plugin's reader opens (plan 30e), "Open in Explore" first
  *  (read-only: LBD checks the file's signature when it opens it). */

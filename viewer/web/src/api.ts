@@ -794,7 +794,11 @@ export interface LibraryStatus {
 /** The files in the open folders a plugin's converter takes (GET /api/library/status). */
 export interface Convertible {
   count: number;
-  files: { path: string; folder: string; converters: string[] }[];
+  /** the plugins whose converters take them, each with how many (the note names them; plan 35 §13) */
+  plugins?: { id: string; name: string; count: number }[];
+  /** at most 500 listed; `plugins`: the names of the plugins that take it; `reader`: a reader of a
+   *  plugin that is on takes its ending (it opens read-only in Explore) */
+  files: { path: string; folder: string; converters: string[]; plugins?: string[]; reader?: boolean }[];
 }
 
 /** One converter of a plugin that is on (POST /api/convert/plan). */

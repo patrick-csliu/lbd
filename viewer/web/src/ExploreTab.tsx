@@ -1,5 +1,6 @@
 import { AnalysisPanel } from "./plugins/AnalysisPanel";
 import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
+import { askConvert } from "./plugins/ConvertDialog";
 import { drawnAxes, drawnAxesOf } from "./api";
 import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { useResizable } from "./resizable";
@@ -1717,7 +1718,15 @@ export function FileLabels({ path }: { path: string }) {
   useEffect(() => onLabelsChanged(() => load()), [load]); // changed in another page too (F-2009)
   if (row === undefined) return <p className="muted small">Reading the labels…</p>;
   if (reader !== null)
-    return <p className="small">This file is opened read-only through {reader}: it has no labels. Convert it to .lbd to label it.</p>;
+    return (
+      <p className="small read-only-labels">
+        This file is opened read-only through {reader}: it has no labels. Convert it to .lbd to label it.{" "}
+        {/* plan 35 §13: converted from here (a new .lbd file next to it; the dialog asks which converter) */}
+        <button className="small" onClick={() => void askConvert(toast, [path])}>
+          Convert to .lbd…
+        </button>
+      </p>
+    );
   if (row === null)
     return <p className="small">This file isn't in the Library's folders; its labels are shown once its folder is added.</p>;
   const change = async (c: LabelChanges) => {

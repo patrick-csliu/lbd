@@ -8,6 +8,7 @@ import type { LabelChanges, LabelNode, LibraryFacets, LibraryRow } from "./api";
 import { LabelChip } from "./LabelChip";
 import { LabelPathInput, usedMost } from "./labelPath";
 import { useOutsideClose } from "./menu";
+import { InfoTip } from "./ui/InfoTip";
 import { Warning } from "./ui/messages";
 
 /** The labels of one or several files. `compact` (the selected file, beside its preview): one row
@@ -47,6 +48,7 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!n) return null;
   const allStarred = rows.every((r) => r.star);
+  const starred = rows.filter((r) => r.star).length;
   const projects = [...new Set(rows.map((r) => r.project ?? ""))];
   const counts = (key: "users" | "tags") => {
     const m = new Map<string, number>();
@@ -70,7 +72,7 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
         <LabelChip
           key={l}
           label={l}
-          extra={k < n ? `(${k} of ${n})` : undefined}
+          extra={k < n ? <span title={partlyTip(key, k, n)}>· {k} of {n}</span> : undefined}
           removeLabel={`Remove ${key === "users" ? "user" : "tag"} ${l}`}
           onRemove={() => onChange(key === "users" ? { remove_users: [l] } : { remove_tags: [l] })}
         />
@@ -95,12 +97,25 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
   );
   return (
     <div className={compact ? "library-labels-rows" : "library-labels-editor"} aria-label="Labels">
-      {!compact && <h3>Labels{n > 1 ? ` of ${n} files` : ""}</h3>}
+      {!compact && (
+        <h3>
+          Labels{n > 1 ? ` of ${n} files` : ""}
+          {n > 1 && (
+            <>
+              {" "}
+              <InfoTip className="labels-of-several-info" text={severalTip(n)} />
+            </>
+          )}
+        </h3>
+      )}
       {!compact && (
         <div className="label-row">
-          <button className={"star-button" + (allStarred ? " on" : "")} aria-pressed={allStarred} onClick={() => onChange({ star: !allStarred })} title="Star (Space in the list)">
-            {allStarred ? "★ Starred" : "☆ Star"}
-          </button>
+          <span className="star-line">
+            <button className={"star-button" + (allStarred ? " on" : "")} aria-pressed={allStarred} onClick={() => onChange({ star: !allStarred })} title="Star (Space in the list)">
+              {allStarred ? "★ Starred" : "☆ Star"}
+            </button>
+            {starred > 0 && starred < n && <span className="labels-differ-note muted small">{starred} of {n}</span>}
+          </span>
         </div>
       )}
       <div className="label-row">
@@ -109,9 +124,15 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
           {projects.length === 1 && projects[0] ? (
             <LabelChip label={projects[0]} removeLabel="Remove the project" onRemove={() => onChange({ project: "" })} />
           ) : projects.length > 1 ? (
-            <span className="muted small">several projects</span>
+            <span className="labels-differ-note muted small">{projects.length} different</span>
           ) : null}
-          <button className="chip add-chip" onClick={(e) => togglePicker("project", e)} aria-expanded={picking === "project"} aria-label="Set the project">
+          <button
+            className="chip add-chip"
+            onClick={(e) => togglePicker("project", e)}
+            aria-expanded={picking === "project"}
+            aria-label="Set the project"
+            title={projects.length > 1 ? `Set gives all ${n} files one project` : undefined}
+          >
             {projects.length === 1 && projects[0] ? "Change" : "Set"}
           </button>
           {picking === "project" && (
@@ -151,6 +172,13 @@ export function LabelsEditor({ rows, facets, login, onChange, compact = false }:
           rows={compact ? 1 : 3}
         />
       </div>
+      {comments.length > 1 && (
+        // stays while typing: the placeholder alone was gone at the first key (plan 35 §14)
+        <p className="labels-differ-note comment-differ small">
+          {comments.length} different comments · typing replaces all{" "}
+          <InfoTip text={`These ${n} files have different comments: what you type here replaces all of them, when you leave the box.`} />
+        </p>
+      )}
       {elsewhere !== null && (
         <Warning inline className="label-comment-elsewhere">
           The comment was changed on another page meanwhile{elsewhere ? <> to “{elsewhere}”</> : " (removed)"}. Your text is kept: leaving
@@ -219,3 +247,16 @@ export function LabelPicker({ nodes, first, placeholder, onPick, onClose, opener
   );
 }
 
+/** The heading's ⓘ of the labels of several files: how a change here reaches each of them. */
+function severalTip(n: number): string {
+  return (
+    `You are changing the labels of ${n} files at once. A change you make here goes to all ${n}: a tag or user you add is given to each, ` +
+    "× takes it off each, Set gives each the project, and a comment you type replaces each file's comment. Labels you don't touch stay as each file has them."
+  );
+}
+
+/** A tag's or user's chip that only some of the files have: what × and + Add do then. */
+function partlyTip(key: "users" | "tags", k: number, n: number): string {
+  const has = k === 1 ? `1 of the ${n} files has it: × removes it from that file` : `${k} of the ${n} files have it: × removes it from those files`;
+  return `${has}; + Add gives a ${key === "users" ? "user" : "tag"} to all ${n}`;
+}

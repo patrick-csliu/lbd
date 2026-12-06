@@ -49,12 +49,14 @@ form like any other.
 
 For work on one file: an entry at the end of the file's right-click menu (in the Library and in
 the Files view, after LBD's own entries, behind a line, its tooltip naming the plugin) and a
-button in the selected file's box in the Library (one box per plugin, under the file's labels).
-`suffixes` says which files it is offered on (none: `.lbd` files).
+small button under the Library's selected file, in its **Actions**: a line per plugin, its name
+small and grey, its buttons side by side (plugins in the order of Settings → **Plugins**, each
+plugin's file actions in its manifest's order; after about 4 lines the rest fold under
+*+ N more*). `suffixes` says which files it is offered on (none: `.lbd` files).
 
-![The Library with LBD's test plugin on: its box under the selected file](img/plugin-library.png)
+![The Library with LBD's test plugin on: its actions under the selected file](img/plugin-library.png)
 
-1. The plugin's box under the selected file, with its file actions.
+1. The selected file's **Actions**, a line per plugin, with its file actions.
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"
@@ -69,9 +71,9 @@ as JSON; `None`: "… is done.").
 ```
 
 Right-clicking `b.lbd` → **Fit this file…** → **Run** shows *LBD Demo: file action ran on b.lbd
-(peak)*. A file action may name one of the plugin's converters (`converter = "…"`) instead of a
-function: it is listed the same way (with no `suffixes` of its own, on the files the converter
-takes) and opens **Convert to .lbd…** ([Converters](kinds/converters.md)).
+(peak)*. LBD offers **Convert to .lbd…** by itself, first in that menu and in **Actions**, on
+every file a converter takes ([Converters](kinds/converters.md)); a file action that names a
+converter (`converter = "…"`) is no longer needed.
 
 ## An action on several files
 

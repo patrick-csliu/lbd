@@ -153,3 +153,26 @@
 .convert-before { margin: 2px 0 4px; }
 .convert-choice select { margin-left: 4px; }
 /* --- end p30-3b --- */
+
+/* the Library's files a converter takes, as a list of their own (plan 35 §13) */
+.convertible-list { width: min(640px, calc(100vw - 32px)); }
+.convertible-files { list-style: none; margin: 8px 0; padding: 0; max-height: 50vh; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
+.convertible-files li { display: grid; grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "name button" "folder button" "plugin button"; column-gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--border); cursor: default; }
+.convertible-files li:last-child { border-bottom: none; }
+.convertible-files li:hover { background: var(--panel-2); }
+.convertible-name { grid-area: name; word-break: break-all; }
+.convertible-folder { grid-area: folder; word-break: break-all; }
+.convertible-plugin { grid-area: plugin; }
+.convertible-files li > button { grid-area: button; align-self: center; }
+
+/* the selected file's actions in the Library (plan 35 §12): one quiet group like the labels' rows,
+   a line per plugin, its name small and grey, its buttons small, side by side, wrapping */
+.plugin-actions { margin-top: 8px; }
+.plugin-action-lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.plugin-action-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.plugin-action-name { margin-right: 2px; }
+.plugin-action-line > button.small { padding: 1px 8px; }
+.plugin-actions-more { align-self: flex-start; }
+/* under the compact labels of one file: their columns (styles.css, .library-labels-rows) */
+.library-labels-rows + .plugin-actions { grid-template-columns: max-content minmax(0, 1fr); margin: 3px 0; }
+.library-labels-rows + .plugin-actions .label-name { min-width: 64px; }

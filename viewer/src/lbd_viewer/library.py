@@ -50,6 +50,16 @@ from .library_watch import is_inside
 # ARRAY_SUMMARY (F-1302); 6: nested metadata keys searchable as written (F-511); 5: items and meta
 # tables for the search's fields (plan 22); 4: file_labels (plan 17)
 SCHEMA_VERSION = 10
+# One opening of an index file at a time in this process (LibraryIndex._connect, P-8), by its path.
+_OPENING: Dict[str, threading.Lock] = {}
+_OPENING_LOCK = threading.Lock()
+
+
+def _opening_lock(path: Path) -> threading.Lock:
+    with _OPENING_LOCK:
+        return _OPENING.setdefault(os.path.normcase(os.path.abspath(path)), threading.Lock())
+
+
 # The key that marks a large metadata array's summary (server.jsonable): it starts with a NUL
 # character, which no HDF5 name (so no metadata key of a file) can hold (F-1302).
 ARRAY_SUMMARY = "\x00array"
@@ -935,11 +945,14 @@ class LibraryIndex:
 
     def convertible(self) -> Dict[str, Any]:
         """The files in the open folders a plugin's converter takes, as the last scans saw them:
-        {count, files: [{path, folder, converters: ["<plugin id>:<name>", ...]}]} (at most
-        `CONVERTIBLE_SHOWN` files listed). A file an indexed `.lbd` beside it was converted from
-        (its note names the file) is left out. Without plugins: none."""
-        if not self._converters_now():
+        {count, plugins: [{id, name, count}], files: [{path, folder, converters: ["<plugin id>:<name>",
+        ...], plugins: [name, ...]}]} (at most `CONVERTIBLE_SHOWN` files listed; `plugins` counts
+        them all, so the note can name them, plan 35 §13). A file an indexed `.lbd` beside it was
+        converted from (its note names the file) is left out. Without plugins: none."""
+        converters = self._converters_now()
+        if not converters:
             return {"count": 0, "files": []}
+        who = {c.ref: (c.plugin.id, c.plugin.name) for c in converters}
         roots = {os.path.normcase(r): r for r in outermost(self.roots())}
         with self._lock:
             # a converted file's note (derived_from with a SHA-256: its source isn't an .lbd file) names one source
@@ -950,8 +963,19 @@ class LibraryIndex:
         found = sorted((p, roots[os.path.normcase(root)], refs) for p, (root, refs) in self._convertible.items()
                        if os.path.normcase(root) in roots and os.path.exists(p)
                        and (os.path.normcase(os.path.dirname(p)), os.path.basename(p)) not in done)
-        return {"count": len(found),
-                "files": [{"path": p, "folder": root, "converters": refs} for p, root, refs in found[:CONVERTIBLE_SHOWN]]}
+        plugins: Dict[str, Dict[str, Any]] = {}
+        for _, _, refs in found:
+            for pid, name in dict.fromkeys(who[r] for r in refs if r in who):
+                plugins.setdefault(pid, {"id": pid, "name": name, "count": 0})["count"] += 1
+
+        def names(refs: List[str]) -> List[str]:
+            return list(dict.fromkeys(who[r][1] for r in refs if r in who))
+
+        if not found:
+            return {"count": 0, "files": []}
+        return {"count": len(found), "plugins": list(plugins.values()),
+                "files": [{"path": p, "folder": root, "converters": refs, "plugins": names(refs)}
+                          for p, root, refs in found[:CONVERTIBLE_SHOWN]]}
 
     def converted_from(self, sha256: str, name: str) -> List[str]:
         """The indexed files whose note says they were converted from a file with this SHA-256 or
@@ -992,22 +1016,31 @@ class LibraryIndex:
     # -- the database
 
     def _connect(self) -> sqlite3.Connection:
-        if self._db is None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            try:
-                self._db = self._open()
-            except sqlite3.DatabaseError as e:      # a cache: start again
-                log.warning("the Library index %s couldn't be read (%s); it is built again", self.path, e)
-                for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
-                    p.unlink(missing_ok=True)
-                self._db = self._open()
-        return self._db
+        # opened once, by one thread at a time (P-8: several browser tabs searching a new index at
+        # once ran the schema update twice, "duplicate column name", then a rebuild that couldn't
+        # remove the file another connection held open). One opening of an index file at a time in
+        # this process too (two LibraryIndex on the same folder).
+        with self._lock:
+            if self._db is None:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                with _opening_lock(self.path):
+                    try:
+                        self._db = self._open()
+                    except sqlite3.DatabaseError as e:      # a cache: start again
+                        log.warning("the Library index %s couldn't be read (%s); it is built again", self.path, e)
+                        for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
+                            p.unlink(missing_ok=True)
+                        self._db = self._open()
+            return self._db
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         self._functions.register(db)              # the search's patterns, words, dates (_SqlFunctions)
         try:
             db.execute("PRAGMA journal_mode=WAL")
+            # the version read and the schema made in one write transaction: another connection
+            # (another process: a second viewer, a search worker) waits, then finds it made (P-8)
+            db.execute("BEGIN IMMEDIATE")
             version = db.execute("PRAGMA user_version").fetchone()[0]
             if version != SCHEMA_VERSION and version != 0:
                 raise sqlite3.DatabaseError(f"made by another LBD (schema {version}, this one uses {SCHEMA_VERSION})")
@@ -1063,7 +1096,10 @@ class LibraryIndex:
             db.execute("CREATE INDEX IF NOT EXISTS files_root ON files (root)")
             db.execute("CREATE INDEX IF NOT EXISTS files_day ON files (day)")
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
-        except sqlite3.DatabaseError:
+            db.execute("COMMIT")
+        except BaseException:
+            if db.in_transaction:
+                db.execute("ROLLBACK")
             db.close()
             raise
         return db
