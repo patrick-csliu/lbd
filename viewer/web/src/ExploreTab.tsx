@@ -1167,6 +1167,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   remembered={act.analysis}
                   onRemember={actApi.onAnalysis}
                   positions={(actLive.resolved?.spec.slices ?? []).reduce((n, sl) => n * sl.length, 1)}
+                  selected={kind === "heatmap" ? actLive.reading?.cursors[0]?.at?.[1] : actLive.reading?.cursors[0]?.trace}
                 />
               )}
               onListOpen={actApi.onListOpen}

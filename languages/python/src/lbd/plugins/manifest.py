@@ -55,9 +55,9 @@ MIN_REFRESH = 10                      # seconds: the shortest `refresh` of a sta
 WINDOW_DEFAULT = (420, 360)           # a window page's starting size, px (plan 35 §8)
 WINDOW_MIN, WINDOW_MAX = (240, 160), (4000, 4000)
 BUTTON_KINDS = ("commands", "file_actions", "pages")     # what a status item's box offers as a button
-LIBRARY_SECTIONS_GONE = ("'library_sections' is no longer a kind (plan 35): a plugin shows counts in its status item's "
-                         "box instead, each a title and a Library search that LBD counts "
-                         "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)")
+LIBRARY_SECTIONS_GONE = ("'library_sections' is no longer a kind: show counts in a status item instead, each a title "
+                         "and a Library search that LBD counts ([[contributions.status_items.counts]], or "
+                         "lbd.plugins.Count from its function), and take 'library_sections' out of the manifest")
 ONLY_USER_KEYS = ("a plugin can't name a key: only the user assigns keys (☰ → Keyboard shortcuts…); "
                   "write shortcut = true to let the user give it one")
 

@@ -1972,9 +1972,13 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     @app.get("/api/plugins/{plugin_id}/icon")
     def plugins_icon(plugin_id: str, kind: str = Query(""), name: str = Query("")):
         """The icon of a plugin's view or page (`kind`, `name`; none: the plugin's own), an SVG or
-        PNG in its package, at most 64 KB (plan 30d, 2c: the bars draw it). Only while it is on."""
-        found = state.plugins.get_on(plugin_id)
+        PNG in its package, at most 64 KB (plan 30d, 2c: the bars draw it). A view's or page's only
+        while it is on; the plugin's own also while it is off (Settings' list shows it, plan 35 §4):
+        a file of its package, read as it is, so no code of the plugin runs."""
+        found = state.plugins.get_on(plugin_id) if kind else state.plugins.get(plugin_id)
         manifest = found.manifest
+        if manifest is None:
+            raise HTTPException(404, f"{found.name}'s manifest couldn't be read, so it names no icon")
         try:
             icon = getattr(manifest.contribution(kind, name), "icon", None) if kind else manifest.icon
         except KeyError:

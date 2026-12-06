@@ -55,13 +55,15 @@ export interface PanelAnalysis {
 
 const POLL_MS = 300;
 
-export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 1 }: {
+export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 1, selected }: {
   kind: string;
   link: AnalysisLink | null;
   remembered?: PanelAnalysis;
   onRemember: (a: PanelAnalysis) => void;
   /** The panel's slider positions (more than 1: a run can be made at every one). */
   positions?: number;
+  /** The row at cursor 1 (its trace, or a map's row): the curve whose named results are shown. */
+  selected?: number;
 }) {
   const { on, revision } = usePlugins();
   const offered = contributions(on, "analyses").filter(({ part }) => part.offered_on.includes(kind));
@@ -88,6 +90,7 @@ export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 
             part={part}
             link={link}
             positions={positions}
+            selected={selected}
             start={remembered?.plugin === plugin.id && remembered.name === part.name ? remembered.params : undefined}
             drawn={drawnBy === key}
             onDrawn={(d) => {
@@ -119,11 +122,12 @@ function filled(part: AnalysisPart, values: JsonObject, ctx: ReturnType<Analysis
   return out;
 }
 
-function AnalysisCard({ plugin, part, link, positions, start, drawn, onDrawn, onRun }: {
+function AnalysisCard({ plugin, part, link, positions, selected, start, drawn, onDrawn, onRun }: {
   plugin: Plugin;
   part: AnalysisPart;
   link: AnalysisLink | null;
   positions: number;
+  selected?: number;
   start?: JsonObject;
   drawn: boolean;
   onDrawn: (d: AnalysisDrawn | null) => void;
@@ -283,7 +287,7 @@ function AnalysisCard({ plugin, part, link, positions, start, drawn, onDrawn, on
           {problem.text} <ShowInOutput error={problem.error} />
         </div>
       )}
-      {run && <Results run={run} link={link} />}
+      {run && <Results run={run} link={link} selected={selected} />}
     </div>
   );
 }
@@ -310,18 +314,17 @@ function MadePanels({ run, link }: { run: AnalysisPage; link: AnalysisLink | nul
   if (run.made_note) return <p className="muted small" role="note">{run.made_note}</p>;
   if (!values.length || !link?.openPanel) return null;
   return (
-    <div className="plugin-box-actions" role="group" aria-label="Open as a panel">
-      <span className="muted small">Open as a panel:</span>
+    <div className="plugin-box-actions" role="group" aria-label="Its values">
       {values.map((v) => (
         <button key={v.name} onClick={() => link.openPanel?.([`${run.plugin}/${v.name}`], run.kind)} title={`${v.title} on its own, as a panel of this file`}>
-          {v.title}
+          Show {v.title} alone
         </button>
       ))}
     </div>
   );
 }
 
-function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }) {
+function Results({ run, link, selected }: { run: AnalysisPage; link: AnalysisLink | null; selected?: number }) {
   // a run over every slider position: the rows at the slider positions shown (Copy and Save have all)
   const rows = run.rows.filter((r) => r.here !== false);
   // a result over swept axes is plotted as a panel (a single number isn't plottable)
@@ -331,6 +334,59 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
     return { ...c, fmt: columnSi(nums, c.unit, 6) };
   });
   const errors = run.rows.filter((r) => r.error).length;
+  // an analysis that names its results: one line per result for one row, the curve at cursor 1 in a
+  // sweep (else the first row, said so); every row's table under All rows
+  const atCursor = selected === undefined ? undefined : rows.find((r) => r.index === selected);
+  const named = run.named && rows.length > 0 ? (atCursor ?? rows[0]) : null;
+  const table = (
+    <table className="plugin-facts plugin-analysis-table">
+      <thead>
+        <tr>
+          <th />
+          {cols.map((c) => (
+            <th key={c.name}>
+              {c.title}
+              {c.fmt.unit ? ` (${c.fmt.unit})` : ""}
+              {plotted.has(`${run.plugin}/${c.name}`) && link?.openPanel && (
+                <button
+                  className="link small"
+                  onClick={() => link.openPanel?.([`${run.plugin}/${c.name}`])}
+                  title={`${c.title} over the swept axes, as a panel of its own`}
+                >
+                  Plot
+                </button>
+              )}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.index} className={r.error ? "bad" : undefined}>
+            <th>
+              {r.color && <span className="trace-swatch" style={{ background: r.color }} />} {r.at}
+            </th>
+            {r.error ? (
+              <td colSpan={Math.max(cols.length, 1)} className="field-error">
+                {r.error} {r.call !== null && <ShowInOutput error={{ plugin: { id: run.plugin, call: r.call } }} />}
+              </td>
+            ) : (
+              cols.map((c) => {
+                const [v, e] = r.numbers[c.name] ?? [null, null];
+                return (
+                  <td key={c.name} title={[...r.warnings, ...r.notes].join("\n") || undefined}>
+                    {c.fmt.show(v)}
+                    {e !== null && e !== undefined && <span className="muted"> ± {c.fmt.show(e)}</span>}
+                    {r.fixed?.includes(c.name) && <span className="muted" title="Given, not worked out (held fixed)"> (fixed)</span>}
+                  </td>
+                );
+              })
+            )}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
   return (
     <div className="plugin-analysis-results">
       <div className="small" role="status">
@@ -355,58 +411,31 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
           {`${run.rows.length} rows in all, at ${run.positions} slider positions: the table shows those at the positions shown; Copy and Save as .lbd have them all.`}
         </p>
       )}
-      {run.named && rows.length === 1 && !rows[0].error ? (
-        <ByName run={run} row={rows[0]} link={link} plotted={plotted} />
-      ) : rows.length > 0 && (
-        <table className="plugin-facts plugin-analysis-table">
-          <thead>
-            <tr>
-              <th />
-              {cols.map((c) => (
-                <th key={c.name}>
-                  {c.title}
-                  {c.fmt.unit ? ` (${c.fmt.unit})` : ""}
-                  {plotted.has(`${run.plugin}/${c.name}`) && link?.openPanel && (
-                    <button
-                      className="link small"
-                      onClick={() => link.openPanel?.([`${run.plugin}/${c.name}`])}
-                      title={`${c.title} over the swept axes, as a panel of its own`}
-                    >
-                      Plot
-                    </button>
-                  )}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.index} className={r.error ? "bad" : undefined}>
-                <th>
-                  {r.color && <span className="trace-swatch" style={{ background: r.color }} />} {r.at}
-                </th>
-                {r.error ? (
-                  <td colSpan={Math.max(cols.length, 1)} className="field-error">
-                    {r.error} {r.call !== null && <ShowInOutput error={{ plugin: { id: run.plugin, call: r.call } }} />}
-                  </td>
-                ) : (
-                  cols.map((c) => {
-                    const [v, e] = r.numbers[c.name] ?? [null, null];
-                    return (
-                      <td key={c.name} title={[...r.warnings, ...r.notes].join("\n") || undefined}>
-                        {c.fmt.show(v)}
-                        {e !== null && e !== undefined && <span className="muted"> ± {c.fmt.show(e)}</span>}
-                        {r.fixed?.includes(c.name) && <span className="muted" title="Given, not worked out (held fixed)"> (fixed)</span>}
-                      </td>
-                    );
-                  })
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {named ? (
+        <>
+          {rows.length > 1 && (
+            <p className="small" role="note" aria-label="Shown row">
+              {atCursor ? `At cursor 1: ${named.at}` : `${named.at} (the first row; put cursor 1 on a curve to see its results)`}
+            </p>
+          )}
+          {named.error ? (
+            <div className="field-error">
+              {named.error} {named.call !== null && <ShowInOutput error={{ plugin: { id: run.plugin, call: named.call } }} />}
+            </div>
+          ) : (
+            <ByName run={run} row={named} link={link} plotted={plotted} />
+          )}
+          {rows.length > 1 && (
+            <details className="plugin-analysis-all">
+              <summary className="small">All rows ({rows.length})</summary>
+              {table}
+            </details>
+          )}
+        </>
+      ) : (
+        rows.length > 0 && table
       )}
-      <Summaries rows={rows} />
+      <Summaries rows={named ? [named] : rows} />
       {run.rows.some((r) => r.warnings.length || r.notes.length) && (
         <ul className="muted small plugin-analysis-notes">
           {run.rows.flatMap((r) => [...r.warnings.map((w) => `${r.at}: ${w}`), ...r.notes.map((n) => `${r.at}: ${n}`)]).slice(0, 20).map((t, i) => (
@@ -418,8 +447,9 @@ function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }
   );
 }
 
-/** An analysis that names its results (results = "from_function") with one row shown: one line
- *  per result (name, value ± error, unit, fixed), each with Plot when it is over swept axes. */
+/** An analysis that names its results (results = "from_function"), one row's: one line per
+ *  result (name, value ± error, unit, fixed), each with Plot this parameter when it is over
+ *  swept axes. */
 function ByName({ run, row, link, plotted }: { run: AnalysisPage; row: AnalysisRow; link: AnalysisLink | null; plotted: Set<string> }) {
   return (
     <table className="plugin-facts plugin-analysis-table" aria-label="Results">
@@ -447,7 +477,7 @@ function ByName({ run, row, link, plotted }: { run: AnalysisPage; row: AnalysisR
                 {row.fixed?.includes(c.name) && <span className="muted" title="Given, not worked out (held fixed)">fixed </span>}
                 {plotted.has(`${run.plugin}/${c.name}`) && link?.openPanel && (
                   <button className="link small" onClick={() => link.openPanel?.([`${run.plugin}/${c.name}`])} title={`${c.title} over the swept axes, as a panel of its own`}>
-                    Plot
+                    Plot this parameter
                   </button>
                 )}
               </td>

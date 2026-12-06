@@ -1,6 +1,6 @@
 """A plugin's floating windows in a real browser (plan 35 §8): moved and resized by the user (by
-mouse and keys), minimised and maximised, a fixed size when the manifest says so, the place kept and
-the windows opened again after a reload, copies by key with the `copies` limit (lbd-demo's window
+mouse and keys), minimised and maximised, a fixed size when the manifest says so, the place kept (for
+every browser page) and the windows opened again after a reload (each page's own), copies by key with the `copies` limit (lbd-demo's window
 has `copies = 2`), opened by ☰ → Tools, by a command (`OpenWindow`) and by the screen
 (`lbd.openWindow`), `lbd.context()` and `lbd.setTitle()`, and a window for a file closing with it."""
 
@@ -30,7 +30,7 @@ def test_the_window_is_moved_and_resized_and_kept_after_a_reload(demo_viewer, ne
     window = page.get_by_role("dialog", name=WINDOW)
     expect(window).to_be_visible()
     start = box(window)
-    assert (round(start["width"]), round(start["height"])) == (420, 360)            # the manifest's default size
+    assert (round(start["width"]), round(start["height"])) == (460, 380)            # the manifest's size
     # moved by its title bar
     title = window.locator(".floating-title")
     t = box(title)
@@ -66,6 +66,14 @@ def test_the_window_is_moved_and_resized_and_kept_after_a_reload(demo_viewer, ne
     expect(page.get_by_role("dialog", name=WINDOW)).to_be_visible()
     kept = box(page.get_by_role("dialog", name=WINDOW))
     assert (round(kept["x"]), round(kept["width"])) == (round(small["x"]), 240)
+    # another browser page: the open windows are each page's own, the places kept are the browser's
+    other = new_page("Library")
+    expect(other.get_by_role("button", name="App menu")).to_be_visible()
+    expect(windows(other)).to_have_count(0)
+    open_from_tools(other)
+    there = box(other.get_by_role("dialog", name=WINDOW))
+    assert (round(there["x"]), round(there["y"]), round(there["width"]), round(there["height"])) == \
+        (round(small["x"]), round(small["y"]), 240, 160)
 
 
 def test_the_keyboard_moves_and_resizes_and_esc_doesnt_close(demo_viewer, new_page):

@@ -32,7 +32,7 @@ import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
 import { statusCountsChanged } from "./plugins/statusCounts";
-import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, readerTakes, usePlugins } from "./plugins/plugins";
+import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, pluginsNow, readerTakes, readPlugins, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyPluginTheme, applyTheme } from "./theme";
@@ -1241,14 +1241,17 @@ function Shell() {
    * plugin's reader opens by that reader. Without a dialog here (501), a box for its path. */
   const [openAsk, setOpenAsk] = useState<ConfirmRequest | null>(null);    // its path box, on every page
   const openFiles = async () => {
-    const show = (path: string) => {
+    const show = async (path: string) => {
+      // a file only a plugin's reader opens is known as one once the plugins are read (just after
+      // the page loads): else it would go to Figure as an image
+      if (pluginsNow().revision < 0) await readPlugins();
       setDrawerOpen(false);
       openExplore([path], true);
     };
     try {
       const saying = window.setTimeout(() => toast("The Open dialog is open (it may be behind this browser window).", "info"), 1500);
       const r = await api.pickOpenFile().finally(() => window.clearTimeout(saying));
-      if (r.path) show(r.path);
+      if (r.path) await show(r.path);
     } catch (e) {
       if (!(e instanceof ApiError && e.status === 501)) return void toast((e as Error).message, "error");
       setOpenAsk({

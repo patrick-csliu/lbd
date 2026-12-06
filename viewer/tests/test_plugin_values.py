@@ -55,10 +55,10 @@ def sweep(data_dir):
     """3 traces over 4–6 GHz: lines of slope 2 dB/GHz (k + 1 for trace k) and offset 10 k dB, a
     peak of 5 dB at 5 GHz."""
     d = lbd.Dataset(title="sweep")
-    d.add_axis("power", np.array([-30.0, -20.0, -10.0]), unit="dBm", label="Power")
+    d.add_axis("p", np.array([-30.0, -20.0, -10.0]), unit="V", label="P")
     d.add_axis("f", F, unit="Hz", label="Frequency")
     a = 10 * np.arange(3.0)[:, None] + 1e-9 * np.arange(1.0, 4.0)[:, None] * (F[None, :] - 4e9)
-    d.add_value("S21", a, axes=["power", "f"], unit="dB")
+    d.add_value("v", a, axes=["p", "f"], unit="dB")
     path = data_dir / "line_sweep.lbd"
     d.save(path, overwrite=True)
     return path
@@ -66,19 +66,19 @@ def sweep(data_dir):
 
 @pytest.fixture()
 def cube(data_dir):
-    """Over B (2) × power (3) × f: the line of trace (b, k) has the slope (b + 1)(k + 1) dB/GHz."""
+    """Over B (2) × p (3) × f: the line of trace (b, k) has the slope (b + 1)(k + 1) dB/GHz."""
     d = lbd.Dataset(title="cube")
     d.add_axis("B", np.array([0.0, 1.0]), unit="T", label="Field")
-    d.add_axis("power", np.array([-30.0, -20.0, -10.0]), unit="dBm", label="Power")
+    d.add_axis("p", np.array([-30.0, -20.0, -10.0]), unit="V", label="P")
     d.add_axis("f", F, unit="Hz", label="Frequency")
     slope = (np.arange(1.0, 3.0)[:, None] * np.arange(1.0, 4.0)[None, :])[:, :, None]
-    d.add_value("S21", slope * 1e-9 * (F[None, None, :] - 4e9), axes=["B", "power", "f"], unit="dB")
+    d.add_value("v", slope * 1e-9 * (F[None, None, :] - 4e9), axes=["B", "p", "f"], unit="dB")
     path = data_dir / "line_cube.lbd"
     d.save(path, overwrite=True)
     return path
 
 
-SPEC = {"kind": "curve", "x": "f", "series": "power"}
+SPEC = {"kind": "curve", "x": "f", "series": "p"}
 
 
 def open_view(client, path, spec=SPEC):
@@ -120,10 +120,10 @@ def test_values_are_drawn_over_the_data_and_placed_on_the_files_axes(viewer, swe
     assert made_names(page) == {"lbd-demo/line", "lbd-demo/residuals", "lbd-demo/slope", "lbd-demo/slope_error",
                                 "lbd-demo/offset", "lbd-demo/offset_error"}
     slope = next(m for m in page["made"] if m["name"] == "lbd-demo/slope")
-    assert slope["axes"] == ["power"] and slope["unit"] == "dB/Hz"
+    assert slope["axes"] == ["p"] and slope["unit"] == "dB/Hz"
     # Explore lists them beside the file's values; the Figure page doesn't (they aren't in the file)
     listed = {v["name"]: v for v in client.get("/api/file", params={"path": str(sweep), "explore": True}).json()["values"]}
-    assert listed["lbd-demo/slope"]["kept"] is False and listed["lbd-demo/line"]["axes"] == ["power", "f"]
+    assert listed["lbd-demo/slope"]["kept"] is False and listed["lbd-demo/line"]["axes"] == ["p", "f"]
     assert not any("/" in v["name"] for v in client.get("/api/file", params={"path": str(sweep)}).json()["values"])
 
 
@@ -131,7 +131,7 @@ def test_a_made_value_opens_as_a_panel_of_its_own(viewer, sweep):
     client, state = viewer
     run_line(client, open_view(client, sweep))
     # the fitted line alone, the residuals, and a result over the traces' axis: each a panel
-    o = open_view(client, sweep, {"kind": "curve", "values": ["lbd-demo/residuals"], "x": "f", "series": "power"})
+    o = open_view(client, sweep, {"kind": "curve", "values": ["lbd-demo/residuals"], "x": "f", "series": "p"})
     s = state.explore.get(o["session"])
     assert np.nanmax(np.abs(s.data.values["lbd-demo/residuals"].data)) < 1e-9
     o = open_view(client, sweep, {"values": ["lbd-demo/slope"]})
@@ -155,11 +155,11 @@ def test_a_newer_run_replaces_the_values_a_panel_shows(viewer, sweep):
 
 def test_a_run_over_every_slider_position_gives_results_over_every_swept_axis(viewer, cube):
     client, state = viewer
-    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "power", "index": {"B": 0}})
+    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "p", "index": {"B": 0}})
     shown = run_line(client, o)
     assert shown["over"] == "shown" and shown["total"] == 3
     slope = plugin_values.made().of(cube)["lbd-demo/slope"]
-    assert slope.axes == ["B", "power"] and np.isnan(slope.data[1]).all()
+    assert slope.axes == ["B", "p"] and np.isnan(slope.data[1]).all()
     page = run_line(client, o, over="all")
     assert page["over"] == "all" and page["positions"] == 2 and page["total"] == 6 and len(page["rows"]) == 6
     # drawn and listed: the rows at the panel's slider position; Copy has them all, saying where
@@ -177,7 +177,7 @@ def test_a_run_over_every_slider_position_gives_results_over_every_swept_axis(vi
     r = client.post(f"/api/explore/{o['session']}/analyses/{page['run']}/save", json={"path": str(target)})
     assert r.status_code == 200, r.text
     saved = lbd.load(target)
-    assert saved.values["slope"].axes == ["B", "power"] and saved.values["slope"].data[1, 2] == pytest.approx(6e-9)
+    assert saved.values["slope"].axes == ["B", "p"] and saved.values["slope"].data[1, 2] == pytest.approx(6e-9)
     assert saved.meta["derived_from"]["errors"] == {"slope": "slope_error", "offset": "offset_error"}
 
 
@@ -186,7 +186,7 @@ def test_too_many_positions_are_refused_with_what_to_do(viewer, cube, monkeypatc
 
     client, _ = viewer
     monkeypatch.setattr(plugin_explore, "POSITIONS_MAX", 1)
-    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "power", "index": {"B": 0}})
+    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "p", "index": {"B": 0}})
     client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
     r = client.post(f"/api/explore/{o['session']}/analyses",
                     json={"plugin": "lbd-demo", "name": "line_fit", "params": {}, "over": "all"})
@@ -221,21 +221,21 @@ def test_keep_in_file_writes_values_the_figure_page_and_lbd_plot_draw(viewer, sw
     client.post(f"/api/plugins/proposals/{asked['id']}", json={}).raise_for_status()
     with h5py.File(sweep, "r") as f:
         ds = f["plugins/lbd-demo/slope"]
-        assert ds.attrs["axes"] == "power" and ds.attrs["unit"] == "dB/Hz" and ds.attrs["label"] == "Slope"
+        assert ds.attrs["axes"] == "p" and ds.attrs["unit"] == "dB/Hz" and ds.attrs["label"] == "Slope"
     kept = lbd.plugin_data(sweep, "lbd-demo")
     assert kept["from"]["contribution"] == "line_fit" and kept["line"].shape == (3, 41)
     # the Figure page lists and draws them like the file's own values
     listed = {v["name"]: v for v in client.get("/api/file", params={"path": str(sweep)}).json()["values"]}
     assert listed["lbd-demo/slope"]["kept"] is True
-    r = client.post("/api/render", json={"path": str(sweep), "spec": {"values": ["S21", "lbd-demo/line"], "x": "f",
-                                                                     "series": "power"}})
+    r = client.post("/api/render", json={"path": str(sweep), "spec": {"values": ["v", "lbd-demo/line"], "x": "f",
+                                                                     "series": "p"}})
     assert r.status_code == 200, r.text
     import lbd.plot as lp
 
     fig = lp.plot(str(sweep), values="lbd-demo/slope")
     assert fig.axes[0].lines[0].get_ydata() == pytest.approx([1e-9, 2e-9, 3e-9])
     # a plain reader leaves them out
-    assert list(lbd.load(sweep).values) == ["S21"]
+    assert list(lbd.load(sweep).values) == ["v"]
 
 
 def test_a_plugins_file_results_may_hold_values_over_the_files_axes(viewer, sweep):
@@ -244,15 +244,15 @@ def test_a_plugins_file_results_may_hold_values_over_the_files_axes(viewer, swee
 
     _, state = viewer
     store = plugin_results.for_state(state)
-    good = {"slope": DataValue(np.arange(3.0), ["power"], unit="dB/Hz", label="Slope")}
+    good = {"slope": DataValue(np.arange(3.0), ["p"], unit="dB/Hz", label="Slope")}
     page = store.propose(state, "lbd-demo", sweep, good, {"contribution": "test"}, "a test")
     assert page["contents"] == "1 value over the file's axes"
-    for bad, words in (({"x": DataValue(np.arange(4.0), ["power"])}, r"one number per point, \(3,\)"),
+    for bad, words in (({"x": DataValue(np.arange(4.0), ["p"])}, r"one number per point, \(3,\)"),
                        ({"x": DataValue(np.arange(3.0), ["voltage"])}, "no fixed axis 'voltage'")):
         with pytest.raises(plugin_results.Refused, match=words):
             store.propose(state, "lbd-demo", sweep, bad, {"contribution": "test"}, "a test")
     with pytest.raises(ValueError, match="dimension"):
-        DataValue(np.zeros((2, 2)), ["power"])
+        DataValue(np.zeros((2, 2)), ["p"])
 
 
 # ---- results an analysis names itself (results = "from_function"): the demo's polynomial
@@ -285,7 +285,7 @@ def test_an_analysis_naming_its_results_makes_the_table_from_its_first_answer(vi
     # each named result over the swept axes, so "Plot this parameter" works per result
     assert {"lbd-demo/c1", "lbd-demo/c1_error", "lbd-demo/c2", "lbd-demo/polynomial"} <= made_names(page)
     c1 = plugin_values.made().of(sweep)["lbd-demo/c1"]
-    assert c1.axes == ["power"] and c1.unit == "dB/Hz"
+    assert c1.axes == ["p"] and c1.unit == "dB/Hz"
     # another parameter: other names, from that run's first answer
     page = run_poly(client, open_view(client, sweep), {"degree": 1})
     assert [c["name"] for c in page["columns"]] == ["c0", "c1"] and page["rows"][0]["fixed"] == []
@@ -293,11 +293,11 @@ def test_an_analysis_naming_its_results_makes_the_table_from_its_first_answer(vi
 
 def test_a_run_over_every_slider_position_holds_each_named_result(viewer, cube):
     client, _ = viewer
-    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "power", "index": {"B": 0}})
+    o = open_view(client, cube, {"kind": "curve", "x": "f", "series": "p", "index": {"B": 0}})
     page = run_poly(client, o, {"degree": 1}, over="all")
     assert len(page["rows"]) == 6 and not any(r["error"] for r in page["rows"])
     c1 = plugin_values.made().of(cube)["lbd-demo/c1"]
-    assert c1.axes == ["B", "power"] and c1.data == pytest.approx(np.array([[1, 2, 3], [2, 4, 6]]) * 1e-9)
+    assert c1.axes == ["B", "p"] and c1.data == pytest.approx(np.array([[1, 2, 3], [2, 4, 6]]) * 1e-9)
 
 
 def _named_run(values=()):

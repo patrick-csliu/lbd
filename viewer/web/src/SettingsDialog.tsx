@@ -410,7 +410,7 @@ export function SettingsDialog({
                     Plugins
                   </div>
                   <div role="tablist" aria-orientation="vertical" aria-label="Plugins">
-                    {plugins.map((p) => tab(pluginSection(p.id), p.name, <PluginIcon plugin={p.info.on ? p : undefined} iconOf={p.info.manifest?.icon ? { kind: "", name: "" } : null} title={p.name} />))}
+                    {plugins.map((p) => tab(pluginSection(p.id), p.name, <PluginIcon plugin={p} iconOf={p.info.manifest?.icon ? { kind: "", name: "" } : null} title={p.name} />))}
                   </div>
                 </>
               )}

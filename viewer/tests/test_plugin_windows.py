@@ -14,10 +14,10 @@ CODE = """
 from lbd.plugins import OpenWindow
 
 def one(ctx=None):
-    return OpenWindow("values", key="S21", title="S21")
+    return OpenWindow("values", key="V1", title="V1")
 
 def several(ctx=None):
-    return ["done", OpenWindow("values", key="S11"), OpenWindow("values")]
+    return ["done", OpenWindow("values", key="V2"), OpenWindow("values")]
 
 def not_a_window(ctx=None):
     return OpenWindow("work")
@@ -71,14 +71,14 @@ def test_a_command_opens_a_window(viewer):
     client, _ = viewer
     r = call(client, "commands", "one")
     assert r.status_code == 200, r.text
-    assert r.json()["windows"] == [{"page": "values", "key": "S21", "title": "S21"}]
+    assert r.json()["windows"] == [{"page": "values", "key": "V1", "title": "V1"}]
     assert r.json()["result"]["value"] is None
 
 
 def test_windows_in_a_list_with_other_values(viewer):
     client, _ = viewer
     r = call(client, "commands", "several").json()
-    assert r["windows"] == [{"page": "values", "key": "S11", "title": ""}, {"page": "values", "key": None, "title": ""}]
+    assert r["windows"] == [{"page": "values", "key": "V2", "title": ""}, {"page": "values", "key": None, "title": ""}]
     assert r["result"]["value"] == ["done"]
 
 

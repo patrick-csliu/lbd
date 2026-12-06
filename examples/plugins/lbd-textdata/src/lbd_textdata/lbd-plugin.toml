@@ -136,4 +136,5 @@ kind = "work"
 files = true
 file_kinds = ["lbd", ".table.txt"]
 files_list = "folders"                # its Files view opens on Folders, where its text tables are
+empty_folders = "hide"                # and lists only the folders that hold data files or text tables
 # --8<-- [end:page]

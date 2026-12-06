@@ -86,9 +86,9 @@ of the file format: a dataset with the attributes `axes`, `unit` and `label` (sp
 import numpy as np
 from lbd.plugins import DataValue, FileResults
 
-widths = DataValue(np.array([1.5e6, 1.7e6, 2.1e6]), ["power"], unit="Hz", label="Width")
+widths = DataValue(np.array([1.5e6, 1.7e6, 2.1e6]), ["x"], unit="Hz", label="Width")
 answer = FileResults("run 12.lbd", {"width": widths, "model": "lorentzian"}, text="3 widths")
-print(answer.results["width"].axes)       # ('power',)
+print(answer.results["width"].axes)       # ('x',)
 ```
 
 Such a value is then shown like the file's own, named `<plugin-id>/<name>`: in Explore's value

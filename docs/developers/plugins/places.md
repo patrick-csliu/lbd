@@ -205,7 +205,8 @@ buttons = ["commands/check"]
 
 - `text`: the words in the bar, with one or more counts by name in braces (at most 80
   characters). Without it, the bar shows the text the function returns.
-- `hide_when_zero`: one of its counts; the item is hidden while that count is 0 ("nothing to do").
+- `hide_when_zero`: one of its counts; the item is hidden while that count is 0 ("nothing to do"),
+  and until it is counted.
 - `buttons`: `"commands/<name>"`, `"file_actions/<name>"` or `"pages/<name>"`, each one of the
   plugin's own parts. A command runs as from the ☰ menu (its form first, if it has parameters), a
   file action on the file selected in the Library, a page opens (or its floating window).
@@ -216,6 +217,13 @@ buttons = ["commands/check"]
 - `function`: optional when `text` is given. It is called when the item is shown, when the
   plugin's settings are saved, when the plugins change, when one of the plugin's jobs starts or
   ends, and on `refresh`.
+
+LBD's test plugin (`tests/plugins/lbd-demo` in LBD's repository) has an item with a function, counts,
+buttons and `refresh = 60`, and a second one, shown only while its count isn't 0:
+
+```toml
+--8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:status_item_hidden"
+```
 
 ### Counts: LBD counts, the plugin never sees the files
 

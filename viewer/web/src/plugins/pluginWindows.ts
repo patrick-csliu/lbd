@@ -1,7 +1,8 @@
 // The plugins' floating windows open in this browser page (plan 35 §8): their list, kept for a
-// reload with each copy's place, and each copy's place kept per key for the next time it opens
-// (both in this browser page's session storage, as the page's other panels). The rules are in
-// windowRules.ts; the windows are drawn by PluginWindows (PluginScreen.tsx).
+// reload with each copy's place (in this browser page's session storage, as the page's open
+// panels), and each copy's place and size kept per key for the next time it opens, in any browser
+// page (in the browser's local storage, as other panel sizes). The rules are in windowRules.ts; the
+// windows are drawn by PluginWindows (PluginScreen.tsx).
 
 import type { Rect } from "../FloatingWindow";
 import { fullText, opening, placeKey, readCopies, readPlaces, startRect, WINDOW_SIZE, withPlace } from "./windowRules";
@@ -13,9 +14,14 @@ const PLACES_KEY = "lbd-plugin-window-places";
 
 type Say = (text: string, kind?: "info" | "warning" | "error") => void;
 
+/** Where each is kept: the open windows per browser page, their places for every page. */
+function storage(key: string): Storage {
+  return key === PLACES_KEY ? localStorage : sessionStorage;
+}
+
 function load<T>(key: string, read: (v: unknown) => T, empty: T): T {
   try {
-    return read(JSON.parse(sessionStorage.getItem(key) ?? "null"));
+    return read(JSON.parse(storage(key).getItem(key) ?? "null"));
   } catch {
     return empty; // no storage here (a private window), or not ours: nothing kept
   }
@@ -23,16 +29,17 @@ function load<T>(key: string, read: (v: unknown) => T, empty: T): T {
 
 function save(key: string, value: unknown): void {
   try {
-    sessionStorage.setItem(key, JSON.stringify(value));
+    storage(key).setItem(key, JSON.stringify(value));
   } catch {
-    /* not kept: the windows don't come back after a reload */
+    /* not kept: the windows don't come back after a reload, or open at their first place */
   }
 }
 
 /** The copies open now, the ones opened again after a reload marked (they don't take the focus). */
 let copies: Copy[] = load(COPIES_KEY, readCopies, []);
 const restored = new Set(copies.map((c) => c.id));
-let places: Record<string, Place> = load(PLACES_KEY, readPlaces, {});
+/** The places kept (read each time: another browser page may have moved a window since). */
+const places = (): Record<string, Place> => load(PLACES_KEY, readPlaces, {});
 /** a copy brought to the front: a new number */
 const raised = new Map<string, number>();
 let counter = copies.reduce((n, c) => Math.max(n, c.opened), 0);
@@ -97,7 +104,7 @@ export function openWindow(plugin: Plugin, part: PagePart, what: OpenFor): { did
     return { did: "full", text };
   }
   const size = sizeOf(part);
-  const place = places[placeKey(plugin.id, part.name, what.key)];
+  const place = places()[placeKey(plugin.id, part.name, what.key)];
   const rect = startRect(size, part.resizable !== false, place, copies.map((c) => c.rect), { w: window.innerWidth, h: window.innerHeight });
   counter += 1;
   const id = `${plugin.id}/${part.name}/${counter}`;
@@ -130,8 +137,7 @@ export function windowMoved(id: string, rect: Rect): void {
   const c = copies.find((x) => x.id === id);
   if (!c) return;
   copies = copies.map((x) => (x.id === id ? { ...x, rect } : x));
-  places = withPlace(places, placeKey(c.plugin, c.page, c.key), { rect, size: c.size });
-  save(PLACES_KEY, places);
+  save(PLACES_KEY, withPlace(places(), placeKey(c.plugin, c.page, c.key), { rect, size: c.size }));
   changed();
 }
 

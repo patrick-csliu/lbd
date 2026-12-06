@@ -60,6 +60,25 @@ def test_no_icon_says_so_and_a_plugin_that_is_off_gives_none(viewer):
     assert r.status_code == 409 and "is off" in r.json()["detail"]
 
 
+def test_a_plugins_own_icon_is_given_while_it_is_off_too(viewer):
+    """Plan 35 §4: Settings' list shows the manifest's icon of a plugin that is off (a file of its
+    package, read as it is: no code of the plugin runs); its views' icons only while it is on."""
+    client, state = viewer
+    found = state.plugins.get("lbd-demo")
+    object.__setattr__(found.manifest, "icon", "ui/runs.svg")
+    try:
+        assert client.get("/api/plugins/lbd-demo/icon").status_code == 200
+        client.post("/api/plugins/lbd-demo/off").raise_for_status()
+        r = client.get("/api/plugins/lbd-demo/icon")
+        assert r.status_code == 200 and r.headers["content-type"] == "image/svg+xml"
+        assert r.headers["content-security-policy"].startswith("sandbox")
+        assert client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"}).status_code == 409
+    finally:
+        object.__setattr__(found.manifest, "icon", None)
+    r = client.get("/api/plugins/lbd-demo/icon")
+    assert r.status_code == 404 and "names no icon" in r.json()["detail"]
+
+
 def test_an_icon_outside_its_package_is_refused(viewer, tmp_path):
     client, state = viewer
     found = state.plugins.get_on("lbd-demo")

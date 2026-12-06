@@ -34,7 +34,7 @@ What a plugin can and can't do, in detail: [the end of this page](#what-a-plugin
 
 ## Adding a plugin
 
-**Add a plugin…** (Settings → Plugins, or ☰ → Plugins) adds a plugin from what its author gives
+**Add a plugin…** (Settings → Plugins, or ☰ → Plugins ▸ **Add a plugin…**) adds a plugin from what its author gives
 you:
 
 - a plugin file: a `.whl` file (a Python wheel), or a `.lbdplugin` file (a plugin bundle,
@@ -88,7 +88,7 @@ among them) and, below it, **Plugins**, with one entry per plugin you added, on 
 entry opens that plugin's own page ([below](#a-plugins-own-page-in-settings)). Without plugins the
 second group isn't shown.
 
-⚙ Settings → **Plugins** (also ☰ → Plugins → **Manage plugins…**) has one card per plugin. The card
+⚙ Settings → **Plugins** (also ☰ → Plugins ▸ **Manage plugins…**) has one card per plugin. The card
 says what the plugin is; what you set for it is on its own page.
 
 - **On**: turns the plugin on or off. Off, all its parts leave every page at once, in every
@@ -115,7 +115,7 @@ says what the plugin is; what you set for it is on its own page.
   Only for a plugin added from a file; one used from its project folder is made into a file there
   (`uv build`, [Packaging](../developers/plugins/packaging.md)). If a file of the installed plugin
   was changed since it was added, nothing is saved and LBD says which file.
-- **Settings…** opens its own page, when it has settings or a background automation.
+- **Settings…** opens its own page (every plugin has one: its information and buttons, and its settings and background automation when it has them).
 - *N functions can have a key*: a link to ☰ → **Keyboard shortcuts…**, at that plugin's functions
   ([below](#keys-for-a-plugins-functions)), for a plugin that lets you give its functions keys.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
@@ -187,7 +187,7 @@ To find out more, or to tell the plugin's author:
 
 ## Start without plugins
 
-**Start without plugins…** (Settings → Plugins, or ☰ → Plugins) turns every plugin off until LBD is
+**Start without plugins…** (Settings → Plugins, or ☰ → Plugins ▸ **Start without plugins…**) turns every plugin off until LBD is
 started again, as `lbd-view --no-plugins` does: their parts leave every page and their processes
 end, while your open files stay open. Which plugins are on is kept, so the next start brings
 them back. Use it to see whether a problem comes from a plugin. `lbd-view --no-plugins` starts a
@@ -209,8 +209,9 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
 - The status bar: a short text of its own, and its long work in **Jobs**. A click on its text
   opens a small box with its counts (a click on one opens the Library with that search), what
   it says about its state, and its buttons.
-- The top bar: a page of its own, beside Styles and Language modules (or a floating window, from
-  ☰ → **Tools**).
+- The top bar: a page of its own. A work page (with the left bar) comes after Figure, a
+  settings-like page after Language modules, each group's plugin pages behind a thin line (or a
+  floating window, from ☰ → **Tools**).
 
 A plugin's floating window is moved by its title bar and resized by its edges (unless the plugin
 gives it a fixed size), minimised to its title bar or maximised with the buttons beside ✕; with the
@@ -291,9 +292,11 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
   its plugin, version and settings. The data file itself is never changed.
 - *What an analysis works out on the data's points* (a fitted curve, the residuals) and its
   results become values of the file in Explore, named after the plugin (`lbd-fit/fit`): one drawn
-  dashed over the data where the plugin says so, and under **Open as a panel** a button for each,
-  which opens it as a panel of its own. **Plot** in a result's column opens that result as a panel:
-  over the traces' axis a curve, over two swept axes a map. With sliders, **At every slider
+  dashed over the data where the plugin says so, and a button for each, named after it (**Show Residuals alone**),
+  which opens it as a panel of its own. **Plot** in a result's column (**Plot this parameter** on a
+  result's line) opens that result as a panel: over the traces' axis a curve, over two swept axes a
+  map. An analysis that names its results shows them one per line for one curve: in a sweep, the
+  curve at cursor 1 (the first until a cursor is set), with every row's table under **All rows**. With sliders, **At every slider
   position** runs it at each, so its results hold every swept axis (the table shows the rows at the
   positions shown; **Copy** and **Save as .lbd** have them all). These values stay while the viewer
   runs, until the analysis runs again; where they can't be placed on the file's axes (several
