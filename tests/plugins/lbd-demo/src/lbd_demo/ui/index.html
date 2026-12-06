@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Demo page</title>
 <link rel="stylesheet" href="screen.css">
-<!-- LBD's script first (lbd.call, lbd.selection, lbd.toast, lbd.theme), then the page's own.
+<!-- LBD's script first (lbd.call, lbd.selection, lbd.toast, lbd.theme, lbd.context,
+     lbd.openWindow, lbd.setTitle), then the page's own.
      Scripts come only from files: a screen runs no script written into its HTML. -->
 <script src="/plugin-ui/lbd-screen.js"></script>
 <script src="screen.js" defer></script>
@@ -16,6 +17,11 @@
   <button id="selection">Selection</button>
   <button id="toast">Toast</button>
   <button id="propose">Propose metadata</button>
+</p>
+<p>
+  <button id="context">Context</button>
+  <button id="open-b">Open for B</button>
+  <button id="rename">Rename</button>
 </p>
 <output id="answer"></output>
 </body>

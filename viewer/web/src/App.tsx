@@ -1795,7 +1795,12 @@ function Shell() {
       <CrashQuestions />
       <KeyboardShortcutsHost />
       {openAsk && <ConfirmDialog request={openAsk} onClose={() => setOpenAsk(null)} />}
-      <PluginWindows on={plugins.on} />
+      {/* plan 35 §8: ☰ → Tools opens a window for the file open on the page; a file closed closes its windows */}
+      <PluginWindows
+        on={plugins.on}
+        file={page === "explore" ? exploreActive : page === "figure" ? active : filesPage ? pageActive[filesPage.key] ?? null : null}
+        files={[...exploreTabs, ...tabs, ...Object.values(pageTabs).flat()].map((t) => t.path)}
+      />
       {handing && (
         <OpenInFigureDialog
           handover={handing.handover}

@@ -117,3 +117,21 @@ def test_log_levels_trace_to_error(caplog):
     assert [(r.levelname, r.getMessage()) for r in caplog.records] == [
         ("TRACE", "t"), ("DEBUG", "d"), ("INFO", "i x"), ("WARNING", "w"), ("ERROR", "e")]
     assert logging.getLevelName(5) == "TRACE"
+
+
+def test_open_window_names_a_window_page_a_key_and_a_title():
+    """lbd.plugins.OpenWindow (plan 35 §8): a command's or file action's "open window" answer; it
+    crosses from the plugin's process to LBD as its other types do."""
+    from lbd.plugins.calling import decode, encode
+
+    w = lp.OpenWindow("values", key="S21", title="S21")
+    assert (w.page, w.key, w.title) == ("values", "S21", "S21") and "OpenWindow" in lp.__all__
+    assert lp.OpenWindow("values") == lp.OpenWindow("values", None, "")
+    arrays = []
+    assert decode(encode(["done", w], arrays), arrays) == ["done", w]
+    with pytest.raises(ValueError, match="page should be the name of one of the plugin's window pages"):
+        lp.OpenWindow("")
+    with pytest.raises(ValueError, match="key should be a text of at most 200 characters"):
+        lp.OpenWindow("values", key=3)
+    with pytest.raises(ValueError, match="title should be a text of at most 60 characters"):
+        lp.OpenWindow("values", title="x" * 61)

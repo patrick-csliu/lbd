@@ -134,10 +134,9 @@
 .plugin-page-head h2 { margin: 0; font-size: 1.05em; }
 .plugin-screen { flex: 1; width: 100%; min-height: 0; border: 0; background: var(--panel); }
 .plugin-screen-closed { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px; }
-.plugin-window { position: fixed; z-index: 50; width: 420px; height: 360px; display: flex; flex-direction: column;
-  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
-  resize: both; overflow: hidden; }
-.plugin-window-head { display: flex; gap: 8px; align-items: center; padding: 4px 4px 4px 10px; border-bottom: 1px solid var(--border); }
+/* a plugin's floating window (plan 35 §8): LBD's FloatingWindow; its screen fills it */
+.plugin-window .floating-body { overflow: hidden; }
+.plugin-window-who { flex: none; max-width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* ---- what a plugin handed back to write into a file, asked first (plan 30e, 3d: ProposalDialog) */
 .proposal-changes { width: 100%; border-collapse: collapse; margin: 0 0 10px; font-size: 12px; }
 .proposal-changes th { text-align: left; font-weight: 600; padding: 2px 6px; border-bottom: 1px solid var(--border); }

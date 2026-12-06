@@ -5,9 +5,18 @@ list of paths); LBD fills it with the right-clicked or selected files."""
 
 from pathlib import Path
 
+from lbd.plugins import OpenWindow
+
 
 def say_hello(ctx=None):
     return "LBD Demo: command ran"
+
+
+# --8<-- [start:open_window]
+def open_window(ctx=None):
+    """Open the demo's window for "A": a second time, that copy comes to the front."""
+    return OpenWindow("demo_window", key="A", title="A")
+# --8<-- [end:open_window]
 
 
 def fit_selected(ctx=None):

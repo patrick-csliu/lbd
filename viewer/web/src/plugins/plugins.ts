@@ -11,10 +11,11 @@
 import { useSyncExternalStore } from "react";
 
 import { api, ApiError, IMAGE_ENDINGS } from "../api";
-import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList } from "../api";
+import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList, WindowAsked } from "../api";
 import { showInOutput } from "../OutputPanel";
 import { askProposals } from "./proposals";
 import { askConvert } from "./ConvertDialog";
+import { openWindow } from "./pluginWindows";
 
 // ---- what the page reads of a manifest (lbd/plugins/manifest.py; only the places 30d draws) ----
 
@@ -425,19 +426,32 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
   if (asked === null) return; // cancelled
   args = { ...asked, ...args, ...filled };
   try {
-    const { result: r, proposals } = await api.pluginCall(plugin.id, kind, part.name, args);
-    // what it handed back to write into a file is asked first (plan 30e, 3d): no "done" before that
-    if (r.value !== null || !proposals?.length) {
+    const { result: r, proposals, windows } = await api.pluginCall(plugin.id, kind, part.name, args);
+    // what it handed back to write into a file is asked first (plan 30e, 3d): no "done" before that;
+    // a window it opens says it by itself (plan 35 §8)
+    if (r.value !== null || (!proposals?.length && !windows?.length)) {
       const said = r.value === null ? `“${part.title}” is done.` : valueText(r.value);
       toast(cut(said.startsWith(plugin.name) ? said : `${plugin.name}: ${said}`, MESSAGE_MAX));
     }
     for (const path of r.saved ?? []) toast(`Saved ${path} (${plugin.name})`);
     for (const w of r.warnings) toast(cut(w, MESSAGE_MAX), "warning");
     askProposals(toast, proposals);
+    // the windows it asked to open, for the file it was run on (one file)
+    const on = files ?? librarySelection();
+    openAskedWindows(plugin, windows, kind === "commands" || on.length !== 1 ? null : on[0]);
   } catch (e) {
     // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure
     if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: “${part.title}” was stopped.`);
     else toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
+  }
+}
+
+/** Open the windows a plugin's call asked for (`lbd.plugins.OpenWindow`, plan 35 §8; the server
+ *  checked they are its window pages), each for its key, with `file` as the file it is for. */
+export function openAskedWindows(plugin: Plugin, windows: WindowAsked[] | undefined, file: string | null): void {
+  for (const w of windows ?? []) {
+    const part = plugin.parts.pages.find((x) => x.name === w.page && x.opens === "window");
+    if (part) openWindow(plugin, part, { key: w.key, title: w.title, file });
   }
 }
 

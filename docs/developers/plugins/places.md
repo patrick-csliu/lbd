@@ -236,6 +236,7 @@ file_kinds = ["lbd", "image", ".demo.txt"]
 | `file_kinds` | what its Files view lists (default `["lbd"]`): `"lbd"`, `"style"`, `"image"`, and endings of the plugin's own, such as `".demo.txt"` (a dot, then letters, digits, `.`, `_` or `-`; anything else is refused when the manifest is read) |
 | `ui` | the page's own content: an HTML file in the package, shown sandboxed ([A plugin's own screen](kinds/own-screen.md)) |
 | `opens` | `"page"` (default): in the top bar; `"window"`: a floating window, opened from ☰ → Tools → the plugin |
+| `size`, `resizable`, `copies` | a window's starting size, a fixed size, how many may be open at once ([Windows](kinds/own-screen.md#windows)) |
 
 A work page with `files = true` follows LBD's rules for files:
 
