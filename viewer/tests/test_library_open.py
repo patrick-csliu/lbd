@@ -91,3 +91,51 @@ def test_schema_update_from_another_connection_waits(tmp_path):
     assert done.wait(10)
     other.close()
     ix.close()
+
+
+def test_an_index_locked_longer_than_the_wait_is_busy_not_damaged(tmp_path, monkeypatch, caplog):
+    """Another viewer (another process) holding the index's write lock longer than the opening
+    waits: "database is locked" is not damage. The index is kept (never deleted and built again),
+    the opening says it is busy and what to do, and opens once the other lets go."""
+    folder = tmp_path / "db"
+    first = LibraryIndex(folder, lambda: [], lambda: True)
+    first.versions()                                          # a made index, as another viewer's
+    first.close()
+    other = sqlite3.connect(folder / library.LIBRARY_FILE, isolation_level=None)
+    other.execute("CREATE TABLE kept (x)")                    # what must survive
+    other.execute("BEGIN IMMEDIATE")
+    monkeypatch.setattr(library, "OPEN_WAIT", 0.3)
+    ix = LibraryIndex(folder, lambda: [], lambda: True)
+    with caplog.at_level(logging.WARNING, logger="lbd_viewer"):
+        try:
+            ix.versions()
+        except library.IndexBusy as e:
+            assert "in use by another program" in str(e) and "try again" in str(e)
+        else:
+            raise AssertionError("the opening didn't say the index is busy")
+    assert _no_rebuild(caplog) == []
+    other.execute("COMMIT")
+    assert ix.versions() == {}                                # opens now: the next use tries again
+    assert ix._connect().execute("SELECT name FROM sqlite_master WHERE name = 'kept'").fetchone() == ("kept",)
+    other.close()
+    ix.close()
+
+
+def test_a_busy_index_is_said_to_the_page(cfg, data_dir, monkeypatch):
+    """Over HTTP: 503 with the words (the computer's cause), not an unexpected error."""
+    from fastapi.testclient import TestClient
+
+    from lbd_viewer.server import AppState, create_app
+
+    state = AppState(cfg, token="t")
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()
+
+    def busy(self):
+        raise library.IndexBusy("The Library index x is in use by another program; try again in a moment.")
+
+    monkeypatch.setattr(LibraryIndex, "_connect", busy)
+    r = client.get("/api/library/list")
+    assert r.status_code == 503 and "in use by another program" in r.json()["detail"]
+    state.close()

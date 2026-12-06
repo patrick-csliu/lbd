@@ -4,6 +4,7 @@ data and shown as panels of their own; its results over the swept axes; a run ov
 position; Keep in file; and the values kept in a file's /plugins/<id>/ part read by Explore, the
 Figure page and lbd.plot."""
 
+import os
 import time
 
 import h5py
@@ -151,6 +152,22 @@ def test_a_newer_run_replaces_the_values_a_panel_shows(viewer, sweep):
     r = client.post(f"/api/explore/{o['session']}/spec", json={"spec": {"values": ["lbd-demo/slope"]}})
     assert r.status_code == 200, r.text
     assert s.data.values["lbd-demo/slope"].data is not first
+
+
+def test_values_made_for_a_file_go_when_the_file_is_written_again(viewer, sweep):
+    """Safety review 5: values an analysis made are kept with the file's version they were made
+    for; once the file is rewritten (measured again, another program), they are never shown on it."""
+    client, state = viewer
+    o = open_view(client, sweep)
+    run_line(client, o)
+    assert "lbd-demo/slope" in plugin_values.made().of(sweep)
+    d = lbd.load(sweep)
+    st = os.stat(sweep)
+    d.save(sweep, overwrite=True)                              # the same name, written again
+    os.utime(sweep, ns=(st.st_atime_ns, st.st_mtime_ns + 2_000_000_000))
+    assert plugin_values.made().of(sweep) == {}
+    names = {v["name"] for v in client.get("/api/file", params={"path": str(sweep), "explore": True}).json()["values"]}
+    assert not any(n.startswith("lbd-demo/") for n in names)
 
 
 def test_a_run_over_every_slider_position_gives_results_over_every_swept_axis(viewer, cube):

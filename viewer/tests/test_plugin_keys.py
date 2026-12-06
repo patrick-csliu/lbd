@@ -103,6 +103,28 @@ def test_a_function_that_no_longer_allows_a_key_loses_it_said_once(cfg, tmp_path
         state.close()
 
 
+def test_a_plugin_read_again_between_changes_loses_no_key(cfg, tmp_path, data_dir):
+    """Safety review 6: asking for the keys changes no setting between the plugins' changes. Read
+    again while its folder is half updated (here: its manifest without the key's `shortcut`, read
+    when the open folders changed), a plugin keeps its keys; they are judged again only after a
+    plugin was added, updated, removed, turned on or off (a new revision of the plugins)."""
+    copy = tmp_path / "lbd-demo"
+    shutil.copytree(DEMO, copy, ignore=shutil.ignore_patterns("__pycache__", "*.egg-info"))
+    client, state = _viewer(cfg, [copy])
+    try:
+        put(client, "Ctrl+Shift+F").raise_for_status()
+        assert client.get("/api/plugin-keys").json()["dropped"] == []
+        toml = next(copy.rglob("lbd-plugin.toml"))                              # half updated
+        toml.write_text(toml.read_text(encoding="utf-8").replace("shortcut = true", "shortcut = false"), encoding="utf-8")
+        client.post("/api/roots", json={"path": str(data_dir)}).raise_for_status()   # read again
+        assert client.get("/api/plugins").json()["plugins"][0]["manifest"]["contributions"]["file_actions"]
+        a = client.get("/api/plugin-keys").json()
+        assert a["dropped"] == [] and [k["key"] for k in a["keys"]] == ["Ctrl+Shift+F"]
+        assert [k["key"] for k in cfg.plugin_keys()] == ["Ctrl+Shift+F"]
+    finally:
+        state.close()
+
+
 def test_without_plugins_nothing_is_dropped(cfg):
     cfg.set_plugin_keys([{"plugin": "lbd-demo", "function": FIT, "key": "Ctrl+Shift+F"}])
     client, state = _viewer(cfg, [], plugins=False)

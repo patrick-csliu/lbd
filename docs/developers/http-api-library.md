@@ -17,7 +17,9 @@ index keeps each file's values and axes (`items`: kind, name, label, unit) and m
 (`meta`: the key with nested keys joined by `.`, its text, and its number and unit as the file
 states them, also scaled to the unit's base: `12 mK` → 0.012 K) for the search's fields. An index
 made by another LBD version (its schema) is deleted and built again from the files; labels are
-kept, since they live in the label files and the data files.
+kept, since they live in the label files and the data files. An index another program (another
+viewer on the same settings) holds locked for over 30 s is kept as it is: the request answers 503,
+saying so (`library.IndexBusy`), and the next one tries again.
 
 | Method and path | Body / query | Response |
 |---|---|---|

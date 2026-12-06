@@ -255,6 +255,13 @@ quote, a bad pattern) is refused: it isn't counted, and the plugin's card in Set
 and its log say which count and why. `lbd plugin check` checks the manifest's searches, and those
 of the `Count`s the function returns, the same way. A plugin has at most 20 counts in all.
 
+LBD keeps the counts current after the Library changes, giving way to the user's own work: not
+while it indexes folders, at most every 2 s, and a count with a `/pattern/` not while a search is
+checking one. A count is never shown too low: when a pattern couldn't check every file in time
+(or wasn't counted now), the count shows `?` in the bar and ⚠ in its box, the tooltip saying why,
+and LBD counts it again after 30 s. Patterns are the slowest searches: a count narrowed by other
+fields first (`date:`, `points:`) is checked on fewer files.
+
 A function that fails shows the plugin's name with ⚠ in place of the item; its tooltip says what
 happened, and a click shows the plugin's log for that call in the Output panel.
 
@@ -335,7 +342,10 @@ A work page with `files = true` follows LBD's rules for files:
 - With `empty_folders = "hide"`, LBD looks through the folders in the background, folder by folder,
   and a folder shows once a file of the page's kinds is found in it or below it; while LBD still
   looks, *Looking through folders…* stands at the tree's end. A folder LBD can't read (offline, no
-  permission) shows, marked ⚠, rather than vanish. The folders you added always show.
+  permission) shows, marked ⚠, rather than vanish, and so does one LBD doesn't look through: a link
+  or a Windows junction below it is never followed (it may lead outside your folders), and a folder
+  with more than 20,000 folders below it, or one that takes over 10 s, counts as too large to look
+  through. The folders you added always show.
 - A file of its own kinds (an ending such as `.demo.txt`) added to a folder shows when the folder is
   opened again: LBD watches folders for the kinds of file it knows. With `empty_folders = "hide"`,
   LBD looks again every ten seconds, so a folder that gets such a file shows by itself.

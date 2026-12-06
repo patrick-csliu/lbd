@@ -66,13 +66,14 @@ export function useStatusCountProblems(pluginId: string): string[] {
 }
 
 /** The item's text in the bar: `text` with each {name} replaced by its count ("…" while it isn't
- *  known, "?" when its search is refused); `{{` and `}}` are a brace, as in the manifest's check. */
+ *  known, "?" when its search is refused or it isn't known now); `{{` and `}}` are a brace, as in
+ *  the manifest's check. */
 export function countedText(text: string, counts: StatusCount[] | null): string {
   return text.replace(/\{\{|\}\}|\{([^{}]+)\}/g, (whole: string, name: string | undefined) => {
     if (name === undefined) return whole[0];
     const c = counts?.find((x) => x.name === name);
     if (!c) return "…";
-    if (c.refused) return "?";
+    if (c.refused || c.unchecked) return "?";
     return c.count === null ? "…" : String(c.count);
   });
 }

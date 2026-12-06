@@ -69,9 +69,12 @@ _INDENT = "    "
 # call, what LBD wrote into a data file for a plugin; review 30h #6): kept in viewer.log as LBD's
 # record, which a plugin's lines never rotate away, but read in the plugin's log, so the Output
 # panel shows and counts it once (recheck N5; also LBD's own lines a plugin's log holds: results
-# removed as the user asked, a plugin's drawing parts left out). Written after the cause:
-# `[a plugin] [record] …`, `[LBD] [record] …`.
-RECORD = "[record] "
+# removed as the user asked, a plugin's drawing parts left out). Written after the cause, with the
+# plugin whose log holds the line: `[a plugin] [record lbd-x] …`, `[LBD] [record lbd-x] …`. Output
+# leaves it out only when that plugin's log is mixed into the same answer; otherwise (the plugin
+# removed with its log, a log without the line) it is shown: said twice rather than never.
+RECORD = "[record "
+_RECORD = re.compile(r"^\[record(?: (?P<plugin>[^\]\s]+))?\] ")
 
 
 # ---- writing ------------------------------------------------------------------------------------
@@ -90,8 +93,9 @@ class Formatter(logging.Formatter):
         text = record.getMessage()
         if where:
             text = f"{where}: {text}"
-        if getattr(record, "record", False):
-            text = RECORD + text
+        holder = getattr(record, "record", None)
+        if holder:
+            text = f"{RECORD}{holder}] {text}"
         stamp = time.strftime(_TIME, time.localtime(record.created)) + f".{int(record.msecs):03d}"
         level = _LEVEL_OF.get(record.levelname, record.levelname.title()).upper()
         lines = [f"{stamp} {level} [LBD {VERSION_SHOWN}] [{cause}] {text}"]
@@ -173,10 +177,11 @@ def setup(settings_dir: Path) -> Path:
 
 
 def write(level: str, text: str, *, cause: Optional[str] = None, where: Optional[str] = None,
-          exc: Optional[BaseException] = None, record: bool = False) -> None:
+          exc: Optional[BaseException] = None, record: Optional[str] = None) -> None:
     """One line in LBD's log: `level` one of `LEVELS`, `cause` one of `CAUSES` (None: LBD's own
     line), `where` page, file and panel ("Explore · sweep.lbd · S (V)"), `exc` a traceback to add.
-    `record`: a copy of a line a plugin's own log holds (`RECORD`): in the file, not in Output."""
+    `record`: the id of the plugin whose own log holds this line too (`RECORD`): in the file, and
+    in Output only when that plugin's log isn't read with it."""
     if cause is not None and cause not in CAUSES:
         raise ValueError(f"unknown cause {cause!r}; one of {CAUSES}")
     extra = {"cause": cause, "where": where, "record": record}
@@ -307,8 +312,9 @@ def parse(text: str) -> List[Dict[str, Any]]:
             cause = LBD_BUG if level == "Error" else PROGRAM
         line = {"time": m["time"].replace(",", "."), "level": level, "version": m["version"],
                 "cause": cause, "text": text_, "detail": ""}
-        if text_.startswith(RECORD):
-            line["text"], line["record"] = text_[len(RECORD):], True
+        r = _RECORD.match(text_)
+        if r is not None:                     # the plugin whose log holds it (True: an older line, unknown)
+            line["text"], line["record"] = text_[r.end():], r["plugin"] or True
         out.append(line)
     return out
 
@@ -338,11 +344,13 @@ def read(path: Path, after: Optional[str] = None, view: str = "all",
     """The log's lines in time order (the older file's first), with ids; only those after the
     line `after` (an id), only the causes of `view` (`VIEW_IDS`, or a plugin's id). `plugins`:
     the plugins' logs ({id: path}, plan 30c 1d), mixed in by time. LBD's records of lines a
-    plugin's log holds (`RECORD`) are left out: they are read there, once (recheck N5)."""
+    plugin's log holds (`RECORD`) are left out when that plugin's log is mixed in: they are read
+    there, once (recheck N5); without it they are shown."""
     lines: Iterable[Dict[str, Any]] = (line for p in _files(path) for line in parse(_read_text(p)))
     if plugins:
         lines = _with_plugins(list(lines), plugins)
-    lines = [line for line in _with_ids(lines) if not line.get("record")]
+    mixed = set(plugins or ())
+    lines = [line for line in _with_ids(lines) if line.get("record") not in mixed]
     if after:
         k = _key(after)
         lines = [line for line in lines if _key(line["id"]) > k]

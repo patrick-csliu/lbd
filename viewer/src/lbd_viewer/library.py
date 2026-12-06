@@ -41,6 +41,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
+from lbd.io import THE_COMPUTER
 from lbd.plugins.converting import suffix_of   # plan 30e (3b): a plugin converter's file endings
 
 from . import library_watch, scan, search, search_functions, versions, workers
@@ -58,6 +59,25 @@ _OPENING_LOCK = threading.Lock()
 def _opening_lock(path: Path) -> threading.Lock:
     with _OPENING_LOCK:
         return _OPENING.setdefault(os.path.normcase(os.path.abspath(path)), threading.Lock())
+
+
+# seconds an opening of the index waits for another connection's write (another viewer's, a search
+# worker's) before it says the index is busy; never long enough to take a lock for damage
+OPEN_WAIT = 30.0
+
+
+class IndexBusy(RuntimeError):
+    """The Library index is held by another program longer than OPEN_WAIT: it is kept as it is
+    (busy isn't damaged) and the next use tries again."""
+
+    cause = THE_COMPUTER
+
+
+def _locked(e: sqlite3.Error) -> bool:
+    """SQLite's "database is locked" / "database table is locked" / "busy": another connection
+    holds it. An OperationalError, so a DatabaseError too, but never damage."""
+    text = str(e).lower()
+    return isinstance(e, sqlite3.OperationalError) and ("locked" in text or "busy" in text)
 
 
 # The key that marks a large metadata array's summary (server.jsonable): it starts with a NUL
@@ -821,10 +841,12 @@ def close_pattern_pool() -> None:
         pool.close()
 
 
+_LIST_HINT = " (the list shows what it found; narrow the search with other parts first)"
+
+
 def _not_checked(n: int, why: str = "the pattern took too long") -> Dict[str, Any]:
     return {"start": 0, "end": 0, "as_text": False,
-            "message": f"{why}: {n} file{'s' if n != 1 else ''} not checked "
-                       "(the list shows what it found; narrow the search with other parts first)"}
+            "message": f"{why}: {n} file{'s' if n != 1 else ''} not checked{_LIST_HINT}"}
 
 
 @dataclass
@@ -1040,15 +1062,26 @@ class LibraryIndex:
                 with _opening_lock(self.path):
                     try:
                         self._db = self._open()
-                    except sqlite3.DatabaseError as e:      # a cache: start again
+                    except sqlite3.DatabaseError as e:
+                        if _locked(e):                  # held by another program: kept, said, tried at the next use
+                            raise IndexBusy(
+                                f"The Library index {self.path} is in use by another program (another LBD viewer on "
+                                f"the same settings?) and stayed locked for {OPEN_WAIT:g} s; it was left as it is. "
+                                "Close the other viewer, or try again in a moment.") from e
+                        # damaged, or made by another LBD: a cache, built again
                         log.warning("the Library index %s couldn't be read (%s); it is built again", self.path, e)
-                        for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
-                            p.unlink(missing_ok=True)
+                        try:
+                            for p in (self.path, self.path.with_name(self.path.name + "-wal"), self.path.with_name(self.path.name + "-shm")):
+                                p.unlink(missing_ok=True)
+                        except OSError as gone:         # Windows: another program has it open
+                            raise IndexBusy(
+                                f"The Library index {self.path} couldn't be read ({e}) and couldn't be removed to build "
+                                f"it again: {gone.strerror or gone}. Close other LBD viewers, then try again.") from gone
                         self._db = self._open()
             return self._db
 
     def _open(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None, timeout=OPEN_WAIT)
         self._functions.register(db)              # the search's patterns, words, dates (_SqlFunctions)
         try:
             db.execute("PRAGMA journal_mode=WAL")
@@ -1111,6 +1144,7 @@ class LibraryIndex:
             db.execute("CREATE INDEX IF NOT EXISTS files_day ON files (day)")
             db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
             db.execute("COMMIT")
+            db.execute("PRAGMA busy_timeout = 5000")    # later uses wait as before (sqlite3's 5 s)
         except BaseException:
             if db.in_transaction:
                 db.execute("ROLLBACK")
@@ -1778,15 +1812,21 @@ class LibraryIndex:
                 "problems": sorted([_problem(p) for p in problems] + labels, key=lambda p: (p["start"], p["end"]))
                 + unchecked}
 
-    def count(self, q: str) -> int:
+    def count(self, q: str, if_free: bool = False) -> Tuple[Optional[int], Optional[str]]:
         """How many files of the whole Library the search text `q` finds (as the Library lists
-        them with no folder chosen): a status item's count (plan 35 §18). A search
-        `search.refused` refuses isn't counted: check it first."""
+        them with no folder chosen): a status item's count (plan 35 §18), and why it isn't the
+        whole count, or None. A search whose /patterns/ left files unchecked (the time limit, the
+        workers busy) found too few: (that number, the note). `if_free`: a search with a pattern
+        isn't counted while the pattern workers are running someone's search: (None, why). A
+        search `search.refused` refuses isn't counted: check it first."""
         tree, _ = self._search(None, q)
-        resolved, _ = self._patterns(tree)            # in a worker, before the index is locked
+        if if_free and any(t.regex for t in _terms(tree)) and pattern_pool().busy:
+            return None, "the Library's search is busy with a pattern"
+        resolved, unchecked = self._patterns(tree)    # in a worker, before the index is locked
         where, args = self._where(tree, resolved)
         with self._lock:
-            return self._connect().execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+            n = self._connect().execute(f"SELECT COUNT(*) FROM files{where}", args).fetchone()[0]
+        return n, "; ".join(u["message"].removesuffix(_LIST_HINT) for u in unchecked) or None
 
     # ---- the Library's columns from plugins (plan 30e, 3d; plugin_library.py runs the extractors)
 

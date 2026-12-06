@@ -203,8 +203,9 @@ export interface StyleUsersGroup {
 }
 
 /** One counting rule of a plugin's status item (plan 35 §18): `count` the files its Library
- *  `search` finds (null: not counted, `refused` says why). `name`: a manifest rule's (null for a
- *  `Count` from the function, `source` "function"). */
+ *  `search` finds (null: not counted; `refused` says why for a search LBD refuses, `unchecked` for
+ *  one not counted now or not whole, a /pattern/ that left files unchecked: never a count too low).
+ *  `name`: a manifest rule's (null for a `Count` from the function, `source` "function"). */
 export interface StatusCount {
   name: string | null;
   title: string;
@@ -212,6 +213,7 @@ export interface StatusCount {
   source: "manifest" | "function";
   count: number | null;
   refused: string | null;
+  unchecked: string | null;
 }
 
 /** GET /api/plugins/status-counts: by plugin id, each status item's counts, and the refused rules said. */
@@ -2564,7 +2566,7 @@ export const api = {
   importStyle: (name: string, content: unknown, overwrite = false, format: "lbd" | "mpl" = "lbd") =>
     call<StyleDetail>("POST", "/api/styles/import", { name, content, overwrite, format }),
   /** Save the view into the file. With `if_version`, a file changed since then gives 409. */
-  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null; preset_version?: string | null }) =>
+  saveFilePlot: (path: string, changes: { spec?: PlotSpec | null; style?: JsonObject | null; style_name?: string | null; if_version?: string | null; style_from?: "file" | "computer" | null; preset_version?: string | null; drawn_as?: string }) =>
     call<FileInfo>("PUT", "/api/file/plot", { path, ...changes }),
   styles: () => call<StyleEntry[]>("GET", "/api/styles"),
   style: (name: string) => call<StyleDetail>("GET", `/api/styles/${encodeURIComponent(name)}`),

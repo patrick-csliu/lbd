@@ -89,10 +89,10 @@ def test_the_library_finds_counts_and_suggests_by_col(viewer):
     choose(client, VALUES)
     values_made(client)
     assert sorted(r["name"] for r in rows(client, q=f"{COLUMN}:>1")) == ["b.lbd", "c.lbd"]
-    assert state.library.count(f"{COLUMN}:>1") == 2
-    assert state.library.count(f"-{COLUMN}:1..2") == 1
+    assert state.library.count(f"{COLUMN}:>1") == (2, None)
+    assert state.library.count(f"-{COLUMN}:1..2") == (1, None)
     for q in ("", "is:starred", "name:a", "points:5"):                # the Library's own total
-        assert state.library.count(q) == client.get("/api/library/list", params={"q": q}).json()["total"]
+        assert state.library.count(q) == (client.get("/api/library/list", params={"q": q}).json()["total"], None)
     fields = client.get("/api/library/suggest", params={"q": "co", "at": 2}).json()["items"]
     assert any(i["insert"] == "col." for i in fields)
     keys = client.get("/api/library/suggest", params={"q": "col.", "at": 4}).json()["items"]
@@ -106,8 +106,8 @@ def test_the_library_finds_counts_and_suggests_by_col(viewer):
 def test_the_manifests_counts_are_counted_and_kept_current(viewer, folder):  # noqa: F811
     client, state, told = viewer
     counts = demo_counts(client)
-    assert [(c["name"], c["source"], c["count"], c["refused"]) for c in counts] == [
-        ("starred", "manifest", 0, None), ("untagged", "manifest", 3, None)]
+    assert [(c["name"], c["source"], c["count"], c["refused"], c["unchecked"]) for c in counts] == [
+        ("starred", "manifest", 0, None, None), ("untagged", "manifest", 3, None, None)]
     # starring a file is pushed: the pages are told, and the count is 1
     r = client.post("/api/library/labels", json={"paths": [str(folder / "a.lbd")], "star": True})
     assert r.status_code == 200, r.text
@@ -148,9 +148,10 @@ def _found(**item):
 
 class _Index:
     generation = 1
+    status = {"indexing": False}
 
-    def count(self, q):
-        return len(q)
+    def count(self, q, if_free=False):
+        return len(q), None
 
 
 class _Logs:
@@ -206,3 +207,121 @@ def test_a_count_crosses_between_the_plugin_and_lbd():
     sent = encode([Count("Starred", "is:starred"), ("a", 1)], arrays)
     assert sent[0] == {"$type": "Count", "fields": {"title": "Starred", "search": "is:starred"}}
     assert decode(sent, arrays) == [Count("Starred", "is:starred"), ["a", 1]]
+
+
+# ---- a count is never too low, and counting gives way to the user's work (safety review 1, 2)
+
+
+def test_a_pattern_that_left_files_unchecked_gives_no_count_but_why(viewer, monkeypatch):
+    """The Library's search says how many files a /pattern/ didn't check (its time limit, the
+    workers busy); a count of it would be too low, so it isn't one: null, with the reason."""
+    client, state, _ = viewer
+    real = type(state.library)._patterns
+
+    def patterns(self, tree, *a, **k):
+        resolved, _ = real(self, tree, *a, **k)
+        return resolved, [{"start": 0, "end": 0, "as_text": False, "message":
+                           "the pattern took too long: 2 files not checked (the list shows what it found; "
+                           "narrow the search with other parts first)"}]
+
+    monkeypatch.setattr(type(state.library), "_patterns", patterns)
+    assert state.library.count("name:/a/") == (1, "the pattern took too long: 2 files not checked")
+    found = _found(counts=[{"name": "p", "title": "By pattern", "search": "name:/a/"}])
+    sc = StatusCounts(lambda: state.library, lambda: [found], lambda: _Logs(), lambda e, **d: None)
+    (rule,) = sc.answer()["plugins"]["lbd-demo"]["items"]["s"]
+    assert rule["count"] is None and rule["unchecked"] == "the pattern took too long: 2 files not checked"
+
+
+def test_a_pattern_isnt_counted_in_the_background_while_the_workers_run_a_search(viewer, monkeypatch):
+    client, state, _ = viewer
+    from lbd_viewer import library, workers
+
+    monkeypatch.setattr(workers.Pool, "busy", property(lambda self: True))
+    n, why = state.library.count("name:/a/", if_free=True)
+    assert n is None and why == "the Library's search is busy with a pattern"
+    assert state.library.count("is:starred", if_free=True) == (0, None)      # no pattern: counted
+    assert state.library.count("name:/a/")[0] == 1                           # a page asking: counted
+    assert library.pattern_pool().busy                                       # (the patched pool)
+
+
+class _Counting:
+    """An index that records each count, with a generation and an indexing state to change."""
+
+    def __init__(self, answers=None):
+        self.generation, self.status, self.asked = 1, {"indexing": False}, []
+        self.answers = list(answers or [])
+
+    def count(self, q, if_free=False):
+        self.asked.append((q, if_free))
+        return self.answers.pop(0) if self.answers else (7, None)
+
+
+def _counting(index):
+    found = _found(counts=[{"name": "c", "title": "C", "search": "is:starred"}])
+    told = []
+    sc = StatusCounts(lambda: index, lambda: [found], lambda: _Logs(), lambda e, **d: told.append(d["revision"]))
+    return sc, told
+
+
+def test_a_page_asking_is_served_the_counts_last_made(monkeypatch):
+    """GET counts nothing again: a rule counted before is served as last made (the thread counts
+    after a change), a rule never counted is counted once, however many pages ask at once."""
+    import threading
+
+    index = _Counting()
+    sc, _ = _counting(index)
+    pages = [threading.Thread(target=sc.answer) for _ in range(6)]
+    for t in pages:
+        t.start()
+    for t in pages:
+        t.join(10)
+    assert index.asked == [("is:starred", False)]
+    index.generation = 2                                                     # the index changed
+    assert sc.answer()["plugins"]["lbd-demo"]["items"]["s"][0]["count"] == 7
+    assert len(index.asked) == 1                                             # served, not counted
+    sc.answer(fresh=True)                                                    # the thread's counting
+    assert index.asked[1:] == [("is:starred", True)]
+
+
+def test_counting_waits_while_the_library_is_indexed_and_runs_at_most_every_min_gap(monkeypatch):
+    monkeypatch.setattr(plugin_counts, "QUIET", 0.05)
+    monkeypatch.setattr(plugin_counts, "MIN_GAP", 1.0)
+    index = _Counting()
+    sc, _ = _counting(index)
+    index.status["indexing"] = True
+    sc.start()
+    try:
+        sc.changed()
+        time.sleep(0.5)
+        assert index.asked == []                                             # not while indexing
+        index.status["indexing"] = False
+        until(lambda: len(index.asked) == 1)
+        start = time.monotonic()
+        for g in range(3, 8):                                                # changes in a row
+            index.generation = g
+            sc.changed()
+            time.sleep(0.1)
+        until(lambda: len(index.asked) >= 2)
+        assert time.monotonic() - start >= 0.8                               # not before MIN_GAP
+        time.sleep(0.3)
+        assert len(index.asked) == 2                                         # the burst counted once
+    finally:
+        sc.stop()
+
+
+def test_a_count_not_whole_is_made_again_later_by_itself(monkeypatch):
+    monkeypatch.setattr(plugin_counts, "QUIET", 0.05)
+    monkeypatch.setattr(plugin_counts, "MIN_GAP", 0.1)
+    monkeypatch.setattr(plugin_counts, "RETRY", 0.3)
+    index = _Counting([(None, "busy")] * 2)        # the first counts, then the thread's first
+    sc, told = _counting(index)
+    first = sc.answer()["plugins"]["lbd-demo"]["items"]["s"][0]
+    assert first["count"] is None and first["unchecked"] == "busy"
+    sc.start()
+    try:
+        sc.changed()
+        until(lambda: told)                                                  # counted again, the pages told
+        rule = sc.answer()["plugins"]["lbd-demo"]["items"]["s"][0]
+        assert (rule["count"], rule["unchecked"]) == (7, None)
+    finally:
+        sc.stop()

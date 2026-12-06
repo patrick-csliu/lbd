@@ -1148,7 +1148,7 @@ def _place(run: Run, s: Any) -> None:
                                     shape=err.shape, dtype=str(err.dtype))
     run.made = made
     if made:
-        plugin_values.made().put(s.path, run.plugin, run.name, made)
+        plugin_values.made().put(s.path, run.plugin, run.name, made, s.version)
 
 
 def keep_in_file(state: Any, s: Any, run: Run) -> Dict[str, Any]:

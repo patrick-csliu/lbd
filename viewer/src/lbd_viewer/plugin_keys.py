@@ -8,7 +8,10 @@ function ("file_actions/<name>"), never the plugin's.
 - A plugin that is off or removed keeps its keys: they do nothing until it is on again.
 - A function that no longer allows a key (an update took `shortcut` away, or the function is
   gone) loses its key, said once: a warning in Output, and in the answer's `dropped` for the page
-  that asked. A plugin whose manifest can't be read now loses nothing.
+  that asked. A plugin whose manifest can't be read now loses nothing. The keys are judged once
+  per revision of the plugins (the viewer's start, a plugin added, updated, removed, turned on or
+  off), never on another reading of a plugin's folder between them (one half updated by another
+  program must not cost the user a key).
 - Each key once: the page refuses a key LBD uses on the function's pages before it asks (it knows
   LBD's keys); the server refuses one another function already has.
 
@@ -28,13 +31,16 @@ from . import log
 _LOCK = threading.Lock()
 
 
-def _manifests(state: Any) -> Optional[Dict[str, Dict[str, Any]]]:
+def _manifests(state: Any, with_revision: bool = False) -> Any:
     """{plugin id: {"name", "manifest"}} of the plugins found whose manifest was read; None when
-    plugins are turned off in this viewer (then nothing is judged, nothing dropped)."""
+    plugins are turned off in this viewer (then nothing is judged, nothing dropped).
+    `with_revision`: (that, the plugins' revision)."""
     plugins = getattr(state, "plugins", None)
     if plugins is None or not plugins.enabled:
-        return None
-    return {p["id"]: p for p in plugins.listing()["plugins"] if p["manifest"] is not None}
+        return (None, None) if with_revision else None
+    listing = plugins.listing()
+    found = {p["id"]: p for p in listing["plugins"] if p["manifest"] is not None}
+    return (found, listing["revision"]) if with_revision else found
 
 
 def _part(manifest: Dict[str, Any], function: str) -> Optional[Dict[str, Any]]:
@@ -60,13 +66,16 @@ def _owner(state: Any, key: Dict[str, str]) -> str:
 
 def answer(state: Any) -> Dict[str, Any]:
     """GET /api/plugin-keys: {"keys": [{"plugin", "function", "key"}], "dropped": [{..., "text"}]}.
-    Keys of functions that no longer allow one are dropped here, and said."""
+    Keys of functions that no longer allow one are dropped here, and said: the first time the
+    keys are asked after the plugins changed (a new revision), never again before."""
     cfg = state.config
-    found = _manifests(state)
+    found, revision = _manifests(state, with_revision=True)
     dropped: List[Dict[str, str]] = []
     with _LOCK:
         keys = cfg.plugin_keys()
-        if found is not None:
+        judge = found is not None and getattr(state, "_plugin_keys_judged", None) != revision
+        if judge:
+            state._plugin_keys_judged = revision
             kept = []
             for k in keys:
                 plugin = found.get(k["plugin"])

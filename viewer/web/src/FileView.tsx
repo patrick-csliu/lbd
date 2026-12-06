@@ -717,6 +717,8 @@ export default function FileView(props: Props) {
         ...(changes.preset ? { style_from: "computer" as const } : {}),
         // the preset as this page drew it: changed meanwhile, the server refuses (F-2004)
         ...(result.preset_version !== undefined && !result.style_saved ? { preset_version: result.preset_version } : {}),
+        // the figure on show is a plugin's plot type drawn as its fallback (marked): saved as that type
+        ...(result.spec.drawn_as && savedNow.kind === result.spec.drawn_as.kind ? { drawn_as: result.spec.drawn_as.type } : {}),
       });
       setInfo(updated);
       // a change made while the save was writing stays, over the view just saved (F-1400)

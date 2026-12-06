@@ -525,9 +525,10 @@ class _Call:
     refused_first: str = ""
 
 
-def _said_elsewhere(text: str, level: str = "Error", cause: str = lbd.io.THE_COMPUTER, record: bool = False) -> None:
+def _said_elsewhere(text: str, level: str = "Error", cause: str = lbd.io.THE_COMPUTER, record: Optional[str] = None) -> None:
     """A problem of LBD's own bookkeeping beside a plugin's failure: into LBD's log, never in
-    place of the failure the user must hear (also: what the file watcher refused in a call)."""
+    place of the failure the user must hear (also: what the file watcher refused in a call;
+    `record`: the plugin whose log holds it, log.write)."""
     try:
         from . import log
 
@@ -844,7 +845,7 @@ class PluginHost:
             if call.refused:                                   # in LBD's own log too, which a plugin can't fill (30h #6)
                 _said_elsewhere(f"{found.name} {found.version}, call {call.id}: the file watcher refused "
                                 f"{call.refused} change{'s' if call.refused != 1 else ''}; the first: "
-                                f"{call.refused_first}", "Warning", lbd.io.A_PLUGIN, record=True)   # read in its log (N5)
+                                f"{call.refused_first}", "Warning", lbd.io.A_PLUGIN, record=found.id)   # read in its log (N5)
         for w in result.warnings:
             self._lbd_line(found, call.id, "Warning", f"warned: {w}")
         self._lbd_line(found, call.id, "Info", f"worked in {result.seconds:.3g} s"
