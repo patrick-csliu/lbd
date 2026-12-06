@@ -11,8 +11,45 @@ import re
 
 from lbd.io import LBD_BUG, YOUR_ACTION, YOUR_FILE
 from lbd_viewer import log
-from pageui import app_menu, open_file
+from pageui import app_menu, open_file, settles
 from playwright.sync_api import expect
+
+
+def at_the_end(page, body):
+    """The list is scrolled to its end (once the page has laid out the new lines)."""
+    settles(page, lambda: _assert(body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 10))
+
+
+def _assert(ok, what=None):
+    assert ok, what
+
+
+def frames(page, n: int = 2):
+    """Wait until the page has drawn `n` more frames (what a change brings is laid out by then)."""
+    page.evaluate("n => new Promise(r => { const f = k => k ? requestAnimationFrame(() => f(k - 1)) : r(); f(n); })", n)
+
+
+def reaches_the_page(page, text, write, timeout_ms: int = 30_000):
+    """Do `write` (it writes a log line with `text`) and wait until the page's long poll of the log
+    has brought that line, and a frame was drawn after it: a line the page doesn't show (or the
+    Output panel closed) has arrived even though nothing on the page tells."""
+    answers = []
+    listen = lambda r: answers.append(r) if "/api/output?" in r.url and r.request.method == "GET" else None  # noqa: E731
+    page.on("response", listen)
+    try:
+        write()
+        checked, waited = 0, 0
+        while waited < timeout_ms:
+            for r in answers[checked:]:
+                if any(text in line.get("text", "") for line in r.json().get("lines", [])):
+                    frames(page)
+                    return
+            checked = len(answers)
+            page.wait_for_timeout(50)
+            waited += 50
+        raise AssertionError(f"the page's log poll never brought {text!r}")
+    finally:
+        page.remove_listener("response", listen)
 
 
 def output(page):
@@ -115,9 +152,7 @@ def test_clear_and_show_them_again_and_follow(viewer, new_page):
     for i in range(60):
         log.write("Warning", f"many {i}", cause=YOUR_FILE)
     expect(lines(page).filter(has_text="many 59")).to_have_count(1, timeout=30_000)
-    body = output(page).locator(".output-body")
-    page.wait_for_timeout(300)
-    assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 10
+    at_the_end(page, output(page).locator(".output-body"))
 
 
 def test_it_covers_the_inspector_at_the_bottom_and_closes(viewer, new_page):
@@ -164,8 +199,10 @@ def test_a_warning_hidden_by_the_view_stays_counted_and_the_next_opening_shows_i
     page.keyboard.press("Escape")
     log.write("Warning", "hidden by the view", cause=YOUR_FILE)
     expect(button(page)).to_contain_text("⚠ 1", timeout=30_000)                 # not shown: still new
-    page.wait_for_timeout(300)
-    expect(button(page)).to_contain_text("⚠ 1")
+    log.write("Info", "nothing such: a line the view shows", cause=LBD_BUG)      # after it: shown, and drawn
+    expect(lines(page).filter(has_text="a line the view shows")).to_have_count(1, timeout=30_000)
+    frames(page)
+    expect(button(page)).to_contain_text("⚠ 1")                                 # the hidden one still counted
     expect(out.get_by_label("View")).to_have_value("lbd")                     # open: nothing changes
     expect(box).to_have_value("nothing such")
     button(page).click()                                                        # closes
@@ -189,8 +226,9 @@ def test_opening_with_nothing_new_keeps_the_choices(viewer, new_page):
     out.get_by_label("View").select_option(label="LBD")
     out.get_by_role("searchbox", name="Find in the lines").fill("abc")
     button(page).click()
-    log.write("Info", "an info line, not new for the count", cause=YOUR_FILE)
-    page.wait_for_timeout(500)
+    expect(out).to_have_count(0)
+    reaches_the_page(page, "an info line, not new for the count",               # the page has it, closed
+                     lambda: log.write("Info", "an info line, not new for the count", cause=YOUR_FILE))
     button(page).click()
     expect(out.get_by_label("View")).to_have_value("lbd")
     expect(out.get_by_role("searchbox", name="Find in the lines")).to_have_value("abc")
@@ -211,9 +249,14 @@ def test_opening_scrolls_to_the_first_new_warning_and_new_lines_wait_below(viewe
     body = out.locator(".output-body")
     first = lines(page).filter(has_text="the first new warning")
     expect(first).to_be_visible()
-    page.wait_for_timeout(300)
-    b, f = body.bounding_box(), first.bounding_box()
-    assert b["y"] <= f["y"] < b["y"] + b["height"] / 3                          # at the top of the list
+
+    def at_the_top():
+        b, f = body.bounding_box(), first.bounding_box()
+        assert b["y"] <= f["y"] < b["y"] + b["height"] / 3, (b, f)              # at the top of the list
+        return b, f
+    settles(page, at_the_top)
+    frames(page)
+    b, f = at_the_top()                                                         # and stays: measured from here
     follow = out.get_by_role("button", name="Follow new lines")
     expect(follow).to_have_attribute("aria-pressed", "false")                  # not the end
     expect(button(page)).not_to_contain_text("⚠")
@@ -221,9 +264,10 @@ def test_opening_scrolls_to_the_first_new_warning_and_new_lines_wait_below(viewe
         log.write("Info", f"come while reading {i}", cause=YOUR_FILE)
     more = out.get_by_role("button", name="↓ 3 new")
     expect(more).to_be_visible(timeout=30_000)
+    expect(lines(page).filter(has_text="come while reading 2")).to_have_count(1)   # they are in the list
+    frames(page)
     assert abs(body.bounding_box()["y"] - b["y"]) < 1 and abs(first.bounding_box()["y"] - f["y"]) < 1   # nothing moved
     more.click()
     expect(follow).to_have_attribute("aria-pressed", "true")
     expect(more).to_have_count(0)
-    page.wait_for_timeout(300)
-    assert body.evaluate("e => e.scrollHeight - e.scrollTop - e.clientHeight") < 10
+    at_the_end(page, body)
