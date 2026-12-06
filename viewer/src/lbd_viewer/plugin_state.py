@@ -694,13 +694,18 @@ class Plugins:
 
     def _log(self, found: Any, level: str, text: str, *, viewer: bool = True, record: bool = False) -> None:
         """A line about a plugin in its own log, and (`viewer`) in LBD's log too; `record`: there as
-        LBD's record (log.RECORD), read and counted once, in the plugin's log."""
+        LBD's record (log.RECORD), read and counted once, in the plugin's log. When the plugin's log
+        can't be written, LBD's line is written as LBD's own (`viewer` or not): never lost."""
         from . import log
 
-        self.logs.lbd_line(found.id, found.version, None, level, text)
+        try:
+            self.logs.lbd_line(found.id, found.version, None, level, text)
+        except Exception as e:                   # noqa: BLE001 - its log can't be written: LBD's says it
+            viewer, record = True, False
+            text = f"{text} (its own log couldn't be written: {e})"
         if viewer:
             log.write(level, f"{found.name} {found.version}: {text}",
-                      cause=lbd.io.A_PLUGIN if level != "Info" else None, record=record)
+                      cause=lbd.io.A_PLUGIN if level != "Info" else None, record=found.id if record else None)
 
     def _log_found(self) -> None:
         """Once per run: the plugins refused (with the reason) and those loaded with --plugin-dev."""

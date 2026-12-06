@@ -733,10 +733,10 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> No
         found = state.plugins.get(plugin_id) if state.plugins.enabled else None
     except Exception:                                  # noqa: BLE001 - a plugin not in this viewer: LBD's log only
         found = None
-    if found is not None:
-        _log(state, found, None, "Info", f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
+    in_its_log = found is not None and _log(state, found, None, "Info",
+                                            f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
     _record(None, plugin_id, f"LBD removed the results of the plugin {plugin_id} from {path} (/plugins/{plugin_id}), "
-                             f"as the user asked", record=found is not None)     # its log has it: said once
+                             f"as the user asked", record=in_its_log)     # its log has it: said once
     _refresh(state, path)
 
 
@@ -758,13 +758,16 @@ def _given_files(contribution: Any, args: Dict[str, Any]) -> List[str]:
     return out
 
 
-def _log(state: Any, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> None:
+def _log(state: Any, found: Any, call_id: Optional[int], level: str, text: str, detail: str = "") -> bool:
+    """A line in the plugin's log; False when it couldn't be written (said in LBD's log)."""
     try:
         state.plugins.logs.lbd_line(found.id, found.version, call_id, level, text, detail)
+        return True
     except Exception:                                  # noqa: BLE001 - a log that fails mustn't stop the write
         import logging
 
         logging.getLogger("lbd_viewer.plugins").warning("%s: %s", found.id, text)
+        return False
 
 
 def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "", record: Any = False) -> None:
@@ -772,10 +775,10 @@ def _log_by_id(state: Any, p: Proposal, level: str, text: str, detail: str = "",
     into LBD's own log too (a string: added there, e.g. the keys without their values)."""
     class _Named:
         id, version = p.plugin, p.version
-    _log(state, _Named, p.call_id, level, text, detail)
+    in_its_log = _log(state, _Named, p.call_id, level, text, detail)
     if record:
         _record(lbd.io.A_PLUGIN, p.plugin,
-                f"{p.plugin_name} {p.version}: {text}{record if isinstance(record, str) else ''}")
+                f"{p.plugin_name} {p.version}: {text}{record if isinstance(record, str) else ''}", record=in_its_log)
 
 
 def _record(cause: Optional[str], plugin_id: str, text: str, record: Optional[bool] = None) -> None:
@@ -787,7 +790,8 @@ def _record(cause: Optional[str], plugin_id: str, text: str, record: Optional[bo
     from . import log
 
     try:
-        log.write("Info", text, cause=cause, record=cause == lbd.io.A_PLUGIN if record is None else record)
+        held = cause == lbd.io.A_PLUGIN if record is None else record
+        log.write("Info", text, cause=cause, record=plugin_id if held else None)
     except Exception:                                  # noqa: BLE001 - the plugin's log has it; the write is done
         import logging
 

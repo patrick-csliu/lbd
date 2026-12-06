@@ -269,14 +269,14 @@ def test_lbds_records_of_a_plugins_lines_are_in_its_file_and_said_once(viewer, t
     client, state = viewer
     path = log.setup(state.config.dir)
     log.write("Warning", "Hello 0.1.0, call 3: the file watcher refused 2 changes; the first: …", cause=A_PLUGIN,
-              record=True)
+              record="lbd-hello")
     log.write("Warning", "a plugin's warning of its own in LBD's log", cause=A_PLUGIN)
     for h in logging.getLogger(log.LOGGER).handlers:
         h.flush()
     text = path.read_text(encoding="utf-8")
-    assert f"[{A_PLUGIN}] [record] Hello 0.1.0, call 3: the file watcher refused" in text      # kept in the file
+    assert f"[{A_PLUGIN}] [record lbd-hello] Hello 0.1.0, call 3: the file watcher refused" in text      # kept in the file
     (kept,) = [x for x in log.parse(text) if "refused 2 changes" in x["text"]]
-    assert kept["record"] is True and kept["text"].startswith("Hello 0.1.0, call 3:")
+    assert kept["record"] == "lbd-hello" and kept["text"].startswith("Hello 0.1.0, call 3:")
     for view in ("all", "files", "lbd"):
         lines = client.get("/api/output", params={"view": view}).json()["lines"]
         assert not [x for x in lines if "refused 2 changes" in x["text"]], view
@@ -300,11 +300,53 @@ def test_lbds_own_lines_a_plugins_log_holds_are_records_too(viewer):
     for h in logging.getLogger(log.LOGGER).handlers:
         h.flush()
     text = log.path_of(state.config.dir).read_text(encoding="utf-8")
-    assert "[LBD] [record] LBD removed the results of the plugin lbd-hello" in text
+    assert "[LBD] [record lbd-hello] LBD removed the results of the plugin lbd-hello" in text
     for view in ("all", "lbd"):
         lines = [x["text"] for x in client.get("/api/output", params={"view": view}).json()["lines"]]
         assert not [t for t in lines if "plugin lbd-hello from" in t], view
         assert [t for t in lines if "plugin lbd-gone from" in t], view
+
+
+def test_a_record_whose_plugins_log_isnt_read_with_it_is_shown(viewer, tmp_path):
+    """Safety review 9: a record is left out of Output only when the log of the plugin that holds the
+    line is mixed into the same answer. A plugin removed (its log gone), or a record of an older
+    LBD that doesn't name its plugin: shown, never lost."""
+    import logging
+
+    client, state = viewer
+    path = log.setup(state.config.dir)
+    log.write("Warning", "Gone 1.0, call 1: the file watcher refused 1 change; the first: …", cause=A_PLUGIN,
+              record="lbd-gone")
+    for h in logging.getLogger(log.LOGGER).handlers:
+        h.flush()
+    lines = [x["text"] for x in client.get("/api/output", params={"view": "all"}).json()["lines"]]
+    assert [t for t in lines if t.startswith("Gone 1.0, call 1:")]
+    assert "lbd-gone" not in {v["id"] for v in client.get("/api/output").json()["views"]}
+    older = tmp_path / "older.log"
+    older.write_text("2026-12-01 10:00:00.000 WARNING [LBD 3.2.0] [a plugin] [record] Old 1.0: refused\n", encoding="utf-8")
+    (line,) = log.parse(older.read_text(encoding="utf-8"))
+    assert line["record"] is True and line["text"] == "Old 1.0: refused"
+    mixed = {"lbd-hello": tmp_path / "hello" / "plugin.log"}                  # a plugin's log read with it
+    assert [x["text"] for x in log.read(older, plugins=mixed)] == ["Old 1.0: refused"]
+
+
+def test_lbd_writes_its_own_line_when_a_plugins_log_cant_be_written(viewer, monkeypatch, caplog):
+    """A line meant for the plugin's log and, as a record, LBD's: when the plugin's log can't be
+    written, LBD's line is LBD's own (not a record), saying so."""
+    from types import SimpleNamespace
+
+    client, state = viewer
+
+    def broken(*a, **k):
+        raise OSError("the disk is full")
+
+    monkeypatch.setattr(state.plugins.logs, "lbd_line", broken)
+    found = SimpleNamespace(id="lbd-hello", name="Hello", version="0.1.0")
+    with caplog.at_level("WARNING", logger=log.LOGGER):
+        state.plugins._log(found, "Warning", "its drawing parts are left out", viewer=False, record=True)
+    (said,) = [r for r in caplog.records if "drawing parts are left out" in r.getMessage()]
+    assert "its own log couldn't be written: the disk is full" in said.getMessage()
+    assert not getattr(said, "record", None)
 
 
 def test_write_debug_through_the_route(viewer):
