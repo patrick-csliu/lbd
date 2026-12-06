@@ -4,6 +4,12 @@
 // an error per row (Show in Output), the results table (Copy, Save as .lbd: LBD writes the file,
 // with where it came from), and the curves and marks drawn on the plot in the trace's colour.
 // Without a plugin that offers one, nothing is shown here.
+//
+// Plan 35 §9: a run's values (numbers the plugin works out on the data's points) and its results
+// are placed on the file's axes by the server: each opens as a panel of its own (the values'
+// buttons, each result's Plot), a value with `over_data` is drawn dashed over the data, and Keep in
+// file keeps them in the file's part for the plugin (asked first, as a plugin's results are). With
+// sliders, a run can be made at every slider position, so its results hold every swept axis.
 
 import { useEffect, useRef, useState } from "react";
 
@@ -14,6 +20,7 @@ import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { columnSi } from "../units";
+import { askProposals } from "./proposals";
 import { contributions, usePlugins } from "./plugins";
 import type { AnalysisPart, Plugin } from "./plugins";
 
@@ -25,6 +32,10 @@ export interface AnalysisLink {
   context: () => { xlim: [number, number] | null; cursorsX: number[]; trace?: number };
   /** Draw a run's curves and marks on the plot (null: none). */
   show: (drawn: AnalysisDrawn | null) => void;
+  /** Open a value as a panel of its own in this file's Explore tab (plan 35 §9). */
+  openPanel?: (values: string[], kind?: string) => void;
+  /** A run made values for the file: the tab reads the file's value list again. */
+  valuesMade?: () => Promise<void>;
 }
 
 /** A run's curves and marks, as the plot draws them. */
@@ -44,11 +55,13 @@ export interface PanelAnalysis {
 
 const POLL_MS = 300;
 
-export function AnalysisPanel({ kind, link, remembered, onRemember }: {
+export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 1 }: {
   kind: string;
   link: AnalysisLink | null;
   remembered?: PanelAnalysis;
   onRemember: (a: PanelAnalysis) => void;
+  /** The panel's slider positions (more than 1: a run can be made at every one). */
+  positions?: number;
 }) {
   const { on, revision } = usePlugins();
   const offered = contributions(on, "analyses").filter(({ part }) => part.offered_on.includes(kind));
@@ -74,6 +87,7 @@ export function AnalysisPanel({ kind, link, remembered, onRemember }: {
             plugin={plugin}
             part={part}
             link={link}
+            positions={positions}
             start={remembered?.plugin === plugin.id && remembered.name === part.name ? remembered.params : undefined}
             drawn={drawnBy === key}
             onDrawn={(d) => {
@@ -105,10 +119,11 @@ function filled(part: AnalysisPart, values: JsonObject, ctx: ReturnType<Analysis
   return out;
 }
 
-function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
+function AnalysisCard({ plugin, part, link, positions, start, drawn, onDrawn, onRun }: {
   plugin: Plugin;
   part: AnalysisPart;
   link: AnalysisLink | null;
+  positions: number;
   start?: JsonObject;
   drawn: boolean;
   onDrawn: (d: AnalysisDrawn | null) => void;
@@ -118,6 +133,7 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
   const [values, setValues] = useState<JsonObject>(start ?? {});
   const [run, setRun] = useState<AnalysisPage | null>(null);
   const [problem, setProblem] = useState<{ text: string; error: unknown } | null>(null);
+  const [everywhere, setEverywhere] = useState(false);
   const live = useRef(true);
   const runId = useRef<number | null>(null);
   useEffect(() => {
@@ -147,6 +163,8 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
       if (live.current && runId.current === first.run) setRun({ ...page, rows });
       if (page.state !== "running" && page.rows.length === 0) break; // nothing more to fetch
     }
+    // its values and results on the file's axes: the tab lists them (for the panels they open)
+    if (live.current && runId.current === first.run && page.made?.length) await link?.valuesMade?.();
   };
 
   const runIt = () => {
@@ -156,7 +174,15 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
     setProblem(null);
     onRun(values);
     link
-      .call((id) => api.analysisStart(id, { plugin: plugin.id, name: part.name, params, ...(ctx.trace !== undefined ? { trace: ctx.trace } : {}) }))
+      .call((id) =>
+        api.analysisStart(id, {
+          plugin: plugin.id,
+          name: part.name,
+          params,
+          ...(ctx.trace !== undefined ? { trace: ctx.trace } : {}),
+          ...(everywhere && positions > 1 ? { over: "all" as const } : {}),
+        }),
+      )
       .then((page) => {
         runId.current = page.run;
         setRun(page);
@@ -201,6 +227,16 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
     }
   };
 
+  const keep = async () => {
+    if (!link || !run) return;
+    try {
+      const { proposals } = await link.call((id) => api.analysisKeep(id, run.run));
+      askProposals(toast, proposals); // asked as a plugin's results are: nothing written before Keep
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e), "error");
+    }
+  };
+
   const running = run?.state === "running";
   return (
     <div className="plugin-analysis-card" role="group" aria-label={part.title}>
@@ -210,6 +246,11 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
       </div>
       {Object.keys(part.parameters).length > 0 && (
         <SchemaForm schema={{ type: "object", properties: part.parameters } as SchemaNode} value={values} onChange={setValues} label={part.title} />
+      )}
+      {positions > 1 && (
+        <label className="small" title="Run it at every slider position, not only the one shown: its results then hold every swept axis">
+          <input type="checkbox" checked={everywhere} onChange={(e) => setEverywhere(e.target.checked)} disabled={running} /> At every slider position ({positions})
+        </label>
       )}
       <div className="plugin-box-actions">
         {running ? (
@@ -225,18 +266,24 @@ function AnalysisCard({ plugin, part, link, start, drawn, onDrawn, onRun }: {
             <button onClick={save} title="The results as a new .lbd file, with where they came from (the file is not changed)">Save as .lbd</button>
           </>
         )}
+        {run && !running && !!run.made?.length && (
+          <button onClick={keep} disabled={!!run.keep} title={run.keep ?? `Keep its results in the file's part for ${plugin.name} (asked first; the data stays as it is)`}>
+            Keep in file…
+          </button>
+        )}
         {run && !running && (
           <button className="link" onClick={() => onDrawn(drawn ? null : { kind: run.kind, along: run.along, rows: run.rows })}>
             {drawn ? "Hide on plot" : "Show on plot"}
           </button>
         )}
       </div>
+      {run && !running && <MadePanels run={run} link={link} />}
       {problem && (
         <div className="field-error" role="alert">
           {problem.text} <ShowInOutput error={problem.error} />
         </div>
       )}
-      {run && <Results run={run} />}
+      {run && <Results run={run} link={link} />}
     </div>
   );
 }
@@ -255,9 +302,31 @@ function DrawnWhere({ run }: { run: AnalysisPage }) {
   return text ? <p className="muted small" role="note">{text}</p> : null;
 }
 
-function Results({ run }: { run: AnalysisPage }) {
+/** Plan 35 §9: each value the run made opens as a panel of its own (the data's plot type); where
+ *  they couldn't be placed on the file's axes, why. */
+function MadePanels({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }) {
+  const made = new Set((run.made ?? []).map((m) => m.name));
+  const values = (run.values ?? []).filter((v) => made.has(`${run.plugin}/${v.name}`));
+  if (run.made_note) return <p className="muted small" role="note">{run.made_note}</p>;
+  if (!values.length || !link?.openPanel) return null;
+  return (
+    <div className="plugin-box-actions" role="group" aria-label="Open as a panel">
+      <span className="muted small">Open as a panel:</span>
+      {values.map((v) => (
+        <button key={v.name} onClick={() => link.openPanel?.([`${run.plugin}/${v.name}`], run.kind)} title={`${v.title} on its own, as a panel of this file`}>
+          {v.title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function Results({ run, link }: { run: AnalysisPage; link: AnalysisLink | null }) {
+  // a run over every slider position: the rows at the slider positions shown (Copy and Save have all)
+  const rows = run.rows.filter((r) => r.here !== false);
+  const plotted = new Set((run.made ?? []).map((m) => m.name));
   const cols = run.columns.map((c) => {
-    const nums = run.rows.flatMap((r) => [r.numbers[c.name]?.[0] ?? null]);
+    const nums = rows.flatMap((r) => [r.numbers[c.name]?.[0] ?? null]);
     return { ...c, fmt: columnSi(nums, c.unit, 6) };
   });
   const errors = run.rows.filter((r) => r.error).length;
@@ -280,7 +349,12 @@ function Results({ run }: { run: AnalysisPage }) {
         </div>
       )}
       <DrawnWhere run={run} />
-      {run.rows.length > 0 && (
+      {run.over === "all" && run.rows.length > rows.length && (
+        <p className="muted small" role="note">
+          {`${run.rows.length} rows in all, at ${run.positions} slider positions: the table shows those at the positions shown; Copy and Save as .lbd have them all.`}
+        </p>
+      )}
+      {rows.length > 0 && (
         <table className="plugin-facts plugin-analysis-table">
           <thead>
             <tr>
@@ -289,12 +363,21 @@ function Results({ run }: { run: AnalysisPage }) {
                 <th key={c.name}>
                   {c.title}
                   {c.fmt.unit ? ` (${c.fmt.unit})` : ""}
+                  {plotted.has(`${run.plugin}/${c.name}`) && link?.openPanel && (
+                    <button
+                      className="link small"
+                      onClick={() => link.openPanel?.([`${run.plugin}/${c.name}`])}
+                      title={`${c.title} over the swept axes, as a panel of its own`}
+                    >
+                      Plot
+                    </button>
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
-            {run.rows.map((r) => (
+            {rows.map((r) => (
               <tr key={r.index} className={r.error ? "bad" : undefined}>
                 <th>
                   {r.color && <span className="trace-swatch" style={{ background: r.color }} />} {r.at}

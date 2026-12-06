@@ -250,6 +250,19 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
   takes them away). **Copy** puts the table on the clipboard; **Save as .lbd** saves it as a new
   file next to the data, with where it came from: the file, the operations and the analysis with
   its plugin, version and settings. The data file itself is never changed.
+- *What an analysis works out on the data's points* (a fitted curve, the residuals) and its
+  results become values of the file in Explore, named after the plugin (`lbd-fit/fit`): one drawn
+  dashed over the data where the plugin says so, and under **Open as a panel** a button for each,
+  which opens it as a panel of its own. **Plot** in a result's column opens that result as a panel:
+  over the traces' axis a curve, over two swept axes a map. With sliders, **At every slider
+  position** runs it at each, so its results hold every swept axis (the table shows the rows at the
+  positions shown; **Copy** and **Save as .lbd** have them all). These values stay while the viewer
+  runs, until the analysis runs again; where they can't be placed on the file's axes (several
+  values in a panel, an operation that changed the horizontal axis), the card says so and the
+  results stay in the table.
+- **Keep in file…** keeps them in the data file's part for the plugin (asked first, as a plugin's
+  results are; its data, metadata, labels and saved views stay as they are). Kept, they are
+  listed and plotted like the file's own values, on the Figure page too, and `lbd.plot` draws them.
 
 Which operations, form and analysis a panel used is remembered with the panel, not in the file.
 Without such a plugin, Explore has no Analysis block.
