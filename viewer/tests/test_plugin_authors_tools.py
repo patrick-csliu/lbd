@@ -81,10 +81,8 @@ FAKE_PIP = textwrap.dedent("""
 
 def test_include_deps_puts_the_packages_it_lists_in_the_bundle_and_leaves_lbds_own_out(viewer, tmp_path, monkeypatch,
                                                                                        capsys):
-    from lbd.plugins import packages
-
     client, state = viewer
-    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])     # this Python's versions
+    fake_app(tmp_path, monkeypatch, "lbd==3.2.0\nnumpy==1.0\n")               # what LBD has: the app's pins
     assert cli.main(["plugin", "new", "lbd-with-dep", "--in", str(tmp_path)]) == 0
     project = tmp_path / "lbd-with-dep"
     text = (project / "pyproject.toml").read_text(encoding="utf-8")
@@ -122,9 +120,7 @@ def test_include_deps_puts_the_packages_it_lists_in_the_bundle_and_leaves_lbds_o
 
 
 def test_include_deps_refuses_a_package_lbd_has_in_a_version_it_doesnt_accept(tmp_path, monkeypatch, capsys):
-    from lbd.plugins import packages
-
-    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])
+    fake_app(tmp_path, monkeypatch, "numpy==2.0\n")
     monkeypatch.setattr(bundling, "pip_command", lambda: pytest.fail("pip isn't run"))
     assert cli.main(["plugin", "new", "lbd-old-numpy", "--in", str(tmp_path)]) == 0
     project = tmp_path / "lbd-old-numpy"
@@ -135,6 +131,61 @@ def test_include_deps_refuses_a_package_lbd_has_in_a_version_it_doesnt_accept(tm
     err = capsys.readouterr().err
     assert "lbd-old-numpy 0.1.0 needs numpy<1.0, and LBD has numpy " in err and "never replaced" in err
     assert cli.main(["plugin", "bundle", str(project), "--platform", "win_amd64"]) == 2
+
+
+def _with_dep_project(tmp_path, monkeypatch, plugin_id, listed):
+    """A plugin project listing `listed`, and pip stood in by FAKE_PIP with lbd-test-dep and numpy."""
+    assert cli.main(["plugin", "new", plugin_id, "--in", str(tmp_path)]) == 0
+    project = tmp_path / plugin_id
+    text = (project / "pyproject.toml").read_text(encoding="utf-8")
+    (project / "pyproject.toml").write_text(text.replace("dependencies = []", f"dependencies = {json.dumps(listed)}"),
+                                            encoding="utf-8")
+    wheels = tmp_path / "index"
+    dep = package_wheel(wheels, "lbd-test-dep", "1.0", value="7", requires=["numpy"])
+    numpy = package_wheel(wheels, "numpy", "1.0")
+    (tmp_path / "fake_pip.py").write_text(FAKE_PIP, encoding="utf-8")
+    monkeypatch.setenv("FAKE_PIP_WHEELS", str(wheels))
+    monkeypatch.setenv("FAKE_PIP_ARGS", str(tmp_path / "args.json"))
+    monkeypatch.setattr(bundling, "pip_command", lambda: [sys.executable, str(tmp_path / "fake_pip.py")])
+    return project, dep, numpy
+
+
+def fake_app(tmp_path, monkeypatch, pins_text):
+    """An installed LBD Viewer app here, holding the packages of `pins_text` (its `_pins.txt`)."""
+    from lbd.plugins import packages
+
+    app = tmp_path / "app"
+    pins = app / "_internal" / "lbd_viewer" / packages.PINS_FILE
+    pins.parent.mkdir(parents=True, exist_ok=True)
+    pins.write_text(pins_text, encoding="utf-8")
+    monkeypatch.setattr(packages, "app_folders", lambda: [app])
+
+
+def test_include_deps_judges_what_lbd_holds_by_the_apps_pins_never_by_this_python(tmp_path, monkeypatch, capsys):
+    """Review p35-install #2: the Python running `lbd plugin bundle` (a developer's, with scipy) isn't
+    the app: a package it has is still bundled when the app's pins don't hold it, and without the
+    app's pins every listed package but lbd itself is bundled, and the report says why."""
+    from lbd.plugins import packages
+
+    project, dep, numpy = _with_dep_project(tmp_path, monkeypatch, "lbd-judged", ["lbd-test-dep>=1", "numpy>=1"])
+    monkeypatch.setattr(packages, "lbd_names", lambda: {"lbd", "lbd-viewer", "numpy", "lbd-test-dep"})  # this Python's
+    fake_app(tmp_path, monkeypatch, "lbd==3.2.0\nnumpy==1.0\n")
+    out = tmp_path / "with-app.lbdplugin"
+    capsys.readouterr()
+    assert cli.main(["plugin", "bundle", str(project), "--include-deps", "--out", str(out)]) == 0
+    said = capsys.readouterr().out
+    assert "Left out, LBD has them: numpy>=1 (" in said
+    with zipfile.ZipFile(out) as zf:
+        assert sorted(zf.namelist()) == sorted([dep.name, "lbd_judged-0.1.0-py3-none-any.whl"])
+
+    monkeypatch.setattr(packages, "app_folders", lambda: [tmp_path / "no-app"])     # the app's pins aren't known
+    out = tmp_path / "no-app.lbdplugin"
+    assert cli.main(["plugin", "bundle", str(project), "--include-deps", "--out", str(out)]) == 0
+    said = capsys.readouterr().out
+    assert "Left out" not in said
+    assert "Which packages LBD Viewer's app holds isn't known here" in said and "every package it lists" in said
+    with zipfile.ZipFile(out) as zf:
+        assert sorted(zf.namelist()) == sorted([dep.name, numpy.name, "lbd_judged-0.1.0-py3-none-any.whl"])
 
 
 def test_the_wheels_entry_point_and_version_are_read_as_python_reads_them(tmp_path):
