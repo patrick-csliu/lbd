@@ -1757,6 +1757,18 @@ def native_plugin_file_dialog() -> Optional[str]:
         "file", fallback)
 
 
+def native_pick_file_dialog(folder: Path) -> Optional[str]:
+    """The native "open file" dialog for a file field of a plugin's form, starting in `folder`."""
+    fallback = "type or paste the file's path"
+    if _dialog_backend() == "osascript":
+        return _mac_dialog(f'POSIX path of (choose file with prompt "Choose a file" '
+                           f'default location (POSIX file {_applescript_string(str(folder))}))', "file", fallback)
+    return _tk_dialog(
+        lambda fd, root: fd.askopenfilename(parent=root, title="Choose a file", initialdir=str(folder),
+                                            filetypes=[("All files", "*")]),
+        "file", fallback)
+
+
 def native_open_file_dialog(kinds: List[Tuple[str, List[str]]]) -> Optional[str]:
     """The native "open file" dialog of ☰ → Open a file… (plan 35 §1.1): `kinds` are its file
     types, [(title, ["*.lbd", ...])], the first one chosen at first. None if cancelled."""
@@ -1981,6 +1993,30 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
     def plugins_mute(plugin_id: str, body: PluginMuteBody):
         """The crash question's Don't ask again for this plugin, set (`muted` true) or undone."""
         return state.plugins.set_muted(plugin_id, body.muted)
+
+    @app.post("/api/plugins/{plugin_id}/save-as-file")
+    def plugins_save_as_file(plugin_id: str):
+        """Save as file… (plan 35 §19a.3): the plugin as installed, with its packages, as a
+        `.lbdplugin` bundle where the system's Save dialog says. {"path": null} if cancelled;
+        else {"path", "wheels", "size"}. Only a plugin in LBD's plugin folder (409 otherwise)."""
+        found = state.plugins.get(plugin_id)
+        blocked = state.plugins.save_blocked(found)
+        if blocked:
+            raise plugin_state.PluginRefused(f"{found.name} can't be saved as a file: {blocked}.", status=409)
+        chosen = native_save_dialog(Path.home(), state.plugins.save_name(plugin_id), "lbdplugin",
+                                    f"Save {found.name} as a file", "saving a plugin as a file needs the system's Save dialog")
+        if chosen is None:
+            return {"path": None}
+        return state.plugins.save_as_file(plugin_id, Path(chosen))
+
+    @app.post("/api/plugins/pick-setting-file")
+    def plugins_pick_setting_file():
+        """A file field of a plugin's form (`x-lbd-kind = "file"`), its Choose… button: the system's
+        Open dialog, starting in your first folder. {"path": null} if cancelled; 501 where there is
+        no dialog (the path is typed instead)."""
+        roots = [Path(r) for r in state.config.settings()["roots"]]
+        start = next((r for r in roots if r.is_dir()), Path.home())
+        return {"path": native_pick_file_dialog(start)}
 
 
 def add_plugin_library_routes(app: FastAPI, state: AppState) -> None:

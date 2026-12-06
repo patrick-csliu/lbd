@@ -1273,6 +1273,50 @@ class Plugins:
                                 "deleted; close that program and try again.", status=500,
                                 cause=lbd.io.THE_COMPUTER) from None
 
+    # -- Save as file (plan 35 §19a.3)
+
+    def save_blocked(self, found: Any) -> Optional[str]:
+        """Why the plugin can't be saved as a file here (None: it can): only a plugin added into
+        LBD's plugin folder is an installed package LBD can save whole."""
+        if self.plugin_dev(found) or found.source == "development":
+            return (f"{found.name} is used from its project folder (development); make its file there "
+                    "(uv build makes its wheel)")
+        if found.source == "environment":
+            return f"{found.name} is installed in LBD's Python ({found.distribution}), not added to LBD; share it from where you got it"
+        return None
+
+    def save_name(self, plugin_id: str) -> str:
+        """The file name Save as file… proposes: `<id>-<version>.lbdplugin`."""
+        from .plugin_install import BUNDLE
+
+        found = self.get(plugin_id)
+        return f"{found.id}-{found.version}{BUNDLE}"
+
+    def save_as_file(self, plugin_id: str, target: Path) -> Dict[str, Any]:
+        """Save the plugin as it is installed into a bundle at `target` (`plugin_install.write_bundle`):
+        what Add a plugin… adds elsewhere, offline. Refused (with what to do) for a plugin that
+        isn't in LBD's plugin folder, a name that isn't a `.lbdplugin` file, or a file that can't
+        be written. {"path", "wheels", "size"}."""
+        from .plugin_install import BUNDLE, write_bundle
+
+        target = Path(target)
+        with self._holding([plugin_id]):           # not while it is updated or removed
+            found = self.get(plugin_id)
+            blocked = self.save_blocked(found)
+            if blocked:
+                raise PluginRefused(f"{found.name} can't be saved as a file: {blocked}.", status=409)
+            if target.suffix.lower() != BUNDLE:
+                raise PluginRefused(f"{target.name} isn't a plugin file's name: it must end in {BUNDLE}, which Add a "
+                                    "plugin… reads. Nothing was saved; choose a name ending in it.")
+            try:
+                wheels = write_bundle(Path(found.path_entry), target)
+            except OSError as e:
+                raise PluginRefused(f"{found.name} wasn't saved to {target} ({e.strerror or e}); nothing was written "
+                                    "there. Choose a folder you can write to, with room on its disk.", status=500,
+                                    cause=lbd.io.THE_COMPUTER) from None
+        self._log(found, "Info", f"saved as a file: {target} ({', '.join(wheels)})")
+        return {"path": str(target), "wheels": wheels, "size": target.stat().st_size}
+
     # -- settings
 
     def get_settings(self, plugin_id: str) -> Dict[str, Any]:
