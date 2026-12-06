@@ -110,9 +110,10 @@ def test_library_sections_are_refused_naming_what_replaced_them():
     """Plan 35 §18.1: the kind is gone; an old manifest with it is told to use a status item's counts."""
     data = demo_data()
     data["contributions"]["library_sections"] = [{"name": "groups", "title": "Groups", "function": "a:b"}]
-    assert problems(data) == ["[contributions]: 'library_sections' is no longer a kind (plan 35): a plugin shows counts "
-                              "in its status item's box instead, each a title and a Library search that LBD counts "
-                              "([[contributions.status_items.counts]], or lbd.plugins.Count from its function)"]
+    assert problems(data) == ["[contributions]: 'library_sections' is no longer a kind: show counts in a status item "
+                              "instead, each a title and a Library search that LBD counts "
+                              "([[contributions.status_items.counts]], or lbd.plugins.Count from its function), and "
+                              "take 'library_sections' out of the manifest"]
 
 
 def test_requires_plugins_is_refused_with_its_sentence():
@@ -365,8 +366,10 @@ def test_an_analysis_may_leave_its_results_to_its_function():
 
 
 def status_item(**keys):
-    """The demo's manifest data with its status item's keys replaced by `keys` (name kept)."""
+    """The demo's manifest data with its first status item's keys replaced by `keys` (name kept),
+    its only one (the demo's second, small item left out)."""
     data = demo_data()
+    del data["contributions"]["status_items"][1:]
     item = data["contributions"]["status_items"][0]
     for k in ("counts", "text", "hide_when_zero", "buttons", "refresh"):
         item.pop(k, None)

@@ -67,6 +67,7 @@ def test_a_status_items_box_its_counts_kept_current_and_a_count_opens_the_librar
     # the item's text: `text` with LBD's count; the tooltip holds it (the text isn't selectable)
     expect(item(page)).to_have_text("Demo: 0 starred", timeout=CALL_MS)
     expect(item(page)).to_have_attribute("title", "Demo: 0 starred\nLBD Demo · Click: its box")
+    expect(page.locator(".status-bar .plugin-status", has_text="copies differ")).to_have_count(0)   # its second item: none, so hidden
     item(page).click()
     expect(item(page)).to_have_text("Demo: 0 starred ▴")
     expect(box(page)).to_contain_text("plugin · lbd-demo")

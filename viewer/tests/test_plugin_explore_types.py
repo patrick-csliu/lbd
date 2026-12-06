@@ -47,11 +47,11 @@ def viewer(shared):
 def sweep(shared):
     """3 traces of 21 points, complex; trace k's magnitude peaks at point 10 with height 10 + k."""
     d = lbd.Dataset(title="sweep")
-    d.add_axis("power", np.array([-30.0, -20.0, -10.0]), unit="dBm", label="Power")
+    d.add_axis("p", np.array([-30.0, -20.0, -10.0]), unit="V", label="P")
     d.add_axis("f", np.linspace(4e9, 6e9, 21), unit="Hz", label="Frequency")
     a = np.ones((3, 21)) + np.arange(3.0)[:, None]
     a[:, 10] += 9
-    d.add_value("z", a * np.exp(1j * np.linspace(0, 3, 21))[None, :], axes=["power", "f"], unit="V")
+    d.add_value("z", a * np.exp(1j * np.linspace(0, 3, 21))[None, :], axes=["p", "f"], unit="V")
     path = shared[2] / "sweep_types.lbd"
     d.save(path, overwrite=True)
     return path
@@ -96,7 +96,7 @@ def test_explores_menu_lists_the_plugins_plot_types_after_lbds_own(viewer, sweep
 
 def test_a_type_without_plain_axes_is_the_plugins_whole_figure_without_cursors(viewer, sweep):
     client, _ = viewer
-    o = open_view(client, sweep, {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "series": "power"})
+    o = open_view(client, sweep, {"kind": "lbd-demo:polar", "values": ["z"], "x": "f", "series": "p"})
     assert o["spec"]["kind"] == "lbd-demo:polar"
     png, meta = render(client, o)
     assert meta["note"] == "drawn by LBD Demo 0.1.0" and meta["width"] == 640
@@ -111,7 +111,7 @@ def test_a_type_without_plain_axes_is_the_plugins_whole_figure_without_cursors(v
 
 def test_a_type_with_plain_axes_has_cursors_and_max(viewer, sweep):
     client, _ = viewer
-    o = open_view(client, sweep, {"kind": "lbd-demo:steps", "values": ["z"], "x": "f", "series": "power"})
+    o = open_view(client, sweep, {"kind": "lbd-demo:steps", "values": ["z"], "x": "f", "series": "p"})
     assert o["kind"] == "curve"                                   # read as curves
     png, meta = render(client, o)
     assert meta["note"] == "drawn by LBD Demo 0.1.0" and meta["xlim"][0] < 4.1e9 < 5.9e9 < meta["xlim"][1]

@@ -124,8 +124,8 @@ def test_open_window_names_a_window_page_a_key_and_a_title():
     crosses from the plugin's process to LBD as its other types do."""
     from lbd.plugins.calling import decode, encode
 
-    w = lp.OpenWindow("values", key="S21", title="S21")
-    assert (w.page, w.key, w.title) == ("values", "S21", "S21") and "OpenWindow" in lp.__all__
+    w = lp.OpenWindow("values", key="V1", title="V1")
+    assert (w.page, w.key, w.title) == ("values", "V1", "V1") and "OpenWindow" in lp.__all__
     assert lp.OpenWindow("values") == lp.OpenWindow("values", None, "")
     arrays = []
     assert decode(encode(["done", w], arrays), arrays) == ["done", w]
@@ -141,8 +141,8 @@ def test_a_data_value_is_numbers_over_named_axes():
     import numpy as np
     from lbd.plugins import DataValue
 
-    v = DataValue(np.zeros((2, 3)), ["power", "f"], unit="V", label="Fit")
-    assert v.axes == ("power", "f") and v.data.shape == (2, 3)
+    v = DataValue(np.zeros((2, 3)), ["y", "f"], unit="V", label="Fit")
+    assert v.axes == ("y", "f") and v.data.shape == (2, 3)
     assert DataValue(1.5).axes == () and DataValue([1.0, 2.0], "f").axes == ("f",)
     for data, axes, words in ((np.zeros(3), ["a", "b"], "dimension"), (np.array(["x"]), ["a"], "numbers"),
                               (np.zeros((2, 2)), ["a", "a"], "each once")):
