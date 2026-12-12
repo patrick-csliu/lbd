@@ -591,6 +591,12 @@ export default function ExploreView({
   const answered = useRef(""); // cursorsKey of the last answer: an echo of it asks nothing
   const cursorBusy = useRef(false);
   const cursorNext = useRef<CursorAsk[] | null>(null);
+  // Cursors are asked for by a move and with each new picture, and the two can overlap (the first
+  // cursor brings the cuts, so a picture follows it): a picture asks for where the cursors are going
+  // (the move on its way), and an answer older than the one shown is dropped, so a move right after
+  // a click is never undone.
+  const cursorWish = useRef<CursorAsk[] | null>(null);
+  const cursorAsks = useRef({ asked: 0, shown: 0 });
   // Counts the times cursors were switched off or removed: an answer asked for before that
   // (with a new picture, or a move) is dropped, so it never brings them back.
   const cursorsGone = useRef(0);
@@ -876,7 +882,7 @@ export default function ExploreView({
           const w = wanted.current;
           wanted.current = { ...(w ? moreOf(w) : {}), xlim: whole.x || !w ? f.meta.xlim : w.xlim, ylim: whole.y || !w ? f.meta.ylim : w.ylim };
         }
-        const at = cursorsRef.current.at;
+        const at = cursorWish.current ?? cursorsRef.current.at;
         if (at.length && cursorsRef.current.on) {
           // the cursors for this picture's view: shown together with it (cuts follow the view)
           await askCursors(at, frameMapping(f.meta)).catch(() => undefined);
@@ -1002,25 +1008,32 @@ export default function ExploreView({
     // a plot type without cursors (3D bars: a click reads a bar, F-611): nothing to ask for
     if (!sid || !at.length || !kindOf(kindRef.current).cursorTypes.length) return Promise.resolve();
     const cuts = st.cuts && !!kindOf(kindRef.current).strips;
+    const n = ++cursorAsks.current.asked;
     return onSession(sid, (id) =>
       api.exploreCursors(id, { cursors: at, type: st.type, xlim: m.view.xlim, ylim: m.view.ylim, width: m.plot[2], height: m.plot[3], cuts, every: st.every !== false, at_line: st.at_line ?? "interpolated", together: !!st.together }),
     )
       .then(([used, a]) => {
-        if (session.current !== used || cursorsGone.current !== gone) return;
+        if (session.current !== used || cursorsGone.current !== gone || n < cursorAsks.current.shown) return;
+        cursorAsks.current.shown = n;
         readingRef.current = a;
         setReading(a);
         onReadingRef.current(a);
         const snapped = a.cursors.filter((c): c is CursorRead => !!c).map(askOf);
         answered.current = cursorsKey(st.type, snapped, st.cuts, st.on, st.every, st.at_line);
-        if (cursorsKey(st.type, at, st.cuts, st.on, st.every, st.at_line) !== answered.current || st.at.length !== snapped.length)
-          onCursorsRef.current({ ...cursorsRef.current, at: snapped, active: Math.min(cursorsRef.current.active, Math.max(snapped.length - 1, 0)) as 0 | 1 });
+        // remembered where they are now (compared with what is remembered, not with what was asked: a
+        // move to an exact point, as Max makes, is a change too)
+        if (cursorsKey(st.type, cursorsRef.current.at, st.cuts, st.on, st.every, st.at_line) !== answered.current) {
+          // at once, not at the next render: a picture on its way asks for the cursors it finds here
+          cursorsRef.current = { ...cursorsRef.current, at: snapped, active: Math.min(cursorsRef.current.active, Math.max(snapped.length - 1, 0)) as 0 | 1 };
+          onCursorsRef.current(cursorsRef.current);
+        }
       });
   }, []);
 
   /** Move the cursors (newest wins: while one answer is on its way, only the latest wish waits). */
   const moveCursors = useCallback(
     (at: CursorAsk[]) => {
-      cursorNext.current = at;
+      cursorNext.current = cursorWish.current = at;
       const pump = () => {
         const m = current();
         if (cursorBusy.current || !cursorNext.current || !m) return;
@@ -1032,6 +1045,7 @@ export default function ExploreView({
           // the plot is still shown: the cursor's own trouble, said where its numbers go (F-1204)
           .catch((e) => setNote(`The cursor couldn't be placed: ${e instanceof Error ? e.message : String(e)}`))
           .finally(() => {
+            if (cursorWish.current === next) cursorWish.current = null; // there (or it couldn't be)
             cursorBusy.current = false;
             pump();
           });
@@ -1043,7 +1057,7 @@ export default function ExploreView({
 
   const clearCursors = useCallback(() => {
     cursorsGone.current++;
-    cursorNext.current = null;
+    cursorNext.current = cursorWish.current = null;
     readingRef.current = null;
     answered.current = cursorsKey(cursorsRef.current.type, [], cursorsRef.current.cuts, cursorsRef.current.on, cursorsRef.current.every, cursorsRef.current.at_line);
     setReading(null);
@@ -1090,7 +1104,7 @@ export default function ExploreView({
     const st = cursorsRef.current;
     if (!st.on) {
       cursorsGone.current++;
-      cursorNext.current = null;
+      cursorNext.current = cursorWish.current = null;
       readingRef.current = null;
       answered.current = cursorsNow;
       setReading(null);

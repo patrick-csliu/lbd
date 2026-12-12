@@ -43,6 +43,14 @@ def cursor_answer_where(page: Page, action, ok, timeout_ms: int = 10_000):
         page.remove_listener("response", listen)
 
 
+def first_cursor(page: Page, meta, x, y):
+    """Click the map for cursor 1 and wait for the cuts that come with it: the cursors' answer, and
+    the mapping of the picture beside them (the map is smaller now: the next click needs it)."""
+    answers = []
+    meta = frames(page, lambda: answers.append(cursor_answer(page, lambda: page.mouse.click(*at(page, meta, x, y)))))
+    return answers[0], meta
+
+
 def readout(page: Page):
     return explore(page).locator(".explore-readout .explore-pick")
 
@@ -50,7 +58,7 @@ def readout(page: Page):
 def test_a_click_reads_a_cell_with_its_cuts_and_keys_move_it(small_map, new_page):
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
-    a = cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 30)))
+    a, meta = first_cursor(page, meta, 8, 30)
     # the row and the column through the cell, as stored (value = column + 5 × row)
     assert a["cuts"]["row"]["z"] == [10, 11, 12, 13, 14] and a["cuts"]["column"]["z"] == [3, 8, 13, 18]
     expect(readout(page).first).to_contain_text("value = 13 at x = 8, y = 30")
@@ -169,7 +177,7 @@ def test_two_vertical_cursors_read_as_one_small_table(viewer, new_page):
 def test_two_cursors_show_two_cuts_and_move_together(small_map, new_page):
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
-    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 30)))
+    _, meta = first_cursor(page, meta, 8, 30)
     page.keyboard.down("Shift")
     a = cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 16, 10)))
     page.keyboard.up("Shift")
@@ -209,7 +217,7 @@ def test_the_cuts_come_and_go_in_one_change(small_map, new_page):
     picture later was two visible changes): with the button and the key, both ways."""
     page = new_page("Explore")
     page.set_viewport_size({"width": 1600, "height": 900})
-    frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    first_cursor(page, frames(page, lambda: row(page, "small_map.lbd").dblclick()), 8, 30)     # (no cuts without one)
     cuts = explore(page).get_by_role("button", name="Cuts", exact=True)
     expect(cuts).to_have_attribute("aria-pressed", "true")
     for pressed, act in (("false", cuts.click), ("true", cuts.click), ("false", lambda: page.keyboard.press("c"))):
@@ -226,8 +234,9 @@ def test_the_cuts_come_and_go_in_one_change(small_map, new_page):
 
 def test_a_slow_picture_doesnt_hold_the_cuts_back(small_map, new_page):
     page = new_page("Explore")
-    frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
     cuts = explore(page).get_by_role("button", name="Cuts", exact=True)
+    first_cursor(page, meta, 8, 30)
     expect(explore(page).locator(".explore-cut-top")).to_have_count(1)
 
     def slowly(route):
@@ -475,3 +484,31 @@ def test_a_max_waiting_for_a_picture_that_isnt_drawn_says_so(small_map, new_page
     expect(said).to_have_count(0)
     max_button.click()                                  # again, while it still can't be drawn
     expect(said).to_contain_text("Max wasn't found: the picture of this plot couldn't be drawn.")
+
+
+def test_a_move_right_after_the_first_click_is_not_undone(small_map, new_page):
+    """Plan 36: the first cursor brings the cuts, so a picture follows the click; that picture asked
+    for the cursors where they were, and its answer put back a cursor moved meanwhile (Max, a key)."""
+    page = new_page("Explore")
+    meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
+
+    asked = []                                                         # the size each cursors request is for
+
+    def late(route):                                                   # the new picture's own answer comes last
+        asked.append(route.request.post_data_json["height"])
+        if asked[-1] != asked[0]:
+            page.wait_for_timeout(1500)
+        route.continue_()
+
+    page.route("**/cursors", late)
+    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 8, 20)))
+    for _ in range(50):
+        if asked[-1] != asked[0]:
+            break
+        page.wait_for_timeout(50)
+    assert asked[-1] != asked[0]                                       # the picture with the cuts asks for them now
+    page.keyboard.press("m")                                           # meanwhile: along its cuts, 18 at y = 40
+    expect(readout(page).first).to_contain_text("value = 18 at x = 8, y = 40")
+    page.wait_for_timeout(2500)                                        # every answer is here
+    expect(readout(page).first).to_contain_text("value = 18 at x = 8, y = 40")
+    page.unroute_all(behavior="ignoreErrors")

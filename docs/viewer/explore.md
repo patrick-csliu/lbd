@@ -332,7 +332,8 @@ Explore's width is the page's area beside the Files sidebar, the left bar (its i
   layout icons).
 - The panels' room comes first: in a short window (below about 480 px), or when several panels would
   get less than their least height (about 220 px each), the Inspector under them folds to its bar
-  ("folded: too little room"). Open it there (a tab, or ▴) and it stays; the panels then scroll.
+  ("folded: too little room"). Open it there (a tab, or ▴) and it stays, and so does one whose height you dragged;
+  the panels then scroll.
 - A panel too short for its cuts or side histograms leaves them out and says so.
 - Drag the inner edge of the controls or the Inspector to resize it; double-click it for the
   default size. The sizes are remembered in this browser.

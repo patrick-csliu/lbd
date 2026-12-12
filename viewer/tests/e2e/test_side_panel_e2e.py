@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 from playwright.sync_api import expect
 
-from pageui import row, settles
+from pageui import open_inspector, row, settles
 from test_histogram_e2e import rendered
 
 FIGURE = "main:not([hidden]) .tab-body:not([hidden])"
@@ -192,6 +192,7 @@ def test_values_and_axes_fold_for_every_file_and_both_pages(viewer, new_page, wi
 def test_narrow_the_panel_is_at_the_bottom_and_resized_by_its_handle(viewer, new_page, page_name):
     if page_name == "Explore":
         page, where = explore(viewer, new_page, width=1000, height=800)
+        open_inspector(where)                                                          # (folded under several panels)
     else:
         page, where = figure(viewer, new_page, width=1000, height=800)
         where.get_by_role("button", name="Show the Inspector").click()

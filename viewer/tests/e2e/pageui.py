@@ -128,6 +128,14 @@ def type_json(where, text):
     box.page.keyboard.insert_text(text)
 
 
+def open_inspector(where):
+    """The Inspector open: under several panels it starts folded, so that the plots keep their room."""
+    show = where.get_by_role("button", name="Show the Inspector")
+    if show.count():
+        show.click()
+    expect(where.get_by_role("button", name="Hide the Inspector")).to_be_visible()
+
+
 def section(where, name: str):
     """A folding section of the Figure page (Data, Axes, Curves, Annotations, Style), opened."""
     d = where.locator("details.fold-card").filter(has=where.page.locator("summary", has_text=re.compile(rf"^{name}"))).first

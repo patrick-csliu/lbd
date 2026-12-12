@@ -259,7 +259,8 @@ def test_a_map_and_curves_bigger_than_memory_are_shown_from_their_summary(viewer
 
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "big_map.lbd").dblclick())
-    page.mouse.click(*at(page, meta, 12, 35))
+    explore(page).get_by_role("button", name="Close these notes").click()   # (they float over the map's corner)
+    frames(page, lambda: page.mouse.click(*at(page, meta, 12, 35)))        # (the picture with its cuts follows)
     expect(explore(page).locator(".explore-pick")).to_contain_text("7 at x = ")
     meta = frames(page, lambda: row(page, "long.lbd").dblclick())
     assert meta["ylim"][0] < 0 and meta["ylim"][1] > 29                   # every trace's range, from the summary

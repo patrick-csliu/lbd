@@ -8,7 +8,7 @@ import pytest
 import lbd
 import mock_values
 from lbd_viewer.catalog import structure
-from pageui import row
+from pageui import open_inspector, row
 from playwright.sync_api import expect
 from test_explore_e2e import explore, frames
 
@@ -264,6 +264,7 @@ def test_one_cursor_at_the_same_x_in_every_panel(values_files, new_page):
 
     page = new_page("Explore")
     per_panel(page, lambda: row(page, "6 rabi.lbd").dblclick(), panels=4)
+    per_panel(page, lambda: open_inspector(shown(page)), panels=4)
     box = shown(page).locator(".panel .explore-overlay").nth(0).bounding_box()
     answers = cursor_answers(page, lambda: page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5), panels=4)
     xs = [a["cursors"][0]["x"] for a in answers.values()]
@@ -313,6 +314,7 @@ def test_two_units_in_one_panel_and_a_third_shown_instead(values_files, new_page
     expect(values.locator("label.check", has_text="Phase")).to_have_attribute("title", re.compile("A third unit: clicking shows it here instead"))
     expect(values.get_by_label("Digitizer Q")).to_be_enabled()                # V again: the left axis
     # a cursor on the right-hand curve reads its own number (the server tests check the values)
+    per_panel(page, lambda: open_inspector(shown(page)), panels=4)
     box = shown(page).locator(".panel .explore-overlay").nth(0).bounding_box()
     cursor_answers(page, lambda: page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5), panels=4)
     expect(shown(page).locator(".cursor-panel .cursor-numbers").first).to_contain_text(" = ")

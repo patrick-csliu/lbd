@@ -6,7 +6,7 @@ Full screen, half screen and split windows are everyday sizes."""
 import lbd
 import numpy as np
 import pytest
-from pageui import row
+from pageui import open_inspector, row
 from playwright.sync_api import Page, expect
 from test_explore_e2e import explore, frames
 
@@ -144,6 +144,7 @@ def test_the_controls_and_the_inspector_are_resized(values_files, new_page, size
     if inspector == "right":
         handle, measure, move = explore(page).get_by_label("Width of the Inspector"), "width", (-80, 0)
     else:
+        open_inspector(explore(page))                                      # (folded under two panels)
         handle, measure, move = explore(page).get_by_label("Height of the Inspector"), "height", (0, -80)
     i0 = insp.bounding_box()[measure]
     drag(page, handle, *move)
@@ -186,6 +187,8 @@ def test_two_cursors_are_read_without_cutting(values_files, new_page, size):
     overlay.click(position={"x": b["width"] * 0.3, "y": b["height"] * 0.25})
     picks = explore(page).locator(".panel .explore-readout").first.locator(".explore-pick")
     expect(picks).to_have_count(1)                                         # cursor 1 is read (a busy computer: later)
+    page.wait_for_timeout(1500)                                            # its cuts took their room
+    b = overlay.bounding_box()
     page.keyboard.down("Shift")
     overlay.click(position={"x": b["width"] * 0.6, "y": b["height"] * 0.75})
     page.keyboard.up("Shift")
