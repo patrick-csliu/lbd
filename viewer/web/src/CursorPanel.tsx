@@ -444,7 +444,7 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
       })}
     </div>
   );
-  if (!row.cursorTypes.length)
+  if (!row.cursorTypes.length && row.axes !== "3d") // (3D bars have no types to choose, and a click reads a bar)
     return (
       <fieldset className="field cursor-panel">
         <legend>Cursors</legend>

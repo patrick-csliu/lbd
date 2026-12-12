@@ -2281,7 +2281,7 @@ export default function ExploreView({
         <div className="readout-row">
           {c1 ? (
             <CursorLine n={1} c={c1} other={c2} />
-          ) : !kindRow.cursorTypes.length ? null : cursors.on ? (
+          ) : !kindRow.cursorTypes.length && kindRow.axes !== "3d" ? null : cursors.on ? (
             active && <span className="muted small">Click the plot to read a stored value.</span>
           ) : (
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>

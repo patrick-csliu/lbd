@@ -82,7 +82,7 @@ def test_enter_or_a_click_right_after_save_view_keeps_the_saved_view(viewer, new
 
 def test_no_saved_view_is_automatic(viewer, new_page):
     page, fig, _, _ = open_figure(viewer, new_page, saved=False)
-    expect(view_line(fig)).to_contain_text("View: automatic · nothing saved in the file")
+    expect(view_line(fig)).to_contain_text("View: automatic · no view saved")
     expect(view_line(fig).get_by_role("button", name="Save view")).to_be_visible()
     title = section(fig, "Axes").get_by_label("Title")
     rendered(page, lambda: (title.fill("A title"), title.press("Enter")))

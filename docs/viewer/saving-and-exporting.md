@@ -41,7 +41,7 @@ The [View line](plotting.md#the-view-line) says what is shown and offers what fi
 | View: saved in the file | **Save view** greyed out (nothing to save); **Remove saved view**: deletes the saved plot settings and style from the file, after asking |
 | View: saved in the file · changed | **Save view**, **Back to saved view** |
 | View: from Explore · not saved (or · changed) | **Save view**, **Back to saved view** (a figure from Explore that draws the saved view says *saved in the file*, and Undo of the hand-over takes *from Explore* back) |
-| View: automatic · nothing saved in the file (or · changed) | **Save view** (there is no saved view to go back to: **↶** takes changes back) |
+| View: automatic · no view saved (or · changed) | **Save view** (there is no saved view to go back to: **↶** takes changes back) |
 
 **Ctrl+S** (⌘S on macOS) is Save view, also while you type in a field: what you typed applies
 first, and the view is saved once the figure shows it. **↶ / ↷** (or Ctrl+Z / Ctrl+Y outside a

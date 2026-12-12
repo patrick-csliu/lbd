@@ -38,7 +38,7 @@ def test_keep_it_on_and_dont_ask_again(viewer, new_page):
     expect(question(other)).to_have_count(0)                            # answered here: gone there too
 
     end_its_process(page)                                               # muted: no question, still counted
-    expect(toast(page, "stopped unexpectedly").nth(1)).to_be_visible()
+    expect(toast(page, "stopped unexpectedly")).to_be_visible()
     card = open_settings(page, "Plugins").get_by_role("group", name=NAME)
     expect(card).to_contain_text("Stopped working 2 times.")
     expect(question(page)).to_have_count(0)
