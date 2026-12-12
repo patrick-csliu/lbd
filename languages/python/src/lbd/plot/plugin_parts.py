@@ -31,7 +31,7 @@ from __future__ import annotations
 
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
 import numpy as np
@@ -125,7 +125,7 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
     along = spec.get("along") or (x if x in d.axes else None) or (swept[-1] if swept else None)
     t = spec.get("series") or spec.get("y")
     index = spec.get("index") or {}
-    out = {}
+    out, places = {}, {}
     for name in spec["values"]:
         v = d.values[name]
         keep = [a for a in (along, t) if a is not None and a in v.axes]
@@ -134,7 +134,7 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
         if not stored_complex:
             arr, label, unit = rnd.apply_complex(arr, v.label, v.unit, spec.get("complex", "abs"))
         a = arr.T if arr.ndim == 2 else arr.reshape(1, -1)
-        tq, tdata, labels = None, None, (label,)
+        tq, tdata, labels, rows = None, None, (label,), [0]
         if t is not None and t in v.axes and arr.ndim == 2:
             ta = d.axes[t]
             rows = list((spec.get("select") or {}).get(t, range(a.shape[0])))
@@ -152,9 +152,42 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
             xs, xq = np.asarray(xa.data), Quantity(xa.label, xa.unit)
         else:                                         # a single number: one point
             xs, xq = np.zeros(a.shape[1]), Quantity("", "")
-        out[name] = Grid(a=a, x=xs, value=Quantity(label, unit), xq=xq, t=tdata, tq=tq, labels=labels,
-                         kind=spec["kind"])
-    return PlotData(values=out, kind=spec["kind"])
+        out[name] = Grid(a=a, x=xs, value=Quantity(label, unit), xq=xq, t=tdata, tq=tq, labels=labels, kind=spec["kind"],
+                         form=spec.get("complex", "abs") if str(v.dtype).startswith("complex") else None)
+        places[name] = tuple({b: int(r if b == t else index.get(b, 0)) for b in v.axes if b != along} for r in rows)
+    return PlotData(values=out, kind=spec["kind"], along=along, places=places)
+
+
+class _Kept(Mapping):
+    """What a plugin keeps in a file, read when first looked at (most drawings never do)."""
+
+    def __init__(self, path: Any, plugin_id: str):
+        self._of, self._read = (path, plugin_id), None
+
+    def _part(self) -> Dict[str, Any]:
+        if self._read is None:
+            import lbd
+
+            path, pid = self._of
+            self._read = (lbd.plugin_data(path, pid) or {}) if path is not None else {}
+        return self._read
+
+    def __getitem__(self, key: str) -> Any:
+        return self._part()[key]
+
+    def __iter__(self) -> Any:
+        return iter(self._part())
+
+    def __len__(self) -> int:
+        return len(self._part())
+
+
+def data_for(plugin_id: str, d: Any, spec: Dict[str, Any], model: Any) -> Any:
+    """`plot_data` for a part of `plugin_id` (a plugin's plot type has it already), with what that plugin
+    keeps in the file."""
+    data = model.data if isinstance(model, PluginModel) else plot_data(d, spec)
+    path = getattr(d, "path", None)
+    return replace(data, kept=_Kept(path if str(path or "").lower().endswith(".lbd") else None, plugin_id))
 
 
 # ---- options: checked against the manifest's JSON Schemas -----------------------------------------
@@ -247,7 +280,7 @@ def _plot_type(pid: str, plugin_name: str, c: Any) -> kinds.Kind:
 
     def draw(fig, ax, model, d, spec, style):
         options = {k: v for k, v in rnd.own_choices(spec, ref).items() if k not in rnd.SHARED_OWN}
-        hook("plot_types", ref)(ax, model.data, **options)
+        hook("plot_types", ref)(ax, data_for(pid, d, spec, model), **options)
         return None
 
     def make_axes(fig, model):
@@ -326,8 +359,7 @@ def _add(plugin_id: str, name: str, version: str, contributions: Any, folder: An
         ref = f"{plugin_id}:{c.name}"
 
         def draw(fig, ax, model, d, spec, style, options, ref=ref):
-            data = model.data if isinstance(model, PluginModel) else plot_data(d, spec)
-            hook("drawing_additions", ref)(ax, data, **options)
+            hook("drawing_additions", ref)(ax, data_for(plugin_id, d, spec, model), **options)
 
         offered = tuple(c.offered_on) if c.offered_on else None
         additions.register(additions.Addition(ref, c.title, options_check(c.options, c.title), draw, kinds=offered))
@@ -347,8 +379,7 @@ def _add(plugin_id: str, name: str, version: str, contributions: Any, folder: An
         ref = f"{plugin_id}:{c.name}"
 
         def draw_option(fig, ax, model, d, spec, style, options, ref=ref):
-            data = model.data if isinstance(model, PluginModel) else plot_data(d, spec)
-            hook("plot_options", ref)(ax, data, **options)
+            hook("plot_options", ref)(ax, data_for(plugin_id, d, spec, model), **options)
 
         for kind in c.kinds:
             if kind not in kinds.KINDS:

@@ -1,6 +1,12 @@
 /* An analysis in a tab of the Inspector (AnalysisTab.tsx): one column, names and inputs side by side, so the
    form stays short and the result has the room (plan 36 E). Nothing is cut at 300 px. */
-.analysis-tab { display: flex; flex-direction: column; gap: 8px; max-width: 460px; font-size: 13px; }
+.analysis-tab-room { container-type: inline-size; }
+.analysis-tab, .tab-part { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.analysis-tab { max-width: 460px; font-size: 13px; }
+/* wide (the Inspector below the plots): what is asked on the left, the result beside it */
+@container (min-width: 620px) {
+  .analysis-tab { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; max-width: 980px; align-items: start; }
+}
 .analysis-tab p { margin: 0; }
 .tab-choice { display: flex; }
 .tab-choice button { flex: 1; white-space: nowrap; }

@@ -12,13 +12,13 @@ from pageui import row, toast
 from playwright.sync_api import expect
 from test_explore_e2e import at, explore, frames, sweep  # noqa: F401  (fixtures)
 from test_panels_e2e import panels, shown
-from test_plugin_explore_e2e import CALL_MS, drawn_and_hidden, processing
+from test_plugin_explore_e2e import CALL_MS, drawn_and_hidden, analysis
 
 DEMO = "LBD Demo"
 
 
 def run_line(page, everywhere: bool = False):
-    card = processing(page).get_by_role("group", name="Demo straight line")
+    card = analysis(page, "Demo straight line")
     if everywhere:
         card.get_by_label("At every slider position").check()
     card.get_by_role("button", name="Run").click()
@@ -90,7 +90,7 @@ def test_an_analysis_naming_its_results_shows_one_line_per_result(demo_viewer, n
     d.save(demo_viewer.data / "one.lbd")
     page = new_page("Explore")
     frames(page, lambda: row(page, "one.lbd").dblclick())
-    card = processing(page).get_by_role("group", name="Demo polynomial")
+    card = analysis(page, "Demo polynomial")
     card.get_by_label("Hold c0 at 0").select_option("true")
     card.get_by_role("button", name="Run").click()
     expect(card).to_contain_text("Done:", timeout=CALL_MS)
@@ -110,7 +110,7 @@ def test_in_a_sweep_the_named_results_are_the_curve_at_cursor_1s(demo_viewer, sw
     a cursor is set), Plot this parameter per line, and every row's table under All rows."""
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "sweep.lbd").dblclick())
-    card = processing(page).get_by_role("group", name="Demo polynomial")
+    card = analysis(page, "Demo polynomial")
     card.get_by_role("button", name="Run").click()
     expect(card).to_contain_text("Done: 5 of 5 rows", timeout=CALL_MS)
     note = card.get_by_role("note", name="Shown row")

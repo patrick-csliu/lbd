@@ -12,6 +12,7 @@ together.
 | Results kept in the file: **Save in file…** keeps the parameters and their errors in `/plugins/lbd-fit/<value>/`, after you confirm; the curves are drawn from them, never stored | the **Fit** tab | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
+| A drawing addition, **Saved fit**: the fit saved in the file drawn over the figure's data, from its parameters | Figure → Data → **+ Add drawing…** | `drawing.py: saved_fit` |
 | A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
 | A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
 | A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |

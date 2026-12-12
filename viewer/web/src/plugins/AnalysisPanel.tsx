@@ -12,6 +12,7 @@
 // sliders, a run can be made at every slider position, so its results hold every swept axis.
 
 import { useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 
 import { api, ApiError } from "../api";
 import type { AnalysisPage, AnalysisRow, JsonObject, TabDrawn } from "../api";
@@ -21,6 +22,10 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { columnSi } from "../units";
 import { askProposals } from "./proposals";
+import { ContextMenu } from "../menu";
+import type { MenuEntry } from "../menu";
+import { RemoveButton } from "../ui/buttons";
+import { pluginEntries } from "./pluginMenus";
 import { contributions, usePlugins } from "./plugins";
 import type { AnalysisPart, Plugin } from "./plugins";
 
@@ -57,11 +62,14 @@ export interface PanelAnalysis {
 
 const POLL_MS = 300;
 
-export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 1, selected }: {
+export function AnalysisPanel({ kind, link, remembered, onRemember, added, onAdded, positions = 1, selected }: {
   kind: string;
   link: AnalysisLink | null;
   remembered?: PanelAnalysis;
   onRemember: (a: PanelAnalysis) => void;
+  /** The analyses this panel shows ("<plugin id>/<name>"): only those take room (F-3206). */
+  added: string[];
+  onAdded: (keys: string[]) => void;
   /** The panel's slider positions (more than 1: a run can be made at every one). */
   positions?: number;
   /** The row at cursor 1 (its trace, or a map's row): the curve whose named results are shown. */
@@ -70,6 +78,22 @@ export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 
   const { on, revision } = usePlugins();
   const offered = contributions(on, "analyses").filter(({ part }) => !part.tab && part.offered_on.includes(kind));
   const [drawnBy, setDrawnBy] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ x: number; y: number; items: MenuEntry[] } | null>(null);
+  const keyOf = (plugin: Plugin, part: AnalysisPart) => `${plugin.id}/${part.name}`;
+  const openMenu = (e: MouseEvent) => {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const entry = ({ plugin, part }: (typeof offered)[number]) => ({
+      label: part.title,
+      title: part.help ?? undefined,
+      disabled: added.includes(keyOf(plugin, part)),
+      onClick: () => onAdded([...added, keyOf(plugin, part)]),
+    });
+    const ids = [...new Set(offered.map((o) => o.plugin.id))];
+    // (one plugin: its analyses as they are; several: by plugin)
+    const items = ids.length === 1 ? offered.map(entry) : pluginEntries(ids.map((id) => ({ plugin: offered.find((o) => o.plugin.id === id)!.plugin, entries: offered.filter((o) => o.plugin.id === id).map(entry) })));
+    setMenu({ x: r.left, y: r.bottom, items });
+  };
+  const shown = offered.filter(({ plugin, part }) => added.includes(keyOf(plugin, part)));
   // (known once the list is read: revision -1 until then)
   const missing = remembered && revision >= 0 && !on.some((p) => p.id === remembered.plugin && p.parts.analyses.some((a) => a.name === remembered.name));
   if (offered.length === 0 && !missing) return null;
@@ -83,8 +107,8 @@ export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 
           The last analysis here, {remembered.name} of {remembered.plugin} {remembered.version}, isn't run: its plugin is off or not installed.
         </p>
       )}
-      {offered.map(({ plugin, part }) => {
-        const key = `${plugin.id}/${part.name}`;
+      {shown.map(({ plugin, part }) => {
+        const key = keyOf(plugin, part);
         return (
           <AnalysisCard
             key={key}
@@ -100,9 +124,18 @@ export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 
               link?.show(d);
             }}
             onRun={(params) => onRemember({ plugin: plugin.id, version: plugin.version, name: part.name, params })}
+            onRemove={() => {
+              if (drawnBy === key) {
+                setDrawnBy(null);
+                link?.show(null);
+              }
+              onAdded(added.filter((k) => k !== key));
+            }}
           />
         );
       })}
+      {offered.length > 0 && <button onClick={openMenu}>+ Add analysis ▾</button>}
+      {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
     </div>
   );
 }
@@ -124,7 +157,7 @@ function filled(part: AnalysisPart, values: JsonObject, ctx: ReturnType<Analysis
   return out;
 }
 
-function AnalysisCard({ plugin, part, link, positions, selected, start, drawn, onDrawn, onRun }: {
+function AnalysisCard({ plugin, part, link, positions, selected, start, drawn, onDrawn, onRun, onRemove }: {
   plugin: Plugin;
   part: AnalysisPart;
   link: AnalysisLink | null;
@@ -134,6 +167,7 @@ function AnalysisCard({ plugin, part, link, positions, selected, start, drawn, o
   drawn: boolean;
   onDrawn: (d: AnalysisDrawn | null) => void;
   onRun: (params: JsonObject) => void;
+  onRemove: () => void;
 }) {
   const toast = useToast();
   const [values, setValues] = useState<JsonObject>(start ?? {});
@@ -249,6 +283,8 @@ function AnalysisCard({ plugin, part, link, positions, selected, start, drawn, o
       <div className="plugin-box-head">
         <strong>{part.title}</strong>
         <span className="muted small">({plugin.name})</span>
+        <span className="spacer" />
+        <RemoveButton what={part.title} onClick={onRemove} />
       </div>
       {Object.keys(part.parameters).length > 0 && (
         <SchemaForm schema={{ type: "object", properties: part.parameters } as SchemaNode} value={values} onChange={setValues} label={part.title} />
@@ -341,6 +377,7 @@ function Results({ run, link, selected }: { run: AnalysisPage; link: AnalysisLin
   const atCursor = selected === undefined ? undefined : rows.find((r) => r.index === selected);
   const named = run.named && rows.length > 0 ? (atCursor ?? rows[0]) : null;
   const table = (
+    <div className="plugin-analysis-scroll" tabIndex={0} role="region" aria-label="Table of results">
     <table className="plugin-facts plugin-analysis-table">
       <thead>
         <tr>
@@ -388,6 +425,7 @@ function Results({ run, link, selected }: { run: AnalysisPage; link: AnalysisLin
         ))}
       </tbody>
     </table>
+    </div>
   );
   return (
     <div className="plugin-analysis-results">

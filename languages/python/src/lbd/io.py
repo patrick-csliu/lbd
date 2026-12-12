@@ -2416,11 +2416,12 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
             raise LBDError(f"{path.name}: {where} is a dataset, not a group, so it isn't a plugin's results "
                            "(spec §1.10); it is left as it is", cause=YOUR_FILE)
         out = _read_plugin_group(g, path, where)
-        if isinstance(out.get("from"), str):
-            try:
-                out["from"] = json.loads(out["from"])
-            except json.JSONDecodeError:
-                _warn(f"{path.name}: {where}@from is not valid JSON; it is given as its text", cause=YOUR_FILE, rule="1.10")
+        for at, part in [(where, out), *((f"{where}/{k}", v) for k, v in out.items() if isinstance(v, dict))]:
+            if isinstance(part.get("from"), str):                    # the results', and each group of results'
+                try:
+                    part["from"] = json.loads(part["from"])
+                except json.JSONDecodeError:
+                    _warn(f"{path.name}: {at}@from is not valid JSON; it is given as its text", cause=YOUR_FILE, rule="1.10")
         return out
 
 

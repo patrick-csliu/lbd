@@ -5,7 +5,7 @@ search:
 # Kinds: analyses
 
 An analysis works out numbers from what an Explore panel shows: a fit, a peak search, a mean. It
-has a card under Explore's **Processing → Analysis** (only on the plot types it names; without a
+has a card under Explore's **Processing → Analysis**, once added with **+ Add analysis ▾** (only on the plot types it names; without a
 plugin that offers one, there is no Analysis block). **Run** sends the data as shown (after the
 panel's operations) to the plugin's own process; the results come in a table, a row per trace as
 each is done, and its curves and marks are drawn on the plot in the trace's colour. **Copy** gives

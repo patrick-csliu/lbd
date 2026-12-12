@@ -272,7 +272,9 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
 
   if (!panel.values.length) return <p className="muted small">Choose a value to plot first.</p>;
   return (
+    <div className="analysis-tab-room">
     <div className="analysis-tab">
+      <div className="tab-part">
       {offered.length > 1 && (
         <Choice label="What" value={offeredKey(o)} options={offered.map((x) => [offeredKey(x), x.part.title, x.part.help ?? ""])} onChange={(k) => changeResults(path, (now) => ({ chosen: { ...now.chosen, [tab]: k }, start: null, problem: null }))} />
       )}
@@ -337,6 +339,8 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
       )}
       {showRow && <Verdict row={row!} word={word} stale={!same} apart={answer?.apart ?? null} problem={answer?.problem ?? null} />}
       {!showRow && columns.length > 0 && <p className="small muted tab-start">Where it starts (drawn on the plot). Press {tab} for the result.</p>}
+      </div>
+      <div className="tab-part">
       {columns.length > 0 && (
         <Numbers
           columns={columns}
@@ -371,6 +375,8 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
           onCopy={total === 1 ? () => void copy() : null}
         />
       )}
+      </div>
+    </div>
     </div>
   );
 }

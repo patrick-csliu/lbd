@@ -13,7 +13,8 @@ import {
   useState,
 } from "react";
 import NumberRange from "./NumberRange";
-import { kindOf } from "./plotKinds";
+import { kindOf, useKindOf } from "./plotKinds";
+import { notInFigure, setPluginOn, usePlugins } from "./plugins/plugins";
 import {
   api,
   AnalysisRow,
@@ -35,8 +36,6 @@ import {
   SyncKeys,
   SideBins,
   Sides,
-  isLive,
-  LIVE_FIGURE_TIP,
 } from "./api";
 import { AxisUnit, leftLimits, onAxis, RightAxis, rightLimits, toRight } from "./axisNumbers";
 import { labelPlaces, between, CursorsState, findRange, HELP, item, readText, si } from "./cursors";
@@ -1232,6 +1231,7 @@ export default function ExploreView({
   // first, the picture half a second later). A picture that takes long doesn't hold it up.
   const firstValueNow = info.values.find((v) => v.name === (spec.values ?? [])[0]) ?? info.values.find((v) => v.shape.length > 0);
   const kindOfPanel = opened?.kind ?? spec.kind ?? (firstValueNow && firstValueNow.shape.filter((n) => n > 1).length >= 2 ? "heatmap" : "curve");
+  const kindRow = useKindOf(kindOfPanel); // (drawn again when the server's row of a plugin's type arrives)
   const stripsNow = meta?.strips !== undefined && opened?.kind === kindOfPanel ? meta.strips : kindOf(kindOfPanel).strips;
   // a short panel (six panels at 960 × 800: F-1510): the strips would leave the plot no room, so
   // they are left out, and the line under the toolbar says so
@@ -1375,6 +1375,24 @@ export default function ExploreView({
     };
     // The view (zoom) is kept when the file is read again (a new version the session couldn't add).
   }, [info.path, openKey, haveSize, request, dropFind]);
+
+  // A plugin turned on or off: a panel of a plugin's plot type is opened again, so off says so and on
+  // brings it back (F-3202). The first reading of the plugins (from revision -1) changes nothing.
+  const { revision: pluginRevision, on: pluginsOn, all: pluginsAll } = usePlugins();
+  // (asked for, or as last shown, or the saved view's)
+  const typeShown = spec.kind && spec.kind !== "auto" ? spec.kind : (opened?.kind ?? info.plot?.kind);
+  const typeOf = typeShown?.includes(":") ? typeShown.split(":")[0] : null;
+  const offPlugin = typeOf && !pluginsOn.some((p) => p.id === typeOf) ? pluginsAll.find((p) => p.id === typeOf) : undefined;
+  const drawnRevision = useRef(pluginRevision);
+  useEffect(() => {
+    const was = drawnRevision.current;
+    drawnRevision.current = pluginRevision;
+    if (was < 0 || was === pluginRevision) return;
+    if (![specRef.current.kind, resolvedRef.current?.kind].some((k) => k?.includes(":"))) return;
+    openFailed.current = false;
+    setError(null);
+    setOpenKey((k) => k + 1);
+  }, [pluginRevision]);
 
   // A new version of a file being measured (19.15): the session adds only the new rows and the
   // picture is drawn again (following the data: all of it; else the view stays); when it can't
@@ -2249,7 +2267,7 @@ export default function ExploreView({
         <div className="readout-row">
           {c1 ? (
             <CursorLine n={1} c={c1} other={c2} />
-          ) : cursors.on ? (
+          ) : !kindRow.cursorTypes.length ? null : cursors.on ? (
             active && <span className="muted small">Click the plot to read a stored value.</span>
           ) : (
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>
@@ -2330,7 +2348,7 @@ export default function ExploreView({
       <div className="explore-host" ref={host}>
         {error && !ask && (
           <PlotProblem className="explore-error">
-            <strong>This plot can't be shown.</strong>
+            <strong>This plot can't be shown{offPlugin ? `: its plot type is of the plugin ${offPlugin.name}, which is off` : ""}.</strong>
             <details>
               <summary>Details</summary>
               <span className="small">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
@@ -2339,7 +2357,12 @@ export default function ExploreView({
             {errorPlugin && <ShowInOutput error={{ plugin: errorPlugin }} />}
             {onOpenInFigure && (
               <div className="error-actions">
-                <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+                {offPlugin && (
+                  <button className="primary" onClick={() => void setPluginOn(offPlugin.id, true).catch((e) => toast((e as Error).message, "error"))}>
+                    Turn it on
+                  </button>
+                )}
+                <button onClick={onOpenInFigure} disabled={!!notInFigure(info.path)} title={notInFigure(info.path) ?? undefined}>
                   Open in Figure
                 </button>
               </div>

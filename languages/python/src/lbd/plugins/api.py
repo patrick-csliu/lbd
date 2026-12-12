@@ -135,9 +135,18 @@ class PlotData:
     The numbers are the file's (stored units). A plot type that takes complex values (`values.complex`
     "allowed" or "required") gets them as stored; every other part gets the numbers shown (the view's
     complex form applied). A value drawn against another value (a variable sweep's x) has the first
-    trace's x as `Grid.x`."""
+    trace's x as `Grid.x`.
+
+    `kept`: what the plugin keeps in the file drawn (its own part, as `lbd.plugin_data` gives it; read
+    when first looked at), empty where there is none (a style's sample, a dataset never saved).
+    `along`: the file's axis the points lie on, and `places`: for each value, one `{axis: position}` per
+    trace, its place on each of the value's other axes in the file's order. So numbers kept over those
+    axes are looked up as `numbers[tuple(place.values())]`, whatever sliders and curves are shown."""
     values: Mapping[str, Grid]
     kind: str = "curve"
+    kept: Mapping[str, Any] = field(default_factory=dict)
+    along: Optional[str] = None
+    places: Mapping[str, Tuple[Mapping[str, int], ...]] = field(default_factory=dict)
 
     @property
     def first(self) -> Grid:

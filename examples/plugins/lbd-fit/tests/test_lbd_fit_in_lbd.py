@@ -541,3 +541,83 @@ def test_in_the_viewer_a_range_crops_the_points_fitted_and_the_curve_drawn(viewe
                         json={"plugin": "lbd-fit", "name": "fit_curve", "value": "signal"}).json()
     (line,) = shown["curves"]
     assert min(line["x"]) == 2.0 and max(line["x"]) == 8.0
+
+
+def save_fit(client, path, spec, name, params, value="signal"):
+    """Fit every curve of the file in its Fit tab and save the fit in the file."""
+    o = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1, "spec": spec}).json()
+    tab = f"/api/explore/{o['session']}/analysis-tab"
+    client.post(f"/api/explore/{o['session']}/render", json={"settings": {}}).raise_for_status()
+    what = {"plugin": "lbd-fit", "name": name, "value": value}
+    r = client.post(f"{tab}/run", json={**what, "params": params, "scope": "all"})
+    assert r.status_code == 200, r.text
+    end = time.monotonic() + 120
+    while client.get(f"/api/explore/{o['session']}/analyses/{r.json()['run']}").json()["state"] == "running":
+        assert time.monotonic() < end
+        time.sleep(0.1)
+    (proposal,) = client.post(f"{tab}/save", json=what).json()["proposals"]
+    client.post(f"/api/plugins/proposals/{proposal['id']}", json={}).raise_for_status()
+    client.delete(f"/api/explore/{o['session']}")
+
+
+def picture(client, path, **spec):
+    r = client.post("/api/render", json={"path": str(path), "spec": {
+        "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}], **spec}})
+    assert r.status_code == 200, r.text
+    return r.json()["svg"].count('<g id="lbd-fit-saved-fit'), " ".join(r.json()["warnings"])
+
+
+def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
+    """The curves come from the saved parameters, at the figure's slider positions and chosen curves; what
+    doesn't belong on the figure is said and the data stays."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from lbd.plot import plugin_parts
+    from lbd_fit.drawing import saved_fit
+
+    client, data = viewer
+    centres = np.array([[2.0, 3.0, 4.0], [5.0, 6.0, 7.0]])
+    d = lbd.Dataset(title="Two swept axes")
+    d.add_axis("gate", [0.0, 1.0], unit="V")
+    d.add_axis("power", [0.0, 1.0, 2.0], unit="dBm")
+    d.add_axis("time", X, unit="s")
+    y = 0.3 + 2 * np.exp(-0.5 * ((X - centres[..., None]) / 0.7) ** 2) + 0.01 * np.random.default_rng(4).standard_normal((2, 3, len(X)))
+    d.add_value("signal", y, axes=["gate", "power", "time"], unit="V")
+    path = d.save(data / "saved fit.lbd")
+    curves = {"kind": "curve", "values": ["signal"], "x": "time", "series": "power", "index": {"gate": 1}}
+
+    drawn, said = picture(client, path, **curves)
+    assert drawn == 0 and "has no saved fit" in said
+    save_fit(client, path, {"kind": "curve", "x": "time"}, "fit_curve", {"model": "gaussian"})
+    drawn, said = picture(client, path, **curves)
+    assert drawn == 3 and "saved fit" not in said, said
+    drawn, said = picture(client, path, kind="heatmap", values=["signal"], x="time", y="power")
+    assert drawn == 0 and "it is a fit of curves, and the figure shows a map" in said
+
+    spec = {**curves, "select": {"power": [0, 2]}}                       # two chosen curves, at the slider's second place
+    fig, ax = plt.subplots()
+    saved_fit(ax, plugin_parts.data_for("lbd-fit", lbd.load(path), spec, None))
+    tops = [line.get_xdata()[np.argmax(line.get_ydata())] for line in ax.lines]
+    assert tops == pytest.approx([5.0, 7.0], abs=0.03)
+    assert [line.get_label() for line in ax.lines][0] == "Fit" and not ax.lines[1].get_label().startswith("Fit")
+    plt.close(fig)
+
+
+def test_a_figure_draws_a_map_fitted_as_an_image_as_contour_lines(viewer):
+    client, data = viewer
+    xs, ys = np.linspace(-3, 3, 41), np.linspace(-2, 2, 31)
+    z = 0.1 + 2 * np.exp(-0.5 * ((xs[None, :] - 0.5) / 0.8) ** 2 - 0.5 * ((ys[:, None] + 0.3) / 0.4) ** 2)
+    d = lbd.Dataset(title="Spot")
+    d.add_axis("up", ys, unit="mm")
+    d.add_axis("across", xs, unit="mm")
+    d.add_value("signal", z + 0.01 * np.random.default_rng(2).standard_normal(z.shape), axes=["up", "across"], unit="V")
+    path = d.save(data / "spot.lbd")
+    view = {"kind": "heatmap", "values": ["signal"], "x": "across", "y": "up"}
+    plain = client.post("/api/render", json={"path": str(path), "spec": view}).json()["svg"]
+    save_fit(client, path, {"kind": "heatmap", "x": "across", "y": "up"}, "fit_map", {"model": "gaussian_2d"})
+    r = client.post("/api/render", json={"path": str(path), "spec": {
+        **view, "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
+    assert r.status_code == 200 and not [w for w in r.json()["warnings"] if "fit" in w], r.text[:500]
+    assert r.json()["svg"].count("stroke-dasharray") > plain.count("stroke-dasharray")

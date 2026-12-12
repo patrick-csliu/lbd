@@ -3,7 +3,7 @@ import { RemoveButton } from "./ui/buttons";
 import { api, ApiError, BinRow, CursorRead, CursorsAnswer, CursorType, ReadItem, TraceStep } from "./api";
 import { between, columnSi, CursorsState, differenceUnit, digitsOf, findRange, item, si } from "./cursors";
 import { ExploreActions } from "./ExploreView";
-import { kindOf } from "./plotKinds";
+import { kindOf, useKindOf } from "./plotKinds";
 import { Segmented } from "./settingsUi";
 import { useToast } from "./toast";
 
@@ -414,6 +414,7 @@ function CursorNumbers({ n, c, other, kind, type, actions }: { n: number; c: Cur
 }
 
 export default function CursorPanel({ kind, cursors, onCursors, reading, actions, onBack, others = [], onSaveCut, noCutOut = "", file }: Props) {
+  const row = useKindOf(kind);
   const later = noCutOut;
   const list = reading?.cursors ?? [];
   const [c1, c2] = [list[0] ?? null, list[1] ?? null];
@@ -443,6 +444,14 @@ export default function CursorPanel({ kind, cursors, onCursors, reading, actions
       })}
     </div>
   );
+  if (!row.cursorTypes.length)
+    return (
+      <fieldset className="field cursor-panel">
+        <legend>Cursors</legend>
+        {back}
+        <p className="muted small">This plot type has no cursors in Explore.</p>
+      </fieldset>
+    );
   if (!cursors.on) {
     return (
       <fieldset className="field cursor-panel">

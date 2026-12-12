@@ -35,6 +35,8 @@ def draw(ax, data, **options) -> None: ...
 `options` the entry's options, checked and completed. A labelled artist joins the legend.
 
 `data` holds only the values the view draws, as it draws them: not the file's other values.
+`data.kept` is what your plugin keeps in the file (as `lbd.plugin_data` gives it), and `data.places`
+says where each curve shown is on the value's other axes, so saved results can be drawn over the data.
 An addition can't read a value the figure doesn't show (say an uncertainty stored as
 `<name>_error`); to draw one, the user adds that value to the figure, or your addition works from
 the numbers shown (as the example below does).
@@ -60,6 +62,19 @@ the numbers shown (as the example below does).
 - Time limit: within the figure's 60 s.
 
 ## In an example plugin
+
+`examples/plugins/lbd-fit` draws the fit saved in the file over the data, **Saved fit**: its curves come
+from the saved parameters, at the figure's slider positions. What doesn't belong on the figure (a fit
+made along another axis, after operations, or on another form of complex values) is said in a warning, and
+the data is drawn:
+
+```toml
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:saved_fit"
+```
+
+```python
+--8<-- "examples/plugins/lbd-fit/src/lbd_fit/drawing.py:saved_fit"
+```
 
 `examples/plugins/lbd-fit` in LBD's repository draws a model curve: one of its built-in models
 with the parameters the user writes in the options, across the x of the values shown, dashed. It

@@ -73,3 +73,40 @@ def test_open_in_figure_of_a_readers_file_is_greyed_with_why(demo_viewer, table,
     entry = page.get_by_role("menuitem", name="Open in Figure")
     expect(entry).to_be_disabled()
     expect(entry).to_have_attribute("title", "Figure draws .lbd files: convert this one first (Convert to .lbd…).")
+
+
+def test_an_explore_panel_of_a_plugins_type_follows_the_plugin(demo_viewer, polar, new_page):  # noqa: F811
+    """F-3202: it kept the picture of a plugin that is off, and stayed broken when it was on again.
+    F-3203: another type, Curves too, can be chosen then. F-3224: a type without cursors asks for no click."""
+    page = new_page("Explore")
+    row(page, "polar.lbd").dblclick()
+    tab = page.locator(".explore-tab:visible")
+    kind = tab.get_by_label("Plot type")
+    expect(kind).to_have_value("lbd-demo:polar", timeout=CALL_MS)
+    readout = tab.locator(".explore-readout")
+    expect(readout).to_be_visible()
+    expect(readout).not_to_contain_text("Click the plot")
+    expect(tab.get_by_text("This plot type has no cursors in Explore.")).to_be_visible()
+    turn(demo_viewer, page, False)
+    expect(kind.locator("option:checked")).to_have_text(re.compile("LBD Demo is off"), timeout=CALL_MS)
+    problem = tab.locator(".explore-error")
+    expect(problem).to_contain_text("its plot type is of the plugin LBD Demo, which is off", timeout=CALL_MS)
+    problem.get_by_role("button", name="Turn it on").click()
+    expect(kind.locator("option:checked")).not_to_have_text(re.compile("is off"), timeout=CALL_MS)
+    expect(problem).to_have_count(0, timeout=CALL_MS)
+    turn(demo_viewer, page, False)
+    expect(kind.locator("option:checked")).to_have_text(re.compile("LBD Demo is off"), timeout=CALL_MS)
+    kind.select_option("curve")
+    expect(kind).to_have_value("curve")
+    expect(problem).to_have_count(0, timeout=CALL_MS)
+
+
+def test_a_readers_file_says_read_only_in_its_head_as_long_as_it_is_open(demo_viewer, table, new_page):
+    """F-3218: it was a warning that closed, and Open in Figure was offered."""
+    page = new_page("Library")
+    page.goto(f"{demo_viewer.url}&open={quote(str(table))}")
+    head = page.locator(".explore-tab:visible .file-head-bar")
+    expect(head.locator(".file-read-only")).to_contain_text("read-only", timeout=CALL_MS)
+    expect(head.get_by_role("button", name="Open in Figure")).to_be_disabled()
+    head.get_by_role("button", name="Convert to .lbd…").click()
+    expect(page.get_by_role("dialog").first).to_be_visible()

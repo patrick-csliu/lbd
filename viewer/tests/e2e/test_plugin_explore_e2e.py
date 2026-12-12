@@ -18,6 +18,16 @@ def processing(page: Page):
     return explore(page).locator('[data-fold="processing"]')
 
 
+def analysis(page: Page, title: str):
+    """The analysis's card, added to the panel from + Add analysis if it isn't there."""
+    card = processing(page).get_by_role("group", name=title, exact=True)
+    if not card.count():
+        processing(page).get_by_role("button", name="+ Add analysis ▾").click()
+        page.locator(".context-menu").get_by_role("menuitem", name=title).click()
+    expect(card).to_be_visible()
+    return card
+
+
 def test_without_plugins_explore_is_as_before(sweep, new_page):
     page = new_page("Explore")
     frames(page, lambda: row(page, "sweep.lbd").dblclick())
@@ -40,7 +50,7 @@ def test_a_plugin_operation_runs_and_an_analysis_gives_its_table(demo_viewer, sw
     expect(li).to_contain_text("(LBD Demo)")
     expect(li.get_by_role("textbox", name="Offset")).to_be_visible()                     # its form, from its parameters
 
-    card = processing(page).get_by_role("group", name="Demo peak fit")
+    card = analysis(page, "Demo peak fit")
     card.get_by_role("button", name="Run").click()
     expect(card).to_contain_text("Done: 5 of 5 rows", timeout=CALL_MS)
     expect(card.locator(".plugin-analysis-table tbody tr")).to_have_count(5)
@@ -62,7 +72,7 @@ def test_a_slow_analysis_on_a_map_can_be_stopped(demo_viewer, new_page):
     d.save(demo_viewer.data / "rows.lbd")
     page = new_page("Explore")
     frames(page, lambda: row(page, "rows.lbd").dblclick())
-    card = processing(page).get_by_role("group", name="Demo slow count")
+    card = analysis(page, "Demo slow count")
     card.get_by_label("Wait per row").fill("0.05")
     card.get_by_label("Wait per row").press("Enter")
     card.get_by_role("button", name="Run").click()
@@ -107,7 +117,7 @@ def test_an_analysis_of_a_map_draws_its_curves_in_cursor_1s_cut(demo_viewer, new
     top, side, plot = ".explore-cut-top canvas", ".explore-cut-right canvas", ".explore-overlay"
     expect(explore(page).locator(top)).to_be_visible()
 
-    fit = processing(page).get_by_role("group", name="Demo peak fit")
+    fit = analysis(page, "Demo peak fit")
     fit.get_by_role("button", name="Run").click()
     expect(fit).to_contain_text("Done: 10 of 10 rows", timeout=CALL_MS)
     expect(fit).to_contain_text("Curves: in the cut through cursor 1's row.")
@@ -115,7 +125,7 @@ def test_an_analysis_of_a_map_draws_its_curves_in_cursor_1s_cut(demo_viewer, new
     assert t[0] != t[1] and p[0] != p[1]            # its curve in the cut above, its marks on the map
     assert s[0] == s[1]                              # nothing in the cut beside
 
-    across = processing(page).get_by_role("group", name="Demo largest in each column")
+    across = analysis(page, "Demo largest in each column")
     across.get_by_role("button", name="Run").click()
     expect(across).to_contain_text("Done: 20 of 20 rows", timeout=CALL_MS)
     expect(across.locator(".plugin-analysis-table tbody tr").nth(8)).to_contain_text("4")
@@ -186,9 +196,9 @@ def test_plugin_forms_fit_the_controls_at_their_narrowest_and_widest(demo_viewer
                 page.locator(".context-menu").get_by_role("menuitem", name="Demo offset LBD Demo").click()
         op = ops(page).locator(".op-list li").first
         expect(op.get_by_role("textbox", name="Offset")).to_be_visible()
-        fit = processing(page).get_by_role("group", name="Demo peak fit")
+        fit = analysis(page, "Demo peak fit")
         expect(fit.get_by_label("Fit range from")).to_be_visible()
-        for part in (fit, processing(page).get_by_role("group", name="Demo slow count"), op):
+        for part in (fit, analysis(page, "Demo slow count"), op):
             assert sideways(part) == [], (width, sideways(part))
         assert sideways(explore(page).locator(".explore-controls")) == [], width
         name, box = fit.locator('[data-field="background"] .style-field-name'), fit.locator('[data-field="background"] select')
@@ -198,3 +208,20 @@ def test_plugin_forms_fit_the_controls_at_their_narrowest_and_widest(demo_viewer
             assert b["width"] > card["width"] * 0.7, (b, card)            # the input at the card's width
         else:
             assert abs(n["y"] - b["y"]) < b["height"], (n, b)             # wide: side by side, as before
+
+
+def test_only_the_analyses_added_take_room_and_wide_tables_scroll(demo_viewer, sweep, new_page):
+    """Processing lists no form until one is added from the menu; it stays with the panel, and × takes it
+    away. A table wider than the column scrolls instead of being cut."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "sweep.lbd").dblclick())
+    expect(processing(page).get_by_role("button", name="+ Add analysis ▾")).to_be_visible()
+    expect(processing(page).locator(".plugin-analysis-card")).to_have_count(0)
+    card = analysis(page, "Demo peak fit")
+    card.get_by_role("button", name="Run").click()
+    expect(card).to_contain_text("Done: 5 of 5 rows", timeout=CALL_MS)
+    box = card.locator(".plugin-analysis-scroll")
+    assert box.bounding_box()["width"] <= card.bounding_box()["width"]
+    assert box.evaluate("e => e.scrollWidth <= e.clientWidth || getComputedStyle(e).overflowX === 'auto'")
+    card.get_by_role("button", name="Remove Demo peak fit").click()
+    expect(processing(page).locator(".plugin-analysis-card")).to_have_count(0)

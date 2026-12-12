@@ -70,7 +70,11 @@
 .plugin-analysis-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .plugin-analysis-card { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: var(--radius); padding: 8px; }
 .plugin-analysis-card + .plugin-analysis-card { margin-top: 8px; }
+.plugin-analysis > button { margin-top: 8px; }
 .plugin-analysis-results { margin-top: 6px; }
+/* a table wider than the column scrolls, its first column staying (F-3204) */
+.plugin-analysis-scroll { overflow-x: auto; max-height: 320px; }
+.plugin-analysis-scroll th:first-child { position: sticky; left: 0; background: var(--panel); }
 .plugin-analysis-results progress { margin-left: 8px; vertical-align: middle; width: 90px; }
 .plugin-analysis-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .plugin-analysis-table tr.bad td { white-space: normal; }

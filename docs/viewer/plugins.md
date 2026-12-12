@@ -298,7 +298,7 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
 - **Complex values**: its ways to show complex numbers are listed after LBD's own. They are
   Explore's only: the Figure page doesn't list them. When the plugin is off, the panel shows the
   magnitude and says so.
-- **Analysis**: each analysis it offers has a card under **Processing → Analysis**, with its form.
+- **Analysis**: **+ Add analysis ▾** under **Processing → Analysis** lists the analyses, by plugin; each one added has a card with its form, and × takes it away.
   **Run** works on what the panel shows (after its operations); the results come in a table, a row
   per trace as each is done, with **Stop** while it runs. A row that failed says why, with **Show
   in Output**. Its curves and marks are drawn on the plot in the trace's colour (on a map, its
@@ -345,6 +345,9 @@ lbd-fit it is **Fit**:
 - **Save in file…** asks once, and can write the same numbers as metadata, so the Library can search them. The
   file gets the parameters, never the curves; its data isn't changed. Open the file again and the fit is
   there. If the data changed since, the tab says so.
+
+On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data. Without the
+plugin, the figure shows the data with a note.
 
 Results are one folded line in the lists of values (*Fit of S21: Lorentzian*), apart from the file's own
 values.

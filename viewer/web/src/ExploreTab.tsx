@@ -13,7 +13,7 @@ import { LabelsEditor } from "./LabelsEditor";
 import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
-import { api, CursorRead, isLive, LIVE_FIGURE_TIP, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
 import type { Json } from "./api";
 import { viewAt, viewWith } from "./figureState";
 import { equalOf, ownChoices } from "./plotOwn";
@@ -23,7 +23,8 @@ import { PlotKindSelect } from "./PlotKindSelect";
 import Operations, { loadOperations, notApplied, numberSettings, operationTitle } from "./Operations";
 import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
-import { kindOf } from "./plotKinds";
+import { kindOf, useKindOf } from "./plotKinds";
+import { notInFigure } from "./plugins/plugins";
 import { DataForm } from "./DataForm";
 import { CursorsState, NO_CURSORS } from "./cursors";
 import ExploreView, { Angle, ExploreActions, Follow, View, ViewSettings } from "./ExploreView";
@@ -95,6 +96,8 @@ export interface PanelState {
   follow?: boolean;
   /** The plugin's analysis last run here (plan 30, 3a): its plugin, version, name and form. */
   analysis?: PanelAnalysis;
+  /** The analyses added to this panel under Processing ("<plugin id>/<name>"). */
+  analyses?: string[];
 }
 
 /** What is remembered for a file (LBD's database, never the file; catalog.py `upgrade`): its
@@ -698,6 +701,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         onFollowData: (on: boolean) => updatePanel(id, (s) => ((s.follow ?? followDefault) !== on ? { ...s, follow: on } : s)),
         onStat: (stat: ReduceStat) => updatePanel(id, (s) => ({ ...s, stat })),
         onListOpen: (listOpen: boolean) => updatePanel(id, (s) => ({ ...s, listOpen })),
+        onAnalyses: (analyses: string[]) => updatePanel(id, (s) => ({ ...s, analyses: analyses.length ? analyses : undefined })),
         onAnalysis: (analysis: PanelAnalysis) => updatePanel(id, (s) => ({ ...s, analysis })),
         // Keys [ and ]: the first slider one step.
         onStepSlider: (by: number) => {
@@ -1122,10 +1126,23 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         title={info.title || info.name}
         path={info.path}
         onContextMenu={onMenu}
-        status={isLive(info.path) && <MeasuringStatus path={info.path} />}
+        status={
+          isLive(info.path) ? (
+            <MeasuringStatus path={info.path} />
+          ) : (
+            info.read_only && (
+              <span className="file-read-only small" title={info.read_only.note}>
+                read-only ·{" "}
+                <button className="link small" onClick={() => void askConvert(toast, [info.path])}>
+                  Convert to .lbd…
+                </button>
+              </span>
+            )
+          )
+        }
         actions={
           <>
-            <button className="primary" onClick={openFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : "Make a figure of this file: styles and export"}>
+            <button className="primary" onClick={openFigure} disabled={!!notInFigure(info.path)} title={notInFigure(info.path) ?? "Make a figure of this file: styles and export"}>
               Open in Figure
             </button>
             <button className="ib" aria-label="Show in folder" title="Show in folder" onClick={() => api.reveal(info.path).catch((e) => onError(e.message))}>
@@ -1197,6 +1214,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   link={analysisLink(actActions, addPanel, valuesMade)}
                   remembered={act.analysis}
                   onRemember={actApi.onAnalysis}
+                  added={act.analyses ?? []}
+                  onAdded={actApi.onAnalyses}
                   positions={(actLive.resolved?.spec.slices ?? []).reduce((n, sl) => n * sl.length, 1)}
                   selected={kind === "heatmap" ? actLive.reading?.cursors[0]?.at?.[1] : actLive.reading?.cursors[0]?.trace}
                 />
@@ -1556,6 +1575,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   // the sections: Data open at first; another part of the panel can open one (the note line's
   // "N operations not applied", 20.15)
   const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
+  const row = useKindOf(resolved?.kind ?? asked.kind);
   if (!resolved)
     return failed ? (
       // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
@@ -1587,7 +1607,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
               );
             }} />
         </fieldset>
-        <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
+        <button onClick={onOpenInFigure} disabled={!!notInFigure(info.path)} title={notInFigure(info.path) ?? undefined}>
           Open in Figure
         </button>
       </div>
@@ -1609,7 +1629,6 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   const along = (r as PlotSpec & { along?: string }).along ?? r.x;
   // the traces that can be chosen: one per position of the series axis (curves) or map row
   const traceAxis = kind === "curve" ? r.series : kind === "heatmap" ? r.y : undefined;
-  const row = kindOf(kind);
   const scales = row.scales ?? ["x", "y"];
   const clim = settings.clim ?? [null, null];
 

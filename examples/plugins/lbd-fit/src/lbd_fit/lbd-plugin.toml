@@ -154,6 +154,22 @@ label = "|{label}|²"
 unit = "{unit}²"
 # --8<-- [end:magnitude_squared]
 
+# ---- Figure: the fit saved in the file, drawn over the data from its parameters ----
+# --8<-- [start:saved_fit]
+[[contributions.drawing_additions]]
+name = "saved_fit"
+title = "Saved fit"
+help = "The fit saved in this file (Explore's Fit tab, Save in file), drawn over the data from its parameters"
+function = "lbd_fit.drawing:saved_fit"
+offered_on = ["curve", "heatmap"]
+
+  [contributions.drawing_additions.options.label]
+  type = "string"
+  title = "Name in the legend"
+  description = "Empty: not in the legend"
+  default = "Fit"
+# --8<-- [end:saved_fit]
+
 # ---- Figure: a drawing addition (a model drawn from given parameters; it fits nothing) ----
 # --8<-- [start:model_curve]
 [[contributions.drawing_additions]]
