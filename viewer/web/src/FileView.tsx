@@ -29,6 +29,8 @@ import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { FileHead } from "./ui/FileHead";
 import { FilterBox } from "./ui/FilterBox";
+import { valueGroups } from "./ui/ValueGroups";
+import { FoldMark } from "./ui/Fold";
 import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
 import { Fold, useFolds } from "./ui/Fold";
@@ -1407,6 +1409,23 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
   const vCols = { label: !library || info.values.some((v) => v.label), unit: !library || info.values.some((v) => v.unit) };
   const aCols = { label: !library || info.axes.some((a) => a.label || a.group), unit: !library || info.axes.some((a) => a.unit) };
   const points = info.values.some((v) => v.point); // the Data point column: only when a value has one
+  const [resultsOpen, setResultsOpen] = useState<string[]>([]); // the sets of results unfolded
+  const valueRow = (v: ValueInfo) => (
+    <tr key={v.name}>
+      <td><code>{v.group ? v.name.slice(v.group.id.length + 1) : v.name}</code></td>
+      {vCols.label && (
+        <td data-label="Label">
+          {v.label}
+          {v.categories && <span className="muted small"> (categories: {v.categories.join(", ")})</span>}
+        </td>
+      )}
+      {vCols.unit && <td data-label="Unit">{v.unit}</td>}
+      <td data-label="Axes">{(v.variable?.axes ?? v.axes).join(", ") || "—"}</td>
+      {points && <td data-label="Data point">{v.point ? pointText(v.point) : ""}</td>}
+      <td className="num" data-label="Shape">{v.variable ? v.variable.shape : v.shape.length ? v.shape.join(" × ") : `single number: ${v.text ?? "?"}`}</td>
+      <td data-label="Type">{v.dtype}</td>
+    </tr>
+  );
   return (
     <div className={"details" + (library ? " library" : "")}>
       {about && (part === "about" ? (
@@ -1437,7 +1456,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
       </dl>}
 
       {tables && <>
-      <TablesFold folding={folding} name="values" title="Values" count={info.values.length} open={folds.values !== false} onToggle={setFold}>
+      <TablesFold folding={folding} name="values" title="Values" count={valueGroups(info.values).own.length} open={folds.values !== false} onToggle={setFold}>
       <table>
         <thead>
           <tr>
@@ -1451,23 +1470,21 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
           </tr>
         </thead>
         <tbody>
-          {info.values.map((v) => (
-            <tr key={v.name}>
-              <td><code>{v.name}</code></td>
-              {vCols.label && (
-                <td data-label="Label">
-                  {v.label}
-                  {v.categories && <span className="muted small"> (categories: {v.categories.join(", ")})</span>}
-                </td>
-              )}
-              {vCols.unit && <td data-label="Unit">{v.unit}</td>}
-              <td data-label="Axes">{(v.variable?.axes ?? v.axes).join(", ") || "—"}</td>
-              {points && <td data-label="Data point">{v.point ? pointText(v.point) : ""}</td>}
-              <td className="num" data-label="Shape">{v.variable ? v.variable.shape : v.shape.length ? v.shape.join(" × ") : `single number: ${v.text ?? "?"}`}</td>
-              <td data-label="Type">{v.dtype}</td>
-            </tr>
-          ))}
+          {valueGroups(info.values).own.map(valueRow)}
         </tbody>
+        {valueGroups(info.values).groups.map((g) => (
+          <tbody key={g.id} className="result-rows">
+            <tr>
+              <td colSpan={7}>
+                <button className="link" aria-expanded={resultsOpen.includes(g.id)} onClick={() => setResultsOpen((o) => (o.includes(g.id) ? o.filter((x) => x !== g.id) : [...o, g.id]))}>
+                  <FoldMark open={resultsOpen.includes(g.id)} /> {g.title}
+                </button>{" "}
+                <span className="muted small">{g.values.length} numbers{g.values[0].axes.length ? ` over ${g.values[0].axes.join(", ")}` : ""}</span>
+              </td>
+            </tr>
+            {resultsOpen.includes(g.id) && g.values.map(valueRow)}
+          </tbody>
+        ))}
       </table>
       </TablesFold>
 

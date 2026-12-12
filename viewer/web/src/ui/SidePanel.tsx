@@ -38,6 +38,8 @@ export interface PanelTab {
   label: string;
   /** drawn only while the tab is shown */
   content: () => ReactNode;
+  /** the width it needs beside the page (px): the panel opens so wide on this tab until you drag it */
+  room?: number;
 }
 
 export interface SidePanelState {
@@ -160,11 +162,12 @@ export function SidePanel({
   className?: string;
 }) {
   const pluginTabs = usePanelTabs(plugins?.page ?? "explore", plugins?.path ?? "");
-  const tabs = plugins ? [...own, ...pluginTabs] : own;
+  const tabs: PanelTab[] = plugins ? [...own, ...pluginTabs] : own;
   const side = place === "side";
   const areaRef = useRef(area);
   areaRef.current = area;
-  const wide = useResizable({ key: `${storageKey}-w`, initial: width, min: 220, maxShare: 0.5, maxOfContainer: true, side: "right", container: areaRef, resetOnDoubleClick: true });
+  const room = tabs.find((t) => t.id === state.tab)?.room ?? 0;
+  const wide = useResizable({ key: `${storageKey}-w`, initial: () => Math.max(width, Math.min(room, 0.3 * (area?.clientWidth ?? 0))), min: 220, maxShare: 0.5, maxOfContainer: true, side: "right", container: areaRef, resetOnDoubleClick: true });
   const tall = useResizable({ key: `${storageKey}-h`, initial: height, min: 100, maxShare: 0.65, maxOfContainer: true, side: "bottom", container: areaRef, resetOnDoubleClick: true });
   const size = side ? wide : tall;
 

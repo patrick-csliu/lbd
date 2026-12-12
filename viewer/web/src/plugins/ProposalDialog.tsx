@@ -17,7 +17,7 @@ export function PluginProposalDialog() {
 }
 
 function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typeof applyProposal>[1] }) {
-  const ticked = useRef<string[]>(p.kind === "meta" ? p.changes.map((c) => c.key) : []);
+  const ticked = useRef<string[]>((p.changes ?? []).map((c) => c.key));
   const request: ConfirmRequest = useMemo(() => {
     // a plugin's own screen asks without a menu action of yours: the dialog says so (review 30h #10)
     const fromScreen = p.screen ? (
@@ -34,11 +34,13 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
                 <p className="muted small">
                   {`LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
                   {p.replaces ? `, in place of its results there now` : ""}
-                  {". Its data, metadata, labels and saved views stay as they are. Remove takes them out again (the file's details)."}
+                  {p.changes ? ". Its data, labels and saved views stay as they are" : ". Its data, metadata, labels and saved views stay as they are"}
+                  {". Remove takes them out again (the file's details)."}
                 </p>
+                {p.changes && <AlsoMetadata proposal={p} onChange={(keys) => (ticked.current = keys)} />}
               </>
             ),
-            onConfirm: () => applyProposal(p, toast),
+            onConfirm: () => applyProposal(p, toast, p.changes ? ticked.current : undefined),
           }
         : {
             title: `${p.plugin_name}: change the metadata of ${p.name}?`,
@@ -59,8 +61,34 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
   return <ConfirmDialog request={request} onClose={() => dropProposal(p)} />;
 }
 
-function Changes({ proposal, onChange }: { proposal: Extract<Asked, { kind: "meta" }>; onChange: (keys: string[]) => void }) {
-  const [ticked, setTicked] = useState<string[]>(() => proposal.changes.map((c) => c.key));
+/** The metadata offered with results: one tick for all of it, each key to see and untick below. */
+function AlsoMetadata({ proposal, onChange }: { proposal: Asked; onChange: (keys: string[]) => void }) {
+  const [on, setOn] = useState(true);
+  return (
+    <>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(e) => {
+            setOn(e.target.checked);
+            onChange(e.target.checked ? proposal.changes!.map((c) => c.key) : []);
+          }}
+        />{" "}
+        Also as metadata, so the Library can search it
+      </label>
+      {on && (
+        <details className="small">
+          <summary>The {proposal.changes!.length} entries</summary>
+          <Changes proposal={proposal} onChange={onChange} />
+        </details>
+      )}
+    </>
+  );
+}
+
+function Changes({ proposal, onChange }: { proposal: Asked; onChange: (keys: string[]) => void }) {
+  const [ticked, setTicked] = useState<string[]>(() => proposal.changes!.map((c) => c.key));
   const toggle = (key: string) => {
     const next = ticked.includes(key) ? ticked.filter((k) => k !== key) : [...ticked, key];
     setTicked(next);
@@ -77,7 +105,7 @@ function Changes({ proposal, onChange }: { proposal: Extract<Asked, { kind: "met
         </tr>
       </thead>
       <tbody>
-        {proposal.changes.map((c) => (
+        {proposal.changes!.map((c) => (
           <tr key={c.key}>
             <td>
               <input type="checkbox" checked={ticked.includes(c.key)} onChange={() => toggle(c.key)} aria-label={`Write ${c.key}`} />

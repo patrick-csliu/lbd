@@ -968,7 +968,7 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
             if problem:
                 return problem
         else:
-            first = [{"name": n.name, "title": n.name, "unit": n.unit, **({"on": n.on} if n.on else {})} for n in value.numbers]
+            first = [{"name": n.name, "title": n.title or n.name, "unit": n.unit, **({"on": n.on} if n.on else {})} for n in value.numbers]
     declared = {col["name"]: col for col in (run.columns or first)}
     for n in value.numbers:
         if not isinstance(n, api.Number):
@@ -994,7 +994,7 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
         v, err = _number(n.value), _number(n.error) if n.error is not None else None
         if v is False or err is False:
             return f"returned a summary number {n.name} that isn't a number"
-        row.summary.append({"name": n.name, "value": v, "error": err, "unit": n.unit, "fixed": n.fixed})
+        row.summary.append({"name": n.name, "title": n.title or n.name, "value": v, "error": err, "unit": n.unit, "fixed": n.fixed})
     complex_ok = run.source["input"] == "complex"
     total = 0
     for cv in value.curves:

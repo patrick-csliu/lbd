@@ -97,8 +97,10 @@ loading the file still leave it out (spec §6); `lbd.plugin_data` reads it as an
 analysis's **Keep in file…** in Explore proposes its values and results this way
 ([Analyses](analyses.md)).
 
-`examples/plugins/lbd-fit` in LBD's repository keeps its fits this way, through Explore's **Keep
-in file…**: each parameter and its error over the swept axes, and the fitted curves and the
-residuals over the data's axes, so the Figure page and every language draw the fit without the
-plugin. Its file action **Propose fit metadata…** then reads that part back with `lbd.plugin_data`
+`examples/plugins/lbd-fit` in LBD's repository keeps its fits this way, through **Save in file…** of
+its tab: one group per value fitted, with each parameter and its error over the swept axes and never
+the curves, which the plugin gives back from the parameters
+([an analysis in a tab of its own](analyses.md#an-analysis-in-a-tab-of-its-own)). Every language reads
+the parameters without the plugin. The same question offers the fit as metadata; its file action **Propose
+fit metadata…** does so later, reading that part back with `lbd.plugin_data`
 ([Metadata proposals](metadata-proposals.md)).

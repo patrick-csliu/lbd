@@ -369,6 +369,14 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
     ss_tot = float(np.sum((y - y.mean()) ** 2))
     dof = n - len(free)
     chi = float(np.sum((r / s) ** 2)) / dof if s is not None else ss_res / dof
+    # An error far below the precision of its own number, on data the model doesn't follow exactly, is
+    # rounding in the covariance, not certainty (a decay fitted to noise): missing, and said.
+    if ss_res > 1e-20 * ss_tot:
+        false = [k for k in free if math.isfinite(errors[k]) and errors[k] < 1e-13 * abs(params[k])]
+        if false:
+            errors.update({k: math.nan for k in false})
+            notes.append(f"The error of {', '.join(false)} couldn't be estimated (the data don't settle it); "
+                         "it is shown as missing.")
     if left_out:
         notes.append(f"{left_out} point{'s' if left_out != 1 else ''} with a missing or infinite value "
                      "or coordinate left out.")

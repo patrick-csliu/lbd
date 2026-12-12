@@ -1,4 +1,5 @@
 import { drawnAxes, drawnAxesOf } from "./api";
+import { ValueGroups } from "./ui/ValueGroups";
 import { axisChoices, ComplexSelect } from "./KindFields";
 import type { ValueInfo } from "./api";
 import type { KindControlsProps, PlotKind } from "./plotKinds";
@@ -58,7 +59,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
     <>
       <fieldset className="field">
         <legend>Values</legend>
-        {info.values.map((v) => {
+        <ValueGroups values={info.values.filter((v) => !v.group || v.shape.length > 0)} on={(n) => values.includes(n)} render={(v) => {
           const on = values.includes(v.name);
           const cant = on ? undefined : refused[v.name] ?? tooMany(v);
           const instead = !on && (!joins(v) || third(v)) ? (third(v) ? "A third unit: shown instead of what is shown now" : "On other axes: shown instead of what is shown now") : undefined;
@@ -69,7 +70,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
             {v.unit && <span className="muted small"> ({v.unit})</span>}
           </label>
           );
-        })}
+        }} />
       </fieldset>
       {!singles && (
         <label className="field">

@@ -80,6 +80,9 @@ export interface ExporterPart extends Contribution {
 }
 export interface AnalysisPart extends Contribution {
   offered_on: string[];
+  /** a tab of its own in Explore's Inspector (AnalysisTab.tsx); null: a card under Processing */
+  tab?: string | null;
+  start?: string | null;
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {

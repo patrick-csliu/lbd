@@ -68,6 +68,7 @@ class Results:
     fixed: List[str] = field(default_factory=list)
     summary: Dict[str, np.ndarray] = field(default_factory=dict)
     summary_units: Dict[str, str] = field(default_factory=dict)
+    summary_titles: Dict[str, str] = field(default_factory=dict)
     state: np.ndarray = field(default_factory=lambda: np.array(GOOD, dtype=np.uint8))
     doubts: Dict[Tuple[int, ...], List[str]] = field(default_factory=dict)
     failures: Dict[Tuple[int, ...], str] = field(default_factory=dict)
@@ -95,7 +96,7 @@ class Results:
     def place(self, at: Dict[str, int]) -> Optional[Tuple[int, ...]]:
         """Where the curve at `at` is in the arrays, or None when these results don't hold it."""
         if self.at is not None:
-            return () if all(at.get(a) == i for a, i in self.at.items()) else None
+            return () if all(at.get(a, 0) == i for a, i in self.at.items()) else None
         return tuple(at.get(a, 0) for a in self.axes)
 
     def row(self, at: Dict[str, int]) -> Optional[Dict[str, Any]]:
@@ -106,7 +107,7 @@ class Results:
         return {"numbers": {c["name"]: [_num(self.numbers[c["name"]][i]),
                                         _num(self.errors[c["name"]][i]) if c["name"] in self.errors else None]
                             for c in self.columns},
-                "summary": [{"name": n, "value": _num(a[i]), "unit": self.summary_units.get(n, "")}
+                "summary": [{"name": n, "title": self.summary_titles.get(n, n), "value": _num(a[i]), "unit": self.summary_units.get(n, "")}
                             for n, a in self.summary.items()],
                 "state": int(self.state[i]), "doubts": self.doubts.get(i, []), "failure": self.failures.get(i),
                 "fixed": self.fixed}
@@ -169,12 +170,16 @@ class Store:
                     return r
         return None
 
-    def same_data(self, path: Any, before: str) -> None:
-        """LBD wrote results into the file (never its data): what was made for `before` still holds."""
+    def saved(self, path: Any, before: str, r: "Results") -> None:
+        """LBD wrote `r` into the file (never its data): the file's is now the one shown, and whatever
+        else was made for the version `before` still holds."""
         with self._lock:
             entry = self._files.get(self.key(path))
-            if entry is not None and entry["version"] == before:
+            if entry is not None and entry["version"] in (before, versions.content(path)):
                 entry["version"] = versions.content(path)
+                k = (r.plugin, r.name, r.value)
+                if entry["all"].get(k) is r:                 # (not a run made while the question was open)
+                    entry["all"].pop(k)
 
     def forget_all(self) -> None:
         with self._lock:
@@ -297,7 +302,7 @@ def results_of(run: Any, at: Optional[Dict[str, int]]) -> Optional[Results]:
                 out.errors[n][i] = e
         for q in r.summary:
             out.summary.setdefault(q["name"], empty())[i] = np.nan if q["value"] is None else q["value"]
-            out.summary_units[q["name"]] = q["unit"]
+            out.summary_units[q["name"]], out.summary_titles[q["name"]] = q["unit"], q["title"]
         out.fixed = r.fixed or out.fixed
         for n in [*r.notes, *r.warnings]:
             notes[n] = notes.get(n, 0) + 1
@@ -329,7 +334,7 @@ def values_of(r: Results) -> Dict[str, Any]:
         if c["name"] in r.errors:
             add(f"{c['name']}_error", r.errors[c["name"]], c["unit"], f"{c['title']} error", "error", c["name"])
     for n, a in r.summary.items():
-        add(n, a, r.summary_units.get(n, ""), n, "summary")
+        add(n, a, r.summary_units.get(n, ""), r.summary_titles.get(n, n), "summary")
     return out
 
 
@@ -430,7 +435,8 @@ def kept(path: Any, plugin: str, name: str, value: str) -> Optional[Results]:
                 errors={c["name"]: np.asarray(found[f"{c['name']}_error"].data, dtype=float) for c in columns
                         if f"{c['name']}_error" in found},
                 fixed=list(origin.get("fixed") or []), summary={n: np.asarray(v.data, dtype=float) for n, v in summary.items()},
-                summary_units={n: v.unit for n, v in summary.items()}, state=np.asarray(state.data, dtype=np.uint8),
+                summary_units={n: v.unit for n, v in summary.items()}, summary_titles={n: v.label for n, v in summary.items()},
+                state=np.asarray(state.data, dtype=np.uint8),
                 about={k: v for k, v in group.items() if isinstance(v, str) and k not in ("label", "from", "written")},
                 notes=list(origin.get("notes") or []), seed=origin.get("seed"), kept=True,
                 written=str(group.get("written", "")), checksum=str(origin.get("data_sha256", "")), made=0.0)
@@ -470,7 +476,7 @@ def propose(state: Any, s: Any, plugin: str, name: str, value: str) -> Dict[str,
     return plugin_results.for_state(state).propose(
         state, plugin, path, {r.group: to_keep(r, path)}, {"kind": "analyses", "contribution": name},
         r.label + (f", over {', '.join(r.axes)}" if r.axes else ""), groups=True,
-        meta=metadata_of(r, c.metadata) if c.metadata else {}, after=lambda: store().same_data(path, before))
+        meta=metadata_of(r, c.metadata) if c.metadata else {}, after=lambda: store().saved(path, before, r))
 
 
 # ---- what a panel shows -------------------------------------------------------------------------------
@@ -525,7 +531,7 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
             x, t = w.axis_names()
             r = Results(plugin=found.id, version=found.version, name=c.name, tab=c.tab, value=value, form=form, along=x or "",
                         across=None if c.per_trace else t, axes=[], params=params, steps=w.steps_shown(),
-                        columns=[{"name": n.name, "title": n.name, "unit": n.unit, "on": n.on} for n in answer.numbers],
+                        columns=[{"name": n.name, "title": n.title or n.name, "unit": n.unit, "on": n.on} for n in answer.numbers],
                         numbers={n.name: np.array(float(n.value)) for n in answer.numbers}, errors={}, about=dict(answer.about),
                         at={t: int(at.get(t, 0))} if c.per_trace and t else {})
             drawn = _draw(w, plugins, c, r, at, where)
@@ -631,7 +637,14 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
         x_name, t_name = s.axis_names()
         swept = [a for a in s.header.values[value.rsplit(".", 1)[0]].axes
                  if a != x_name and not (c is not None and not c.per_trace and a == t_name)]
-        out: Dict[str, Any] = {"total": int(np.prod([len(s.header.axes[a].data) for a in swept], dtype=int)) if swept else 1,
+        where = []
+        for a in swept:
+            ax, i = s.header.axes[a], int(index.get(a, 0))
+            data = np.asarray(ax.data)
+            text = (ax.elements[i] if ax.elements else None) if i < len(data) else None
+            where.append({"name": a, "label": ax.label or a, "unit": ax.unit, "index": i, "text": text,
+                          "value": _num(data[i]) if i < len(data) and data.dtype.kind in "biuf" else None})
+        out: Dict[str, Any] = {"where": where, "total": int(np.prod([len(s.header.axes[a].data) for a in swept], dtype=int)) if swept else 1,
                                "from": None, "row": None, "all": None, "apart": None, "problem": None,
                                "curves": [], "lines": [], "points": []}
         if whole is not None:
@@ -701,5 +714,5 @@ def copy_text(s: Any, plugin: str, name: str, value: str, at: Dict[str, int]) ->
     for c in r.columns:
         v, e = row["numbers"][c["name"]]
         lines.append("\t".join([c["title"], "" if v is None else repr(v), "" if e is None else repr(e), c["unit"]]))
-    lines += [f"{q['name']}\t{'' if q['value'] is None else repr(q['value'])}\t\t{q['unit']}" for q in row["summary"]]
+    lines += [f"{q['title']}\t{'' if q['value'] is None else repr(q['value'])}\t\t{q['unit']}" for q in row["summary"]]
     return "\n".join(lines) + "\n"

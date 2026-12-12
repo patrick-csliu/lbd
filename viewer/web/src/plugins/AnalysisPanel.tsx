@@ -14,7 +14,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
-import type { AnalysisPage, AnalysisRow, JsonObject } from "../api";
+import type { AnalysisPage, AnalysisRow, JsonObject, TabDrawn } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
@@ -34,6 +34,8 @@ export interface AnalysisLink {
   show: (drawn: AnalysisDrawn | null) => void;
   /** Open a value as a panel of its own in this file's Explore tab (plan 35 §9). */
   openPanel?: (values: string[], kind?: string) => void;
+  /** Draw an analysis tab's curves, contour lines and places (null: none); `start`: where a run would start. */
+  showResults?: (drawn: (TabDrawn & { start: boolean }) | null) => void;
   /** A run made values for the file: the tab reads the file's value list again. */
   valuesMade?: () => Promise<void>;
 }
@@ -66,7 +68,7 @@ export function AnalysisPanel({ kind, link, remembered, onRemember, positions = 
   selected?: number;
 }) {
   const { on, revision } = usePlugins();
-  const offered = contributions(on, "analyses").filter(({ part }) => part.offered_on.includes(kind));
+  const offered = contributions(on, "analyses").filter(({ part }) => !part.tab && part.offered_on.includes(kind));
   const [drawnBy, setDrawnBy] = useState<string | null>(null);
   // (known once the list is read: revision -1 until then)
   const missing = remembered && revision >= 0 && !on.some((p) => p.id === remembered.plugin && p.parts.analyses.some((a) => a.name === remembered.name));

@@ -13,20 +13,21 @@ import { showInOutput } from "../OutputPanel";
 export type Asked = ResultsProposal | MetaProposal;
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
-let waiting: { proposal: Asked; toast: Toast }[] = [];
+let waiting: { proposal: Asked; toast: Toast; done?: () => void }[] = [];
 const listeners = new Set<() => void>();
 
 function changed() {
   listeners.forEach((f) => f());
 }
 
-/** The proposals of a call's answer: those LBD couldn't take said now, the others asked in turn. */
-export function askProposals(toast: Toast, proposals: Proposal[] | undefined): void {
+/** The proposals of a call's answer: those LBD couldn't take said now, the others asked in turn.
+ *  `done`: called after one is written. */
+export function askProposals(toast: Toast, proposals: Proposal[] | undefined, done?: () => void): void {
   for (const p of proposals ?? []) {
     if (p.kind === "refused") {
       toast(p.text, "warning", { label: "Show in Output", onClick: () => showInOutput(p.plugin, p.call) });
     } else {
-      waiting = [...waiting, { proposal: p, toast }];
+      waiting = [...waiting, { proposal: p, toast, done }];
     }
   }
   changed();
@@ -52,11 +53,15 @@ function next(p: Asked) {
 /** Write it (a metadata proposal: only `keys`); a refusal is thrown (the dialog shows it). */
 export async function applyProposal(p: Asked, toast: Toast, keys?: string[]): Promise<void> {
   await api.applyPluginProposal(p.id, keys);
+  const done = waiting.find((w) => w.proposal === p)?.done;
   next(p);
+  done?.();
   const n = keys?.length ?? 0;
   toast(
     p.kind === "results"
-      ? `${p.plugin_name}: its results are kept in ${p.name}.`
+      ? p.text
+        ? `Saved in ${p.name}: ${p.text}.`
+        : `${p.plugin_name}: its results are kept in ${p.name}.`
       : `${p.plugin_name}: ${n} metadata change${n === 1 ? "" : "s"} written into ${p.name}.`,
   );
 }

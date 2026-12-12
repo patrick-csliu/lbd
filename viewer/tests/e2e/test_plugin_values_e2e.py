@@ -43,7 +43,7 @@ def test_a_runs_values_draw_over_the_data_open_as_panels_and_are_kept(demo_viewe
     expect(dialog).to_contain_text("6 values over the file's axes", timeout=CALL_MS)
     assert lbd.plugin_data(path, "lbd-demo") is None
     dialog.get_by_role("button", name="Keep").click()
-    expect(toast(page, f"{DEMO}: its results are kept in sweep.lbd.")).to_be_visible()
+    expect(toast(page, "Saved in sweep.lbd: ")).to_be_visible()
     with h5py.File(path, "r") as f:
         assert f["plugins/lbd-demo/slope"].attrs["axes"] == "power"
 

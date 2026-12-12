@@ -114,6 +114,22 @@ export function fieldOf(raw: SchemaNode | undefined, defs: Record<string, Schema
   return { ...field, why: alternatives && alternatives.filter((x) => x.type !== "null").length > 1 ? "it may be one of several kinds" : node.type ? `a value of type ${JSON.stringify(node.type)} has no field of its own` : "its schema gives no type" };
 }
 
+/** A form's fields to show with `value`, in the schema's order: those in plain view, and those under
+ *  More settings (`x-lbd-advanced`). One with `x-lbd-show-when: {other: value(s)}` is left out while
+ *  the other field has another value; `constraints` are set in an analysis's table, never here. */
+export function shownFields(node: SchemaNode, value: Record<string, Json> | undefined): { plain: string[]; more: string[] } {
+  const properties = (node.properties ?? {}) as Record<string, SchemaNode>;
+  const now = (name: string) => value?.[name] ?? (properties[name]?.default as Json | undefined);
+  const names = Object.keys(properties).filter((name) => {
+    const p = properties[name];
+    if (p["x-lbd-kind"] === "constraints") return false;
+    const when = p["x-lbd-show-when"] as Record<string, Json> | undefined;
+    if (!when || typeof when !== "object") return true;
+    return Object.entries(when).every(([other, wanted]) => (Array.isArray(wanted) ? wanted : [wanted]).some((w) => JSON.stringify(w) === JSON.stringify(now(other))));
+  });
+  return { plain: names.filter((n) => properties[n]["x-lbd-advanced"] !== true), more: names.filter((n) => properties[n]["x-lbd-advanced"] === true) };
+}
+
 function pick(node: SchemaNode, keys: string[]): SchemaNode {
   return Object.fromEntries(keys.filter((k) => node[k] !== undefined).map((k) => [k, node[k]]));
 }

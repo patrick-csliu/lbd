@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { apartDigits, columnSi, differenceUnit, setAutoUnits, si } from "../src/units.ts";
+import { apartDigits, columnSi, differenceUnit, setAutoUnits, si, typedQuantity, withError } from "../src/units.ts";
 
 // The plots' list (lbd.plot.units.AUTO_UNITS); the page gets it from /api/state, and
 // viewer/tests/test_endpoints.py checks that the server sends exactly that list.
@@ -84,4 +84,27 @@ test("two readings that differ are written with the digits that tell them apart 
   assert.equal(si(a, "Hz", d), "5.000000002 GHz");
   assert.equal(apartDigits(1, 2, "Hz"), 7);                          // already apart
   assert.equal(apartDigits(1, null, "Hz"), 7);
+});
+
+test("a value shows as many digits as its error has (F-3003)", () => {
+  setAutoUnits(["Hz", "s", "V"]);
+  assert.deepEqual(withError(6001194123, 5632.12, "Hz"), { value: "6.001194", error: "0.000006", unit: "GHz" });
+  assert.deepEqual(withError(998.835, 2.205, "nm"), { value: "998.8", error: "2.2", unit: "nm" });
+  assert.deepEqual(withError(24.2e-6, 0.9e-6, "s"), { value: "24.2", error: "0.9", unit: "µs" });
+  assert.deepEqual(withError(-0.8, 0.0042, ""), { value: "−0.800", error: "0.004", unit: "" });
+  assert.deepEqual(withError(0.063, 172, "V"), { value: "0", error: "170", unit: "V" });
+  assert.deepEqual(withError(5, 3e-16, ""), { value: "5", error: "3e−16", unit: "" });
+  assert.deepEqual(withError(0.5, null, "V"), { value: "500", error: "", unit: "mV" });
+  assert.deepEqual(withError(null, 1, "V"), { value: "–", error: "", unit: "" });
+  assert.deepEqual(withError(3.2e-9, 2e-11, ""), { value: "3.200", error: "0.020", unit: "× 10⁻⁹" });
+});
+
+test("a quantity is typed with or without its unit", () => {
+  setAutoUnits(["Hz", "s", "V"]);
+  assert.deepEqual(typedQuantity("2 MHz", "Hz", "GHz"), { value: 2e6 });
+  assert.deepEqual(typedQuantity("2e6 Hz", "Hz", "GHz"), { value: 2e6 });
+  assert.deepEqual(typedQuantity("6.1", "Hz", "GHz"), { value: 6.1e9 });
+  assert.deepEqual(typedQuantity("−0.5", ""), { value: -0.5 });
+  assert.deepEqual(typedQuantity("5 µs", "s"), { value: 5e-6 });
+  assert.ok("problem" in typedQuantity("abc", "Hz") && "problem" in typedQuantity("2 V", "Hz") && "problem" in typedQuantity("2 V", ""));
 });

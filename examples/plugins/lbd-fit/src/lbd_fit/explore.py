@@ -92,7 +92,7 @@ def numbers(m: models.Model, parameters: dict, units: dict, errors=None, fixed=(
     out = [Number(n, v, error=None if errors is None or n in fixed else errors[n], unit=units.get(n, ""),
                   fixed=n in fixed, on="x" if n in m.places else None) for n, v in parameters.items()]
     if "x_start" in m.options:
-        out.append(Number("x_start", float(m.options["x_start"]), unit=units.get("tau", ""), fixed=True))
+        out.append(Number("x_start", float(m.options["x_start"]), unit=units.get("tau", ""), fixed=True, title="counted from"))
     return out
 
 
@@ -104,8 +104,8 @@ def about(m: models.Model) -> dict:
 def answer(m: models.Model, r, value_unit: str, coords, *, errors=None, notes=(), limits=None) -> Analysis:
     """A fit's result as LBD's answer: each parameter a result named by the model, how well it fits
     below the table, and why it should be looked at, if so."""
-    summary = [Number("r_squared", r.r_squared),
-               Number("reduced_chi_squared", r.reduced_chi_squared,
+    summary = [Number("r_squared", r.r_squared, title="R²"),
+               Number("reduced_chi_squared", r.reduced_chi_squared, title="reduced χ²",
                       unit="" if r.settings.get("weighted") else squared(value_unit)),
                Number("points", r.n_points)]
     return Analysis(numbers=numbers(m, r.parameters, r.units, errors or r.errors, r.fixed), summary=summary,

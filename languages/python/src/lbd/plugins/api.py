@@ -152,13 +152,15 @@ class Number:
     standard deviation), its unit (stored units) and `fixed`: True for a number the analysis was
     given rather than worked out (a fit parameter held fixed; the table marks it). NaN is allowed,
     with a note saying why. `on = "x"`: it is a place on the data's horizontal axis (a peak's
-    centre), so LBD draws it over a map of the data."""
+    centre), so LBD draws it over a map of the data. `title`: what LBD calls it ("R²"); empty: its
+    name."""
     name: str
     value: float
     error: Optional[float] = None
     unit: str = ""
     fixed: bool = False
     on: Optional[str] = None
+    title: str = ""
 
 
 @dataclass(frozen=True)

@@ -153,7 +153,11 @@ def listed(path: Any, summary_values: List[Dict[str, Any]], explore: bool) -> Li
     kept = lbd.io._plugin_values(path, data=False)
     mine = made().of(path) if explore else {}
     for name, v in {**kept, **mine}.items():
-        out.append({"name": name, "unit": v.unit, "label": v.label, "axes": list(v.axes), "shape": list(v.shape),
+        of = getattr(v, "_kept", None) or {}
+        if of.get("role") in ("error", "state"):        # drawn as error bars, shown in the analysis's tab: no values to plot
+            continue
+        out.append({**({"group": {"id": name.rsplit("/", 1)[0], "title": of["title"]}} if "group" in of else {}),
+                    "name": name, "unit": v.unit, "label": v.label, "axes": list(v.axes), "shape": list(v.shape),
                     "point": None, "dtype": v.dtype, "complex": v.dtype.startswith("complex"), "categories": None,
                     "plugin": name.split("/", 1)[0], "kept": name not in mine})
     taken = {v["name"] for v in summary_values}

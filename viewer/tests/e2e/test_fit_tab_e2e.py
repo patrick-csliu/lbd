@@ -1,0 +1,192 @@
+"""Plan 36 E2, the Fit tab: an analysis in a tab of Explore's Inspector, here the example plugin
+lbd-fit. Where it starts is drawn at once; one curve gives numbers with errors and nothing to save; every
+curve of a sweep gives its numbers over the swept axis, follows the curve chosen, and is saved in the file
+as numbers (never the curves); opened again, the saved results are there. Results are one folded line in
+the list of values, and their errors are never listed."""
+
+import re
+from pathlib import Path
+
+import h5py
+import lbd
+import numpy as np
+import pytest
+from pageui import row
+from playwright.sync_api import expect
+from test_explore_e2e import frames
+
+from lbd_viewer import analysis_tab
+
+FIT = Path(__file__).resolve().parents[3] / "examples" / "plugins" / "lbd-fit"
+CALL_MS = 60_000                       # the plugin's first call starts its process (scipy loads)
+X = np.linspace(0.0, 10.0, 201)
+CENTRES = np.array([3.0, 4.0, 5.0, 6.0])
+
+
+def noise(shape, seed=3, size=0.02):
+    return size * np.random.default_rng(seed).standard_normal(shape)
+
+
+def peak(centre, width=0.7):
+    return 0.3 + 2.0 * np.exp(-0.5 * ((X - centre) / width) ** 2)
+
+
+@pytest.fixture
+def fit(viewer, new_page):
+    """Opens a file in Explore on the Fit tab: fit("peak") → (page, tab)."""
+    viewer.state.plugins.use_options(dev_folders=[FIT])
+    files = viewer.data
+
+    d = lbd.Dataset(title="One peak")
+    d.add_axis("t", X, unit="s")
+    d.add_value("v", peak(4.0) + noise(201), axes="t", unit="V")
+    d.plot = {"kind": "curve", "x": "t"}
+    d.save(files / "peak.lbd")
+
+    d = lbd.Dataset(title="Peaks")
+    d.add_axis("B", np.arange(4.0), unit="T")
+    d.add_axis("t", X, unit="s")
+    v = np.stack([peak(c) for c in CENTRES]) + noise((4, 201))
+    v[2] = noise(201, seed=9)                                    # one curve of noise alone
+    d.add_value("v", v, axes=["B", "t"], unit="V")
+    d.plot = {"kind": "heatmap", "x": "t", "y": "B"}
+    d.save(files / "peaks.lbd")
+
+    def opened(name, page=None):
+        page = page or new_page("Explore")
+        frames(page, lambda: row(page, f"{name}.lbd").dblclick())
+        page.get_by_role("tab", name="Fit", exact=True).click()
+        tab = page.locator(".analysis-tab")
+        expect(tab.get_by_role("table", name="Numbers")).to_be_visible(timeout=CALL_MS)
+        return page, tab
+
+    return opened
+
+
+def numbers(tab, name):
+    return tab.get_by_role("table", name="Numbers").locator("tr", has=tab.page.get_by_role("rowheader", name=name, exact=True))
+
+
+def value(tab, name):
+    text = numbers(tab, name).locator("td.num").inner_text()
+    return float(re.match(r"[−\-\d.]+", text)[0].replace("−", "-"))
+
+
+def test_one_curve_starts_drawn_is_fitted_and_its_form_folds(fit):
+    page, tab = fit("peak")
+    expect(tab.locator(".tab-start")).to_be_visible()                        # the start, before any fit
+    expect(page.get_by_label("Show fit")).to_be_checked()
+    expect(tab.get_by_label("Model").locator("option").first).to_have_text("Gaussian")   # no "(Gaussian)" beside it
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    assert abs(value(tab, "centre") - 4.0) < 0.02
+    expect(numbers(tab, "centre")).to_contain_text("±")
+    expect(tab.locator(".tab-form > summary")).to_have_text(re.compile("Gaussian"))      # one line: the result has the room
+    expect(tab.get_by_label("Model")).to_be_hidden()
+    expect(tab.get_by_role("button", name="Copy numbers")).to_be_visible()
+    expect(tab.get_by_role("button", name="Save in file…")).to_be_visible()              # the whole file was fitted
+
+
+def test_hold_a_number_with_its_unit_and_a_changed_setting_greys_the_result(fit):
+    page, tab = fit("peak")
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    tab.get_by_role("button", name="Hold centre at this value").click()
+    expect(tab.locator(".tab-verdict.stale")).to_be_visible()
+    tab.get_by_role("button", name="Set centre").click()
+    box = tab.get_by_label("centre: held at")
+    box.fill("three")
+    box.press("Enter")
+    expect(tab.locator(".quantity-box .error-text")).to_have_text("Not a number")
+    box.fill("3900 ms")
+    box.press("Enter")
+    tab.locator(".tab-run .primary").click()
+    expect(numbers(tab, "centre")).to_contain_text("held", timeout=CALL_MS)
+    assert value(tab, "centre") == 3.9
+
+
+def test_models_show_only_their_own_settings(fit):
+    _, tab = fit("peak")
+    expect(tab.get_by_label("Degree")).to_have_count(0)
+    tab.get_by_label("Model").select_option(label="Polynomial")
+    expect(tab.get_by_label("Degree")).to_be_visible()
+    expect(tab.get_by_label("Number of peaks")).to_have_count(0)
+    expect(tab.get_by_label("Refits for the errors")).to_have_count(0)                   # folded
+    tab.get_by_text("More settings").click()
+    expect(tab.get_by_label("Refits for the errors")).to_be_visible()
+    expect(tab.get_by_role("button", name="Set a range")).to_be_visible()
+
+
+def test_one_curve_of_a_sweep_is_shown_and_never_saved(fit):
+    _, tab = fit("peaks")
+    tab.get_by_role("button", name="This curve", exact=True).click()
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    expect(tab.locator(".tab-where")).to_contain_text("B = 0 T")                         # which curve, in words
+    expect(tab.get_by_role("button", name="Copy numbers")).to_be_visible()
+    expect(tab.get_by_role("button", name="Save in file…")).to_have_count(0)
+
+
+def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer):
+    page, tab = fit("peaks")
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    over = tab.get_by_role("region", name="Every curve")
+    expect(over).to_contain_text("3 good, 1 to check", timeout=CALL_MS)
+    over.get_by_role("button", name="Go to the first to check").click()                  # the curve of noise
+    expect(tab.locator(".tab-where")).to_contain_text("B = 2 T")
+    expect(tab.locator(".tab-verdict.look")).to_be_visible()
+
+    # one folded line in the values, its errors not listed
+    values = page.get_by_role("group", name="Value")
+    results = values.locator(".result-set")
+    expect(results).to_have_count(1)
+    expect(values.get_by_text("centre")).to_be_hidden()
+    results.locator("summary").click()
+    expect(results.get_by_text("centre")).to_be_visible()
+    expect(results.get_by_text(re.compile("error"))).to_have_count(0)
+
+    over.get_by_role("button", name="Save in file…").click()
+    ask = page.get_by_role("dialog")
+    expect(ask.get_by_label(re.compile("Also as metadata"))).to_be_checked()
+    ask.get_by_role("button", name="Keep").click()
+    expect(over).to_contain_text("Saved in the file", timeout=CALL_MS)
+    with h5py.File(viewer.data / "peaks.lbd") as f:
+        part = f["plugins/lbd-fit"]
+        sizes = []
+        part.visititems(lambda _, o: sizes.append(o.size) if isinstance(o, h5py.Dataset) else None)
+        assert sizes and max(sizes) <= 4                                                 # never an array along t
+        np.testing.assert_allclose(f["plugins/lbd-fit/v/centre"][[0, 1, 3]], CENTRES[[0, 1, 3]], atol=0.02)
+    assert lbd.load(viewer.data / "peaks.lbd").meta["fit"]["curves"] == 4
+
+    analysis_tab.store().forget_all()                                                    # as a viewer started anew
+    page.reload()
+    page, tab = fit("peaks", page)
+    over = tab.get_by_role("region", name="Every curve")
+    expect(over).to_contain_text("3 good, 1 to check", timeout=CALL_MS)
+    expect(over).to_contain_text("Saved in the file")
+    expect(page.get_by_label("Show fit")).to_be_checked()
+
+
+def test_a_number_opens_over_the_swept_axis_as_a_panel(fit):
+    page, tab = fit("peaks")
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    over = tab.get_by_role("region", name="Every curve")
+    expect(over.get_by_label("Number shown over the curves")).to_have_value("centre", timeout=CALL_MS)
+    frames(page, lambda: over.get_by_role("button", name="Open as a panel").click())
+    expect(page.locator(".panel-title .panel-name").nth(1)).to_contain_text("centre")
+
+
+def test_noise_is_not_called_a_good_fit(fit, viewer):
+    d = lbd.Dataset(title="Noise")
+    d.add_axis("f", np.linspace(5.99e9, 6.01e9, 201), unit="Hz")
+    d.add_value("v", noise(201, seed=11), axes="f", unit="V")
+    d.plot = {"kind": "curve", "x": "f"}
+    d.save(viewer.data / "noise.lbd")
+    _, tab = fit("noise")
+    tab.get_by_label("Model").select_option(label="Exponential decay")
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.look")).to_be_visible(timeout=CALL_MS)
+    wide = tab.evaluate("e => [e.querySelector('.tab-numbers').offsetWidth, e.offsetWidth]")
+    assert wide[0] <= wide[1], "the table stays inside the tab, whatever the numbers"

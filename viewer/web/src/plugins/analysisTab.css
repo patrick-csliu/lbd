@@ -1,0 +1,57 @@
+/* An analysis in a tab of the Inspector (AnalysisTab.tsx): one column, names and inputs side by side, so the
+   form stays short and the result has the room (plan 36 E). Nothing is cut at 300 px. */
+.analysis-tab { display: flex; flex-direction: column; gap: 8px; max-width: 460px; font-size: 13px; }
+.analysis-tab p { margin: 0; }
+.tab-choice { display: flex; }
+.tab-choice button { flex: 1; white-space: nowrap; }
+.tab-form > summary, .tab-details > summary { cursor: pointer; list-style: none; color: var(--muted); font-size: 12.5px; }
+.tab-form > summary::-webkit-details-marker, .tab-details > summary::-webkit-details-marker { display: none; }
+.tab-field { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 8px; align-items: center; padding: 3px 0; }
+.tab-field select { width: 100%; min-width: 0; }
+.tab-range-ends { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+/* the plugin's own fields in the same two columns (over SchemaForm's stacked layout for narrow forms) */
+.analysis-tab .schema-form .style-form-body { padding: 0; overflow: visible; }
+.analysis-tab .schema-reset { display: none; }   /* the choice itself says what is chosen; its room is the field's */
+.analysis-tab .schema-form .style-field { grid-template-columns: 8.5em minmax(0, 1fr); border-bottom: none; padding: 3px 0; }
+.analysis-tab .schema-form .style-field-control { grid-column: 2; grid-row: 1; }
+.analysis-tab .schema-form .style-field-control > input, .analysis-tab .schema-form .style-field-control > select { max-width: none; width: 100%; }
+.analysis-tab .schema-form .style-field.is-changed .style-field-name { font-weight: inherit; }
+.schema-more > summary { cursor: pointer; list-style: none; color: var(--muted); font-size: 12.5px; padding: 4px 0; display: flex; align-items: center; gap: 6px; }
+.schema-more > summary::-webkit-details-marker { display: none; }
+.tab-formula { color: var(--muted); font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+.tab-run { display: flex; align-items: center; gap: 8px; }
+.tab-run .primary { flex: 1; }
+.tab-run progress { flex: 1; min-width: 0; }
+.tab-verdict { padding: 5px 8px; border-radius: var(--radius); background: var(--panel-2); overflow-wrap: anywhere; }
+.tab-verdict.good { background: color-mix(in srgb, #2e9d4d 14%, var(--panel)); }
+.tab-verdict.look { background: var(--warn-soft); color: var(--warn-text); }
+.tab-verdict.failed { background: color-mix(in srgb, var(--danger) 14%, var(--panel)); }
+.tab-verdict .icon-svg { display: inline-block; width: 12px; height: 12px; vertical-align: -1px; }
+.tab-numbers { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tab-numbers tr:not(.tab-set) > * { border-top: 1px solid var(--line-soft); padding: 4px 4px 4px 0; text-align: left; font-weight: normal; vertical-align: middle; }
+.tab-numbers td.num { text-align: right; }
+.tab-numbers td.num > .muted { white-space: nowrap; }
+.tab-numbers td.unit { color: var(--muted); white-space: nowrap; padding-left: 6px; }
+.tab-numbers.stale .num, .tab-numbers.stale .unit { opacity: 0.5; }
+.tab-row-buttons { white-space: nowrap; text-align: right !important; width: 1%; }
+.tab-row-buttons .ib { padding: 2px 4px; border: none; background: none; color: var(--muted); }
+.tab-row-buttons .ib.on { color: var(--accent); }
+.tab-set td { padding: 4px 0 8px 10px; }
+.tab-set label { display: grid; grid-template-columns: 6.5em minmax(0, 1fr); gap: 8px; align-items: center; padding: 2px 0; }
+.quantity-box { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.quantity-box input { width: 8em; min-width: 0; flex: 0 1 8em; }
+.quantity-box input.bad { border-color: var(--danger); }
+.quantity-box .error-text { flex-basis: 100%; }
+.tab-details ul { margin: 4px 0 0; padding-left: 18px; }
+.tab-over { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+.tab-over-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tab-over-head select { max-width: 10em; }
+.tab-chart { width: 100%; height: auto; cursor: pointer; background: var(--panel); border-radius: var(--radius); outline-offset: 1px; }
+.tab-chart .frame { fill: none; stroke: var(--border); }
+.tab-chart text { font-size: 9px; fill: var(--muted); }
+.tab-chart circle { fill: #d9480f; stroke: #d9480f; }
+.tab-chart line { stroke: #d9480f; stroke-width: 1; }
+.tab-chart .look circle { fill: var(--panel); }
+.tab-chart .here circle { stroke: var(--text); stroke-width: 1.5; }
+.tab-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.draw-results { white-space: nowrap; }

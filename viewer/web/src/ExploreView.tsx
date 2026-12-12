@@ -54,6 +54,7 @@ import { PlotMessages, PlotProblem, ReportIt, withoutFileName } from "./ui/messa
 import type { PlotMessage } from "./ui/messages";
 import { useToast } from "./toast";
 import type { AnalysisDrawn, AnalysisLink } from "./plugins/AnalysisPanel";
+import type { TabDrawn } from "./api";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
 const DEBUG = (() => {
@@ -148,7 +149,7 @@ const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
 const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
-function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: AnalysisRow["curves"][number], color: string, toPx: (x: number, y: number) => [number, number]) {
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false) {
   ctx.beginPath();
   let pen = false;
   c.x.forEach((x, i) => {
@@ -164,9 +165,9 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: AnalysisRow["curv
   ctx.strokeStyle = ANALYSIS_EDGE;
   ctx.lineWidth = 4;
   ctx.stroke();
-  ctx.setLineDash([6, 3]);
+  ctx.setLineDash(thin ? [2, 3] : [6, 3]);
   ctx.strokeStyle = color;
-  ctx.lineWidth = 1.75;
+  ctx.lineWidth = thin ? 1.25 : 1.75;
   ctx.stroke();
   ctx.setLineDash([]);
 }
@@ -220,6 +221,33 @@ function paintAnalysis(ctx: CanvasRenderingContext2D, m: Mapping, d: AnalysisDra
       ctx.stroke();
     }
   }
+}
+
+/** The colour of an analysis tab's results (a fit): its own, apart from the data's. */
+const RESULT_COLOR = "#d9480f";
+
+/** An analysis tab's results (plan 36): its curves over the data, a map model's contour lines, and its
+ *  places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
+function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & { start: boolean }) | null, kind: string) {
+  if (!d) return;
+  ctx.save();
+  if (d.start) ctx.globalAlpha = 0.65;
+  const lines = kind === "heatmap" ? d.lines : d.curves;
+  for (const c of lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, (x, y) => toPx(m, x, y), d.start);
+  if (kind === "heatmap")
+    for (const p of d.points) {
+      const [px, py] = toPx(m, p.x, p.y);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.75, 0, 2 * Math.PI);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = ANALYSIS_EDGE;
+      ctx.stroke();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = ctx.fillStyle = RESULT_COLOR;
+      if (p.state === 0) ctx.fill();
+      ctx.stroke();
+    }
+  ctx.restore();
 }
 
 function toData(m: Mapping, px: number, py: number): [number, number] {
@@ -604,6 +632,7 @@ export default function ExploreView({
   const turning = useRef<{ x: number; y: number; angle: Angle; moved: boolean } | null>(null); // a 3D plot: left drag
   const picked = useRef<[number, number] | null>(null); // a 3D plot: where the bar read is, CSS pixels
   const analysisDrawn = useRef<AnalysisDrawn | null>(null); // a plugin's analysis: its curves and marks (plan 30, 3a)
+  const resultsDrawn = useRef<(TabDrawn & { start: boolean }) | null>(null); // an analysis tab's results (plan 36)
   const down = useRef<{ x: number; y: number } | null>(null);
 
   // The mapping of what is on screen: the last picture, whose axes and data always belong
@@ -650,6 +679,7 @@ export default function ExploreView({
     const r = readingRef.current;
     const [cl, ct] = [l, t];
     paintAnalysis(ctx, m, analysisDrawn.current);
+    paintResults(ctx, m, resultsDrawn.current, kindRef.current ?? "");
     // every mark twice: a wider edge first, then its colour, so a cursor shows on any background
     // (a blue cursor on a blue map); the edge is solid under a dashed line. Every picture is drawn
     // on white, in either theme (F-1805), so the edge is light.
@@ -784,7 +814,7 @@ export default function ExploreView({
     }
     const sides = frame.current?.meta.sides;
     if (sides) paintSides(topCut.current, rightCut.current, m, sides, readingRef.current);
-    else paintCuts(topCut.current, rightCut.current, m, readingRef.current, analysisDrawn.current);
+    else paintCuts(topCut.current, rightCut.current, m, readingRef.current, analysisDrawn.current, resultsDrawn.current);
   }, [current]);
 
   const paint = useCallback(() => {
@@ -1940,6 +1970,10 @@ export default function ExploreView({
         analysisDrawn.current = d;
         paintOverlay();
       },
+      showResults: (d) => {
+        resultsDrawn.current = d;
+        paintOverlay();
+      },
     },
   };
 
@@ -2568,7 +2602,7 @@ function paintSides(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nu
   draw(right, sides.y, "y");
 }
 
-function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null, analysis: AnalysisDrawn | null = null) {
+function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null, analysis: AnalysisDrawn | null = null, results: (TabDrawn & { start: boolean }) | null = null) {
   const dpr = window.devicePixelRatio || 1;
   const draw = (c: HTMLCanvasElement | null, cut: Cut | undefined, cut2: Cut | undefined, along: "x" | "y") => {
     if (!c) return;
@@ -2633,6 +2667,10 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
           return along === "x" ? [u, h - v] : [v, h - u];
         });
     }
+    // an analysis tab's curve of the row the cut along x goes through
+    if (along === "x")
+      for (const c of results?.curves ?? [])
+        strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, (p, z) => [posPx(p), h - valPx(z)], results!.start);
     // where the cursors are along this cut
     r.cursors.forEach((cr, i) => {
       if (!cr) return;

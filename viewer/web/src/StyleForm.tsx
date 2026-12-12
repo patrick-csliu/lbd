@@ -703,7 +703,7 @@ function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: 
         {item.title}
       </span>
       <span className="style-field-control">
-        <SchemaControl field={fieldOf(item.node, ctx.defs)} defs={ctx.defs} label={item.title} value={mine} below={`${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)}`} placeholder={shownValue(src.inherited)} effective={src.value} onChange={set} lists={ctx.lists} />
+        <SchemaControl field={fieldOf(item.node, ctx.defs)} defs={ctx.defs} label={item.title} value={mine} below={shownValue(src.inherited)} placeholder={shownValue(src.inherited)} effective={src.value} onChange={set} lists={ctx.lists} />
       </span>
       <PathMark what={item.title} ctx={ctx} path={item.path} src={src} text={plainText} />
       {item.description && <small className="muted style-field-help">{item.description}</small>}

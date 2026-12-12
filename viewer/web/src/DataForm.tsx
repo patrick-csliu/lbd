@@ -24,6 +24,7 @@ import { kindOf, useKindOf } from "./plotKinds";
 import type { KindControlsProps } from "./plotKinds";
 import { scaleOf, scalePatch } from "./plotOwn";
 import { PlotKindSelect } from "./PlotKindSelect";
+import { ValueGroups } from "./ui/ValueGroups";
 import { useRefused } from "./useRefused";
 
 interface Props {
@@ -72,7 +73,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
     return a ? (a.label || a.name).replace(/ \(point number\)$/, r.levels || real ? "" : " (point number)") : name;
   };
   const plottable = info.values.filter((v) => v.shape.length > 0);
-  const numbers = info.values.filter((v) => v.shape.length === 0);
+  const numbers = info.values.filter((v) => v.shape.length === 0 && !v.group);   // (a plugin's results: in its tab)
   const anyComplex = values.some((n) => byName.get(n)?.complex);
   // a value's unit as plotted (complex values: as the complex mode makes it)
   const unitOf = (v: ValueInfo) => (v.complex ? `${r.complex ?? "abs"} of ${v.unit}` : v.unit);
@@ -196,7 +197,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       {!row.ownData && (
         <fieldset className="field">
           <legend>{kind === "heatmap" ? "Value" : "Values"}</legend>
-          {plottable.map((v) => {
+          <ValueGroups values={plottable} on={(n) => values.includes(n)} render={(v) => {
             const on = values.includes(v.name) || element?.value.name === v.name;
             // a histogram overlays values of one unit
             const fits =
@@ -241,7 +242,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
                 )}
               </div>
             );
-          })}
+          }} />
           {page === "figure" && numbers.length > 0 && (
             <div className="value-group" aria-label="Single numbers">
               <span className="muted small">Numbers:</span>

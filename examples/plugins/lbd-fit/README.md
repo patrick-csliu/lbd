@@ -7,16 +7,15 @@ together.
 
 | Part (kind) | Where you find it | Code |
 |---|---|---|
-| Analyses, **Fit a curve** (each trace, or every curve of a sweep with **At every slider position**) and **Fit a map as an image**: the model's parameters, named by the model, with their errors (held fixed or bounded in **More**), R², the reduced χ² and the points fitted below; progress and **Stop** | Explore → Processing → **Analysis** | `explore.py: fit_curve, fit_map` |
-| Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random (LBD records a seed for every run of it; without refits a note says the seed is unused) | the analysis's seed, shown beside its progress and kept with its results | `explore.py: refitted` (`ctx.rng`) |
-| Values on the data's points, the fitted curve (drawn dashed over the data) and the residuals, each opened alone by **Show the fitted curve alone** and **Show the residuals (data − fit) alone**; each parameter plotted over the swept axes (**Plot this parameter**) | the analysis's card | `explore.py: answer` |
-| Results kept in the file: **Keep in file…** keeps the parameters, their errors, the fit and the residuals in `/plugins/lbd-fit/`, after you confirm; the Figure page and every language draw them | the analysis's card | (LBD writes them) |
+| Two analyses in a tab of their own, **Curve** (this curve, or every curve of a sweep) and **Map as an image**: the model's parameters, named by the model, with their errors, held and limited in the table; where the fit starts, before the first one; what to check; R², the reduced χ² and the points fitted | Explore → the Inspector's **Fit** tab | `explore.py: fit_curve, start_curve, curve` and `fit_map, start_map, map_of` |
+| Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random (LBD records the seed) | **Fit** → **More settings** | `explore.py: refitted` (`ctx.rng`) |
+| Results kept in the file: **Save in file…** keeps the parameters and their errors in `/plugins/lbd-fit/<value>/`, after you confirm; the curves are drawn from them, never stored | the **Fit** tab | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
 | A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
 | A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
 | A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |
-| A status item, **Not fitted: N**, with the counts **Not fitted yet** and **Fit failed** (LBD counts them from the metadata above: a file with a fit kept but no fit metadata proposed yet counts as not fitted) | the status bar | `lbd-plugin.toml`, `yours.py: status` |
+| A status item, **Fit failed: N**: files whose saved fit has curves without a result (LBD counts them from the metadata above); not shown when there are none | the status bar | `lbd-plugin.toml`, `yours.py: status` |
 
 It lists one package beyond LBD's own, `scipy` (`pyproject.toml`): when the plugin is added from a
 wheel or a bundle, LBD installs scipy into the plugin's own folder.
@@ -126,7 +125,7 @@ standing out of the edge's level); a plane by linear least squares.
 A fit script is a Python file with a function `model` of the coordinates and then the parameters.
 It is not an LBD plugin: you list such files in the plugin's setting **Your fit scripts**
 (Settings → Plugins → Fit, each with **Choose…**), and each is offered by its file name in the
-**Model** list of **Fit a curve** and **Fit a map as an image**, after the built-in models (the
+**Model** list of the **Fit** tab, after the built-in models (the
 manifest's `x-lbd-choices-from = "scripts"`: LBD fills the list from the setting, and the call
 gets the script's path, which is kept with the results). A script taken out of the setting is no
 longer offered, and a run asking for it is refused, saying so. ☰ → Tools → Fit → **Check your fit

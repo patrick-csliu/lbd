@@ -12,12 +12,13 @@
 // file dialog, starting in your folders; plan 30 leftover #17).
 
 import { useId, useState } from "react";
+import type { ReactNode } from "react";
 
 import { api } from "./api";
 
 import { Icon } from "./icons";
 import type { SchemaNode } from "./jsonTools";
-import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "./schemaFields.ts";
+import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownFields, shownValue } from "./schemaFields.ts";
 import type { Field } from "./schemaFields.ts";
 import { titleOf } from "./styleLayers.ts";
 import type { Json, JsonObject } from "./styleLayers.ts";
@@ -41,14 +42,14 @@ export interface ChoiceListsValue {
  * `value` holds what is set; `onChange` gets the new value (a field emptied is left out).
  * `unitOf(name)`: the unit a number with `x-lbd-unit-from: <name>` is in (shown beside it).
  */
-export function SchemaForm({ schema, value, onChange, unitOf, lists = null, label = "set" }: { schema: SchemaNode; value: JsonObject; onChange: (v: JsonObject) => void; unitOf?: (name: string) => string | undefined; lists?: ChoiceListsValue | null; label?: string }) {
+export function SchemaForm({ schema, value, onChange, unitOf, lists = null, label = "set", afterFirst, inMore }: { schema: SchemaNode; value: JsonObject; onChange: (v: JsonObject) => void; unitOf?: (name: string) => string | undefined; lists?: ChoiceListsValue | null; label?: string; /** shown below the first field */ afterFirst?: ReactNode; /** shown first under More settings */ inMore?: ReactNode }) {
   const defs = schema.$defs ?? {};
   const root = fieldOf(schema, defs);
   return (
     <div className="style-form schema-form">
       <div className="style-form-body">
         {root.kind === "group" ? (
-          <SchemaFields node={root.node} defs={defs} value={value} onChange={(v) => onChange(v ?? {})} path={[]} depth={0} unitOf={unitOf} lists={lists} label={label} />
+          <SchemaFields node={root.node} defs={defs} value={value} onChange={(v) => onChange(v ?? {})} path={[]} depth={0} unitOf={unitOf} lists={lists} label={label} afterFirst={afterFirst} inMore={inMore} />
         ) : (
           <p className="error-text small" role="alert">
             This form can't be shown: its schema is not an object with properties ({root.why || `it is a ${root.kind}`}).
@@ -70,19 +71,22 @@ interface FieldsProps {
   unitOf?: (name: string) => string | undefined;
   lists: ChoiceListsValue | null;
   label: string;
+  afterFirst?: ReactNode;
+  inMore?: ReactNode;
 }
 
 /** The fields of an object node, in the schema's order. */
-function SchemaFields({ node, defs, value, onChange, path, depth, unitOf, lists, label }: FieldsProps) {
+function SchemaFields({ node, defs, value, onChange, path, depth, unitOf, lists, label, afterFirst, inMore }: FieldsProps) {
   const set = (key: string, v: Json | undefined) => {
     const next: JsonObject = { ...(value ?? {}) };
     if (v === undefined) delete next[key];
     else next[key] = v;
     onChange(Object.keys(next).length ? next : undefined);
   };
-  return (
-    <>
-      {Object.entries(node.properties ?? {}).map(([key, raw]) => {
+  const { plain, more } = shownFields(node, value);
+  const [open, setOpen] = useState(false);
+  const one = (key: string) => {
+        const raw = node.properties![key];
         const field = fieldOf(raw, defs);
         const title = typeof field.node.title === "string" ? field.node.title : titleOf(key);
         const description = String(field.node.description ?? "");
@@ -97,7 +101,23 @@ function SchemaFields({ node, defs, value, onChange, path, depth, unitOf, lists,
           );
         }
         return <SchemaFieldRow key={key} field={field} defs={defs} title={title} description={description} path={p} value={mine} onChange={(v) => set(key, v)} unitOf={unitOf} lists={lists} label={label} />;
-      })}
+  };
+  // the fields a schema marks x-lbd-advanced are folded; what is set among them is counted
+  const set_ = more.filter((key) => value?.[key] !== undefined).length;
+  return (
+    <>
+      {plain.slice(0, 1).map(one)}
+      {afterFirst}
+      {plain.slice(1).map(one)}
+      {(more.length > 0 || !!inMore) && (
+        <details className="schema-more" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+          <summary>
+            <FoldMark open={open} /> More settings{set_ ? <span className="badge accent">{set_} set</span> : null}
+          </summary>
+          {open && inMore}
+          {open && more.map(one)}
+        </details>
+      )}
     </>
   );
 }
@@ -239,10 +259,16 @@ export function ChoiceLists({ lists }: { lists: ChoiceListsValue | null }) {
 export function SchemaControl({ field, defs = {}, label, value, below, placeholder = below, belowValue, effective, onChange, unit, lists = null, id }: { field: Field; defs?: Record<string, SchemaNode>; label: string; value: Json | undefined; below: string; placeholder?: string; belowValue?: Json; effective?: Json; onChange: (v: Json | undefined) => void; unit?: string; lists?: ChoiceListsValue | null; id?: string }) {
   const node = field.node;
   let control: React.ReactNode;
+  // a plugin's form: the default is simply the one chosen (choosing it again sets nothing); the
+  // Styles form has no default of its own: "Not set" takes the layer below's
+  const plain = belowValue !== undefined && belowValue !== null;
+  const notSet = plain ? null : <option value="">{below === "not set" ? "Not set" : `Not set · ${below}`}</option>;
+  const chosen = (v: Json) => onChange(plain && JSON.stringify(v) === JSON.stringify(belowValue) ? undefined : v);
+  const now = value === undefined && plain ? belowValue : value;
   if (field.kind === "bool") {
     control = (
-      <select id={id} aria-label={id ? undefined : label} value={value === undefined ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "true")}>
-        <option value="">{`(${below})`}</option>
+      <select id={id} aria-label={id ? undefined : label} value={now === undefined ? "" : String(now)} onChange={(e) => (e.target.value === "" ? onChange(undefined) : chosen(e.target.value === "true"))}>
+        {notSet}
         <option value="true">yes</option>
         <option value="false">no</option>
       </select>
@@ -250,8 +276,8 @@ export function SchemaControl({ field, defs = {}, label, value, below, placehold
   } else if (field.kind === "choice") {
     const texts = field.choices.map((c) => String(c));
     control = (
-      <select id={id} aria-label={id ? undefined : label} value={value === undefined ? "" : value === null ? "__auto" : String(value)} onChange={(e) => onChange(e.target.value === "" ? undefined : e.target.value === "__auto" ? null : field.choices[texts.indexOf(e.target.value)])}>
-        <option value="">{`(${below})`}</option>
+      <select id={id} aria-label={id ? undefined : label} value={now === undefined ? "" : now === null ? "__auto" : String(now)} onChange={(e) => (e.target.value === "" ? onChange(undefined) : e.target.value === "__auto" ? onChange(null) : chosen(field.choices[texts.indexOf(e.target.value)]))}>
+        {notSet}
         {field.nullable && <option value="__auto">automatic</option>}
         {texts.map((o, i) => (
           <option key={o} value={o}>

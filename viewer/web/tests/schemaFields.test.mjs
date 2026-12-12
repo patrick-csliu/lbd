@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "../src/schemaFields.ts";
+import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue, shownFields } from "../src/schemaFields.ts";
 
 test("bool: type boolean", () => {
   const f = fieldOf({ type: "boolean", default: true });
@@ -123,4 +123,17 @@ test("shownValue: what a placeholder says", () => {
   assert.equal(shownValue(false), "no");
   assert.equal(shownValue([1, 2]), "[1,2]");
   assert.equal(shownValue(6), "6");
+});
+
+test("a form shows a field only for the choice it belongs to, and folds the advanced ones", () => {
+  const node = {
+    properties: {
+      model: { enum: ["line", "polynomial"], default: "line" },
+      degree: { type: "integer", "x-lbd-show-when": { model: "polynomial" } },
+      refits: { type: "integer", "x-lbd-advanced": true },
+      held: { "x-lbd-kind": "constraints" },
+    },
+  };
+  assert.deepEqual(shownFields(node, undefined), { plain: ["model"], more: ["refits"] });
+  assert.deepEqual(shownFields(node, { model: "polynomial" }), { plain: ["model", "degree"], more: ["refits"] });
 });

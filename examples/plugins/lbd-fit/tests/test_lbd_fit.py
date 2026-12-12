@@ -418,6 +418,18 @@ def test_bad_input_is_said(y, message):
         lbd_fit.fit_curve("gaussian", np.arange(len(y), dtype=float), y)
 
 
+def test_a_decay_fitted_to_noise_claims_no_certainty():
+    """The covariance gave tau an error far below the number's own precision: it is missing, and said."""
+    from lbd_fit import engine, models
+
+    x = np.linspace(5.99e9, 6.01e9, 201)
+    y = 0.02 * np.random.default_rng(5).standard_normal(201)
+    r = engine.fit_curve("exponential_decay", x, y)
+    for name in r.parameters:
+        assert not r.errors[name] < 1e-13 * abs(r.parameters[name]), name
+    assert engine.doubts(models.model("exponential_decay"), r, [x])
+
+
 def test_a_curve_of_another_length_and_an_unknown_model_are_said():
     import lbd_fit
 

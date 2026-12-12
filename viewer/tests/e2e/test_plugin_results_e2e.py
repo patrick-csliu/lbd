@@ -34,7 +34,7 @@ def test_results_are_kept_after_keep_and_removed_from_the_details(demo_viewer, n
     dialog = page.get_by_role("dialog", name=f"{DEMO}: keep its results in b.lbd?")
     expect(dialog).to_contain_text("/plugins/lbd-demo", timeout=CALL_MS)
     dialog.get_by_role("button", name="Keep").click()
-    expect(toast(page, f"{DEMO}: its results are kept in b.lbd.")).to_be_visible()
+    expect(toast(page, "Saved in b.lbd: ")).to_be_visible()
     with h5py.File(path, "r") as f:
         assert f["plugins/lbd-demo"].attrs["plugin"] == "lbd-demo"
 

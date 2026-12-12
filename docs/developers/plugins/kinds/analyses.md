@@ -10,7 +10,8 @@ plugin that offers one, there is no Analysis block). **Run** sends the data as s
 panel's operations) to the plugin's own process; the results come in a table, a row per trace as
 each is done, and its curves and marks are drawn on the plot in the trace's colour. **Copy** gives
 the table as text; **Save as .lbd** writes it as a new file (LBD writes it, never the plugin).
-LBD fits nothing itself: the maths is the plugin's.
+LBD fits nothing itself: the maths is the plugin's. An analysis made of a model and its parameters is
+better in [a tab of its own](#an-analysis-in-a-tab-of-its-own).
 
 ## The manifest part
 
@@ -141,6 +142,87 @@ print(result.numbers[0])     # Number(name='centre', value=1.0, error=0.001, uni
 Every language reads such a file as any other `.lbd` file; the cross-language checks read one
 (`tests/crosslang/README.md`, "Derived result fixture definition").
 
+## An analysis in a tab of its own
+
+An analysis that gives a few numbers per curve, from which its curve can be drawn again (a fit, above
+all), can have a tab in Explore's Inspector instead of a card, with `tab`:
+
+```toml
+[[contributions.analyses]]
+name = "fit_decay"
+title = "Decay"
+tab = "Decay"                              # the Inspector's tab; analyses with the same tab share it
+function = "my_plugin.explore:fit_decay"   # the numbers of one curve
+curve = "my_plugin.explore:decay"          # the curves from the numbers
+start = "my_plugin.explore:start_decay"    # optional: the numbers it would start from
+metadata = "decay"                         # optional: what Save in file offers for the Library
+per_trace = true
+results = "from_function"
+
+  [contributions.analyses.parameters.constraints]
+  x-lbd-kind = "constraints"               # optional: held and limited numbers, set in the table
+  title = "Held and limited"
+  default = {}
+```
+
+- **`function`** gives numbers, as any analysis. It declares no `values`: nothing that can be drawn
+  from the numbers is stored.
+- **`curve(x, numbers, *, t, <parameters>)`** gives the curves back: `numbers` is
+  `{name: one number per curve}` and the answer an array with a line per curve and a column per `x`.
+  For one map fitted as a whole (without `per_trace`), `t` holds the vertical coordinates and the answer
+  is the map, a line per `t`; LBD draws it as contour lines. LBD asks for what it draws only, also for results
+  read from a file.
+- **`start(grid, <parameters>)`** gives an `Analysis` of the numbers it would start from. They are in the
+  table, and their curve on the plot, before the first run.
+- **`constraints`** is `{name: {"start" or "fixed": value, "low": …, "high": …}}`, filled from the rows of
+  the table. Names of another model may be in it: leave them out.
+- `Number(on="x")` says a number is a place on the horizontal axis (a peak's centre): LBD draws it
+  over a map of the data. `Number(title="R²")` is what LBD calls it, when its name isn't enough.
+- `Analysis.doubts` says in a few words why the numbers shouldn't be trusted as they are ("the centre is
+  outside the data"). Without any, the tab says the result is good. Be strict: a curve of noise
+  mustn't be called good.
+- `Analysis.about` is words kept with the numbers: `{"model": "Lorentzian", "formula": "…"}`.
+
+```python
+import numpy as np
+from lbd.plugins import Analysis, Grid, Number, Quantity
+
+
+def decay(x, numbers, *, t=None, **settings):
+    a, tau = (np.asarray(numbers[n], dtype=float)[:, None] for n in ("amplitude", "tau"))
+    return a * np.exp(-np.asarray(x)[None, :] / tau)
+
+
+def fit_decay(grid: Grid, constraints=None) -> Analysis:
+    x, y = grid.x, grid.a[0]
+    ok = np.isfinite(y) & (y > 0)
+    slope, level = np.polyfit(x[ok], np.log(y[ok]), 1)
+    numbers = [Number("amplitude", float(np.exp(level)), unit=grid.value.unit),
+               Number("tau", float(-1 / slope), unit=grid.xq.unit)]
+    doubts = [] if slope < 0 else ["it doesn't decay"]
+    return Analysis(numbers=numbers, about={"model": "Decay"}, doubts=doubts)
+
+
+t = np.linspace(0.0, 5.0, 51)
+trace = Grid(a=(3 * np.exp(-t / 2))[None, :], x=t, value=Quantity("signal", "V"), xq=Quantity("time", "s"))
+result = fit_decay(trace)
+again = decay(t, {n.name: [n.value] for n in result.numbers})
+print([round(n.value, 6) for n in result.numbers], bool(np.allclose(again[0], trace.a[0])))  # [3.0, 2.0] True
+```
+
+What LBD makes of it:
+
+- **One curve or all of them.** *This curve* is the one at cursor 1, at the sliders' positions; *All N
+  curves* is every curve of the value, over every swept axis. The table and the plot follow the
+  curve chosen; below, each number over the swept axis leads to its curve.
+- **Saving** is for every curve (or a value that has only one): one group per value in the file's
+  part for the plugin, with the numbers, their errors, how each curve ended, the settings and a checksum of the
+  data ([the specification](../../../spec.md), §1.10). Saving one value's results leaves the others'.
+  Opened again, they are shown and drawn as before; if the data changed since, the tab says so. With the
+  plugin off, the numbers can still be plotted.
+- **In the lists of values**, the results are one folded line ("Fit of S21: Lorentzian"), without their
+  errors, which are drawn as error bars.
+
 ## Values on the data's points, and results over the swept axes
 
 A fit gives more than numbers: the model computed on the data's points, the residuals. An
@@ -260,18 +342,17 @@ results (a list) work as before; `summary` and `fixed` are for them too.
 
 ## In an example plugin
 
-`examples/plugins/lbd-fit` in LBD's repository fits models to the data: **Fit a curve**, one row
-per trace (or, with **At every slider position**, every curve of a sweep), and **Fit a map as an
-image**, all a map's points together. Its results are the chosen model's parameters, named by the
-function (`results = "from_function"`): a line's slope and intercept, a Gaussian's amplitude,
-centre, sigma and offset, or the parameters of a model the user wrote in a fit script. A parameter
-held fixed is marked so; R² and the reduced χ² are its `summary`; the model on the data's points
-(`fit`, drawn dashed over the data) and the residuals are its `values`. Its errors come from the
-fit's covariance, scaled by how far the points scatter around the fit (scipy's
-`absolute_sigma=False`: the data hold no errors of their own). With **Refits for the
-errors**, the errors are the spread of fits of points drawn again at random, from LBD's seed
-(`random = true`). (The two parts below are included from the example: shown on the docs site,
-`uv run mkdocs serve`, not in this page's source.)
+`examples/plugins/lbd-fit` in LBD's repository fits models to the data in a tab of its own, **Fit**: a
+curve or every curve of a sweep (**Curve**), and all a map's points together (**Map as an image**).
+Its numbers are the chosen model's parameters, named by the function (`results = "from_function"`): a
+line's slope and intercept, a Gaussian's amplitude, centre, sigma and offset, or the parameters of a
+model the user wrote in a fit script. A parameter held in the table is marked so; R², the reduced
+χ² and the points fitted are its `summary`; `doubts` names what makes a fit worth a look (little
+explained, a peak within its error or outside the data, a limit reached). Its errors come from the fit's
+covariance, scaled by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the
+data hold no errors of their own). With **Refits for the errors**, the errors are the spread of
+fits of points drawn again at random, from LBD's seed (`random = true`). (The parts below are
+included from the example: shown on the docs site, `uv run mkdocs serve`, not in this page's source.)
 
 ```toml
 --8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:fit_curve"
@@ -284,7 +365,7 @@ errors**, the errors are the spread of fits of points drawn again at random, fro
 Its **Model** offers the built-in models, then each of the user's fit scripts listed in the
 plugin's setting (`x-lbd-choices-from = "scripts"`, see [the manifest](../manifest.md)): an
 analysis gets no settings, so the script chosen reaches it as the call's `model` (its path), and is
-kept with the results. **Fit a map as an image** offers them too:
+kept with the results. **Map as an image** offers them too:
 
 ```toml
 --8<-- "examples/plugins/lbd-fit/src/lbd_fit/lbd-plugin.toml:fit_map"
@@ -296,4 +377,4 @@ shows curves and maps. Such a fit runs from Python, `lbd_fit.fit(model, coords, 
 
 A trace it can't fit (too few points, a fit that doesn't converge) is that row's error, saying why;
 the other rows go on. Its tests (`tests/test_lbd_fit_in_lbd.py`) fit a known peak within its
-errors, get the same errors from the same seed, and run, keep and propose a fit in a viewer.
+errors, get the same errors from the same seed, and run, save and propose a fit in a viewer.

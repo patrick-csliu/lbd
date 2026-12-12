@@ -98,3 +98,46 @@ export function apartDigits(a: number | null | undefined, b: number | null | und
   for (let d = from; d < 15; d++) if (si(a, unit, d) !== si(b, unit, d)) return d === from ? from : Math.min(d + 1, 15);
   return 15;
 }
+
+/** A value with its error as people write it: the error's first digit decides how many the value
+ *  shows (two digits of an error that starts with 1 or 2): 6.001194 ± 0.000006 GHz. The error "" when
+ *  there is none. One prefix for both, the value's. */
+export function withError(v: number | null | undefined, e: number | null | undefined, unit: string): { value: string; error: string; unit: string } {
+  if (v === null || v === undefined || !Number.isFinite(v)) return { value: "–", error: "", unit: "" };
+  if (e === null || e === undefined || !Number.isFinite(e) || e <= 0) {
+    const col = columnSi([v], unit, 6);
+    return { value: col.show(v), error: "", unit: col.unit };
+  }
+  const { unit: shown, factor } = shownUnit([Math.max(Math.abs(v), e)], unit);
+  const [a, b] = [v / factor, e / factor];
+  // an error that would take more digits than anyone reads (data without noise): the value to 10
+  // digits, and the error as a power of ten
+  if (b < 1e-9 * Math.abs(a)) return { value: minus(String(Number(a.toPrecision(10)))), error: minus(b.toExponential(0)), unit: shown };
+  const power = Math.floor(Math.log10(b));
+  const digits = power - (b / 10 ** power < 2.95 ? 1 : 0);         // the place of the last digit shown
+  const top = Math.floor(Math.log10(Math.max(Math.abs(a), b)));
+  if (top >= 6 || top < -3) {
+    // a unit without a prefix (or none): one power of ten for both
+    const at = (n: number) => minus((n / 10 ** top).toFixed(Math.max(0, top - digits)));
+    return { value: at(a), error: `${at(b)}`, unit: `× 10${String(top).replace(/./g, (c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c] ?? "⁻")}${shown ? ` ${shown}` : ""}` };
+  }
+  const at = (n: number) => minus((Math.round(n / 10 ** digits) * 10 ** digits).toFixed(Math.max(0, -digits)));
+  return { value: at(a), error: at(b), unit: shown };
+}
+
+const TYPED_PREFIXES: Record<string, number> = { f: 1e-15, p: 1e-12, n: 1e-9, µ: 1e-6, "μ": 1e-6, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12 };
+
+/** A number typed for a quantity in `unit` (stored): "2 MHz", "2e6 Hz" or a plain number, which is in
+ *  `shown` (the unit written beside the box, e.g. GHz). The stored number, or why not. */
+export function typedQuantity(text: string, unit: string, shown = unit): { value: number } | { problem: string } {
+  const m = text.trim().replace(/−/g, "-").match(/^([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*)$/);
+  if (!m) return { problem: "Not a number" };
+  const word = m[2].trim() || shown;
+  const n = Number(m[1]);
+  if (word === unit) return { value: n };
+  if (unit && word.endsWith(unit)) {
+    const f = TYPED_PREFIXES[word.slice(0, word.length - unit.length)];
+    if (f !== undefined) return { value: Number((n * f).toPrecision(15)) };
+  }
+  return { problem: unit ? `Write it in ${unit} (${shown === unit ? `or with a prefix, as m${unit}` : `or ${shown}`})` : `A number without a unit, not "${word}"` };
+}

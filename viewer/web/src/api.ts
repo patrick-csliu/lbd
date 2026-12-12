@@ -386,6 +386,8 @@ export interface ResultsProposal extends ProposalBase {
   contents: string;
   /** the file has results of this plugin already: they are replaced */
   replaces: boolean;
+  /** metadata offered in the same question, each written only when ticked */
+  changes?: MetaChange[];
 }
 export interface MetaChange {
   key: string;
@@ -1005,6 +1007,8 @@ export interface ValueInfo {
    *  an analysis in Explore, not kept: named `<plugin id>/<name>` */
   plugin?: string;
   kept?: boolean;
+  /** the set of results it belongs to (plan 36: "Fit of S21: Lorentzian"): listed together, folded */
+  group?: { id: string; title: string };
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */
@@ -2148,6 +2152,73 @@ export interface AnalysisPage {
   named?: boolean;
 }
 
+// ---- an analysis in a tab of its own (plan 36, server: analysis_tab.py) ----
+
+export interface TabColumn {
+  name: string;
+  title: string;
+  unit: string;
+  /** "x": a place on the horizontal axis (drawn over a map) */
+  on?: string | null;
+}
+/** One curve's numbers: `state` 0 good, 1 to look at (`doubts`), 2 no result (`failure`). */
+export interface TabRow {
+  numbers: Record<string, [number | null, number | null]>;
+  summary: { name: string; title: string; value: number | null; unit: string }[];
+  state: 0 | 1 | 2;
+  doubts: string[];
+  failure: string | null;
+  fixed: string[];
+}
+/** Every curve's results, over the swept axes (row-major, the last axis the fastest). */
+export interface TabOver {
+  kept: boolean;
+  written: string;
+  stale: boolean;
+  label: string;
+  /** the values' names start so: `<plugin>/<value>` */
+  prefix: string;
+  axes: { name: string; label: string; unit: string; data: (number | null)[] }[];
+  good: number;
+  look: number;
+  none: number;
+  not_done: number;
+  state: number[] | null;
+  columns: (TabColumn & { values: (number | null)[] | null; errors: (number | null)[] | null })[];
+}
+/** What is drawn on the plot: curves over the data, a map model's contour lines, places over a map. */
+export interface TabDrawn {
+  curves: { index: number; t: number | null; x: number[]; y: (number | null)[] }[];
+  lines: { x: number[]; y: number[] }[];
+  points: { x: number; y: number; state: number; index: number }[];
+}
+export interface TabShown extends TabDrawn {
+  /** how many curves the value has */
+  total: number;
+  /** the curve shown: its place on each swept axis */
+  where: { name: string; label: string; unit: string; index: number; value: number | null; text: string | null }[];
+  from: { scope: "one" | "all"; about: Record<string, string>; params: JsonObject; columns: TabColumn[]; notes: string[]; version: string } | null;
+  row: TabRow | null;
+  all: TabOver | null;
+  /** why its curves aren't drawn on this panel, or couldn't be */
+  apart: string | null;
+  problem: string | null;
+}
+export interface TabStart extends TabDrawn {
+  numbers: Record<string, number | null> | null;
+  columns: TabColumn[];
+  about: Record<string, string>;
+}
+interface TabOf {
+  plugin: string;
+  name: string;
+  value: string;
+  at: Record<string, number>;
+  params?: JsonObject;
+  scope?: "one" | "all";
+}
+const tabCall = <T>(session: string, what: string, body: TabOf) => call<T>("POST", `/api/explore/${encodeURIComponent(session)}/analysis-tab/${what}`, body);
+
 export interface ExploreFrame {
   meta: ExploreFrameMeta;
   image: ImageData | ImageBitmap;
@@ -2371,6 +2442,13 @@ export const api = {
   analysisPage: (session: string, run: number, since: number) =>
     call<AnalysisPage>("GET", `/api/explore/${encodeURIComponent(session)}/analyses/${run}?since=${since}`),
   analysisStop: (session: string, run: number) => call<{ stopping: number }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/stop`),
+  analysisTab: {
+    shown: (session: string, body: TabOf) => tabCall<TabShown>(session, "shown", body),
+    start: (session: string, body: TabOf) => tabCall<TabStart>(session, "start", body),
+    run: (session: string, body: TabOf) => tabCall<AnalysisPage>(session, "run", body),
+    copy: (session: string, body: TabOf) => tabCall<{ text: string }>(session, "copy", body),
+    save: (session: string, body: TabOf) => tabCall<{ proposals: Proposal[] }>(session, "save", body),
+  },
   /** Keep in file (plan 35 §9): the run's results proposed for the file's part of its plugin */
   analysisKeep: (session: string, run: number) =>
     call<{ proposals: Proposal[] }>("POST", `/api/explore/${encodeURIComponent(session)}/analyses/${run}/keep`),

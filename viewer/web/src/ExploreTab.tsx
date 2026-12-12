@@ -1,4 +1,7 @@
 import { AnalysisPanel } from "./plugins/AnalysisPanel";
+import { AnalysisTab, DrawResults, PanelResults, useAnalysisTabs } from "./plugins/AnalysisTab";
+import type { PanelView } from "./plugins/AnalysisTab";
+import { changeResults } from "./plugins/analysisStore";
 import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
 import { askConvert } from "./plugins/ConvertDialog";
 import { drawnAxes, drawnAxesOf } from "./api";
@@ -44,6 +47,7 @@ import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { Fold, useFolds } from "./ui/Fold";
 import { HelpLink } from "./help";
 import { RemoveButton } from "./ui/buttons";
+import { ValueGroups } from "./ui/ValueGroups";
 import { SidebarToggle } from "./SidebarToggle";
 
 /**
@@ -686,6 +690,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         updateSpec,
         updateSettings: (patch: ViewSettings) => updatePanel(id, (s) => ({ ...s, settings: { ...s.settings, ...patch } })),
         onCursors: (cursors: CursorsState) => {
+          changeResults(path, (r) => (r.at ? { at: null } : {}));     // the cursor chooses the curve again
           updatePanel(id, (s) => ({ ...s, cursors }));
           shareCursors(id, cursors);
         },
@@ -728,7 +733,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         },
       };
     },
-    [updatePanel, restart, shareCursors, syncSliders],
+    [updatePanel, restart, shareCursors, syncSliders, path],
   );
 
   // ---- the panels: add, remove, duplicate, reorder, make active
@@ -801,9 +806,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const scrimRef = useRef<HTMLDivElement>(null);
   useFocusTrap(ctlRef, ctlOpen, { backdrop: scrimRef, onEscape: () => setCtlOpen(false) });
   useFocusReturn(ctlRef, ctlOpen);
+  // the analyses with a tab of their own (plan 36: a fitting plugin's Fit), for the active panel's plot
+  const activePanel = rec?.panels[rec.active];
+  const analysisTabs = useAnalysisTabs(activePanel ? live[activePanel.id]?.resolved?.kind : undefined);
   // the Inspector (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
   // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
-  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: INSPECTOR_TABS.map(([t]) => t), page: "explore" });
+  const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: [...INSPECTOR_TABS.map(([t]) => t), ...analysisTabs.map((t) => `analysis:${t.tab}`)], page: "explore" });
   // The controls column is resized at its inner edge; double-click goes back to the default (the
   // size the layout gives, from styles.css). The Inspector has its own handle (SidePanel).
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -1062,6 +1070,24 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const allowDrop = (e: DragEvent) => {
     if (e.dataTransfer.types.includes(DRAG_VALUE) || e.dataTransfer.types.includes(DRAG_PANEL)) e.preventDefault();
   };
+  /** What a panel shows, for the analyses in a tab: its values, the places of its curve, its plot. */
+  const viewOf = (id: string, l: Live): PanelView => {
+    const spec = l.resolved!.spec, c1 = l.reading?.cursors[0];
+    const at = { ...(spec.index ?? {}), ...(c1?.index ?? {}) };
+    delete at[spec.x ?? ""];
+    const p = rec.panels.find((q) => q.id === id);
+    return {
+      id,
+      kind: l.resolved!.kind,
+      cursor: !!c1,
+      link: analysisLink(actionsOf(id), addPanel, valuesMade),
+      values: (spec.values ?? []).filter((v) => !v.includes("/")),
+      at: Object.fromEntries(Object.entries(at).filter((e): e is [string, number] => typeof e[1] === "number")),
+      key: JSON.stringify([l.resolved!.session, spec.x, spec.y, spec.series, spec.complex, spec.values, p?.settings.ops, p?.settings.ops_on, p?.settings.equations, info.version]),
+    };
+  };
+  const nameOf = (name: string) => info.axes.find((a) => a.name === name)?.label || info.values.find((v) => v.name === name)?.label || name;
+  const unitOf = (name: string | null | undefined) => info.axes.find((a) => a.name === name)?.unit ?? "";
   const cursorPanel = resolved && (
     <CursorPanel
       kind={resolved.kind}
@@ -1230,6 +1256,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               )}
               {tooNarrow && <span className="muted small stack-note">stacked: too narrow side by side</span>}
               <span className="spacer" />
+              <DrawResults path={path} kind={resolved?.kind} />
               <button className="ib" aria-label="Mouse and keys" title="Mouse and keys (?)" onClick={() => actActions.current?.help()}>
                 <Icon name="help" />
               </button>
@@ -1252,6 +1279,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                     onDragOver={allowDrop}
                     onDrop={(e) => dropOn(e, i)}
                   >
+                    {live[p.id]?.resolved && <PanelResults path={path} panel={viewOf(p.id, live[p.id])} starting={i === rec.active && insp.open && insp.tab.startsWith("analysis:")} />}
                     <ExploreView
                       key={`${viewKey}-${panelKeys[p.id] ?? 0}`}
                       active={!several || i === rec.active}
@@ -1327,6 +1355,30 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
               { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
               { id: "labels", label: "Labels", content: () => <FileLabels path={path} /> },
+              ...(resolved
+                ? analysisTabs.map(({ tab, offered }) => ({
+                    id: `analysis:${tab}`,
+                    label: tab,
+                    room: 350,
+                    content: () => (
+                      <AnalysisTab
+                        path={path}
+                        tab={tab}
+                        offered={offered}
+                        panel={viewOf(act.id, actLive)}
+                        labels={nameOf}
+                        units={{ x: unitOf(resolved.spec.x) }}
+                        onAt={(to) => {
+                          const sliders = new Set((resolved.spec.slices ?? []).map((s) => s.axis));
+                          const moved = Object.fromEntries(Object.entries(to).filter(([a]) => sliders.has(a)));
+                          if (Object.keys(moved).length) actApi.updateSpec({ index: { ...(resolved.spec.index ?? {}), ...moved } });
+                        }}
+                        onPanel={(value, map) => addPanel(map ? { values: [value], kind: "heatmap" } : { values: [value] })}
+                        onValues={() => void valuesMade()}
+                      />
+                    ),
+                  }))
+                : []),
             ]}
             // plan 30d: the plugins' tabs for Explore (from their manifests), while they are on
             plugins={{ page: "explore", path }}
@@ -1418,6 +1470,7 @@ function analysisLink(ref: MutableRefObject<ExploreActions | null>, addPanel: (s
     call: (fn) => ref.current?.analysis.call(fn) ?? Promise.reject(new Error("the plot isn't open yet")),
     context: () => ref.current?.analysis.context() ?? { xlim: null, cursorsX: [] },
     show: (d) => ref.current?.analysis.show(d),
+    showResults: (d) => ref.current?.analysis.showResults?.(d),
     // plan 35 §9: a value an analysis made, as a panel of its own (its plot type: the data's for a
     // value on the data's points, else what LBD chooses for its axes)
     openPanel: (values, kind) => addPanel(kind ? { values, kind } : { values }),
@@ -1508,9 +1561,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         </label>
         <fieldset className="field">
           <legend>Values</legend>
-          {info.values
-            .filter((v) => v.shape.length > 0)
-            .map((v) => {
+          <ValueGroups values={info.values.filter((v) => v.shape.length > 0)} on={(n) => (asked.values ?? []).includes(n)} render={(v) => {
               const on = (asked.values ?? []).includes(v.name);
               return (
                 <label key={v.name} className="check">
@@ -1524,7 +1575,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
                   {v.unit ? ` (${unitText(v.unit)})` : ""}
                 </label>
               );
-            })}
+            }} />
         </fieldset>
         <button onClick={onOpenInFigure} disabled={isLive(info.path)} title={isLive(info.path) ? LIVE_FIGURE_TIP : undefined}>
           Open in Figure
