@@ -627,3 +627,38 @@ def test_a_figure_draws_a_map_fitted_as_an_image_as_contour_lines(viewer):
         **view, "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
     assert r.status_code == 200 and not [w for w in r.json()["warnings"] if "fit" in w], r.text[:500]
     assert r.json()["svg"].count("stroke-dasharray") > plain.count("stroke-dasharray")
+
+
+def test_a_figure_never_draws_a_saved_fit_where_it_doesnt_belong_in_silence(viewer, tmp_path):
+    """The review of plan 36: data changed since, another value as x, the right-hand axis, a script that
+    changed, points added: each is said, and the data is always drawn."""
+    client, data = viewer
+    centres = np.array([3.0, 4.0, 5.0])
+    d = lbd.Dataset(title="Peaks")
+    d.add_axis("power", [0.0, 1.0, 2.0], unit="dBm")
+    d.add_axis("time", X, unit="s")
+    y = 0.3 + 2 * np.exp(-0.5 * ((X - centres[:, None]) / 0.7) ** 2) + 0.01 * np.random.default_rng(6).standard_normal((3, len(X)))
+    for name, v in (("signal", y), ("other", 100 * y), ("field", np.tile(X * 10 + 5, (3, 1)))):
+        d.add_value(name, v, axes=["power", "time"], unit="V")
+    path = d.save(data / "belongs.lbd")
+    save_fit(client, path, {"kind": "curve", "x": "time", "values": ["signal"]}, "fit_curve", {"model": "gaussian"})
+    curves = {"kind": "curve", "values": ["signal"], "x": "time", "series": "power"}
+    assert picture(client, path, **curves)[0] == 3
+    drawn, said = picture(client, path, **{**curves, "x": "field"})
+    assert drawn == 0 and "draws it against field" in said
+    drawn, said = picture(client, path, kind="curve", values=["other", "signal"], x="time", index={"power": 0}, right=["signal"])
+    assert drawn == 0 and "right-hand axis" in said
+    drawn, said = picture(client, path, kind="curve", values=["other"], x="time", series="power")
+    assert drawn == 0 and "no saved fit of other" in said
+    with h5py.File(path, "a") as f:
+        f["values/signal"][...] = f["values/signal"][...] + 1
+    drawn, said = picture(client, path, **curves)
+    assert drawn == 3 and "changed since its fit was saved" in said
+    with h5py.File(path, "a") as f:                                       # a power added
+        for at in ("axes/power", "values/signal", "values/other", "values/field"):
+            old, kept = f[at][...], dict(f[at].attrs)
+            del f[at]
+            f.create_dataset(at, data=np.concatenate([old, old[:1]])).attrs.update(kept)
+    drawn, said = picture(client, path, **curves)
+    assert drawn == 3 and "no result for 1 of the curves shown" in said
+

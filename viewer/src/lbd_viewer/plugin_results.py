@@ -77,6 +77,7 @@ class Proposal:
     groups: bool = False            # results: only the groups named replace the part's, the others stay (plan 36)
     meta: Dict[str, Any] = field(default_factory=dict)         # results: metadata offered in the same question
     after: Optional[Callable[[], None]] = None                 # called once it is written
+    meta_gone: List[str] = field(default_factory=list)         # entries of earlier results taken out with it
 
     def page(self) -> Dict[str, Any]:
         out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
@@ -84,7 +85,8 @@ class Proposal:
                **({"screen": True} if self.screen else {})}
         if self.kind == "results":
             return {**out, "text": self.text, "contents": contents_text(self.payload),
-                    "replaces": bool(self.olds.get("replaces")),
+                    "replaces": bool(self.olds.get("replaces")), "replaced": self.olds.get("replaced", ""),
+                    "groups": self.groups, "gone": list(self.meta_gone),
                     **({"changes": self._changes(self.meta, self.olds["meta"])} if self.meta else {})}
         return {**out, "why": self.text, "changes": self._changes(self.payload, self.olds)}
 
@@ -478,12 +480,15 @@ class Proposals:
 
     def propose(self, state: Any, plugin_id: str, path: Path, results: Dict[str, Any], origin: Dict[str, Any],
                 text: str, groups: bool = False, meta: Optional[Dict[str, Any]] = None,
-                after: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
+                after: Optional[Callable[[], None]] = None, replaced: str = "",
+                meta_gone: Optional[List[str]] = None) -> Dict[str, Any]:
         """A proposal LBD makes itself from what a plugin worked out in Explore (Keep in file, plan
         35 §9): results to keep in the file's part for the plugin, checked as a plugin's would
         be, asked as every proposal; its page entry. `groups`: `results` are groups, each replacing
         the one of its name; the part's others stay. `meta`: metadata offered with it, each key a tick
-        of the same question, written in the same change of the file. `after`: called once written."""
+        of the same question, written in the same change of the file. `after`: called once written.
+        `replaced`: the results it takes the place of, in words. `meta_gone`: entries LBD wrote with
+        earlier results, taken out when the new ones are written."""
         from . import versions
 
         found = state.plugins.get_on(plugin_id)
@@ -501,8 +506,8 @@ class Proposals:
         _read(path, lambda q: check_data_values(q, results))
         p = Proposal(id=0, kind="results", plugin=found.id, plugin_name=found.name, version=found.version, call_id=None,
                      path=path, file_version=_read(path, versions.content), made=time.monotonic(), payload=results,
-                     text=text, origin=origin, groups=groups, after=after,
-                     olds={"replaces": bool(set(results) & set(_read(path, lambda q: _groups(q, found.id)))) if groups
+                     text=text, origin=origin, groups=groups, after=after, meta_gone=list(meta_gone or []),
+                     olds={"replaced": replaced, "replaces": bool(set(results) & set(_read(path, lambda q: _groups(q, found.id)))) if groups
                            else found.id in {q["plugin"] for q in _read(path, parts)}})
         if meta:
             now, p.olds["meta"] = _read(path, _file_meta), {}
@@ -560,9 +565,11 @@ class Proposals:
         state.pages.check_unlocked(str(p.path))
         found_name = f"{p.plugin_name} {p.version}"
         if p.kind == "results":
-            results, meta = _results_change(p), _meta_change(p, keys, p.meta) if keys else None
+            results, meta = _results_change(p), _meta_change(p, keys, p.meta, p.meta_gone) if keys else None
 
             def change(f: Any) -> None:                 # one change of the file: both or neither
+                if meta is not None:
+                    meta(f, check=True)                 # refused before anything is written
                 results(f)
                 if meta is not None:
                     meta(f)
@@ -633,17 +640,26 @@ def _results_change(p: Proposal):
         top = f.require_group("plugins")
         if p.plugin in top and not p.groups:
             del top[p.plugin]                           # replaced whole (spec §1.10)
+        # … or these groups of it, the others left as they are
+        if p.groups and p.plugin in top:
+            flat = [n for n in p.payload if n in top[p.plugin] and not isinstance(top[p.plugin][n], h5py.Group)]
+            if flat:
+                raise Refused(f"{p.path.name} has results of another kind called {flat[0]} from {p.plugin_name}: LBD writes "
+                              "nothing")
         g = top.require_group(p.plugin)
-        for name in (p.payload if p.groups else ()):    # … or these groups of it, the others left as they are
+        for name in (p.payload if p.groups else ()):
             if name in g:
                 del g[name]
+        now = _now_text()
         g.attrs["plugin"] = p.plugin
-        g.attrs["version"] = p.version
-        g.attrs["written"] = _now_text()
-        g.attrs["from"] = json.dumps(p.origin, ensure_ascii=False, default=str)
+        # results kept beside the groups have the part's own words for what made them: those stay theirs
+        if not (p.groups and "from" in g.attrs and any(isinstance(g[n], h5py.Dataset) for n in g)):
+            g.attrs["version"] = p.version
+            g.attrs["written"] = now
+            g.attrs["from"] = json.dumps(p.origin, ensure_ascii=False, default=str)
         write(g, p.payload)
         for name in (p.payload if p.groups else ()):
-            g[name].attrs["written"] = g.attrs["written"]
+            g[name].attrs["written"] = now
     return change
 
 
@@ -656,8 +672,9 @@ def _groups(path: Path, plugin: str) -> List[str]:
         return [n for n in g if isinstance(g[n], h5py.Group)] if isinstance(g, h5py.Group) else []
 
 
-def _meta_change(p: Proposal, keys: List[str], values: Dict[str, Any]):
-    def change(f: Any) -> None:
+def _meta_change(p: Proposal, keys: List[str], values: Dict[str, Any], gone: Optional[List[str]] = None):
+    """The change writing `keys` (`check`: only look whether it can be) and taking out `gone`."""
+    def change(f: Any, check: bool = False) -> None:
         import h5py
         from lbd.io import _check_editable, _meta_to_attr
 
@@ -681,7 +698,14 @@ def _meta_change(p: Proposal, keys: List[str], values: Dict[str, Any]):
                 node = sub
             if node is not None and node.get(parts[-1]) is not None:
                 raise Refused(f"metadata '{key}' became a group of entries since it was shown: nothing was written")
+        if check:
+            return
         meta = f.require_group("meta")
+        for key in gone or ():
+            where, _, last = key.rpartition("/")
+            node = meta.get(where) if where else meta
+            if isinstance(node, h5py.Group) and last in node.attrs:
+                del node.attrs[last]
         for key in keys:
             parts = key.split("/")
             g = meta

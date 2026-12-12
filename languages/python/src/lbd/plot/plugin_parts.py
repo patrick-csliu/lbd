@@ -155,7 +155,33 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
         out[name] = Grid(a=a, x=xs, value=Quantity(label, unit), xq=xq, t=tdata, tq=tq, labels=labels, kind=spec["kind"],
                          form=spec.get("complex", "abs") if str(v.dtype).startswith("complex") else None)
         places[name] = tuple({b: int(r if b == t else index.get(b, 0)) for b in v.axes if b != along} for r in rows)
-    return PlotData(values=out, kind=spec["kind"], along=along, places=places)
+    right = tuple(rnd._right_values(spec, [g.value.unit for g in out.values()])) if spec["kind"] == "curve" else ()
+    return PlotData(values=out, kind=spec["kind"], along=along, places=places, x=x or along, right=right)
+
+
+_SUMS: Dict[Tuple[str, int, int, str], str] = {}            # a file's version and value: its data's checksum
+
+
+def _changed(path: Any, kept: Any) -> Callable[[str], bool]:
+    """`PlotData.changed` for a file: the kept set's checksum against the data's now (read once per
+    version of the file)."""
+    def changed(name: str) -> bool:
+        import lbd
+
+        group = kept.get(name.replace(".", "_"))
+        made = (group.get("from") if isinstance(group, dict) else None) or {}
+        was = made.get("data_sha256") if isinstance(made, dict) else None
+        if path is None or not was:
+            return False
+        st = path.stat()
+        key = (str(path), st.st_mtime_ns, st.st_size, name)
+        if key not in _SUMS:
+            if len(_SUMS) > 50:
+                _SUMS.clear()
+            _SUMS[key] = lbd.io.data_checksum(path, name)
+        return _SUMS[key] != was
+
+    return changed
 
 
 class _Kept(Mapping):
@@ -187,7 +213,9 @@ def data_for(plugin_id: str, d: Any, spec: Dict[str, Any], model: Any) -> Any:
     keeps in the file."""
     data = model.data if isinstance(model, PluginModel) else plot_data(d, spec)
     path = getattr(d, "path", None)
-    return replace(data, kept=_Kept(path if str(path or "").lower().endswith(".lbd") else None, plugin_id))
+    path = path if str(path or "").lower().endswith(".lbd") else None
+    kept = _Kept(path, plugin_id)
+    return replace(data, kept=kept, changed=_changed(path, kept))
 
 
 # ---- options: checked against the manifest's JSON Schemas -----------------------------------------

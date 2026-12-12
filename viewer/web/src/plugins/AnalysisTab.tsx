@@ -332,6 +332,11 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
           {r.problem.text} {r.problem.error ? <ShowInOutput error={r.problem.error} /> : null}
         </div>
       )}
+      {!row && answer?.problem && (
+        <p className="tab-verdict look" role="status">
+          {answer.problem}
+        </p>
+      )}
       {total > 1 && columns.length > 0 && (
         <p className="small tab-where">
           {answer!.where.map((w) => `${w.label} = ${w.value === null ? (w.text ?? `point ${w.index + 1}`) : si(w.value, w.unit, 5)}`).join(" · ")}

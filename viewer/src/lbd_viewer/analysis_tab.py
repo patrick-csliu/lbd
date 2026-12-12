@@ -37,6 +37,7 @@ from . import versions
 from .explore import ExploreError, ExploreSession
 
 GOOD, LOOK, NONE = 0, 1, 2            # how a curve ended (spec §1.10 `state`): good, to look at, no result
+KEPT_NOT_DONE = 3                     # … in a file: not worked out (never measured, or the run was stopped)
 NOT_DONE = 255                        # not worked out (a run stopped, or nothing measured there)
 SINGLES_MOST = 500                    # curves with numbers of their own, per file
 DRAWN_POINTS = 400                    # at least, along a drawn curve
@@ -79,6 +80,8 @@ class Results:
     kept: bool = False                                # read from the file
     written: str = ""
     checksum: str = ""                                # of the value's numbers when they were kept
+    files: Dict[str, str] = field(default_factory=dict)           # a parameter that is a file (a script): its checksum
+    data_version: str = ""                            # the file's version whose data was analysed
     made: float = field(default_factory=time.monotonic)
     drawn: Dict[Any, Any] = field(default_factory=dict)           # curves the plugin gave, by place
 
@@ -144,20 +147,24 @@ class Store:
             entry = self._files[key] = {"version": now, "all": {}, "one": {}}
         return entry
 
-    def put(self, path: Any, r: Results) -> None:
+    def put(self, path: Any, r: Results) -> bool:
+        """Keep `r`, unless the file isn't the one analysed any more (it was written meanwhile)."""
         with self._lock:
             entry = self._of(path)
+            if r.data_version and r.data_version != entry["version"]:
+                return False
             k = (r.plugin, r.name, r.value)
             if r.at is None:
                 entry["all"][k] = r
                 # the curves' own runs made before it: the new numbers are theirs too
                 entry["one"] = {o: x for o, x in entry["one"].items() if o[:3] != k}
-                return
+                return True
             o = (*k, tuple(sorted(r.at.items())))
             entry["one"].pop(o, None)
             entry["one"][o] = r
             while len(entry["one"]) > SINGLES_MOST:
                 entry["one"].pop(next(iter(entry["one"])))
+            return True
 
     def all(self, path: Any, plugin: str, name: str, value: str) -> Optional[Results]:
         with self._lock:
@@ -177,6 +184,8 @@ class Store:
             entry = self._files.get(self.key(path))
             if entry is not None and entry["version"] in (before, versions.content(path)):
                 entry["version"] = versions.content(path)
+                for x in [*entry["all"].values(), *entry["one"].values()]:
+                    x.data_version = entry["version"]        # the same data
                 k = (r.plugin, r.name, r.value)
                 if entry["all"].get(k) is r:                 # (not a run made while the question was open)
                     entry["all"].pop(k)
@@ -235,12 +244,13 @@ def start(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict
     if scope not in ("one", "all"):
         raise ExploreError(f"an analysis runs on one curve or on all, not {scope!r}")
     _, c = analysis_of(plugins, plugin, name)
+    before = versions.content(s.path)                 # before its data is read: the data this run is of
     w = _one_value(s, value)
     here = {**(w.spec.get("index") or {}), **at} if scope == "one" else None
     over = "all" if scope == "all" else "one" if c.per_trace else "shown"
     try:
         run = pe.start_analysis(w, plugins, plugin, name, params, trace=_trace_at(w, at) if over == "one" else None,
-                                over=over, on_end=lambda r: _ended(w, r, here))
+                                over=over, on_end=lambda r: _ended(w, r, here, before))
     except BaseException:
         w.close()
         raise
@@ -248,12 +258,25 @@ def start(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict
     return run
 
 
-def _ended(w: Any, run: Any, at: Optional[Dict[str, int]]) -> None:
+def file_parameters(params: Dict[str, Any]) -> Dict[str, str]:
+    """The parameters that name a file (a script the plugin runs), each with the file's checksum: what
+    it gave can't be drawn again once the file says something else."""
+    out = {}
+    for k, v in params.items():
+        if isinstance(v, str) and os.path.isabs(v) and os.path.isfile(v):
+            out[k] = hashlib.sha256(Path(v).read_bytes()).hexdigest()
+    return out
+
+
+def _ended(w: Any, run: Any, at: Optional[Dict[str, int]], before: str) -> None:
     try:
         r = results_of(run, at)
         if r is not None:
-            store().put(w.path, r)
-            show_as_values(w.path, w.version, r)
+            r.data_version = before
+            if store().put(w.path, r):
+                show_as_values(w.path, before, r)
+            else:
+                run.made_note = "The file was written while this ran, so its results may be of the old data: run it again."
     finally:
         w.close()
 
@@ -280,7 +303,7 @@ def results_of(run: Any, at: Optional[Dict[str, int]]) -> Optional[Results]:
         return np.full(shape, np.nan)
 
     out = Results(plugin=run.plugin, version=run.version, name=run.name, tab=c.tab, value=src["value"], form=run.form,
-                  along=x or "", across=None if per else t, axes=axes, params=dict(run.params), steps=src["steps"],
+                  along=x or "", across=None if per else t, axes=axes, params=dict(run.params), steps=src["steps"], files=file_parameters(run.params),
                   columns=[dict(col) for col in run.columns], numbers={col["name"]: empty() for col in run.columns},
                   errors={col["name"]: empty() for col in run.columns}, state=np.full(shape, NOT_DONE, dtype=np.uint8),
                   about=dict(run.about), seed=run.seed, at=None if at is None else {a: at.get(a, 0) for a in others})
@@ -349,23 +372,16 @@ def show_as_values(path: Any, version: str, r: Results) -> None:
 # ---- kept in the file ---------------------------------------------------------------------------------
 
 
-def data_checksum(path: Any, value: str) -> str:
-    """The value's stored numbers as a checksum: tells whether results kept with them are still theirs."""
-    stored = value.rsplit(".", 1)[0]                  # a vector's element: the vector
-    a = np.ascontiguousarray(lbd.load(path, values=[stored]).values[stored].data)
-    return hashlib.sha256(str(a.dtype).encode() + str(a.shape).encode() + a.tobytes()).hexdigest()
-
-
 _SUMS: Dict[Tuple[str, str, str], str] = {}
 
 
 def _checksum_now(path: Any, value: str) -> str:
-    """`data_checksum`, worked out once per version of the file."""
+    """`lbd.io.data_checksum`, worked out once per version of the file."""
     key = (Store.key(path), versions.content(path), value)
     if key not in _SUMS:
         if len(_SUMS) > 200:
             _SUMS.clear()
-        _SUMS[key] = data_checksum(path, value)
+        _SUMS[key] = lbd.io.data_checksum(path, value)
     return _SUMS[key]
 
 
@@ -378,7 +394,8 @@ def to_keep(r: Results, path: Any) -> Dict[str, Any]:
               "form": r.form, "along": r.along, "across": r.across, "steps": r.steps, "fixed": r.fixed,
               "columns": [{"name": c["name"], "title": c["title"], "on": c.get("on")} for c in r.columns],
               "summary": list(r.summary),                      # in the plugin's order: the first says most
-              "version": r.version, "data_sha256": data_checksum(path, r.value),
+              "version": r.version, "data_sha256": lbd.io.data_checksum(path, r.value),
+              **({"files": r.files} if r.files else {}),
               **({"seed": r.seed} if r.seed is not None else {}), **({"notes": r.notes} if r.notes else {})}
     out: Dict[str, Any] = {"label": r.label, **{k: str(v) for k, v in r.about.items()},
                            "from": json.dumps(origin, ensure_ascii=False, default=str)}
@@ -387,8 +404,8 @@ def to_keep(r: Results, path: Any) -> Dict[str, Any]:
         out[name.rsplit("/", 1)[1]] = DataValue(v.data, list(v.axes), unit=v.unit, label=v.label,
                                                 error_of=of.rsplit("/", 1)[1] if of else "",
                                                 role="summary" if v._kept["role"] == "summary" else "")
-    state = np.where(r.state == NOT_DONE, NONE, r.state).astype(np.uint8)
-    out["state"] = DataValue(state, list(r.axes), label="0 good, 1 to look at, 2 no result", role="state")
+    state = np.where(r.state == NOT_DONE, KEPT_NOT_DONE, r.state).astype(np.uint8)
+    out["state"] = DataValue(state, list(r.axes), label="0 good, 1 to look at, 2 no result, 3 not worked out", role="state")
     return out
 
 
@@ -397,7 +414,8 @@ def metadata_of(r: Results, prefix: str) -> Dict[str, Any]:
     and the numbers themselves (one curve) or their range (a sweep)."""
     out: Dict[str, Any] = {f"{prefix}/value": r.value, **{f"{prefix}/{k}": v for k, v in r.about.items() if k != "formula"},
                            f"{prefix}/curves": int(r.state.size), f"{prefix}/to_check": int((r.state == LOOK).sum()),
-                           f"{prefix}/failed": int((r.state >= NONE).sum())}
+                           f"{prefix}/failed": int((r.state == NONE).sum()),
+                           **({f"{prefix}/not_done": int((r.state == NOT_DONE).sum())} if (r.state == NOT_DONE).any() else {})}
     for c in r.columns:
         a = r.numbers[c["name"]][np.isfinite(r.numbers[c["name"]])]
         if not a.size:
@@ -439,7 +457,8 @@ def kept(path: Any, plugin: str, name: str, value: str) -> Optional[Results]:
                         if f"{c['name']}_error" in found},
                 fixed=list(origin.get("fixed") or []), summary={n: np.asarray(v.data, dtype=float) for n, v in summary.items()},
                 summary_units={n: v.unit for n, v in summary.items()}, summary_titles={n: v.label for n, v in summary.items()},
-                state=np.asarray(state.data, dtype=np.uint8),
+                state=np.where(np.asarray(state.data) == KEPT_NOT_DONE, NOT_DONE, state.data).astype(np.uint8),
+                files=dict(origin.get("files") or {}),
                 about={k: v for k, v in group.items() if isinstance(v, str) and k not in ("label", "from", "written")},
                 notes=list(origin.get("notes") or []), seed=origin.get("seed"), kept=True,
                 written=str(group.get("written", "")), checksum=str(origin.get("data_sha256", "")), made=0.0)
@@ -463,23 +482,81 @@ def _kept_now(path: Any, plugin: str, name: str, value: str) -> Optional[Results
     return _KEPT[key]
 
 
+def unreadable(path: Any, plugin: str, name: str, value: str) -> Optional[str]:
+    """Why a set of results of this analysis that is in the file can't be shown, or None (there is none):
+    its arrays don't fit the file's axes any more, or it was changed by another program."""
+    if not str(path).lower().endswith(".lbd") or _kept_now(path, plugin, name, value) is not None:
+        return None
+    with lbd.io._quiet(lbd.LBDWarning):
+        group = (lbd.plugin_data(path, plugin) or {}).get(value.replace(".", "_"))
+    origin = group.get("from") if isinstance(group, dict) else None
+    if not isinstance(origin, dict) or origin.get("contribution") != name or origin.get("value") != value:
+        return None
+    return (f"“{group.get('label') or value}”, saved in this file, doesn't fit the file's axes any more (points were added "
+            "or removed since): run it again and save it.")
+
+
+def _left_metadata(path: Any, found: Any, new: Dict[str, Any]) -> List[str]:
+    """The metadata LBD wrote with this plugin's earlier results, unchanged since, that `new` doesn't
+    write again: it would say facts of one fit beside another's."""
+    part = lbd.plugin_data(path, found.id) or {}
+    meta = lbd.info(path).meta
+    out = set()
+    for group in part.values():
+        origin = group.get("from") if isinstance(group, dict) else None
+        if not isinstance(origin, dict):
+            continue
+        other = next((a for a in found.manifest.contributions.analyses if a.name == origin.get("contribution")), None)
+        old = kept(path, found.id, other.name, str(origin.get("value"))) if other is not None and other.metadata else None
+        for key, v in (metadata_of(old, other.metadata) if old is not None else {}).items():
+            node: Any = meta
+            for word in key.split("/"):
+                node = node.get(word) if isinstance(node, dict) else None
+            if key not in new and node is not None and node == v:
+                out.add(key)
+    return sorted(out)
+
+
+def _described(group: Dict[str, Any]) -> str:
+    """A kept set of results in words: "Fit of S21: Lorentzian (31 curves, 30 good)"."""
+    state = np.atleast_1d(np.asarray(group.get("state", [])))
+    n = state.size
+    return str(group.get("label") or "results") + (f" ({n} curve{'s' if n != 1 else ''}, {int((state == GOOD).sum())} good)" if n else "")
+
+
 def propose(state: Any, s: Any, plugin: str, name: str, value: str) -> Dict[str, Any]:
     """Ask to save the results of every curve in the file: one question, with the metadata for the
     Library's search in it."""
     from . import plugin_results
 
-    _, c = analysis_of(state.plugins, plugin, name)
+    found, c = analysis_of(state.plugins, plugin, name)
     path = s.user_file()
+    if "/" in value:
+        raise ExploreError("this value is itself a result kept for a plugin; only results of the file's own values are "
+                           "saved in it (Copy numbers takes them along)")
     if getattr(s, "read_only", None) is not None:
         raise ExploreError("this file is read by a plugin's reader: convert it to .lbd to keep results in it")
     r = store().all(s.path, plugin, name, value)
     if r is None:
         raise ExploreError("there are no new results of every curve to save: run it on all curves first")
     before = versions.content(path)
+    group = to_keep(r, path)
+    if versions.content(path) != before or before != r.data_version:
+        raise ExploreError("the file was written since these results were made: run it again, then save")
+    # what it takes the place of, by name: another fit of this value may be a whole one
+    there = (lbd.plugin_data(path, plugin) or {}).get(r.group)
+    origin = there.get("from") if isinstance(there, dict) else None
+    if there is not None and not (isinstance(origin, dict) and origin.get("value") == value):
+        raise ExploreError(f"the file has other results of {found.name} under the name {r.group} (kept by an earlier version, "
+                           "or of another value): remove them first, in the file's details (About)")
+    meta = metadata_of(r, c.metadata) if c.metadata else {}
+    missing = int((r.state == NOT_DONE).sum())
+    text = (r.label + (f", over {', '.join(r.axes)}" if r.axes else "")
+            + (f"; {missing} of {r.state.size} curves weren't worked out" if missing else ""))
     return plugin_results.for_state(state).propose(
-        state, plugin, path, {r.group: to_keep(r, path)}, {"kind": "analyses", "contribution": name},
-        r.label + (f", over {', '.join(r.axes)}" if r.axes else ""), groups=True,
-        meta=metadata_of(r, c.metadata) if c.metadata else {}, after=lambda: store().saved(path, before, r))
+        state, plugin, path, {r.group: group}, {"kind": "analyses", "contribution": name}, text, groups=True,
+        replaced=_described(there) if there is not None else "", meta=meta,
+        meta_gone=_left_metadata(path, found, meta) if meta else [], after=lambda: store().saved(path, before, r))
 
 
 # ---- what a panel shows -------------------------------------------------------------------------------
@@ -543,9 +620,11 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
     return {"numbers": {n.name: _num(n.value) for n in answer.numbers}, "columns": r.columns, "about": r.about, **drawn}
 
 
-def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: str) -> Dict[str, Any]:
-    """The curves of `r` over what session `s` draws of its value: a line per trace shown with a result;
-    on a map the line through its row at `at`, a map model's contour lines, and the places on x."""
+def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: str,
+          chosen: Optional[set] = None) -> Dict[str, Any]:
+    """The curves of `r` over what session `s` draws of its value: a line per trace shown with a result
+    (`chosen`: the traces the panel shows, None: all); on a map the line through its row at `at`, a
+    map model's contour lines, and the places on x."""
     g = s.grid_shown(None)
     t_name = s.axis_names()[1]
     heat = s.view.name == "heatmap"
@@ -565,7 +644,7 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     places = []
     for k in [here] if heat else range(g.a.shape[0]):
         i = r.place({**index, **({t_name: k} if t_name else {})})
-        if i is not None and all(np.isfinite(a[i]) for a in r.numbers.values()):
+        if (heat or chosen is None or k in chosen) and i is not None and all(np.isfinite(a[i]) for a in r.numbers.values()):
             places.append((k, i))
     if places:
         key = (tuple(i for _, i in places), log)
@@ -583,6 +662,8 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
             if col.get("on") != "x":
                 continue
             for k in range(len(t)):
+                if chosen is not None and k not in chosen:
+                    continue
                 i = r.place({**index, t_name: k})
                 v = _num(r.numbers[col["name"]][i])
                 if v is not None and np.isfinite(t[k]):
@@ -622,6 +703,18 @@ def _apart(s: Any, r: Results) -> Optional[str]:
     return None
 
 
+def _other_files(r: Results) -> Optional[str]:
+    """A file the results were made with (a script) that is gone or says something else now: its curves
+    would be another model's. The numbers stay as they are."""
+    now = file_parameters(r.params)
+    for k, made in r.files.items():
+        if now.get(k) != made:
+            name = Path(str(r.params.get(k))).name
+            return (f"{name} {'changed' if k in now else 'is gone'} since this was made, so its curve can't be drawn "
+                    "(the numbers are as saved): run it again.")
+    return None
+
+
 def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str, int]) -> Dict[str, Any]:
     """What the tab and the plot show of the results of `value`, for a panel's curve `at` (the place on
     each axis; the sliders' are the panel's). With the plugin off: the numbers, without curves."""
@@ -638,6 +731,8 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
         one = store().one(path, plugin, name, value, index)
         r = one if one is not None and (whole is None or one.made > whole.made) else whole
         x_name, t_name = s.axis_names()
+        if r is not None:
+            x_name, t_name = r.along, r.across            # (where its curves run, also on a panel with the axes swapped)
         swept = [a for a in s.header.values[value.rsplit(".", 1)[0]].axes
                  if a != x_name and not (c is not None and not c.per_trace and a == t_name)]
         where = []
@@ -654,17 +749,19 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
             out["all"] = _over(s, whole)
             out["all"]["stale"] = bool(whole.kept and whole.checksum and _checksum_now(path, value) != whole.checksum)
         if r is None:
+            out["problem"] = unreadable(path, plugin, name, value)
             return out
         out["from"] = {"scope": "one" if r.at is not None else "all", "about": r.about, "params": r.params,
                        "columns": r.columns, "notes": r.notes, "version": r.version}
         out["row"] = r.row(index)
-        out["apart"] = _apart(s, r)
+        # (several values shown: this one's own session, whose operations are its own)
+        panel = s if list(s.spec["values"]) == [value] else _drawing_session(s, value)
+        out["apart"] = _apart(panel, r) or _other_files(r)
         if c is None:
             out["problem"] = "Its curves need the plugin, which is off or not added here."
         elif out["apart"] is None:
             try:
-                panel = s if list(s.spec["values"]) == [value] else _drawing_session(s, value)
-                out.update(_draw(panel, plugins, c, r, index, str(s.user_file())))
+                out.update(_draw(panel, plugins, c, r, index, str(s.user_file()), s.chosen_traces()))
             except Exception as e:                   # noqa: BLE001 - a plugin's failure: said beside the numbers
                 out["problem"] = f"Its curve can't be drawn: {e}"
     return out

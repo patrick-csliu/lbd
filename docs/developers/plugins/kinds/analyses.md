@@ -181,6 +181,9 @@ results = "from_function"
 - `Analysis.doubts` says in a few words why the numbers shouldn't be trusted as they are ("the centre is
   outside the data"). Without any, the tab says the result is good. Be strict: a curve of noise
   mustn't be called good.
+- **Names.** The numbers are kept in a file under their names, so a name LBD uses beside them is refused:
+  `state`, `label`, `from`, `written`, `plugin`, `version`, `value`, `curves`, `to_check`, `failed`,
+  `not_done`, a name in `summary` or `about`, and `<another number>_error`.
 - `Analysis.about` is words kept with the numbers: `{"model": "Lorentzian", "formula": "…"}`.
 
 ```python
@@ -218,7 +221,10 @@ What LBD makes of it:
 - **Saving** is for every curve (or a value that has only one): one group per value in the file's
   part for the plugin, with the numbers, their errors, how each curve ended, the settings and a checksum of the
   data ([the specification](../../../spec.md), §1.10). Saving one value's results leaves the others'.
-  Opened again, they are shown and drawn as before; if the data changed since, the tab says so. With the
+  Opened again, they are shown and drawn as before; if the data or an axis changed since, the tab says
+  so. A parameter that names a file (a script) is kept with the file's checksum: once the script says
+  something else, the numbers stay and the curve isn't drawn. The question names the results a new set takes
+  the place of, and the metadata of earlier results is taken out with it. With the
   plugin off, the numbers can still be plotted.
 - **In the lists of values**, the results are one folded line ("Fit of S21: Lorentzian"), without their
   errors, which are drawn as error bars.

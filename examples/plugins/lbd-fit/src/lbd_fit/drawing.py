@@ -3,7 +3,9 @@ parameters, and a model curve drawn from parameters the user gives (nothing is f
 made in Explore). LBD imports this module only where a figure is drawn (its
 plugin drawing worker, or a script after `lbd.plugins.use("lbd-fit")`)."""
 
+import hashlib
 import warnings
+from pathlib import Path
 
 import numpy as np
 
@@ -53,26 +55,39 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
 
     lines = [line for line in ax.get_lines() if len(line.get_xdata()) > 1]
     n_traces = sum(len(p) for p in data.places.values())
-    drawn, k, first = 0, 0, data.first.value.unit
+    drawn, k, without, said = 0, 0, [], False
+
+    def say(text):
+        warnings.warn(text, PluginWarning, stacklevel=3)
+
     for name, grid in data.values.items():
         mine = lines[k:k + len(data.places[name])] if len(lines) == n_traces else []
         k += len(data.places[name])
         fit = data.kept.get(name.replace(".", "_"))
         made = fit.get("from") if isinstance(fit, dict) else None
         if not isinstance(made, dict) or made.get("value") != name:
-            continue                          # this value has no saved fit
-        why = cant_draw(data, grid, made, first)
-        if why:
-            warnings.warn(f"the saved fit of {name} isn't drawn: {why}", PluginWarning, stacklevel=2)
+            without.append(name)
             continue
+        said = True
+        why = cant_draw(data, name, grid, made)
+        if why:
+            say(f"the saved fit of {name} isn't drawn: {why}")
+            continue
+        if data.changed(name):
+            say(f"the data of {name} changed since its fit was saved: the fit drawn is the old one. Fit it again in Explore.")
         params = {**made["parameters"]}
         low, high = params.pop("fit_range", None) or (np.nanmin(grid.x), np.nanmax(grid.x))
         xs = np.linspace(max(low, np.nanmin(grid.x)), min(high, np.nanmax(grid.x)), 500)
         names = [c["name"] for c in made["columns"]]
+        new = 0                               # curves the fit doesn't hold (points added to a swept axis since)
         for i, place in enumerate(data.places[name]):
             if made.get("across"):            # one fit of the whole map
                 place = {a: j for a, j in place.items() if a != made["across"]}
-            numbers = {n: np.atleast_1d(np.asarray(fit[n], dtype=float)[tuple(place.values())]) for n in names}
+            at = tuple(place.values())
+            if any(np.ndim(fit[n]) != len(at) or any(j >= size for j, size in zip(at, np.shape(fit[n]))) for n in names):
+                new += 1
+                continue
+            numbers = {n: np.atleast_1d(np.asarray(fit[n], dtype=float)[at]) for n in names}
             if not all(np.isfinite(v).all() for v in numbers.values()):
                 continue                      # no result for this curve
             text = label if label and not drawn else None
@@ -86,23 +101,31 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
             color = mine[i].get_color() if own else rcParams["axes.edgecolor"]     # seen on every curve
             ax.plot(xs, y, linestyle="--", color=color, label=text, zorder=3, gid="lbd-fit-saved-fit")
             drawn += 1
-    if not drawn and not any(isinstance(v, dict) for v in data.kept.values()):
-        warnings.warn("this file has no saved fit: fit it in Explore (the Fit tab) and choose Save in file", PluginWarning, stacklevel=2)
+        if new:
+            say(f"the saved fit of {name} has no result for {new} of the curves shown, added since: fit it again in Explore")
+    if without and not said:
+        say(f"this file has no saved fit of {', '.join(without)}: fit it in Explore (the Fit tab) and choose Save in file")
 
 
-def cant_draw(data, grid, made, unit):
+def cant_draw(data, name, grid, made):
     """Why a saved fit doesn't belong on what the figure shows, or None."""
     is_map = data.kind == "heatmap"
     if is_map != bool(made.get("across")):
         return ("it is a fit of curves, and the figure shows a map (plot one of its parameters instead)" if is_map
                 else "it is a fit of a whole map, and the figure shows curves")
+    if data.x != data.along:
+        return f"the figure draws it against {data.x}, not along {made.get('along')}"
     if data.along != made.get("along") or (is_map and grid.tq is not None and made["across"] not in data.places[next(iter(data.places))][0]):
         return f"it was made along {made.get('along')}, and the figure shows {data.along}"
     if len(made.get("steps") or []) > 1:
         return "it was made after operations in Explore, which a figure doesn't apply"
     if grid.form != made.get("form"):
         return f"it was made on another form of the complex values ({made.get('form')})"
-    if grid.value.unit != unit:
+    if name in data.right:
         return "its value is on the right-hand axis"
+    for param, was in (made.get("files") or {}).items():          # your fit script, as it was then
+        script = Path(str(made["parameters"].get(param)))
+        if not script.is_file() or hashlib.sha256(script.read_bytes()).hexdigest() != was:
+            return f"{script.name}, the fit script it was made with, {'changed since' if script.is_file() else 'is gone'}"
     return None
 # --8<-- [end:saved_fit]

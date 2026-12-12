@@ -2425,6 +2425,22 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
         return out
 
 
+def data_checksum(path: PathLike, value: str) -> str:
+    """A checksum (SHA-256) of a value's stored numbers and of its axes: results kept in the file with it
+    (spec §1.10) still belong to the data while it is the same. `value`: a value's name, or a vector's
+    element `name.element` (the whole vector counts)."""
+    import hashlib
+
+    stored = value.rsplit(".", 1)[0] if "." in value else value
+    d = load(path, values=[stored])
+    v, out = d.values[stored], hashlib.sha256()
+    for name, a in [("", v.data), *((n, d.axes[n].data) for n in v.axes if n in d.axes)]:
+        a = np.ascontiguousarray(a)
+        out.update(f"{name}|{a.dtype}|{a.shape}|".encode())
+        out.update(str(a.tolist()).encode() if a.dtype.kind == "O" else a.tobytes())
+    return out.hexdigest()
+
+
 def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
     """The values plugins keep in a file (spec §1.10): each dataset in a plugin's group
     `/plugins/<id>/`, or in a group directly below it, that has the value attributes of §1.3 (`axes`,

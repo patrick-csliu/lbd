@@ -33,7 +33,8 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
                 {fromScreen}
                 <p className="muted small">
                   {`LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
-                  {p.replaces ? `, in place of its results there now` : ""}
+                  {p.replaced ? `, in place of ${p.replaced}` : p.replaces ? `, in place of its results there now` : ""}
+                  {p.groups ? ". Its results of other values stay" : ""}
                   {p.changes ? ". Its data, labels and saved views stay as they are" : ". Its data, metadata, labels and saved views stay as they are"}
                   {". Remove takes them out again (the file's details)."}
                 </p>
@@ -64,6 +65,7 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
 /** The metadata offered with results: one tick for all of it, each key to see and untick below. */
 function AlsoMetadata({ proposal, onChange }: { proposal: Asked; onChange: (keys: string[]) => void }) {
   const [on, setOn] = useState(true);
+  const gone = proposal.kind === "results" ? proposal.gone : undefined;
   return (
     <>
       <label className="check">
@@ -79,7 +81,11 @@ function AlsoMetadata({ proposal, onChange }: { proposal: Asked; onChange: (keys
       </label>
       {on && (
         <details className="small">
-          <summary>The {proposal.changes!.length} entries</summary>
+          <summary>
+            The {proposal.changes!.length} entries
+            {gone?.length ? `; ${gone.length} of the earlier results are taken out` : ""}
+          </summary>
+          {!!gone?.length && <p className="muted">Taken out: {gone.join(", ")}</p>}
           <Changes proposal={proposal} onChange={onChange} />
         </details>
       )}

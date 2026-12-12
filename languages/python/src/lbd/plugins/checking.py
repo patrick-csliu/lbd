@@ -558,7 +558,7 @@ class Checker:
         if kind == "analyses":
             if not isinstance(v, Analysis):
                 raise _Wrong(f"an analysis returns an lbd.plugins.Analysis, not {_plain(v)}")
-            from .calling import SUMMARY_MAX, named_numbers_problem
+            from .calling import SUMMARY_MAX, kept_names_problem, named_numbers_problem
 
             if c.results_from_function:                  # its function names them: their shape is checked
                 problem = named_numbers_problem(v.numbers)
@@ -575,6 +575,9 @@ class Checker:
             problem = named_numbers_problem(v.summary, "summary numbers", SUMMARY_MAX)
             if problem:
                 raise _Wrong(f"its summary: it {problem}")
+            problem = kept_names_problem(v) if c.tab is not None else None
+            if problem:
+                raise _Wrong(f"it {problem}")
             named = {x.name for x in c.values}
             wrong = [n for n in v.values if n not in named]
             if wrong:

@@ -192,10 +192,9 @@ def test_a_panel_that_shows_something_else_says_why_no_curve_is_drawn(viewer, sw
     turned = Panel(client, sweep, {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}).ask("shown")
     assert turned["curves"] == [] and "run along Frequency" in turned["apart"] and turned["all"] is not None
     smooth = Panel(client, sweep, CURVES)
-    client.post(f"/api/explore/{smooth.id}/render", json={"settings": {"ops": [{"op": "subtract", "along": "x"}]}})
+    client.post(f"/api/explore/{smooth.id}/render", json={"settings": {"ops": [{"op": "smooth", "along": "x"}]}}).raise_for_status()
     got = smooth.ask("shown", {"power": 7})
-    if got["apart"] is not None:
-        assert "operations" in got["apart"]
+    assert "operations" in got["apart"] and got["curves"] == []
 
 
 def test_data_changed_since_is_said(viewer, sweep):
@@ -269,3 +268,203 @@ def test_two_swept_axes_give_the_numbers_over_both(viewer):
     centre = next(col for col in got["all"]["columns"] if col["name"] == "centre")
     assert np.reshape(centre["values"], (7, 5)) == pytest.approx(c, abs=2e5) and got["total"] == 35
     assert got["row"]["numbers"]["centre"][0] == pytest.approx(c[3, 2], abs=1e5)
+
+
+# ---- the review of plan 36: a fit is never saved or shown as something it isn't ------------------------
+
+
+def saved(client, p, keys=()):
+    (asked,) = p.ask("save")["proposals"]
+    keys = [c["key"] for c in asked.get("changes", [])] if keys is None else list(keys)
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": keys}).raise_for_status()
+    return asked
+
+
+def script(tmp_path, text, name="mine.py"):
+    f = tmp_path / name
+    f.write_text("import numpy as np\n" + text, encoding="utf-8")
+    return f
+
+
+def use_script(client, f):
+    client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": [str(f)] if f else []}}).raise_for_status()
+
+
+def test_a_fit_of_data_written_meanwhile_isnt_kept(viewer, sweep, monkeypatch):
+    """It was filed under the new data, and its checksum vouched for it."""
+    from lbd_viewer import analysis_tab
+
+    client, _ = viewer
+    real = analysis_tab.results_of
+
+    def meanwhile(run, at):
+        with h5py.File(sweep, "a") as f:
+            f["values/S21"][...] = f["values/S21"][...] + 5
+        return real(run, at)
+
+    monkeypatch.setattr(analysis_tab, "results_of", meanwhile)
+    p = Panel(client, sweep, CURVES)
+    page = p.run("all", model="lorentzian")
+    assert "written while this ran" in page["made_note"]
+    monkeypatch.undo()
+    assert Panel(client, sweep, CURVES).ask("shown", {"power": 7})["all"] is None
+
+
+def test_an_axis_changed_since_is_said_too(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    saved(client, p)
+    with h5py.File(sweep, "a") as f:
+        f["axes/freq"][...] = f["axes/freq"][...] * 2
+    assert Panel(client, sweep, CURVES).ask("shown", {"power": 7})["all"]["stale"] is True
+
+
+@pytest.mark.parametrize("name", ["state", "r_squared", "a_error", "label", "model"])
+def test_a_parameter_with_a_name_lbd_uses_in_the_file_is_refused(viewer, sweep, tmp_path, name):
+    """The parameter's numbers were replaced by LBD's own, and a saved fit showed those."""
+    client, _ = viewer
+    f = script(tmp_path, f"def model(x, a, {name}):\n    return a + 0 * x + {name}\n")
+    use_script(client, f)
+    try:
+        p = Panel(client, sweep, CURVES)
+        page = p.run("one", {"power": 7}, model=str(f))
+        assert "give it another name" in page["rows"][0]["error"] and repr(name) in page["rows"][0]["error"]
+    finally:
+        use_script(client, None)
+
+
+def test_a_fit_made_with_a_script_that_changed_keeps_its_numbers_and_loses_its_curve(viewer, sweep, tmp_path):
+    client, _ = viewer
+    f = script(tmp_path, "def model(x, level):\n    return level + 0 * x\n")
+    use_script(client, f)
+    try:
+        p = Panel(client, sweep, CURVES)
+        p.run("all", model=str(f))
+        saved(client, p)
+        before = Panel(client, sweep, CURVES).ask("shown", {"power": 7})
+        assert before["curves"] and before["apart"] is None
+        f.write_text("def model(x, level):\n    return level + 5 + 0 * x\n", encoding="utf-8")
+        after = Panel(client, sweep, CURVES).ask("shown", {"power": 7})
+        assert after["curves"] == [] and "mine.py changed since" in after["apart"]
+        assert after["row"]["numbers"] == before["row"]["numbers"]
+    finally:
+        use_script(client, None)
+
+
+def test_the_metadata_is_of_one_fit(viewer, sweep):
+    """A second value's fit left the first one's numbers beside its own words."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    saved(client, p, None)
+    d = lbd.load(sweep)
+    assert "fwhm_max" in d.meta["fit"]
+    with h5py.File(sweep, "a") as f:                                      # your own entry there isn't LBD's to remove
+        f["meta/fit"].attrs["mine"] = "kept"
+    o = Panel(client, sweep, {**CURVES, "values": ["other"]}, value="other")
+    o.run("all", model="line")
+    asked = saved(client, o, None)
+    assert "fit/fwhm_max" in asked["gone"]
+    fit = lbd.load(sweep).meta["fit"]
+    assert fit["model"] == "Line" and fit["value"] == "other" and "slope_max" in fit and fit["mine"] == "kept"
+    assert not [k for k in fit if k.startswith(("fwhm", "centre", "amplitude"))]
+
+
+def test_what_a_fit_takes_the_place_of_is_named(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    assert saved(client, p)["replaced"] == ""
+    p.run("all", model="gaussian")
+    (asked,) = p.ask("save")["proposals"]
+    assert asked["replaced"].startswith("Fit of S21: Lorentzian (31 curves, ") and asked["groups"] is True
+
+
+def test_results_of_another_kind_under_the_name_are_never_replaced(viewer, sweep):
+    """An earlier version's flat dataset of that name was deleted without a word."""
+    client, _ = viewer
+    with h5py.File(sweep, "a") as f:
+        g = f.create_group("plugins/lbd-fit")
+        g.attrs.update({"plugin": "lbd-fit", "version": "0.0.1", "written": "2026-12-01T00:00:00.000Z", "from": "{}"})
+        for name in ("S21", "elsewhere"):
+            ds = g.create_dataset(name, data=np.arange(31.0))
+            ds.attrs.update({"axes": "power", "unit": "", "label": name})
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    assert "remove them first" in p.ask("save", ok=False)["detail"]
+    o = Panel(client, sweep, {**CURVES, "values": ["other"]}, value="other")
+    o.run("all", model="lorentzian")
+    saved(client, o)
+    with h5py.File(sweep) as f:
+        g = f["plugins/lbd-fit"]
+        assert np.array_equal(g["S21"][...], np.arange(31.0)) and "elsewhere" in g
+        assert g.attrs["version"] == "0.0.1" and g["other"].attrs["label"].startswith("Fit of other")
+
+
+def test_a_refusal_for_the_metadata_writes_nothing_at_all(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    (asked,) = p.ask("save")["proposals"]
+    keys = [c["key"] for c in asked["changes"]]
+    from lbd_viewer import plugin_results
+
+    def became(*a, **k):
+        raise plugin_results.Refused("nothing was written")
+
+    proposals = plugin_results.for_state(client.state)
+    held = proposals.hold(asked["id"])
+    proposals.release(held, False)
+    real = plugin_results._meta_change
+    try:
+        plugin_results._meta_change = lambda *a, **k: became
+        assert client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": keys}).status_code != 200
+    finally:
+        plugin_results._meta_change = real
+    with h5py.File(sweep) as f:
+        assert "plugins" not in f
+
+
+def test_points_added_to_a_swept_axis_are_said_and_curves_never_measured_arent_failed(viewer, sweep):
+    client, _ = viewer
+    with h5py.File(sweep, "a") as f:
+        f["values/S21"][20:] = np.nan                                     # not measured yet
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    asked = saved(client, p, None)
+    assert "11 of 31 curves weren't worked out" in asked["text"]
+    fit = lbd.load(sweep).meta["fit"]
+    assert fit["failed"] == 0 and fit["not_done"] == 11
+    got = Panel(client, sweep, CURVES).ask("shown", {"power": 7})["all"]
+    assert got["not_done"] == 11 and got["none"] == 0
+    d = lbd.load(sweep)                                                   # a longer sweep in its place
+    with h5py.File(sweep, "a") as f:
+        for path, data in (("axes/power", np.append(d.axes["power"].data, 1.0)),
+                           ("values/S21", np.vstack([d.values["S21"].data, d.values["S21"].data[:1]])),
+                           ("values/other", np.vstack([d.values["other"].data, d.values["other"].data[:1]]))):
+            kept = dict(f[path].attrs)
+            del f[path]
+            f.create_dataset(path, data=data).attrs.update(kept)
+    again = Panel(client, sweep, CURVES).ask("shown", {"power": 7})
+    assert again["all"] is None and "points were added" in again["problem"]
+
+
+def test_only_the_curves_the_panel_shows_have_their_fit_drawn(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    client.post(f"/api/explore/{p.id}/render", json={"settings": {"select": {"power": [1, 2]}}}).raise_for_status()
+    assert [c["index"] for c in p.ask("shown", {"power": 1})["curves"]] == [1, 2]
+
+
+def test_several_values_and_swapped_axes_name_the_right_place(viewer, sweep):
+    client, _ = viewer
+    both = Panel(client, sweep, {**CURVES, "values": ["S21", "other"]}, value="other")
+    both.run("all", model="lorentzian")
+    got = both.ask("shown", {"power": 7})
+    assert got["apart"] is None and got["curves"]                         # (it said "made with other operations")
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    swapped = Panel(client, sweep, {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}).ask("shown", {"freq": 5})
+    assert [w["name"] for w in swapped["where"]] == ["power"]

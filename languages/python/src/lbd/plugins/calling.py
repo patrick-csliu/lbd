@@ -409,6 +409,23 @@ def named_numbers_problem(numbers: Any, what: str = "results", most: int = NAMED
     return None
 
 
+KEPT_WORDS = ("state", "label", "from", "written", "plugin", "version", "value", "curves", "to_check", "failed", "not_done")
+
+
+def kept_names_problem(answer: Any) -> Optional[str]:
+    """Why the numbers of an analysis with a tab can't be kept in a file under their names, or None: a name
+    LBD writes beside them, a summary number's or an `about` word's, or another number's `<name>_error`."""
+    names = [n.name for n in answer.numbers]
+    summary = [n.name for n in getattr(answer, "summary", ()) or ()]
+    about = dict(getattr(answer, "about", None) or {})
+    errors = {f"{n}_error" for n in names}
+    for n in names:
+        if n in KEPT_WORDS or n in about or n in summary or n in errors:
+            return f"named a number {n!r}, a name LBD uses for something else beside it in the file: give it another name"
+    clash = sorted(set(summary) & ({*KEPT_WORDS, *about} | errors))
+    return f"named a summary number {clash[0]!r}, a name LBD uses in the file: give it another name" if clash else None
+
+
 def same_names_problem(first: Sequence[Tuple[str, str]], numbers: Any) -> Optional[str]:
     """Why an answer's self-named results differ from the run's first answer (`first`: its names
     and units, in order), or None: every answer of a run names the same results in the same units."""

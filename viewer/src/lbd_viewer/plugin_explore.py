@@ -948,7 +948,7 @@ def _t_of(g: Any, k: int) -> Optional[float]:
 def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, part: Any = None) -> Optional[str]:
     """Check an analysis's answer and put it into `row`; what is wrong, or None. `full`, `part`:
     the row's grid before and after cropping (its values are placed on `full`'s points)."""
-    from lbd.plugins.calling import SUMMARY_MAX, named_numbers_problem, same_names_problem
+    from lbd.plugins.calling import SUMMARY_MAX, kept_names_problem, named_numbers_problem, same_names_problem
 
     if not isinstance(value, api.Analysis):
         return f"returned {type(value).__name__}, not an Analysis"
@@ -990,6 +990,10 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
     problem = named_numbers_problem(getattr(value, "summary", ()), "summary numbers", SUMMARY_MAX)
     if problem:
         return f"(its summary) {problem}"
+    if getattr(c, "tab", None) is not None:
+        problem = kept_names_problem(value)
+        if problem:
+            return problem
     for n in value.summary:
         v, err = _number(n.value), _number(n.error) if n.error is not None else None
         if v is False or err is False:

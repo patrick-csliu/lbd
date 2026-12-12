@@ -386,6 +386,12 @@ export interface ResultsProposal extends ProposalBase {
   contents: string;
   /** the file has results of this plugin already: they are replaced */
   replaces: boolean;
+  /** the results it takes the place of, in words ("Fit of S21: Lorentzian (31 curves, 30 good)"), or "" */
+  replaced?: string;
+  /** it writes one set of results of the plugin's part: the others stay */
+  groups?: boolean;
+  /** metadata of earlier results, taken out when the new metadata is written */
+  gone?: string[];
   /** metadata offered in the same question, each written only when ticked */
   changes?: MetaChange[];
 }

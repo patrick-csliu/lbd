@@ -141,12 +141,18 @@ class PlotData:
     when first looked at), empty where there is none (a style's sample, a dataset never saved).
     `along`: the file's axis the points lie on, and `places`: for each value, one `{axis: position}` per
     trace, its place on each of the value's other axes in the file's order. So numbers kept over those
-    axes are looked up as `numbers[tuple(place.values())]`, whatever sliders and curves are shown."""
+    axes are looked up as `numbers[tuple(place.values())]`, whatever sliders and curves are shown.
+    `x`: what is horizontal (`along`, or a value drawn against another); `right`: the values on the
+    right-hand axis (`ax` is the left one). `changed(name)`: True when the data of the value `name`, or an
+    axis of it, isn't what the results in `kept[name]` were made from (their `from` has its checksum)."""
     values: Mapping[str, Grid]
     kind: str = "curve"
     kept: Mapping[str, Any] = field(default_factory=dict)
     along: Optional[str] = None
     places: Mapping[str, Tuple[Mapping[str, int], ...]] = field(default_factory=dict)
+    x: Optional[str] = None
+    right: Tuple[str, ...] = ()
+    changed: Callable[[str], bool] = lambda name: False
 
     @property
     def first(self) -> Grid:

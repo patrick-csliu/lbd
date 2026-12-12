@@ -37,6 +37,8 @@ def draw(ax, data, **options) -> None: ...
 `data` holds only the values the view draws, as it draws them: not the file's other values.
 `data.kept` is what your plugin keeps in the file (as `lbd.plugin_data` gives it), and `data.places`
 says where each curve shown is on the value's other axes, so saved results can be drawn over the data.
+Draw them only where they belong: `data.x` (what is horizontal), `data.right` (the values on the
+right-hand axis) and `data.changed(name)` (the data isn't what they were made from any more) say when not.
 An addition can't read a value the figure doesn't show (say an uncertainty stored as
 `<name>_error`); to draw one, the user adds that value to the figure, or your addition works from
 the numbers shown (as the example below does).
