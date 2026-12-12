@@ -12,6 +12,7 @@ import { useSyncExternalStore } from "react";
 
 import { api, ApiError, baseName, IMAGE_ENDINGS, isLive, LIVE_FIGURE_TIP, liveFigureMessage } from "../api";
 import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList, WindowAsked } from "../api";
+import type { MenuEntry } from "../menu";
 import { showInOutput } from "../OutputPanel";
 import { askProposals } from "./proposals";
 import { askConvert } from "./ConvertDialog";
@@ -353,14 +354,18 @@ export function notInFigureMessage(path: string): string {
 /** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's; for a
  *  file that isn't LBD's and that a plugin's reader opens (plan 30e), "Open in Explore" first
  *  (read-only: LBD checks the file's signature when it opens it). */
-export function openInPageEntries(path: string, onOpenIn: (path: string, where: string) => void): { label: string; onClick: () => void; title: string }[] {
+export function openInPageEntries(path: string, onOpenIn: (path: string, where: string) => void): Exclude<MenuEntry, "-">[] {
   const on = pluginsNow().on;
   const reader = isLbdName(path) ? undefined : contributions(on, "readers").find(({ part }) => endsWithAny(path, part.suffixes));
+  const pages = filePages(on)
+    .filter((p) => pageLists(p.part, path))
+    .map((p) => ({ page: p.part.title, plugin: p.plugin.name, onClick: () => onOpenIn(path, p.key) }));
   return [
     ...(reader ? [{ label: "Open in Explore", title: `Read-only, as ${reader.plugin.name} reads it (${reader.part.title})`, onClick: () => onOpenIn(path, "explore") }] : []),
-    ...filePages(on)
-      .filter((p) => pageLists(p.part, path))
-      .map((p) => ({ label: `Open in ${p.part.title}`, title: `A page of ${p.plugin.name}`, onClick: () => onOpenIn(path, p.key) })),
+    // more than two pages: in a submenu, each with its plugin's name (F-3207)
+    ...(pages.length > 2
+      ? [{ label: "Open in", items: pages.map((p) => ({ label: p.page, hint: p.plugin, onClick: p.onClick })) }]
+      : pages.map((p) => ({ label: `Open in ${p.page}`, title: `A page of ${p.plugin}`, onClick: p.onClick }))),
   ];
 }
 

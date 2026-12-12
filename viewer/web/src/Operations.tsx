@@ -3,6 +3,7 @@ import { RemoveButton } from "./ui/buttons";
 import { api, Op, OperationInfo, OpsInfo } from "./api";
 import { ContextMenu, MenuAt, MenuEntry } from "./menu";
 import { ShowInOutput } from "./OutputPanel";
+import { pluginEntries } from "./plugins/pluginMenus";
 import { usePlugins } from "./plugins/plugins";
 import { SchemaForm } from "./SchemaForm";
 import type { JsonObject } from "./api";
@@ -48,6 +49,12 @@ interface Props {
   onEquations: (e: { x?: string; y?: string; z?: string }) => void;
   /** No equations here (Matrix, Bars, Scatter …). Which operations: `info.offered`, from the server. */
   noEquations?: boolean;
+}
+
+/** Operations as menu entries: LBD's own, then the plugins' (a few as they are, more by plugin). */
+function byPlugin(list: OperationInfo[], entry: (o: OperationInfo) => Exclude<MenuEntry, "-">): MenuEntry[] {
+  const plugins = [...new Map(list.flatMap((o) => (o.plugin ? [[o.plugin.id, o.plugin] as const] : []))).values()];
+  return [...list.filter((o) => !o.plugin).map(entry), ...pluginEntries(plugins.map((p) => ({ plugin: p, entries: list.filter((o) => o.plugin?.id === p.id).map(entry) })))];
 }
 
 /** The functions equations can use (equations.py FUNCTIONS, CONSTANTS), in groups for the legend. */
@@ -197,8 +204,8 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
     ];
     const complexItems: MenuEntry[] = complexValues && complexOffered.length
       ? [
-          ...complexOffered.map((c) => ({
-            label: c.plugin ? `${c.title} (${c.plugin.name})` : c.title,
+          ...byPlugin(complexOffered, (c) => ({
+            label: c.title,
             disabled: c.name === "iq_histogram" && ops.some((o) => o.op === "iq_histogram"),
             onClick: () => {
               // on the complex values: after the complex ones, before the others
@@ -210,14 +217,14 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
           "-" as const,
         ]
       : [];
-    const entry = (k: OperationInfo): MenuEntry => ({
-      label: k.plugin ? `${k.title} (${k.plugin.name})` : k.title,
+    const entry = (k: OperationInfo) => ({
+      label: k.title,
       disabled: !tracesLabel && !k.along.includes("x"), // across traces needs several traces
       onClick: () => onChange([...ops, newStep(k)]),
     });
     // plugins' operations after LBD's own, on the plot types they are offered on
     const mine = KINDS.filter((k) => !k.plugin && offered.has(k.name)).map(entry);
-    const theirs = info?.none_here ? [] : KINDS.filter((k) => k.plugin && k.kinds.includes(kind)).map(entry);
+    const theirs = info?.none_here ? [] : byPlugin(KINDS.filter((k) => k.plugin && k.kinds.includes(kind)), entry);
     const items: MenuEntry[] = [...complexItems, ...mine, ...(mine.length && theirs.length ? ["-" as const] : []), ...theirs];
     setMenu({ x: r.left, y: r.bottom, items });
   };

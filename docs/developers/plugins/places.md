@@ -49,14 +49,14 @@ form like any other.
 
 For work on one file: an entry at the end of the file's right-click menu (in the Library and in
 the Files view, after LBD's own entries, behind a line, its tooltip naming the plugin) and a
-small button under the Library's selected file, in its **Actions**: a line per plugin, its name
-small and grey, its buttons side by side (plugins in the order of Settings → **Plugins**, each
-plugin's file actions in its manifest's order; after about 4 lines the rest fold under
-*+ N more*). `suffixes` says which files it is offered on (none: `.lbd` files).
+small button on the Library's selected file's **Actions** line, under its head. The line has room for
+a few: the ones the user starred, else the two used last; **All (N) ▾** lists every one by plugin
+(plugins in the order of Settings → **Plugins**, each plugin's file actions in its manifest's
+order). Buttons show the title without a closing "…"; keep titles short, they are never cut. `suffixes` says which files it is offered on (none: `.lbd` files).
 
 ![The Library with LBD's test plugin on: its actions under the selected file](img/plugin-library.png)
 
-1. The selected file's **Actions**, a line per plugin, with its file actions.
+1. The selected file's **Actions**, with the plugin's file actions.
 
 ```toml
 --8<-- "tests/plugins/lbd-demo/src/lbd_demo/lbd-plugin.toml:file_action"

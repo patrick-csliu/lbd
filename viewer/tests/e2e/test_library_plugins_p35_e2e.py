@@ -39,43 +39,76 @@ def file_action(n: int) -> str:
             f'  [contributions.file_actions.parameters.path]\n  x-lbd-kind = "file"\n  title = "The file"\n')
 
 
-def test_the_selected_files_actions_are_one_quiet_group(demo_viewer, new_page):
+def test_the_selected_files_actions_are_one_line_under_its_head(demo_viewer, new_page):
+    """Plan 36 D: above the labels and the comment, every button one size, no "…" in their names."""
     page = new_page("Library")
     shows(page, every_file(demo_viewer))
     lib_row(page, "a.lbd").click()
     group = actions(page)
-    expect(group).to_be_visible()
-    expect(group.locator(".label-name")).to_have_text("Actions")
-    line = group.get_by_role("group", name=DEMO)                        # a line per plugin, named small and grey
-    expect(line.locator(".plugin-action-name")).to_have_text(DEMO)
-    expect(line.get_by_role("button", name="Fit this file…")).to_be_visible()
-    expect(detail(page).locator(".plugin-box")).to_have_count(0)        # no cards
-    expect(group.get_by_role("button", name="Convert to .lbd…")).to_have_count(0)   # no converter takes .lbd files
+    expect(group.get_by_role("button", name="Fit this file", exact=True)).to_be_visible()
+    top = group.bounding_box()
+    labels = detail(page).locator(".library-labels-rows").bounding_box()
+    head = detail(page).locator(".file-head-bar").bounding_box()
+    assert head["y"] + head["height"] <= top["y"] and top["y"] + top["height"] <= labels["y"]
+    boxes = [b.bounding_box() for b in group.get_by_role("button").all() if b.is_visible()]
+    assert len({(round(b["y"]), round(b["height"])) for b in boxes}) == 1               # one line, one size
+    assert not [t for t in group.get_by_role("button").all_inner_texts() if "…" in t]
+    expect(group.get_by_role("button", name="Convert to .lbd")).to_have_count(0)        # no converter takes .lbd files
 
 
-def test_after_about_four_lines_the_rest_fold_and_it_is_remembered(demo_viewer, tmp_path, new_page):
-    extra = [make_plugin(tmp_path / "plugins", f"lbd-more{k}", "def act(ctx, path):\n    return 'ran'\n",
-                         file_action(k), name=f"More {k}") for k in range(1, 6)]
+def many(demo_viewer, tmp_path, n):
     from conftest import DEMO_PLUGIN
 
+    extra = [make_plugin(tmp_path / "plugins", f"lbd-more{k}", "def act(ctx, path):\n    return 'ran'\n",
+                         file_action(k), name=f"More {k}") for k in range(1, n + 1)]
     demo_viewer.state.plugins.use_options(dev_folders=[DEMO_PLUGIN, *extra])
+
+
+def test_with_many_plugins_the_actions_stay_one_line_and_a_star_puts_one_on_it(demo_viewer, tmp_path, new_page):
+    """F-3022: 5 plugins took 326 px. Starred ones show, else the two used last; All lists every one by
+    plugin, with a search from ten on."""
+    many(demo_viewer, tmp_path, 8)                                     # 3 of the demo's and 8
     page = new_page("Library")
     shows(page, every_file(demo_viewer))
     lib_row(page, "a.lbd").click()
     group = actions(page)
-    expect(group.locator(".plugin-action-line")).to_have_count(4)      # 6 plugins: 4 lines shown
-    more = group.get_by_role("button", name="+ 2 more")                 # the 2 actions of the 2 lines folded
-    expect(more).to_be_visible()
-    # the plugins' order is Settings → Plugins' (by id), each plugin's actions in its manifest's
-    expect(group.locator(".plugin-action-name")).to_have_text([DEMO, "More 1", "More 2", "More 3"])
-    more.click()
-    expect(group.locator(".plugin-action-line")).to_have_count(6)
+    every = group.get_by_role("button", name="All (11)")
+    expect(every).to_be_visible()
+    assert group.bounding_box()["height"] < 34
+    every.click()
+    listing = page.get_by_role("dialog", name="All actions")
+    expect(listing.get_by_role("region")).to_have_count(9)             # a part per plugin, named
+    search = listing.get_by_role("searchbox", name="Find an action")
+    search.fill("more 7")
+    expect(listing.get_by_role("region")).to_have_count(1)
+    title = listing.get_by_role("region", name="More 7").locator(".actions-entry").inner_text()
+    listing.get_by_role("button", name=f"Star {title}").click()
+    page.keyboard.press("Escape")
+    expect(listing).to_have_count(0)
+    shown = group.locator(".fit-item:not(.fit-out)")
+    expect(shown).to_have_text([title])                                # the starred one only
     page.reload()
     shows(page, every_file(demo_viewer))
     lib_row(page, "a.lbd").click()
-    expect(actions(page).locator(".plugin-action-line")).to_have_count(6)   # remembered in this browser
-    actions(page).get_by_role("button", name="Fewer").click()
-    expect(actions(page).locator(".plugin-action-line")).to_have_count(4)
+    expect(actions(page).locator(".fit-item:not(.fit-out)")).to_have_text([title])      # remembered in this browser
+    # the right-click menu: the starred one, the others by plugin in one submenu
+    lib_row(page, "a.lbd").click(button="right")
+    expect(menu(page, title)).to_be_visible()
+    menu(page, "Plugin actions").click()
+    expect(page.locator(".context-menu .context-menu").first.get_by_role("menuitem")).to_have_count(9)
+
+
+def test_an_action_used_from_the_list_is_on_the_line_next_time(demo_viewer, tmp_path, new_page):
+    many(demo_viewer, tmp_path, 3)
+    page = new_page("Library")
+    shows(page, every_file(demo_viewer))
+    lib_row(page, "a.lbd").click()
+    actions(page).get_by_role("button", name="All (6)").click()
+    entry = page.get_by_role("dialog", name="All actions").get_by_role("region", name="More 3").locator(".actions-entry")
+    title = entry.inner_text()
+    entry.click()
+    expect(toast(page, "ran")).to_be_visible(timeout=CALL_MS)
+    expect(actions(page).locator(".fit-item").first).to_have_text(title)
 
 
 def test_the_note_names_the_plugin_and_shows_the_files_to_convert(demo_viewer, new_page):

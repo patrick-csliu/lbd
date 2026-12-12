@@ -47,8 +47,8 @@ def test_narrow_windows_have_no_sideways_scroll(deep_file, new_page, width):
     head.get_by_role("button", name="Open in Explore").click()
     expect(page.locator("main:not([hidden]) .file-head-bar")).to_be_visible()
     no_sideways_scroll(page)
-    if width < 700:
-        # the settings pages through the ⋯ menu
+    if width <= 480:
+        # the settings pages through the ⋯ menu: the bar is measured, so it folds only where it must
         expect(page.get_by_role("button", name="Styles", exact=True)).to_have_count(0)
         page.get_by_role("button", name="More pages").click()
         page.get_by_role("menuitem", name="Styles").click()

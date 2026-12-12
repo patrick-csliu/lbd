@@ -26,7 +26,7 @@ def test_without_plugins_explore_is_as_before(sweep, new_page):
     ops(page).get_by_role("button", name="+ Add operation ▾").click()
     menu = page.locator(".context-menu")
     expect(menu.get_by_role("menuitem", name="Smooth", exact=True)).to_be_visible()
-    expect(menu.get_by_role("menuitem", name="Demo offset (LBD Demo)")).to_have_count(0)
+    expect(menu.get_by_role("menuitem", name="Demo offset LBD Demo")).to_have_count(0)
 
 
 def test_a_plugin_operation_runs_and_an_analysis_gives_its_table(demo_viewer, sweep, new_page):
@@ -34,7 +34,7 @@ def test_a_plugin_operation_runs_and_an_analysis_gives_its_table(demo_viewer, sw
     frames(page, lambda: row(page, "sweep.lbd").dblclick())
     ops(page).get_by_role("button", name="+ Add operation ▾").click()
     with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
-        page.locator(".context-menu").get_by_role("menuitem", name="Demo offset (LBD Demo)").click()
+        page.locator(".context-menu").get_by_role("menuitem", name="Demo offset LBD Demo").click()
     expect(ops(page)).to_contain_text("The plot shows v + offset", timeout=CALL_MS)
     li = ops(page).locator(".op-list li").first
     expect(li).to_contain_text("(LBD Demo)")
@@ -137,9 +137,10 @@ def test_a_plugin_operation_on_complex_values_is_offered_with_lbds(demo_viewer, 
     menu = page.locator(".context-menu")
     items = menu.get_by_role("menuitem")
     names = [items.nth(i).inner_text() for i in range(items.count())]
-    assert names.index("Demo quarter turn (LBD Demo)") < names.index("Smooth"), names   # with the complex ones
+    names = [n.split("\n")[0] for n in names]                                        # without the plugin's name beside it
+    assert names.index("Demo quarter turn") < names.index("Smooth"), names   # with the complex ones
     with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
-        menu.get_by_role("menuitem", name="Demo quarter turn (LBD Demo)").click()
+        menu.get_by_role("menuitem", name="Demo quarter turn LBD Demo").click()
     li = ops(page).locator(".op-list li.complex").first
     expect(li).to_contain_text("Demo quarter turn (LBD Demo)")
     expect(li).to_contain_text("on the complex values")
@@ -182,7 +183,7 @@ def test_plugin_forms_fit_the_controls_at_their_narrowest_and_widest(demo_viewer
         if not ops(page).locator(".op-list li").count():
             ops(page).get_by_role("button", name="+ Add operation ▾").click()
             with page.expect_response(lambda r: r.url.endswith("/render") and r.ok, timeout=CALL_MS):
-                page.locator(".context-menu").get_by_role("menuitem", name="Demo offset (LBD Demo)").click()
+                page.locator(".context-menu").get_by_role("menuitem", name="Demo offset LBD Demo").click()
         op = ops(page).locator(".op-list li").first
         expect(op.get_by_role("textbox", name="Offset")).to_be_visible()
         fit = processing(page).get_by_role("group", name="Demo peak fit")

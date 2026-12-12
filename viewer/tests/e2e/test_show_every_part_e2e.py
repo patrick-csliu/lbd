@@ -107,8 +107,7 @@ def test_on_a_narrow_page_it_starts_folded_so_the_preview_keeps_its_room(viewer,
     """The narrow page has the preview on top, sticky: the section is one line there until opened."""
     page = new_page()
     page.set_viewport_size({"width": 600, "height": 760})
-    page.get_by_role("button", name="More pages").click()
-    page.get_by_role("menuitem", name="Styles").click()
+    page.get_by_role("button", name="Styles", exact=True).click()
     box = page.get_by_role("region", name="Show every part")
     expect(box.get_by_role("checkbox", name="Grid", exact=True)).to_be_hidden()
     box.locator("summary").click()

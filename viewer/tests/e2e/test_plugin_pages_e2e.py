@@ -59,7 +59,7 @@ def test_a_work_page_after_figure_a_settings_like_page_after_lbds_behind_a_line(
     styles_box = settings.get_by_role("button", name="Language modules").bounding_box()
     assert styles_box["x"] < page.locator(".topbar .pages-sep").nth(1).bounding_box()["x"] < settings.get_by_role("button", name="Notes page").bounding_box()["x"]
 
-    page.set_viewport_size({"width": 640, "height": 760})                       # narrow: folded into ⋯
+    page.set_viewport_size({"width": 480, "height": 760})                       # no room: folded into ⋯
     expect(page.get_by_role("navigation", name="Plugin pages")).to_have_count(0)
     for name in ("Library", "Explore", "Figure"):
         expect(page.get_by_role("tab", name=name, exact=True)).to_be_visible()
@@ -123,7 +123,7 @@ def test_the_page_is_in_the_app_menu_and_closes_when_its_plugin_is_turned_off(de
 
 def test_in_a_narrow_window_the_page_is_in_the_more_menu(demo_viewer, new_page):
     page = new_page("Library")
-    page.set_viewport_size({"width": 640, "height": 760})
+    page.set_viewport_size({"width": 480, "height": 760})
     page.get_by_role("button", name="More pages").click()
     menu(page, PAGE).click()
     expect(page.get_by_role("button", name="More pages")).to_have_class("top-more active")

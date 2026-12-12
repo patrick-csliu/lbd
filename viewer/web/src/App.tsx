@@ -11,7 +11,7 @@ import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseNa
 import FilesSidebar from "./FilesSidebar";
 import { isSection, lastSection, onOpenSettingsAt, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
-import { DRAWER_MEDIA, NARROW_BAR_MEDIA, useMedia } from "./useMedia";
+import { DRAWER_MEDIA, useMedia } from "./useMedia";
 import { useFocusReturn, useFocusTrap } from "./overlay";
 import { useResizable, widestContent } from "./resizable";
 import { useActiveInView, useWheelSideways } from "./useWheelSideways";
@@ -49,6 +49,7 @@ import type { BarItem, Place } from "./ActivityBar";
 import { crashAnswered, crashAsked, CrashQuestions } from "./plugins/CrashQuestion";
 import type { CrashAsk } from "./plugins/CrashQuestion";
 import { StatusBar } from "./StatusBar";
+import { useFoldLevel } from "./ui/FitLine";
 import { FileTabStrip, tabMenuItems, useTabSelection } from "./FileTabs";
 import type { Lock, Tab } from "./FileTabs";
 import "./plugins/plugins.css";
@@ -1280,16 +1281,18 @@ function Shell() {
     </button>
   );
 
-  // A narrow window folds the settings pages, the plugins' pages and Help into a ⋯ menu (21.5j: no sideways scroll).
-  const narrowBar = useMedia(NARROW_BAR_MEDIA);
+  // Where the bar has no room (measured: it depends on the plugins' pages and their names, F-3200), the
+  // plugins' pages fold into a ⋯ menu first, then the name and the spaces (.compact), then the settings pages and Help too (21.5j: no sideways
+  // scroll). Library, Explore and Figure never fold (plan 35 §3.2).
+  const topbar = useRef<HTMLElement>(null);
+  const folded = useFoldLevel(topbar, 3, [...myPages.map((p) => p.part.title), state?.platform ?? "", pageMe?.number ?? ""].join("|"));
+  const narrowBar = folded === 3;
   const [topMenu, setTopMenu] = useState<MenuAt | null>(null);
   const topMenuItems: MenuEntry[] = [
-    ...SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })),
-    // the plugins' pages fold here too (plan 35 §3.2): Library, Explore and Figure never fold
-    ...(myPages.length ? ["-" as const] : []),
+    ...(narrowBar ? SETTINGS_PAGES.map(([p, label]) => ({ label: page === p ? `${label} (shown)` : label, onClick: () => goTo(p) })) : []),
+    ...(narrowBar && myPages.length ? ["-" as const] : []),
     ...myPages.map((p) => ({ label: page === p.key ? `${p.part.title} (shown)` : p.part.title, title: `A page of ${p.plugin.name}`, onClick: () => goTo(p.key as PluginKey) })),
-    "-",
-    { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") },
+    ...(narrowBar ? (["-", { label: "Help", title: "Open the documentation (works offline)", onClick: () => void window.open(docsUrl(), "_blank", "noopener") }] as MenuEntry[]) : []),
   ];
 
   // The ⚙ choices show at once; the viewer's answer (or a refusal, with the old value) follows.
@@ -1400,7 +1403,7 @@ function Shell() {
     <MeasurementsContext.Provider value={state?.measurements ?? DEFAULT_MEASUREMENTS}>
     <div className={stopped ? "app viewer-stopped" : "app"} {...(stopped ? READ_ONLY : {})}>
       {stopped && <StoppedBanner text={stopped} />}
-      <header className="topbar">
+      <header className={folded >= 2 ? "topbar compact" : "topbar"} ref={topbar}>
         <AppMenu onPage={(p) => goTo(p as Page)} onSettings={(s) => openSettings(s as SettingsSection)} onOpenFile={() => void openFiles()} docsUrl={docsUrl()} />
         <div className="brand">
           <span className="logo" aria-hidden>
@@ -1429,8 +1432,8 @@ function Shell() {
             </button>
           ))}
         </nav>
-        {/* the plugins' work pages after Figure, behind a thin line (plan 35 §3.2); in a narrow window in ⋯ */}
-        {!narrowBar && workPages.length > 0 && (
+        {/* the plugins' work pages after Figure, behind a thin line (plan 35 §3.2); without room in ⋯ */}
+        {folded === 0 && workPages.length > 0 && (
           <>
             <span className="pages-sep" aria-hidden />
             <nav className="pages plugin-pages" aria-label="Plugin pages">
@@ -1438,32 +1441,29 @@ function Shell() {
             </nav>
           </>
         )}
-        {narrowBar ? (
-          // a narrow window (21.5j): the settings pages and Help in a menu, so the bar fits
-          <nav className="pages secondary" aria-label="Settings pages">
+        <nav className="pages secondary" aria-label="Settings pages">
+          {!narrowBar &&
+            SETTINGS_PAGES.map(([p, label]) => (
+              <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
+                {label}
+              </button>
+            ))}
+          {/* the plugins' settings-like pages, after LBD's, behind a thin line (plan 35 §3.2) */}
+          {folded === 0 && settingsPages.length > 0 && <span className="pages-sep" aria-hidden />}
+          {folded === 0 && settingsPages.map((p) => pageButton(p))}
+          {(narrowBar || (folded > 0 && myPages.length > 0)) && (
             <button
-              className={"top-more" + (page === "styles" || page === "sdk" || pluginPage ? " active" : "")}
+              className={"top-more" + ((narrowBar && (page === "styles" || page === "sdk")) || pluginPage ? " active" : "")}
               aria-label="More pages"
-              title={myPages.length ? "Styles, Language modules, the plugins' pages, Help" : "Styles, Language modules, Help"}
+              title={[...(narrowBar ? ["Styles", "Language modules"] : []), ...(myPages.length ? ["the plugins' pages"] : []), ...(narrowBar ? ["Help"] : [])].join(", ").replace(/^./, (c) => c.toUpperCase())}
               aria-haspopup="menu"
               aria-expanded={topMenu !== null}
               onClick={(e) => setTopMenu(topMenu ? null : menuAt(e, topMenuItems))}
             >
               <Icon name="more" />
             </button>
-          </nav>
-        ) : (
-          <nav className="pages secondary" aria-label="Settings pages">
-            {SETTINGS_PAGES.map(([p, label]) => (
-              <button key={p} aria-current={page === p ? "page" : undefined} className={page === p ? "active" : ""} onClick={() => goTo(p)}>
-                {label}
-              </button>
-            ))}
-            {/* the plugins' settings-like pages, after LBD's, behind a thin line (plan 35 §3.2) */}
-            {settingsPages.length > 0 && <span className="pages-sep" aria-hidden />}
-            {settingsPages.map((p) => pageButton(p))}
-          </nav>
-        )}
+          )}
+        </nav>
         {/* drawn from the pages now: a plugin page that comes or goes while it is open shows */}
         {topMenu && <ContextMenu menu={{ ...topMenu, items: topMenuItems }} onClose={() => setTopMenu(null)} />}
         {state && (

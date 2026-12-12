@@ -11,11 +11,7 @@ from pageui import row
 
 
 def styles(page):
-    if page.viewport_size["width"] < 700:                               # the top bar's ⋯ menu
-        page.get_by_role("button", name="More pages").click()
-        page.get_by_role("menuitem", name="Styles").click()
-    else:
-        page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
+    page.locator("nav.pages.secondary").get_by_role("button", name="Styles", exact=True).click()
     expect(page.locator(".styles-page")).to_be_visible()
     return page.locator(".styles-page")
 

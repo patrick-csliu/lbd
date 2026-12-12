@@ -36,7 +36,7 @@ A view over the page closes when you click the page beside it, or press Esc.
 ## A plugin's own pages
 
 A plugin can add a page of its own to the top bar, behind a thin line after LBD's pages: a work
-page after Figure, a settings-like page after Styles and Language modules (in a narrow window, in
+page after Figure, a settings-like page after Styles and Language modules (where the bar has no room for them, in
 the **⋯** menu); it is also in ☰ → Tools. A work page has the left bar too; when it works
 with files, its bar holds **Files**, listing the kinds of file the page uses, and it has a row of
 file tabs. Those tabs work as Figure's: a click shows a file in a preview tab, a double-click keeps

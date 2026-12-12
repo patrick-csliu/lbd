@@ -33,20 +33,27 @@ export function PlotKindSelect({ path, value, first, page, onChoose }: { path: s
   // one name for a type on both pages (F-1105): the server's title, or these while it hasn't answered
   const title = (name: string, k?: KindInfo) => k?.title ?? { curve: "Curves", heatmap: "Heat map", scatter: "Scatter" }[name] ?? name;
   const missing = value !== "" && value !== "auto" && kinds !== null && !names.includes(value);
+  const option = (name: string) => {
+    const k = kinds?.find((x) => x.name === name);
+    // when the value shown doesn't fit, another that does is taken; greyed: none does
+    const off = !!k?.why && k.values.length === 0;
+    return (
+      <option key={name} value={name} disabled={off} title={off ? k?.why ?? undefined : undefined}>
+        {title(name, k)}
+        {off && page === "explore" ? ` (${k?.why})` : ""}
+      </option>
+    );
+  };
   return (
     <select aria-label="Plot type" value={value} onChange={(e) => onChoose(e.target.value, kinds?.find((k) => k.name === e.target.value)?.values ?? null)}>
       {missing && <option value={value}>{missingType(value, all)}</option>}
-      {names.map((name) => {
-        const k = kinds?.find((x) => x.name === name);
-        // when the value shown doesn't fit, another that does is taken; greyed: none does
-        const off = !!k?.why && k.values.length === 0;
-        return (
-          <option key={name} value={name} disabled={off} title={off ? k?.why ?? undefined : undefined}>
-            {title(name, k)}
-            {off && page === "explore" ? ` (${k?.why})` : ""}
-          </option>
-        );
-      })}
+      {names.filter((name) => !name.includes(":")).map(option)}
+      {/* the plugins' types by plugin: two plugins may give theirs the same title (F-3207) */}
+      {[...new Set(names.filter((name) => name.includes(":")).map((name) => name.split(":")[0]))].map((id) => (
+        <optgroup key={id} label={all.find((p) => p.id === id)?.name ?? id}>
+          {names.filter((name) => name.startsWith(`${id}:`)).map(option)}
+        </optgroup>
+      ))}
     </select>
   );
 }

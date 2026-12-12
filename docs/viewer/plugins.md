@@ -218,7 +218,7 @@ Library): stop that one first (`lbd-view --stop`), or use **Start without plugin
   settings.
 - [The side bars](side-bars.md): its views, as icons in the left bar (below LBD's Files) or a right
   bar, on the pages it names.
-- [The Library](library.md): its actions on the selected file (a line in its **Actions**) or on
+- [The Library](library.md): its actions on the selected file (in its **Actions**) or on
   several selected files; its columns.
 - A file's right-click menu: its file actions, at the end, behind a line.
 - Explore's and Figure's Inspector: a tab after LBD's.

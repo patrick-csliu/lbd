@@ -1,5 +1,5 @@
 import { ConvertibleNote } from "./plugins/ConvertDialog";
-import { PluginActionsBox } from "./plugins/PluginParts";
+import { PluginActionsBox } from "./plugins/ActionsRow";
 import { setLibrarySelection, usePlugins } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
@@ -1417,8 +1417,8 @@ export default function LibraryPage(props: Props) {
                 search leaves {leftOut === 1 ? "it" : "them"} out. They stay selected; a change here reaches every one.
               </p>
             )}
-            <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
             <PluginActionsBox paths={chosen} />
+            <LabelsEditor rows={chosenRows()} facets={facets} login={state.login} onChange={(c) => label(chosenRows().map((r) => r.path), c)} />
           </div>
         ) : selected ? (
           <SelectedFile
@@ -1435,12 +1435,10 @@ export default function LibraryPage(props: Props) {
             star={selectedRow && !selectedRow.error ? { on: selectedRow.star, toggle: () => label([selectedRow.path], { star: !selectedRow.star }) } : undefined}
             labels={
               selectedRow && !selectedRow.error ? (
-                <>
-                  <LabelsEditor compact rows={[selectedRow]} facets={facets} login={state.login} onChange={(c) => label([selectedRow.path], c)} />
-                  <PluginActionsBox paths={[selectedRow.path]} />
-                </>
+                <LabelsEditor compact rows={[selectedRow]} facets={facets} login={state.login} onChange={(c) => label([selectedRow.path], c)} />
               ) : undefined
             }
+            actions={selectedRow && !selectedRow.error ? <PluginActionsBox paths={[selectedRow.path]} /> : undefined}
             status={
               selectedRow?.writing && (
                 <WritingBox
@@ -2075,6 +2073,7 @@ function SelectedFile({
   preview = true,
   star,
   labels,
+  actions,
   status,
   onFollow,
   children,
@@ -2089,6 +2088,8 @@ function SelectedFile({
   star?: { on: boolean; toggle: () => void };
   /** its labels, beside the preview (under the description, date and size) */
   labels?: ReactNode;
+  /** what the plugins can do with it, under its head */
+  actions?: ReactNode;
   /** what is happening to the file (a measurement writing it): shown above its preview */
   status?: ReactNode;
   /** the file is gone from its place but the list has it (by its id) at `newPath`: select that */
@@ -2202,6 +2203,7 @@ function SelectedFile({
         )}
         <PathLine path={path} />
       </div>
+      {actions}
       {(error || row?.error) && (
         <Problem className="library-read-problem">
           <strong>This file can't be read.</strong> {plainReadError(error ?? row?.error ?? "", row?.error ? row.error_kind : null)}

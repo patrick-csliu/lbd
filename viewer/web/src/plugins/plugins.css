@@ -9,15 +9,9 @@
 /* the menu itself is LBD's one menu (menu.tsx ContextMenu, .context-menu in styles.css); a line
    between items in a small pop-up (OutputPanel's Levels) */
 .app-menu-sep { border-top: 1px solid var(--line-soft); margin: 4px 0; }
-/* a narrow window (as styles.css' 699px rule): the bar keeps fitting with ☰ in it (no sideways
-   scroll at 360 px), the spaces a little tighter */
-@media (max-width: 699px) {
-  .topbar { gap: 4px; padding: 0 6px; }
-  .app-menu { margin-right: 0; }
-  .app-menu-button { padding: 3px 4px; }
-  .topbar .pages button { padding: 12px 5px; }
-  .topbar .pages button.top-more { padding: 10px 5px; }
-}
+/* the top bar with little room (styles.css .topbar.compact) */
+.topbar.compact .app-menu { margin-right: 0; }
+.topbar.compact .app-menu-button { padding: 3px 4px; }
 
 /* ---- the left and right bars of work pages (ActivityBar.tsx; plan 30 §3b 3a) ----
    The frame holds a work page (Library, Explore, Figure, a plugin's work page) between its bars;
@@ -104,8 +98,12 @@
 button.link.plugin-status { color: var(--muted); }
 .plugin-status.failed, button.link.plugin-status.failed { color: var(--warn); }
 .plugin-status-item { position: relative; display: inline-flex; }
-/* above the item, kept inside the window (its right edge at the item's) */
-.plugin-status-box { position: absolute; right: 0; bottom: 22px; z-index: var(--z-popup); width: 300px; max-width: calc(100vw - 16px);
+/* at the bar's right end, as many as fit; the others in a list above "+N ▴" */
+.plugin-status-line { flex: 1; width: auto; justify-content: flex-end; }
+.plugin-status-more { position: fixed; right: 8px; bottom: 28px; z-index: var(--z-popup); display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 6px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); }
+/* above the item, kept inside the window (placed by boxPlace, PluginParts.tsx) */
+.plugin-status-box { position: fixed; z-index: var(--z-popup);
   max-height: 60vh; overflow: auto; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius);
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18); padding: 8px 10px; display: grid; gap: 6px; font-size: 13px; }
 .plugin-status-box .plugin-box-head { margin-bottom: 0; }
@@ -180,14 +178,16 @@ button.link.plugin-status { color: var(--muted); }
 .convertible-plugin { grid-area: plugin; }
 .convertible-files li > button { grid-area: button; align-self: center; }
 
-/* the selected file's actions in the Library (plan 35 §12): one quiet group like the labels' rows,
-   a line per plugin, its name small and grey, its buttons small, side by side, wrapping */
-.plugin-actions { margin-top: 8px; }
-.plugin-action-lines { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.plugin-action-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
-.plugin-action-name { margin-right: 2px; }
-.plugin-action-line > button.small { padding: 1px 8px; }
-.plugin-actions-more { align-self: flex-start; }
-/* under the compact labels of one file: their columns (styles.css, .library-labels-rows) */
-.library-labels-rows + .plugin-actions { grid-template-columns: max-content minmax(0, 1fr); margin: 3px 0; }
-.library-labels-rows + .plugin-actions .label-name { min-width: 64px; }
+/* the selected files' actions in the Library (ActionsRow.tsx): one line under the file's head, every
+   button the same size; the list of all opens over the page */
+.plugin-actions { display: flex; align-items: center; gap: 8px; margin: 2px 0 8px; min-width: 0; }
+.plugin-actions > .fit-line { flex: 1; }
+.plugin-actions button.small { height: 26px; padding: 0 10px; font-size: 12.5px; white-space: nowrap; }
+.actions-list { position: fixed; z-index: var(--z-popup); display: flex; flex-direction: column; gap: 2px; overflow-y: auto; padding: 6px; background: var(--panel);
+  border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 6px 20px rgb(0 0 0 / 0.18); font-size: 13px; }
+.actions-plugin { padding: 6px 8px 2px; }
+.actions-line { display: flex; align-items: center; }
+.actions-list .actions-entry { flex: 1; min-width: 0; text-align: left; border: none; background: none; padding: 5px 8px; white-space: normal; }
+.actions-list .actions-entry:hover, .actions-list .actions-entry:focus-visible { background: var(--accent-soft); }
+.actions-list .star-icon { margin: 0; padding: 2px 6px; font-size: 17px; }
+.actions-list .star-icon[aria-pressed="true"] { color: #c99a06; }

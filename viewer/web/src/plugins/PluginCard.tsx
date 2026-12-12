@@ -43,13 +43,16 @@ export function declaresOf(plugin: Plugin): string[] {
 }
 
 /** What it adds and declares, as the card and the Add dialog show them. */
-export function PluginFacts({ plugin, addsOpen = true }: { plugin: Plugin; addsOpen?: boolean }) {
+export function PluginFacts({ plugin, addsOpen = false }: { plugin: Plugin; addsOpen?: boolean }) {
   const adds = addsOf(plugin);
+  const parts = Object.values(plugin.parts).reduce((n, p) => n + p.length, 0);
   return (
     <>
       {adds.length > 0 && (
         <details open={addsOpen}>
-          <summary>What it adds</summary>
+          <summary>
+            What it adds <span className="muted small">· {parts} part{parts === 1 ? "" : "s"}</span>
+          </summary>
           <ul className="small">
             {adds.map((a) => (
               <li key={a}>{a}</li>

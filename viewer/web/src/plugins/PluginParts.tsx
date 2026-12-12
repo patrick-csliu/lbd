@@ -5,19 +5,23 @@
 // and again when the plugins change. What it shows of the answer is bounded (plugins.ts cut,
 // ROWS_MAX; the server refuses answers over 256 KB).
 
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 
 import { api, ApiError } from "../api";
 import type { Json, JsonObject } from "../api";
+import { ContextMenu, useOutsideClose } from "../menu";
 import type { MenuEntry } from "../menu";
 import { useJobs } from "../JobsButton";
 import { askConvert } from "./ConvertDialog";
 import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
+import { FitLine } from "../ui/FitLine";
 import { Problem } from "../ui/messages";
 import { askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
 import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, StatusItemPart, ViewPart } from "./plugins";
+import { actionUsed, starredActions } from "./ActionsRow";
+import { pluginEntries } from "./pluginMenus";
 import { openPluginWindow } from "./PluginScreen";
 import { countedText, useStatusCountProblems, useStatusCounts } from "./statusCounts";
 import type { PluginCallResult, PluginExportBody } from "../api";
@@ -208,7 +212,7 @@ export function convertersFor(on: Plugin[], paths: string[]): { plugin: Plugin; 
 }
 
 /** What the converters are, for LBD's Convert to .lbd…'s tooltip. */
-function convertersTip(found: { plugin: Plugin; title: string }[]): string {
+export function convertersTip(found: { plugin: Plugin; title: string }[]): string {
   return `Convert to a new .lbd file next to it, with ${found.map((c) => `${c.title} (${c.plugin.name})`).join(" or ")}. The file itself is not changed.`;
 }
 
@@ -216,7 +220,7 @@ function convertersTip(found: { plugin: Plugin; title: string }[]): string {
  *  selected files. Each with its plugin, in the plugins' order (as Settings → Plugins lists them),
  *  each plugin's in its manifest's order. `converting`: LBD's own Convert to .lbd… is offered, so
  *  a plugin's file action that only runs its converter is left out (it adds nothing twice). */
-function offeredFor(on: Plugin[], paths: string[], converting = false): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
+export function offeredFor(on: Plugin[], paths: string[], converting = false): { plugin: Plugin; kind: "file_actions" | "actions"; parts: Contribution[] }[] {
   const one = paths.length === 1;
   return on
     .map((plugin) =>
@@ -227,103 +231,40 @@ function offeredFor(on: Plugin[], paths: string[], converting = false): { plugin
     .filter((b) => b.parts.length > 0);
 }
 
-/** About this many lines of actions are shown; the rest fold under "+ N more" (plan 35 §12). */
-export const ACTIONS_LINES = 4;
-const ACTIONS_ALL_KEY = "lbd-library-actions-all";
-
-function allShownAtFirst(): boolean {
-  try {
-    return localStorage.getItem(ACTIONS_ALL_KEY) === "yes";
-  } catch {
-    return false; // storage unavailable: folded, as at first
-  }
-}
-
-/** The selected files' actions, under their details in the Library (plan 35 §12): one quiet group,
- *  **Actions**, like the labels' rows: LBD's own Convert to .lbd… when a converter takes the file,
- *  then one line per plugin, its name small and grey, its buttons side by side, small, wrapping.
- *  After about ACTIONS_LINES lines the rest fold under "+ N more" (remembered in this browser).
- *  One file: its file actions (they get its path); several: the actions on selected files (they
- *  get every path). Nothing without plugins. */
-export function PluginActionsBox({ paths }: { paths: string[] }) {
-  const { on } = usePlugins();
-  const toast = useToast();
-  const [all, setAll] = useState(allShownAtFirst);
-  const converters = convertersFor(on, paths);
-  const lines = offeredFor(on, paths, converters.length > 0);
-  if (converters.length === 0 && lines.length === 0) return null;
-  const room = Math.max(1, ACTIONS_LINES - (converters.length > 0 ? 1 : 0));
-  const folded = !all && lines.length > room;
-  const shown = folded ? lines.slice(0, room) : lines;
-  const hidden = lines.slice(shown.length).reduce((n, b) => n + b.parts.length, 0);
-  const showAll = (yes: boolean) => {
-    setAll(yes);
-    try {
-      localStorage.setItem(ACTIONS_ALL_KEY, yes ? "yes" : "no");
-    } catch {
-      /* storage unavailable: not remembered */
-    }
-  };
-  return (
-    <div className="label-row plugin-actions" role="group" aria-label="Actions">
-      <span className="label-name">Actions</span>
-      <div className="plugin-action-lines">
-        {converters.length > 0 && (
-          <div className="plugin-action-line">
-            <button className="small" title={convertersTip(converters)} onClick={() => void askConvert(toast, paths)}>
-              Convert to .lbd…
-            </button>
-          </div>
-        )}
-        {shown.map(({ plugin, kind, parts }) => (
-          <div key={plugin.id} className="plugin-action-line" role="group" aria-label={plugin.name}>
-            <span className="plugin-action-name muted small">{plugin.name}</span>
-            {parts.map((a) => (
-              <button key={a.name} className="small" title={a.help ? `${a.help} (${plugin.name})` : plugin.name} onClick={() => void runAndSay(toast, plugin, kind, a, {}, paths)}>
-                {a.title}
-              </button>
-            ))}
-          </div>
-        ))}
-        {folded && (
-          <button className="link small plugin-actions-more" onClick={() => showAll(true)} title={lines.slice(shown.length).map((b) => b.plugin.name).join(", ")}>
-            + {hidden} more
-          </button>
-        )}
-        {all && lines.length > room && (
-          <button className="link small plugin-actions-more" onClick={() => showAll(false)}>
-            Fewer
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
 /** The plugins' entries for the right-click menu of a file (`paths`: it alone) or of several
  * selected files, after LBD's own, behind a line: LBD's own **Convert to .lbd…** first when a
- * converter of a plugin that is on takes them (plan 35 §13), then the plugins'. The tooltip names
- * the plugin. */
+ * converter of a plugin that is on takes them (plan 35 §13), then the actions you starred
+ * (ActionsRow.tsx), then the plugins' all: a few as they are, more under **Plugin actions ▸**. */
 export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuEntry[] {
   const files = typeof paths === "string" ? [paths] : paths;
   const on = pluginsNow().on;
   const converters = convertersFor(on, files);
-  const entries: MenuEntry[] = [
-    ...(converters.length > 0 ? [{ label: "Convert to .lbd…", title: convertersTip(converters), onClick: () => void askConvert(toast, files) }] : []),
-    ...offeredFor(on, files, converters.length > 0).flatMap(({ plugin, kind, parts }) =>
-      parts.map((part) => ({
+  const starred = starredActions();
+  const groups = offeredFor(on, files, converters.length > 0).map(({ plugin, kind, parts }) => ({
+    plugin,
+    entries: parts.map((part) => {
+      const id = `${plugin.id}/${kind}/${part.name}`;
+      return {
+        id,
         label: part.title,
         title: part.help ? `${part.help} (${plugin.name})` : plugin.name,
-        onClick: () => void runAndSay(toast, plugin, kind, part, {}, files),
-      })),
-    ),
+        onClick: () => {
+          actionUsed(id);
+          void runAndSay(toast, plugin, kind, part, {}, files);
+        },
+      };
+    }),
+  }));
+  const theirs = pluginEntries(groups);
+  const short = theirs.every((e) => e !== "-" && !e.items);
+  const entries: MenuEntry[] = [
+    ...(converters.length > 0 ? [{ label: "Convert to .lbd…", title: convertersTip(converters), onClick: () => void askConvert(toast, files) }] : []),
+    ...(short ? theirs : [...groups.flatMap((g) => g.entries.filter((e) => starred.includes(e.id)).map((e) => ({ ...e, hint: g.plugin.name }))), { label: "Plugin actions", items: theirs }]),
   ];
   return entries.length ? ["-", ...entries] : [];
 }
-
-// ---- Explore and Figure: the Inspector's tabs, analyses, exporters ------------------------------------
 
 /** The plugins' tabs in the Inspector of `page` (ids `plugin:<plugin id>/<tab name>`), about the
  *  open file `path` (a tab that declares the file gets it). */
@@ -407,19 +348,56 @@ export async function exportWith(toast: Toast, plugin: Plugin, part: ExporterPar
   }
 }
 
-/** The plugins' export formats, after LBD's buttons in Figure → Export. `from`: the figure as
- *  shown, asked when a button is pressed. */
+/** The plugins' export formats, after LBD's buttons in Figure → Export: one as a button, more in one
+ *  **More formats ▾**, by plugin, so the figure keeps its room (F-3221). `from`: the figure as shown,
+ *  asked when a format is chosen. */
 export function PluginExportButtons({ from }: { from: () => ExportFrom }) {
   const { on } = usePlugins();
   const toast = useToast();
+  const button = useRef<HTMLButtonElement>(null);
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const offered = exportersFor(on, "figure");
+  const tip = (plugin: Plugin, part: ExporterPart) => `${part.help ? `${part.help} ` : ""}${part.title} (${part.suffix}), from ${plugin.name}`;
+  if (offered.length === 0) return null;
+  if (offered.length === 1) {
+    const [{ plugin, part }] = offered;
+    return (
+      <button title={tip(plugin, part)} onClick={() => void exportWith(toast, plugin, part, from())}>
+        {part.title}
+      </button>
+    );
+  }
+  const plugins = [...new Set(offered.map((o) => o.plugin))];
   return (
     <>
-      {exportersFor(on, "figure").map(({ plugin, part }) => (
-        <button key={`${plugin.id}/${part.name}`} title={`${part.help ? `${part.help} ` : ""}${part.title} (${part.suffix}), from ${plugin.name}`}
-          onClick={() => void exportWith(toast, plugin, part, from())}>
-          {part.title}
-        </button>
-      ))}
+      <button
+        ref={button}
+        aria-haspopup="menu"
+        aria-expanded={at !== null}
+        title={`The plugins' formats: ${offered.map((o) => o.part.title).join(", ")}`}
+        onClick={() => {
+          const r = button.current!.getBoundingClientRect();
+          setAt(at ? null : { x: r.left, y: r.bottom + 2 });
+        }}
+      >
+        More formats ▾
+      </button>
+      {at && (
+        <ContextMenu
+          label="More formats"
+          opener={button}
+          onClose={() => setAt(null)}
+          menu={{
+            ...at,
+            items: pluginEntries(
+              plugins.map((plugin) => ({
+                plugin,
+                entries: offered.filter((o) => o.plugin === plugin).map(({ part }) => ({ label: part.title, title: tip(plugin, part), onClick: () => void exportWith(toast, plugin, part, from()) })),
+              })),
+            ),
+          }}
+        />
+      )}
     </>
   );
 }
@@ -460,14 +438,51 @@ export function PluginStatusItems(props: StatusActions) {
   const { on } = usePlugins();
   const items = contributions(on, "status_items");
   if (items.length === 0) return null;
+  const keyOf = ({ plugin, part }: (typeof items)[number]) => `${plugin.id}/${part.name}`;
+  const item = (it: (typeof items)[number]) => <StatusItem key={keyOf(it)} plugin={it.plugin} part={it.part} {...props} />;
+  return (
+    <FitLine
+      className="plugin-status-line"
+      gap={12}
+      moreWidth={44}
+      items={items.map((it) => ({ key: keyOf(it), node: item(it) }))}
+      more={(hidden) => (hidden.length > 0 ? <MoreStatusItems>{items.filter((it) => hidden.includes(keyOf(it))).map(item)}</MoreStatusItems> : null)}
+    />
+  );
+}
+
+/** "+3 ▴": the status items the bar has no room for, in a list above it; each works as in the bar. */
+function MoreStatusItems({ children }: { children: ReactNode[] }) {
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const ref = useRef<HTMLDivElement>(null);
   return (
     <>
-      <span className="spacer" />
-      {items.map(({ plugin, part }) => (
-        <StatusItem key={`${plugin.id}/${part.name}`} plugin={plugin} part={part} {...props} />
-      ))}
+      <button ref={button} className="link plugin-status small" aria-haspopup="dialog" aria-expanded={open} title="More status items of plugins" onClick={() => setOpen(!open)}>
+        +{children.length} ▴
+      </button>
+      {open && (
+        <StatusList boxRef={ref} opener={button} onClose={() => setOpen(false)}>
+          {children}
+        </StatusList>
+      )}
     </>
   );
+}
+function StatusList({ boxRef, opener, onClose, children }: { boxRef: React.RefObject<HTMLDivElement | null>; opener: React.RefObject<HTMLButtonElement | null>; onClose: () => void; children: ReactNode }) {
+  const onKeyDown = useOutsideClose(boxRef, onClose, opener);
+  return (
+    <div ref={boxRef} className="plugin-status-more" role="dialog" aria-label="More status items" onKeyDown={onKeyDown}>
+      {children}
+    </div>
+  );
+}
+
+/** Where an item's box goes: above it, at its right edge, at least 8 px inside the window (F-3209). */
+function boxPlace(item: HTMLElement): React.CSSProperties {
+  const r = item.getBoundingClientRect();
+  const width = Math.min(300, window.innerWidth - 16);
+  return { width, left: Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)), bottom: window.innerHeight - r.top + 2 };
 }
 
 /** Whether the element is on screen (in the window, not hidden) and the window is shown: a status
@@ -580,8 +595,8 @@ function StatusItem({ plugin, part, onPage, onLibrarySearch }: { plugin: Plugin;
         {cut(text, STATUS_MAX)}
         {open ? " ▴" : ""}
       </button>
-      {open && (
-        <div className="plugin-status-box" role="dialog" aria-label={part.title ?? plugin.name}>
+      {open && el && (
+        <div className="plugin-status-box" style={boxPlace(el)} role="dialog" aria-label={part.title ?? plugin.name}>
           <div className="plugin-box-head">
             <strong>{part.title ?? plugin.name}</strong>
             <span className="muted small">plugin · {plugin.id}</span>

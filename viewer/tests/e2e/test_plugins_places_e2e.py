@@ -76,8 +76,8 @@ def test_the_selected_files_actions_box_and_several_files(demo_viewer, new_page)
     page = new_page("Library")
     shows(page, every_file(demo_viewer))
     lib_row(page, "a.lbd").click()
-    box = detail(page).get_by_role("group", name=DEMO)                   # the selected file's actions box
-    box.get_by_role("button", name="Fit this file…").click()
+    box = detail(page).get_by_role("group", name="Actions")                   # the selected file's actions box
+    box.get_by_role("button", name="Fit this file").click()
     form(page).get_by_role("button", name="Run").click()
     expect(toast(page, "LBD Demo: file action ran on a.lbd (peak)")).to_be_visible(timeout=CALL_MS)
     expect(box.get_by_role("button", name="Count the selected files")).to_have_count(0)  # one file: its file actions
@@ -85,8 +85,8 @@ def test_the_selected_files_actions_box_and_several_files(demo_viewer, new_page)
     lib_row(page, "b.lbd").click(modifiers=["ControlOrMeta"])
     lib_row(page, "c.lbd").click(modifiers=["ControlOrMeta"])
     expect(detail(page).locator("h1")).to_have_text("3 files selected")
-    box = detail(page).get_by_role("group", name=DEMO)                   # several: the actions on them
-    expect(box.get_by_role("button", name="Fit this file…")).to_have_count(0)
+    box = detail(page).get_by_role("group", name="Actions")                   # several: the actions on them
+    expect(box.get_by_role("button", name="Fit this file")).to_have_count(0)
     box.get_by_role("button", name="Count the selected files").click()
     expect(toast(page, "LBD Demo: 3 files")).to_be_visible(timeout=CALL_MS)
     expect(toast(page, "LBD Demo: 3 files")).to_have_count(0)            # (gone, so the next one is told apart)

@@ -155,3 +155,8 @@
 .info-tip:focus::after { content: attr(data-tip); position: absolute; z-index: 30; top: 100%; left: 0; margin-top: 4px;
   width: max-content; max-width: 280px; white-space: normal; padding: 6px 8px; font-size: 12px; font-weight: normal; text-transform: none; letter-spacing: normal;
   color: var(--text); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15); }
+
+/* One line of items, as many as fit (FitLine.tsx); the others keep their width out of sight */
+.fit-line { position: relative; display: flex; align-items: center; min-width: 0; width: 100%; white-space: nowrap; overflow: hidden; }
+.fit-item { flex: none; display: inline-flex; }
+.fit-item.fit-out { position: absolute; visibility: hidden; pointer-events: none; }
