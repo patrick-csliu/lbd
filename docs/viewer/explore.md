@@ -18,7 +18,7 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    ([operations and equations](operations.md)).
 4. **The panel's toolbar:** its name, **Follow the data** (see
    [below](#when-the-data-changes-follow-the-data)), ⟲ reset the view, ⇔ type the limits,
-   ✂ cuts (maps), ⤓ data ([Getting data out](data-out.md)) and **⋯** (mouse and keys,
+   ✂ cuts (maps, once there is a cursor), ⤓ data ([Getting data out](data-out.md)) and **⋯** (mouse and keys,
    duplicate or remove the panel).
 5. **The cursors' values**, under the panel's title: see [Reading values](reading-values.md).
 6. *The plot.* Zoom, pan and click on it: see [Moving around](#moving-around).
@@ -328,10 +328,12 @@ each scroll on their own, so changing a setting never moves the plot.
 Explore's width is the page's area beside the Files sidebar, the left bar (its icons) included.
 
 - The controls drawer closes with Esc or a click beside it; while it is open, Tab stays inside it.
-- Panels side by side narrower than 450 px are stacked for that size ("stacked: too narrow side by
-  side").
-- In a short window (below about 480 px), the Inspector under the panels starts folded to its
-  bar, and a panel too short for its cuts or side histograms leaves them out and says so.
+- Panels side by side narrower than 380 px are stacked for that size ("too narrow" beside the
+  layout icons).
+- The panels' room comes first: in a short window (below about 480 px), or when several panels would
+  get less than their least height (about 220 px each), the Inspector under them folds to its bar
+  ("folded: too little room"). Open it there (a tab, or ▴) and it stays; the panels then scroll.
+- A panel too short for its cuts or side histograms leaves them out and says so.
 - Drag the inner edge of the controls or the Inspector to resize it; double-click it for the
   default size. The sizes are remembered in this browser.
 

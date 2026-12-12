@@ -254,14 +254,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                     {title}
                     {c?.plugin && <span className="muted small"> ({c.plugin.name})</span>}
                   </span>
-                  <span className="spacer" />
-                  <button className="link" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
-                    ▲
-                  </button>
-                  <button className="link" disabled={lastComplex} onClick={() => move(i, 1)} aria-label="Move down">
-                    ▼
-                  </button>
-                  <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                  <span className="op-buttons">
+                    <button className="link" disabled={i === 0} onClick={() => move(i, -1)} aria-label="Move up">
+                      ▲
+                    </button>
+                    <button className="link" disabled={lastComplex} onClick={() => move(i, 1)} aria-label="Move down">
+                      ▼
+                    </button>
+                    <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                  </span>
                 </div>
                 {c?.plugin && c.parameters && Object.keys(c.parameters).length > 0 && (
                   <SchemaForm
@@ -338,14 +339,15 @@ export default function Operations({ kind, xLabel, tracesLabel, ops, on, info, o
                   {title}
                   {k?.plugin && <span className="muted small"> ({k.plugin.name})</span>}
                 </span>
-                <span className="spacer" />
-                <button className="link" disabled={i === 0 || isComplex(ops[i - 1])} onClick={() => move(i, -1)} aria-label="Move up">
-                  ▲
-                </button>
-                <button className="link" disabled={i === ops.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
-                  ▼
-                </button>
-                <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                <span className="op-buttons">
+                  <button className="link" disabled={i === 0 || isComplex(ops[i - 1])} onClick={() => move(i, -1)} aria-label="Move up">
+                    ▲
+                  </button>
+                  <button className="link" disabled={i === ops.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
+                    ▼
+                  </button>
+                  <RemoveButton what={title} onClick={() => onChange(ops.filter((_, j) => j !== i))} />
+                </span>
               </div>
               {k?.plugin && k.parameters && Object.keys(k.parameters).length > 0 && (
                 <SchemaForm

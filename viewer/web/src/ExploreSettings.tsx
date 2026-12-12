@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 import { api, AppState, ExploreSettings as Settings } from "./api";
 import type { KeepParts } from "./keep";
 import { useToast } from "./toast";
-import { Setting, SettingsGroup } from "./settingsUi";
+import { Setting, SettingsGroup, Switch } from "./settingsUi";
 
 /** The look options and the plot types that have them (config.LOOKS_DEFAULTS), as the settings name them. */
 const LOOK_NAMES: Record<string, string> = { grid: "Grid", points: "Show points" };
@@ -100,13 +100,13 @@ export function ExploreSettings({ settings, onSettings }: { settings: Settings; 
           const name = `${LOOK_NAMES[option] ?? option} on ${KIND_NAMES[kind] ?? kind}`;
           return (
             <Setting key={`${kind}.${option}`} id={`explore.looks.${kind}.${option}`} name={name} help={LOOK_HELP[option] ?? ""}>
-              <input
-                type="checkbox"
-                aria-label={name}
+              <Switch
+                label={name}
                 checked={on}
-                onChange={async (e) => {
+                waits
+                onChange={async (checked) => {
                   try {
-                    onSettings(await api.setExplore({ looks: { ...settings.looks, [kind]: { ...options, [option]: e.target.checked } } }));
+                    onSettings(await api.setExplore({ looks: { ...settings.looks, [kind]: { ...options, [option]: checked } } }));
                   } catch (err) {
                     toast((err as Error).message, "error");
                   }

@@ -610,7 +610,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .axes-grid { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 6px; }
 .axes-grid select { width: 100%; min-width: 0; }
 .axes-grid .axes-name { font-size: 12px; color: var(--muted); }
-.axes-field:not(.two) .axes-grid { grid-template-columns: auto minmax(0, 1fr) 30px; }
+.axes-field:not(.two) .axes-grid { grid-template-columns: auto minmax(0, 1fr); }   /* no swap button: its room is the choice's */
 .axes-grid .axes-swap { grid-column: 3; grid-row: 1 / span 2; align-self: stretch; padding: 0 6px; }
 .axis-values { list-style: none; margin: 4px 0 0; padding: 0; max-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .axis-values li { display: flex; align-items: center; gap: 6px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -630,7 +630,6 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .explore-cut canvas { position: absolute; border-color: var(--border); }
 .explore-cut-top { grid-column: 1; grid-row: 1; }
 .explore-cut-top canvas { top: 0; }
-.explore-cut-top > span { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); }
 .explore-cut-corner { grid-column: 2; grid-row: 1; }
 .explore-cut-right { grid-column: 2; grid-row: 2; }
 .explore-cut-right canvas { left: 6px; }
@@ -687,7 +686,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .segmented button.on { background: var(--accent-soft); border-color: var(--accent); position: relative; }
 .contrast { display: flex; flex-direction: column; gap: 4px; }
 .contrast-hist { width: 100%; color: var(--text); cursor: ew-resize; touch-action: none; border: 1px solid var(--border); border-radius: var(--radius); }
-.axis-select.folded { padding-bottom: 2px; }
+.axis-select.folded { padding: 0; border: none; background: none; }   /* a line, not a title over an empty box */
+.axis-select.folded legend { padding: 0; }
 .axis-select legend .fold { font-weight: 600; color: var(--text); }
 
 /* Explore: operations (plan 3) */
@@ -698,12 +698,11 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .op-list li.off { opacity: 0.55; }
 .op-row { display: flex; align-items: center; gap: 6px; }
 .op-name { font-weight: 600; font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
-/* the name takes the row's room (not shared with the spacer); in a narrow column a plugin's longer name keeps a
-   readable width and the move/remove buttons go below it (P-2) */
+/* the name takes the row's room; in a narrow column a plugin's longer name keeps a readable width and the
+   move/remove buttons go below it, all together (P-2, F-3121) */
 .op-row:has(> .op-name) { flex-wrap: wrap; }
-.op-row > .op-name { flex: 1 1 7em; overflow-wrap: break-word; }
-.op-row > .op-name + .spacer { display: none; }
-.op-row > .op-name + .spacer + button { margin-left: auto; }
+.op-row > .op-name { flex: 1 1 6em; overflow-wrap: break-word; }
+.op-buttons { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
 .op-settings { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 3px; }
 .op-settings input[type="number"] { width: 5em; }
 .op-list li.complex { border-style: dashed; }
@@ -821,9 +820,15 @@ details.group fieldset > .group-fields { margin-top: -4px; }
    date and the path */
 /* the selected file's head is FileHead (ui/): here only where it sits and its date */
 .library-detail .file-view > .file-head-bar { margin: -14px -18px 10px; }
-.library-file > .file-sub { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 8px; color: var(--muted); }
+/* where the two Open buttons would leave the title little, it gets a line of its own above them (F-3107) */
+@container file-head (max-width: 619px) {
+  .library-file .file-head-bar { flex-wrap: wrap; height: auto; padding-block: 8px; }
+  .library-file .file-head-bar h1 { flex: 1 1 0; }
+  .library-file .file-head-actions { flex: 1 0 100%; margin-left: 0; }
+}
+.library-file > .file-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; margin: 0 0 8px; color: var(--muted); }
 .library-file > .file-sub .file-date { flex: none; white-space: nowrap; color: var(--text); }
-.library-file > .file-sub .path-line { flex: 1; }
+.library-file > .file-sub .path-line { flex: 1 1 220px; }
 .file-head-bar .star-icon { margin-right: 0; padding-top: 0; }
 .star-icon { flex: none; border: none; background: none; padding: 2px 0 0; margin-right: -6px; font-size: 20px; line-height: 1; color: var(--muted); cursor: pointer; }
 .star-icon.on { color: #c99a06; }
@@ -1198,7 +1203,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .stack-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .explore-tab .panel-grid { flex: 1; min-height: 0; overflow: auto; display: grid; gap: 8px; }
 .explore-tab .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; container-type: inline-size; container-name: panel; }
-.explore-tab .panel-grid:not(.several) .panel { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 8px 6px; }
+.explore-tab .panel { background: var(--panel); }
+.explore-tab .panel-grid:not(.several) .panel { border: 1px solid var(--border); border-radius: var(--radius); padding: 4px 8px 6px; }
 .explore-tab .panel .explore { flex: 1; min-height: 0; margin-top: 0; gap: 2px; }
 .explore-tab .explore-stage { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .explore-tab .explore-stage.with-cuts { display: grid; grid-template-columns: minmax(0, 1fr) min(96px, 22%); grid-template-rows: clamp(36px, 22%, 96px) minmax(0, 1fr); }
@@ -1230,7 +1236,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .readout-row > .explore-pick:first-child { flex: 0 0 auto; max-width: 100%; }
 .explore-tab .readout-row > .delta { flex: 0 1 auto; }
 .explore-tab .explore-readout .explore-pick { font-size: 12.5px; }
-.explore-tab .readout-row > .mouse-at { margin-left: auto; font-variant-numeric: tabular-nums; }
+.explore-tab .readout-row > .mouse-at { margin-left: auto; flex-shrink: 0.2; /* a note beside it gives way first */ font-variant-numeric: tabular-nums; }
 .explore-error .error-actions, .explore-failed .error-actions { display: flex; gap: 6px; margin: 8px 0 4px; }
 .explore-failed { padding: 18px; }
 /* the inspector (ui/SidePanel): in a narrow one, each value and axis is a small block (plan 14) */
