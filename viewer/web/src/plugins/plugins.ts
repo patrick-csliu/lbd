@@ -297,6 +297,11 @@ export function pluginsNow(): PluginStore {
   return store;
 }
 
+/** `title`, with its plugin's name when another plugin's entry in the same list has that title too (F-3207). */
+export function apart(list: { plugin: Plugin; part: { title: string } }[], { plugin, part }: { plugin: Plugin; part: { title: string } }): string {
+  return list.some((o) => o.plugin.id !== plugin.id && o.part.title === part.title) ? `${part.title} (${plugin.name})` : part.title;
+}
+
 /** Every contribution of `kind` of the given plugins, each with its plugin: in the plugins' order
  *  (by id), each plugin's in its manifest's order. */
 export function contributions<K extends PartKind>(plugins: Plugin[], kind: K): { plugin: Plugin; part: Parts[K][number] }[] {

@@ -168,6 +168,12 @@ offered_on = ["curve", "heatmap"]
   title = "Name in the legend"
   description = "Empty: not in the legend"
   default = "Fit"
+
+  [contributions.drawing_additions.options.colour]
+  type = "string"
+  title = "Colour"
+  oneOf = [{ const = "axes", title = "The axes' colour" }, { const = "curve", title = "Each curve's own" }]
+  default = "axes"
 # --8<-- [end:saved_fit]
 
 # ---- Figure: a drawing addition (a model drawn from given parameters; it fits nothing) ----

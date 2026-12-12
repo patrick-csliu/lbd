@@ -43,10 +43,12 @@ def model_curve(ax, data, *, model="line", parameters="slope = 1, intercept = 0"
 
 
 # --8<-- [start:saved_fit]
-def saved_fit(ax, data, *, label="Fit"):
+def saved_fit(ax, data, *, label="Fit", colour="axes"):
     """A drawing addition: the fit that Explore's **Save in file** put in the file (`data.kept`), over each
     curve shown, whatever the sliders say (`data.places`); a map fitted as an image as contour lines. The
     curves come from the saved parameters. What can't be drawn is said, and the data stays."""
+    from matplotlib import rcParams
+
     from . import explore                     # (the model's curves, as Explore draws them)
 
     lines = [line for line in ax.get_lines() if len(line.get_xdata()) > 1]
@@ -80,7 +82,8 @@ def saved_fit(ax, data, *, label="Fit"):
                 drawn += 1
                 break
             y = explore.curve(xs, numbers, **params)[0]
-            color = mine[i].get_color() if len(mine) == len(data.places[name]) and n_traces > 1 else None
+            own = colour == "curve" and len(mine) == len(data.places[name])
+            color = mine[i].get_color() if own else rcParams["axes.edgecolor"]     # seen on every curve
             ax.plot(xs, y, linestyle="--", color=color, label=text, zorder=3, gid="lbd-fit-saved-fit")
             drawn += 1
     if not drawn and not any(isinstance(v, dict) for v in data.kept.values()):

@@ -18,7 +18,7 @@ import { ShowInOutput, showInOutput } from "../OutputPanel";
 import { useToast } from "../toast";
 import { FitLine } from "../ui/FitLine";
 import { Problem } from "../ui/messages";
-import { askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
+import { apart, askParameters, callPlugin, contributions, cut, endsWithAny, failureAction, failureText, fileActionSuffixes, filesArgs, formParameters, MESSAGE_MAX, pluginsNow, ROWS_MAX, runAndSay, STATUS_MAX, TEXT_MAX, usePlugins, valueText } from "./plugins";
 import type { Contribution, ExporterPart, FileActionPart, InspectorTabPart, PartKind, Plugin, StatusItemPart, ViewPart } from "./plugins";
 import { actionUsed, starredActions } from "./ActionsRow";
 import { pluginEntries } from "./pluginMenus";
@@ -270,9 +270,8 @@ export function pluginFileEntries(toast: Toast, paths: string | string[]): MenuE
  *  open file `path` (a tab that declares the file gets it). */
 export function usePanelTabs(page: "explore" | "figure", path: string): { id: string; label: string; content: () => ReactNode }[] {
   const { on } = usePlugins();
-  return contributions(on, "inspector_tabs")
-    .filter(({ part }) => part.pages.includes(page))
-    .map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: part.title, content: () => <PanelTab plugin={plugin} tab={part} path={path} /> }));
+  const tabs = contributions(on, "inspector_tabs").filter(({ part }) => part.pages.includes(page));
+  return tabs.map(({ plugin, part }) => ({ id: `plugin:${plugin.id}/${part.name}`, label: apart(tabs, { plugin, part }), content: () => <PanelTab plugin={plugin} tab={part} path={path} /> }));
 }
 
 const MESSAGE_CELL = 300;     // a fact's value in a panel tab

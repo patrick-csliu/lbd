@@ -9,6 +9,7 @@
 // `PanelResults` (one per panel, drawing nothing itself) asks the server what its panel shows and has the
 // plot draw it, so the results stay on the plots whichever tab of the Inspector is open.
 
+import { shortMoment } from "../libraryColumns";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
@@ -680,7 +681,7 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
           </button>
         )}
         {over.kept ? (
-          <span className="muted small">Saved in the file{over.written ? ` ${new Date(over.written).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}</span>
+          <span className="muted small">Saved in the file{over.written ? ` ${shortMoment(Date.parse(over.written) / 1000, true)}` : ""}</span>
         ) : (
           <button className="small" onClick={onSave} title="The numbers of every curve in this file (asked first; never the curves, never the data)">
             Save in file…

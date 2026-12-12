@@ -3,6 +3,7 @@
 // in the file's details (FileDetails' About, FileFacts) only when the file has such a part, so a
 // file without one looks as before. Read again when the file changes on disk.
 
+import { shortMoment } from "../libraryColumns";
 import { useEffect, useState } from "react";
 
 import { api, baseName } from "../api";
@@ -51,7 +52,7 @@ export function FilePluginResults({ path }: { path: string }) {
           <div key={part.plugin} className="plugin-part">
             <span title={fromText(part)}>
               {`${part.plugin_name ?? part.plugin} ${part.version}`}
-              <span className="muted small">{` · ${part.contents}${part.written ? ` · ${new Date(part.written).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}`}</span>
+              <span className="muted small">{` · ${part.contents}${part.written ? ` · ${shortMoment(Date.parse(part.written) / 1000, true)}` : ""}`}</span>
             </span>
             <button className="link" onClick={() => remove(part)}>
               Remove

@@ -602,6 +602,12 @@ def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
     tops = [line.get_xdata()[np.argmax(line.get_ydata())] for line in ax.lines]
     assert tops == pytest.approx([5.0, 7.0], abs=0.03)
     assert [line.get_label() for line in ax.lines][0] == "Fit" and not ax.lines[1].get_label().startswith("Fit")
+    assert {line.get_color() for line in ax.lines} == {matplotlib.rcParams["axes.edgecolor"]}      # seen on every curve
+    (a,), (b,) = ax.plot(X, X, color="red"), ax.plot(X, X, color="blue")
+    for line in list(ax.lines)[:2]:
+        line.remove()
+    saved_fit(ax, plugin_parts.data_for("lbd-fit", lbd.load(path), spec, None), colour="curve")
+    assert [line.get_color() for line in ax.lines[2:]] == [a.get_color(), b.get_color()]
     plt.close(fig)
 
 

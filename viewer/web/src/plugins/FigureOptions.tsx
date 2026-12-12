@@ -9,7 +9,7 @@ import type { JsonObject, PlotSpec } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { SchemaForm } from "../SchemaForm";
 import { RemoveButton } from "../ui/buttons";
-import { contributions, usePlugins } from "./plugins";
+import { apart, contributions, usePlugins } from "./plugins";
 import type { Plugin } from "./plugins";
 
 type Options = Record<string, JsonObject>;
@@ -74,7 +74,7 @@ export function FigurePluginOptions({ kind, spec, update }: { kind: string; spec
                   setPlotOptions(next);
                 }}
               />{" "}
-              {part.title}
+              {apart(plotOptions, { plugin, part })}
             </label>
             {value !== null && has(part.options) && (
               <SchemaForm schema={schemaOf(part.options)} value={value} onChange={(v) => setPlotOptions({ ...chosen, [key]: v })} label="this plot" />
@@ -115,7 +115,7 @@ export function FigurePluginOptions({ kind, spec, update }: { kind: string; spec
           <option value="">+ Add drawing…</option>
           {additions.map(({ plugin, part }) => (
             <option key={`${plugin.id}:${part.name}`} value={`${plugin.id}:${part.name}`} title={from(plugin)}>
-              {part.title}
+              {apart(additions, { plugin, part })}
             </option>
           ))}
         </select>

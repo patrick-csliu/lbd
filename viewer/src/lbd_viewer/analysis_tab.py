@@ -377,6 +377,7 @@ def to_keep(r: Results, path: Any) -> Dict[str, Any]:
     origin = {"kind": "analyses", "contribution": r.name, "parameters": r.params, "tab": r.tab, "value": r.value,
               "form": r.form, "along": r.along, "across": r.across, "steps": r.steps, "fixed": r.fixed,
               "columns": [{"name": c["name"], "title": c["title"], "on": c.get("on")} for c in r.columns],
+              "summary": list(r.summary),                      # in the plugin's order: the first says most
               "version": r.version, "data_sha256": data_checksum(path, r.value),
               **({"seed": r.seed} if r.seed is not None else {}), **({"notes": r.notes} if r.notes else {})}
     out: Dict[str, Any] = {"label": r.label, **{k: str(v) for k, v in r.about.items()},
@@ -426,7 +427,9 @@ def kept(path: Any, plugin: str, name: str, value: str) -> Optional[Results]:
             state = found.pop("state")
             columns = [{"name": c["name"], "title": c["title"], "unit": found[c["name"]].unit, "on": c.get("on")}
                        for c in origin["columns"]]
-            summary = {n: v for n, v in found.items() if v._kept["role"] == "summary"}
+            order = [str(n) for n in origin.get("summary") or []]
+            summary = {n: v for n, v in sorted(found.items(), key=lambda nv: order.index(nv[0]) if nv[0] in order else len(order))
+                       if v._kept["role"] == "summary"}
             return Results(
                 plugin=plugin, version=str(origin.get("version", "")), name=name, tab=str(origin.get("tab") or "Results"),
                 value=value, form=origin.get("form"), along=origin["along"], across=origin.get("across"),
