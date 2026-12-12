@@ -394,7 +394,7 @@ export interface ExploreActions {
 }
 
 const CURSOR_COLORS = ["#e0001b", "#0057d9"];
-const STRIPS_NEED_PX = 120; // the plot's height below which the cuts or side histograms are left out (F-1510)
+const STRIPS_NEED_PX = 180; // the plot's height below which the cuts or side histograms are left out (F-1510)
 const GRAB_PX = 7; // how near a cursor the mouse must be to drag it
 
 const askOf = (c: CursorRead): CursorAsk => ({ x: c.x, y: c.y, ...(c.trace !== undefined ? { trace: c.trace } : {}), ...(c.free ? { free: true } : {}) });
@@ -1245,7 +1245,9 @@ export default function ExploreView({
     return () => ro.disconnect();
   }, []);
   const noRoomForStrips = stageH > 0 && stageH < STRIPS_NEED_PX;
-  const wantCuts = !!stripsNow && cursors.cuts && (cursors.on || stripsNow === "histograms") && !noRoomForStrips; // histograms need no cursor
+  // the cuts are through the cursors: until there is one, their room is the plot's (F-3105); histograms need none
+  const stripsAsked = !!stripsNow && cursors.cuts && (stripsNow === "histograms" || (cursors.on && cursors.at.length > 0));
+  const wantCuts = stripsAsked && !noRoomForStrips;
   const [shownCuts, setShownCuts] = useState(wantCuts);
   const cutsChange = useRef<{ want: boolean; w: number; h: number; timer: number } | null>(null);
   const cutsKind = useRef(kindOfPanel);
@@ -2184,7 +2186,7 @@ export default function ExploreView({
             aria-pressed={cursors.cuts}
             disabled={!cursors.on && stripsNow !== "histograms"}
             onClick={() => onCursorsRef.current({ ...cursorsRef.current, cuts: !cursorsRef.current.cuts })}
-            title={stripsNow === "histograms" ? "Histograms of the points in view, beside the plot (key C)" : "Cuts: the rows and columns through the cursors, beside the map (key C)"}
+            title={stripsNow === "histograms" ? "Histograms of the points in view, beside the plot (key C)" : "Cuts: the rows and columns through the cursors, beside the map once there is a cursor (key C)"}
           >
             <Icon name="cuts" />
           </button>
@@ -2253,7 +2255,7 @@ export default function ExploreView({
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>
           )}
           {cutHover && <span className="small">{cutHover}</span>}
-          {noRoomForStrips && !!stripsNow && cursors.cuts && (
+          {noRoomForStrips && stripsAsked && (
             <span className="muted small" role="status" title="Make the panel taller (a larger window, or fewer panels) to see them">
               {stripsNow === "histograms" ? "Histograms" : "Cuts"} left out: too little room
             </span>
@@ -2322,7 +2324,6 @@ export default function ExploreView({
               onPointerUp={onCutPointerUp}
               onMouseLeave={() => setCutHover(null)}
             />
-            {!c1 && stripsNow === "cuts" && <span className="muted small">Click the map: its row shows here</span>}
           </div>
         )}
         {showCuts && <div className="explore-cut-corner" />}
@@ -2695,19 +2696,27 @@ function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nul
       ctx.fillStyle = ink;
       ctx.font = "10px system-ui, sans-serif";
       const t = (v: number) => si(v, zi.unit, 4);
+      // on an edge in the card's colour, so a curve running under a number doesn't cross it (F-3121)
+      ctx.strokeStyle = style.getPropertyValue("--panel") || "#fff";
+      ctx.lineWidth = 4;
+      ctx.lineJoin = "round";
+      const write = (text: string, x: number, y: number) => {
+        ctx.strokeText(text, x, y);
+        ctx.fillText(text, x, y);
+      };
       if (along === "x") {
-        ctx.fillText(t(hi), 4, 11);
-        ctx.fillText(t(lo), 4, h - 4);
+        write(t(hi), 4, 11);
+        write(t(lo), 4, h - 4);
       } else {
         ctx.save();
         ctx.translate(w - 3, h - 4);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText(t(hi), 0, 0);
+        write(t(hi), 0, 0);
         ctx.restore();
         ctx.save();
         ctx.translate(11, h - 4);
         ctx.rotate(-Math.PI / 2);
-        ctx.fillText(t(lo), 0, 0);
+        write(t(lo), 0, 0);
         ctx.restore();
       }
     }

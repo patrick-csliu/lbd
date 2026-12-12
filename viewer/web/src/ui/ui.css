@@ -115,6 +115,7 @@
 .side-panel-tabs [role=tab]:hover { color: var(--text); }
 .side-panel.open .side-panel-tabs [role=tab].on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 .side-panel-toggle { flex: none; border: none; border-radius: 0; background: none; color: var(--muted); padding: 0 10px; font-size: 15px; line-height: 1; }
+.side-panel-folded { align-self: center; flex: 0 1 auto; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .side-panel-toggle:hover { color: var(--accent); background: var(--panel-2); }
 .side-panel-body { flex: 1 1 auto; min-height: 0; min-width: 0; overflow: auto; padding: 8px 10px 12px; outline: none; overscroll-behavior: contain;
   container: side-panel / inline-size; }

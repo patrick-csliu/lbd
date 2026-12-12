@@ -136,7 +136,8 @@ export function SidePanel({
   storageKey,
   state,
   place,
-  short,
+  short: shortArea,
+  keep = 0,
   tabs: own,
   plugins,
   area,
@@ -151,6 +152,9 @@ export function SidePanel({
   state: SidePanelState;
   place: PanelPlace;
   short: boolean;
+  /** the height the rest of the area needs (px): at the bottom, a panel that leaves less starts
+   *  folded, as in a short area */
+  keep?: number;
   tabs: PanelTab[];
   /** the page and its open file: the plugins' tabs for the page come after `tabs` (plan 30d) */
   plugins?: PanelPlugins;
@@ -171,14 +175,15 @@ export function SidePanel({
   const tall = useResizable({ key: `${storageKey}-h`, initial: height, min: 100, maxShare: 0.65, maxOfContainer: true, side: "bottom", container: areaRef, resetOnDoubleClick: true });
   const size = side ? wide : tall;
 
-  // a short area folds it until it is asked for (the button, a tab, the head's ⓘ), and again
-  // once the area is tall enough and short again
+  // an area too short for it and the rest folds it until it is asked for (the button, a tab, the
+  // head's ⓘ, its size dragged), and again once the area is tall enough and short again
+  const short = shortArea || (!side && !!area && area.clientHeight > 0 && area.clientHeight - tall.width < keep);
   const [anyway, setAnyway] = useState(false);
   const lastAsked = useRef(state.asked);
   useEffect(() => {
-    if (state.asked !== lastAsked.current) setAnyway(true);
+    if (state.asked !== lastAsked.current && short) setAnyway(true);
     lastAsked.current = state.asked;
-  }, [state.asked]);
+  }, [state.asked, short]);
   useEffect(() => {
     if (!short) setAnyway(false);
   }, [short]);
@@ -226,6 +231,8 @@ export function SidePanel({
           aria-label={`${side ? "Width" : "Height"} of ${name}`}
           title="Drag to change the size · Double-click: the default · Arrow keys"
           {...size.handle}
+          onPointerDownCapture={() => setAnyway(true)} // a size chosen now is kept, however little it leaves
+          onKeyDownCapture={() => setAnyway(true)}
         />
       )}
       <div className="side-panel-head">
@@ -244,6 +251,7 @@ export function SidePanel({
             </button>
           ))}
         </div>
+        {state.open && !shown && <span className="side-panel-folded muted small">folded: too little room</span>}
         <button
           ref={toggleRef}
           className="side-panel-toggle"
@@ -253,7 +261,7 @@ export function SidePanel({
             shown
               ? `Hide ${name} (Esc)`
               : short && state.open
-                ? `Folded: the window is short, so the plots keep their room. Click to open ${name} anyway`
+                ? `Folded, so the plots keep their room. Click to open ${name} anyway`
                 : `Show ${name}: ${tabs.map((t) => t.label).join(", ")}`
           }
           onClick={toggle}

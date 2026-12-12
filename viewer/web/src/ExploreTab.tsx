@@ -826,7 +826,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const bodySizes = {
     ...(ctlSize.chosen ? { "--ctl-w": `${ctlSize.width}px` } : {}),
   } as CSSProperties;
-  // the panels' width: side by side panels narrower than 450 px are stacked instead
+  // the panels' width: side by side panels narrower than SIDE_BY_SIDE_PX are stacked instead
   const gridRef = useRef<HTMLDivElement>(null);
   const [gridWidth, setGridWidth] = useState(0);
   useEffect(() => {
@@ -965,8 +965,13 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const actActions = actionsOf(act.id);
   const resolved = actLive.resolved;
   // side by side would make each panel too narrow here: stacked, for this size only
-  const tooNarrow = several && rec.layout === "side" && gridWidth > 0 && gridWidth / gridOf(n, "side")[1] < 450;
-  const [rows, cols] = gridOf(n, tooNarrow ? "stacked" : rec.layout);
+  const tooNarrow = several && rec.layout === "side" && gridWidth > 0 && gridWidth / gridOf(n, "side")[1] < SIDE_BY_SIDE_PX;
+  // (stacked, four panels and more are two wide: one wide where even that is too narrow, as on a phone)
+  const stacked = gridOf(n, "stacked");
+  const oneWide = gridWidth > 0 && gridWidth / stacked[1] < ONE_WIDE_PX;
+  const [rows, cols] = tooNarrow || rec.layout === "stacked" ? (oneWide ? [n, 1] : stacked) : gridOf(n, rec.layout);
+  // each panel's least height; below it the Inspector under them folds first, then the panels scroll (F-3105)
+  const leastHeight = rows > 2 ? 200 : 220;
   const byName = new Map(info.values.map((v) => [v.name, v]));
   const titleOf = (p: PanelState) =>
     (live[p.id]?.resolved?.spec.values ?? p.spec.values ?? [plottable[0]?.name ?? ""])
@@ -1254,7 +1259,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   ))}
                 </span>
               )}
-              {tooNarrow && <span className="muted small stack-note">stacked: too narrow side by side</span>}
+              {tooNarrow && <span className="muted small stack-note" title="Stacked for now: side by side each panel would be too narrow. Hide the Inspector or the files, or widen the window">too narrow</span>}
               <span className="spacer" />
               <DrawResults path={path} kind={resolved?.kind} />
               <button className="ib" aria-label="Mouse and keys" title="Mouse and keys (?)" onClick={() => actActions.current?.help()}>
@@ -1264,7 +1269,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             <div
               ref={gridRef}
               className={"panel-grid" + (several ? " several" : "") + (rows > 1 ? " rows" : "")}
-              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(${rows > 2 ? 150 : 200}px, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(${leastHeight}px, 1fr))` }}
             >
               {rec.panels.map((p, i) => {
                 const pa = panelApi(p.id);
@@ -1348,6 +1353,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             area={bodyEl}
             width={300}
             height={190}
+            keep={several ? PANEL_BAR_PX + rows * (leastHeight + PANEL_GAP_PX) : 0}
             className="explore-inspector"
             tabs={[
               { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
@@ -1416,6 +1422,10 @@ const SYNC_TIPS = {
   cursors: "cursors: panels with the same horizontal axis share the cursors' positions (each reads its own value there)",
 } as const;
 const INSPECTOR_KEY = "lbd-explore-inspector";
+const SIDE_BY_SIDE_PX = 380; // a panel's least width side by side
+const ONE_WIDE_PX = 260; // stacked two wide, a panel narrower than this: one wide
+const PANEL_BAR_PX = 48; // the bar above the panels, with the margins around both (styles.css .panels)
+const PANEL_GAP_PX = 8;
 
 /** Units as written for people: V^2 → V², Hz^-1 → Hz⁻¹. */
 export function unitText(unit: string): string {

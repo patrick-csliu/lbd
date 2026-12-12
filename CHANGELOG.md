@@ -73,6 +73,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A plugin's status counts aren't shown before the Library has read your folders** after LBD starts: until then a count shows "?" (*the Library is still reading your folders*) rather than a 0 that would be too low, and an item with `hide_when_zero` is hidden only by a count known to be 0.
 - **What a removed plugin left is deleted at LBD's next start** (its cache folder, the temporary folders of its ended processes, an empty `plugins/.removing`), and Settings → **Plugins** says how much space the tools for adding plugins take (a Python and the packages downloaded, in `plugin-tools`) and that the folder may be deleted while LBD is closed; the Plugins page of the documentation lists what LBD keeps for plugins and where.
 
+**Library** (plan 36)
+
+- **The selected file's title has its own line** above **Open in Explore** and **Open in Figure** where the side column is narrow (it was cut to a few letters, or gone), and its path a line of its own; a list as narrow as a phone's writes the day only (*12-01*), so the names get the room (the time is in the tooltip).
+
 **Library** (plan 35)
 
 - **Labels of several files say where they differ**: a tag or user only some have shows *f · 1 of 3*, projects that differ *3 different* before **Set**, a mixed star *1 of 3*, and comments that differ a note under the box (*3 different comments · typing replaces all*) that stays while you type; each note's ⓘ, and the heading's, say what a change does (pointed at, or reached with Tab).
@@ -95,6 +99,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Limits names each axis with its unit** (*Horizontal Frequency (GHz)*) and has a line for the right-hand axis; its boxes show their numbers whole.
 - **The number under the mouse is written as the axes write it** (*x = 5.025 GHz, y = −48 mV*; with two vertical axes *left* and *right*), in the line with the cursors' values instead of over the picture.
 - **A dashed curve stays dashed with a cursor on it**, and the cursors' table is named *Every trace at the cursors* when its rows are of several values; what doesn't fit its width wraps instead of being cut off.
+- **More room for the plots on a laptop**: a map's cuts take room once there is a cursor, not before; every panel has a larger least height, and when several panels would get less, the Inspector below them folds first ("folded: too little room"; opened by you, it stays and the panels scroll). Side by side needs 380 px a panel (it was 450), and stacked panels are one wide in a window as narrow as a phone.
+- **Small layout points**: one background for one panel and several; an operation's buttons stay together; the horizontal axis' choice uses its whole row; a folded *Rows in the map* is one line; the numbers in the cuts aren't crossed by the curve; Settings → Explore has switches like the other sections.
 
 **Figure** (plan 35)
 

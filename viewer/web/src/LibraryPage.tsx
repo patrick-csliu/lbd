@@ -58,7 +58,7 @@ import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
 import { newNotes, pluginCellText, pluginCellTip, pluginColumnTip, setPluginColumns, usePluginColumns } from "./pluginColumns";
 import type { PluginColumn } from "./api";
-import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortMoment, Widths } from "./libraryColumns";
+import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, createdText, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortDay, shortMoment, Widths } from "./libraryColumns";
 import { borderMoved } from "./columnWidths";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
 import { DRAWER_MEDIA, ONE_PANE_MEDIA, useMedia } from "./useMedia";
@@ -1000,7 +1000,9 @@ export default function LibraryPage(props: Props) {
   const filtered = !!q;
   // the filters of the search (its parts with a field), on the button that shows the boxes
   const filterCount = parse ? parse.parts.filter((p) => p.field !== null).length : 0;
-  const gridColumns = gridTemplate(columns, widths, titleMins, view.width);
+  // a narrow list (a phone's width) writes the day only, as the Files sidebar does: the names get the room (F-3107)
+  const shortDates = view.width > 0 && view.width < 440;
+  const gridColumns = gridTemplate(shortDates ? columns.map((c) => (c.id === "date" ? { ...c, width: "94px", min: 94 } : c)) : columns, widths, titleMins, view.width);
 
   return (
     <div
@@ -1308,7 +1310,7 @@ export default function LibraryPage(props: Props) {
                       ) : null}
                       {c.id === "name" && r.star ? <span className="mark-star" aria-label="starred">★ </span> : null}
                       {c.id === "name" && madeFromSearched(r, q) ? <span className="mark-made-from muted small" title="This file was made from the file with the id searched for">made from this file · </span> : null}
-                      {c.plugin ? null : c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : cellText(r, c.id as LibraryColumn)}
+                      {c.plugin ? null : c.id === "project" || c.id === "users" || c.id === "tags" ? <LabelCells labels={c.id === "project" ? (r.project ? [r.project] : []) : r[c.id]} /> : c.id === "date" && shortDates ? shortDay(createdText(r)) : cellText(r, c.id as LibraryColumn)}
                       {c.id === "name" && fileAfterTitle && fileBeside(r.title, r.path) ? (
                         <span className="mark-file muted small" title="The file name (the title differs from it)">
                           {" "}
