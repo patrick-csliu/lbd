@@ -6,8 +6,9 @@ Explore and the Library's pictures have their own look and never use them.
 
 ![The Styles page: preset list, settings, preview](img/styles-page.png)
 
-1. *The presets.* **default** marks the default preset; **built-in** marks the presets that come
-   with the viewer; **•** marks unsaved changes. Click one to edit it.
+1. *The presets.* **default** marks the default preset; **built-in**, or a plugin's name, says who
+   gives a preset that isn't yours; **•** marks unsaved changes. Click one to edit it. Presets this
+   LBD can't read are apart, at the end of the list ([below](#presets-made-by-an-older-lbd)).
 2. **+ New** creates a preset, **Import…** adds one from a `.lbd.json` style file or a matplotlib `.mplstyle` file.
 3. **Save** or **Discard changes**, **Edit as JSON…**, **Duplicate**, **Rename…**, **Make
    default**, and **Export** as a `.lbd.json` style file or a matplotlib `.mplstyle` file.
@@ -20,7 +21,9 @@ Explore and the Library's pictures have their own look and never use them.
 The page opens on the current default preset. The preview stays in view while you scroll through
 the settings. In a window too narrow for all three side by side, the presets become a drop-down
 above the settings (with **+ New** and **Import…** beside it); below about 900 pixels the preview
-sits on top, at most about 40 % of the window high, and the settings scroll under it.
+sits on top, at most about 40 % of the window high, and the settings scroll under it. The preset's
+name, **Save**, **Discard changes** and the search stay in view; **Hide the preview** gives the
+settings its room.
 
 ## Make a preset
 
@@ -36,10 +39,10 @@ Python: `lbd.plot.load_style("name")` uses exactly the same settings.
 
 | Do | How |
 |---|---|
-| Find a setting | Type in **Find a setting** (*tick*, *legend*, `font.size`): only the settings that match stay, in every group. **Only changed** lists what this preset sets. |
+| Find a setting | Type in **Find a setting** (*tick*, *legend*, `font.size`): only the settings that match stay, in every group. **Only changed** lists what this preset sets, and what you removed and haven't saved yet (*Only changed (4, 1 removed)*). The description is no setting: it isn't listed or counted. |
 | Change a common setting | **Common** shows the settings most figures change in LBD's words and units, each with a line under it naming what it stores, in one form (*matplotlib:* `axes.prop_cycle`, *LBD's call:* `kwargs.scatter.s`, *LBD:* `lbd.legend.show`); each name opens its row in this Help, so a matplotlib user knows the setting at once and anyone can read about it: **Width (mm)** and **Height (mm)** write matplotlib's `figure.figsize` (in inches, both numbers), **Ticks** writes `xtick.direction` and `ytick.direction`, **Point size (pt)** the diameter of scatter's `s` (an area), the legend's **Where** `legend.loc` inside the plot or `kwargs.legend.loc` beside it. |
 | Change any matplotlib setting | Open its group under **matplotlib settings (rcparams)**, or search for it: every rcParam is there, with matplotlib's help (or LBD's words where matplotlib has none) and its default; the list is on [matplotlib's settings](../styles/rcparams.md). A setting a style can't set shows *not allowed* or *set by LBD*, with why, and has no field. |
-| Where a value comes from | Beside each field: **this preset** (it sets this value), **built-in** (LBD's built-in style) or **matplotlib** (matplotlib's own default), the value below in grey in the field. Clicking **this preset** takes the value below again. A stored value a field can't show (a list where it shows one number, say) is shown as *set in JSON* and kept until you change the field. The preview shows the result at once. |
+| Where a value comes from | The end and the left edge of each row say it. *Not set here:* the name of what gives the value, in italics (**built-in**: LBD's built-in style; **matplotlib**: its own default), the value itself in grey in the field. *Set by this preset:* a blue bar; point at the row (or press Tab from the field) for **×**, which removes the setting, so the value below is used again. *Changed and not saved:* an amber bar and **↶**, which takes the saved value back; its tooltip says what it was. The description has only the last. A stored value a field can't show (a list where it shows one number, say) is shown as *set in JSON* and kept until you change the field. The preview shows the result at once. |
 | Property cycle | What curves, points and bars take in turn (matplotlib's `axes.prop_cycle`; with more curves than entries, the colour map gives their colours), as a table: one row per entry (row 1 is the first curve), one column per property: **color** (as text with a swatch: `tab:blue`, `#rrggbb`, `#rrggbbaa` with transparency), **linestyle** (with a small sample), and any other a cycle can set (marker, line width, alpha …), each with the input and bounds of matplotlib's setting of the same property. **+ Entry** adds a copy of the last row, **×** removes a row, the arrows move it; **+ Property** adds a column (filled from the style's matching setting, e.g. `lines.marker`), **×** in its heading removes it. Any way of writing a cycle is read back as this table (`+`, `*`, `2 *`, a slice, `concat`, written by hand in the JSON or an `.mplstyle`): it is kept as written until you change the table, then stored as `cycler('color', [...]) + cycler('linestyle', [...])`, and the note under the table says so. A value matplotlib refuses is marked, with its reason under the row, and nothing is stored. Not set in this preset: the rows below are greyed, with where they come from; the first change copies them here. |
 | Edit as JSON | **Edit as JSON…** opens the preset's settings (only those that differ from the built-in values) in a [JSON window](plotting.md#json-windows), checked when you apply. The style format's version (`lbd_style`) and the preset's name are not in it: LBD keeps them. A fixed scale needs a value name. |
 | Save | **Save** stores the changes; **Discard changes** throws them away. Choosing another preset, **+ New** or another page with unsaved changes asks first (Save, Discard or Cancel). |
@@ -50,8 +53,10 @@ saving over the newer version asks whether to overwrite it or reload. Settings a
 into the preset are shown under **Kept from a newer LBD** (read-only) and kept when you save,
 export or import ([more](../styles/files-and-export.md#settings-from-a-newer-lbd)).
 
-*Presets made by an older LBD* (style format 3 and before) are not read and not converted: the
-list marks them *older LBD, not used*, and selecting one says **Made by an older LBD, not used**.
+### Presets made by an older LBD
+
+Presets of style format 3 and before are not read and not converted. They are at the end of the
+list, folded under **Can't be used (N)**; selecting one says **Made by an older LBD, not used**.
 Make it again (**+ New**, or **Duplicate** a preset like it, and set what it set), then **Delete**
 the older one; a built-in preset's older file goes with **Reset**.
 

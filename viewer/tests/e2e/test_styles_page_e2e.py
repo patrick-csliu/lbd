@@ -23,8 +23,8 @@ def open_styles(page: Page, preset: str = "default", shown: str | None = None) -
 
 
 def change_description(page: Page, text: str) -> None:
-    page.get_by_label("Description").fill(text)
-    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
+    page.get_by_label("Description", exact=True).fill(text)
+    page.get_by_label("Description", exact=True).press("Enter")   # applies (plan 29 item 9a)
     expect(page.get_by_role("button", name="Save", exact=True)).to_be_enabled()
 
 
@@ -41,14 +41,14 @@ def test_unsaved_changes_ask_before_another_preset_or_page(cfg, viewer, new_page
     page.locator(".style-list").get_by_role("button", name=re.compile("^paper")).click()
     expect(confirm_dialog(page)).to_contain_text("Unsaved changes")
     confirm_dialog(page).get_by_role("button", name="Cancel").click()
-    expect(page.get_by_label("Description")).to_have_value("my change")
+    expect(page.get_by_label("Description", exact=True)).to_have_value("my change")
     # another page: asks too; Discard goes on and drops the change
     page.get_by_role("tab", name="Library", exact=True).click()
     expect(confirm_dialog(page)).to_contain_text("Unsaved changes")
     confirm_dialog(page).get_by_role("button", name="Discard").click()
     expect(page.locator(".styles-page")).to_have_count(0)
     open_styles(page)
-    expect(page.get_by_label("Description")).not_to_have_value("my change")
+    expect(page.get_by_label("Description", exact=True)).not_to_have_value("my change")
 
 
 def test_save_from_the_question_saves_then_goes_on(cfg, viewer, new_page):
@@ -70,13 +70,13 @@ def test_a_save_in_another_tab_is_seen_and_never_overwritten_silently(cfg, viewe
     # b has no unsaved changes: a's save simply shows up there
     change_description(a, "from a")
     a.get_by_role("button", name="Save", exact=True).click()
-    expect(b.get_by_label("Description")).to_have_value("from a")
+    expect(b.get_by_label("Description", exact=True)).to_have_value("from a")
     # b changes something, then a saves again: b says so and keeps its change
     change_description(b, "from b")
     change_description(a, "from a, again")
     a.get_by_role("button", name="Save", exact=True).click()
     expect(b.locator(".styles-notice")).to_contain_text("changed in another tab")
-    expect(b.get_by_label("Description")).to_have_value("from b")
+    expect(b.get_by_label("Description", exact=True)).to_have_value("from b")
     # Keep mine, then Save: the outdated copy asks before overwriting
     b.locator(".styles-notice").get_by_role("button", name="Keep mine").click()
     b.get_by_role("button", name="Save", exact=True).click()

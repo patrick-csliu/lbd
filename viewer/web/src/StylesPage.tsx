@@ -16,7 +16,7 @@ import type { OlderStyle, Places, PlotSpec } from "./api";
 import { HelpLink } from "./help";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
-import { StyleForm, TargetLine } from "./StyleForm";
+import { countSettings, StyleForm, TargetLine } from "./StyleForm";
 import { presetShown } from "./StyleCommon";
 import { PREVIEW_PARTS, viewParts, viewWithParts, withParts } from "./previewParts";
 import type { ViewPart } from "./previewParts";
@@ -25,7 +25,6 @@ import { FoldMark } from "./ui/Fold";
 import { newPresetNameProblem } from "./styleNames";
 import { askedStyleFiles, clearAskedStyleFiles, StyleUsersWindow } from "./StyleUsers";
 import { useJobs } from "./JobsButton";
-import { countSet } from "./styleLayers";
 import { useToast } from "./toast";
 import { Note, Problem, Warning } from "./ui/messages";
 import { useMedia } from "./useMedia";
@@ -42,8 +41,6 @@ interface Props {
   leaveGuard?: MutableRefObject<((go: () => void) => boolean) | null>;
 }
 
-/** A preset only an older LBD's file holds (style version 3 or before): not read, shown as older,
- * to delete or make again (plan 28a D3). A built-in name with such a file draws as built in. */
 /** A preset in the page's list: the presets this LBD reads, and those only an older LBD's file
  * holds (GET /api/older-styles, a list of its own, so the preset pickers never offer them);
  * `older`: the words the server gives for it (an older file of a built-in name included). */
@@ -187,20 +184,16 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const previewViewKey = previewView ? JSON.stringify(previewView) : "";
   // the height of the preview's head and picks: the picture may take the rest of the column's
   // room but never what is under it (plan 33 item 1)
-  // (a callback ref: the preview column comes and goes with the page's loading)
-  const [topHeight, setTopHeight] = useState(0);
-  const topWatch = useRef<ResizeObserver | null>(null);
-  const topRef = useCallback((el: HTMLDivElement | null) => {
-    topWatch.current?.disconnect();
-    topWatch.current = null;
-    if (!el) return;
-    const measure = () => setTopHeight(Math.ceil(el.getBoundingClientRect().height));
-    measure();
-    topWatch.current = new ResizeObserver(measure);
-    topWatch.current.observe(el);
-  }, []);
+  const [topHeight, topRef] = useHeight();
   const fileInput = useRef<HTMLInputElement>(null);
   const listAsMenu = useMedia(LIST_AS_MENU_MEDIA);
+  // narrow: the preview lies on top and can fold to its Save line; the form's search stays just
+  // under it, so its height is told to the form (--form-bar-top)
+  const narrow = useMedia(NARROW_MEDIA);
+  const [hidden, setFolded] = useState(false);
+  const folded = narrow && hidden;
+  const [previewHeight, previewRef] = useHeight();
+  const [olderOpen, setOlderOpen] = useState(false);
 
   const reloadList = useCallback(async () => {
     const [presets, older] = await Promise.all([
@@ -680,7 +673,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     });
   };
 
-  const n = countSet(Object.fromEntries(Object.entries(working).filter(([k]) => k !== "lbd_style" && k !== "name")) as JsonObject);
+  const n = countSettings(working);   // as the form's Only changed counts them
+  const usable = list.filter((s) => !isOlderOnly(s));
+  const olderOnes = list.filter(isOlderOnly);
 
   const newAndImport = (
     <>
@@ -690,6 +685,18 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         title="Add a .lbd.json style file, or a matplotlib .mplstyle file (its settings), as a preset"
       >
         Import…
+      </button>
+    </>
+  );
+
+  // beside the preset's name; on a narrow page in the line that stays in view (F-3115)
+  const saveButtons = (
+    <>
+      <button className="primary" disabled={!dirty} onClick={() => save()}>
+        Save
+      </button>
+      <button disabled={!dirty} onClick={() => setWorking(saved)}>
+        Discard changes
       </button>
     </>
   );
@@ -704,7 +711,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         <div className="actions">{newAndImport}</div>
       </div>
       <ul>
-        {list.map((s) => (
+        {usable.map((s) => (
           <li key={s.name}>
             <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)} title={s.title ? s.name : undefined}>
               <span>
@@ -713,15 +720,27 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               </span>
               {s.default && <span className="badge accent">default</span>}
               {s.builtin && <span className="badge">{s.customized ? `${givenBy(s)}, changed` : givenBy(s)}</span>}
-              {isOlderOnly(s) && (
-                <span className="badge warning" title="Made by an older LBD: not read, not used. Delete it or make it again.">
-                  older LBD, not used
-                </span>
-              )}
             </button>
           </li>
         ))}
       </ul>
+      {olderOnes.length > 0 && (
+        <details className="older-styles" open={olderOpen || olderSelected} onToggle={(e) => setOlderOpen(e.currentTarget.open)}>
+          <summary>
+            <FoldMark open={olderOpen || olderSelected} /> Can't be used ({olderOnes.length})
+          </summary>
+          <p className="muted small">Made by an older LBD; this one doesn't read them. Open one to see how to make it again, or delete it.</p>
+          <ul>
+            {olderOnes.map((s) => (
+              <li key={s.name}>
+                <button className={s.name === selected ? "active" : ""} onClick={() => choose(s.name)}>
+                  <span>{s.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <p className="muted small">
         Presets are for figures: the Figure page, its exports and <code>lbd.plot</code> in Python. Explore and the Library's
         pictures have their own look. The <strong>default</strong> style is used for a figure unless its file carries
@@ -737,15 +756,23 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         onChange={(e) => choose(e.target.value)}
         title="Presets are for figures: the Figure page, its exports and lbd.plot in Python."
       >
-        {list.map((s) => (
+        {usable.map((s) => (
           <option key={s.name} value={s.name} title={s.title ? s.name : undefined}>
             {presetShown(s)}
             {s.default ? " (default)" : ""}
             {s.builtin ? (s.customized ? ` · ${givenBy(s)}, changed` : ` · ${givenBy(s)}`) : ""}
-            {isOlderOnly(s) ? " · older LBD, not used" : ""}
             {s.name === selected && dirty ? " •" : ""}
           </option>
         ))}
+        {olderOnes.length > 0 && (
+          <optgroup label="Can't be used (made by an older LBD)">
+            {olderOnes.map((s) => (
+              <option key={s.name} value={s.name}>
+                {s.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </select>
       {newAndImport}
       <HelpLink page="viewer/styles-page.html" topic="the Styles page" />
@@ -802,12 +829,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
             </div>
           ) : (
           <div className="actions">
-            <button className="primary" disabled={!dirty} onClick={() => save()}>
-              Save
-            </button>
-            <button disabled={!dirty} onClick={() => setWorking(saved)}>
-              Discard changes
-            </button>
+            {!narrow && saveButtons}
             <button onClick={() => setJson(true)} title="This preset's settings as JSON">
               Edit as JSON…
             </button>
@@ -841,7 +863,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         )}
 
         <div className="editor-body">
-          <div className="form styles-form" ref={formRef}>
+          <div className="form styles-form" ref={formRef} style={narrow ? ({ "--form-bar-top": `${previewHeight}px` } as CSSProperties) : undefined}>
             {olderSelected ? (
               <section className="older-style" role="status" aria-label="Made by an older LBD">
                 <h3>Made by an older LBD, not used</h3>
@@ -863,6 +885,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
                   lists={lists?.words ?? null}
                   changedLabel="this preset"
                   refusedSays="the preview says why"
+                  saved={saved ?? {}}
                 />
               </fieldset>
             ) : noCatalogue ? (
@@ -893,8 +916,17 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
               the height of the head and the picks; what is under the picture (the file's own
               settings box, Show every part …) gets what is left and scrolls in it, so opening,
               closing or showing it never resizes the picture. */}
-          <div className="styles-preview sticky-preview" style={{ "--preview-top": `${topHeight}px` } as CSSProperties}>
+          <div className={`styles-preview sticky-preview${folded ? " folded" : ""}`} ref={previewRef} style={{ "--preview-top": `${topHeight}px` } as CSSProperties}>
             <div className="preview-top" ref={topRef}>
+            {narrow && !olderSelected && (
+              <div className="styles-save-line" role="group" aria-label="This preset">
+                <strong title={selected}>{selected}</strong>
+                {saveButtons}
+                <button className="link small" aria-expanded={!folded} onClick={() => setFolded(!folded)}>
+                  {folded ? "Show the preview" : "Hide the preview"}
+                </button>
+              </div>
+            )}
             <div className="preview-head">
               <h3>Preview</h3>
               {/* always in its place, shown or not: the picture below never moves on an edit or a save (plan 32 item 6) */}
@@ -1003,6 +1035,23 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   );
 }
 
+
+/** The height of an element as it changes, and the ref that watches it (a callback ref: the
+ * preview's column comes and goes with the page's loading). */
+function useHeight(): [number, (el: HTMLElement | null) => void] {
+  const [height, setHeight] = useState(0);
+  const watch = useRef<ResizeObserver | null>(null);
+  const ref = useCallback((el: HTMLElement | null) => {
+    watch.current?.disconnect();
+    watch.current = null;
+    if (!el) return;
+    const measure = () => setHeight(Math.ceil(el.getBoundingClientRect().height));
+    measure();
+    watch.current = new ResizeObserver(measure);
+    watch.current.observe(el);
+  }, []);
+  return [height, ref];
+}
 
 /** Under the preview: draw parts the style turns off, to see and set how they look (plan 32
  * item 5). Preview only: the boxes change the style the page sends for the picture, never the

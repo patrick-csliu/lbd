@@ -23,8 +23,8 @@ def test_the_preview_stays_where_it_is_on_the_first_edit_and_on_save(cfg, viewer
     expect(note).to_be_hidden()
     before = picture_top(page)
 
-    page.get_by_label("Description").fill("a small change")
-    page.get_by_label("Description").press("Enter")
+    page.get_by_label("Description", exact=True).fill("a small change")
+    page.get_by_label("Description", exact=True).press("Enter")
     expect(note).to_be_visible()
     assert abs(picture_top(page) - before) <= 1, "the first edit moved the preview"
 

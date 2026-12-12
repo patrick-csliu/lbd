@@ -32,7 +32,7 @@ def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, 
     expect(s.locator(".style-editor h2")).to_contain_text("paper")         # the current default (bug 10)
     s.get_by_role("searchbox", name="Find a setting").fill("width")
     width = s.locator(".style-field").filter(has=page.locator(".style-field-name", has_text=re.compile(r"^Width \(mm\)$"))).first
-    expect(width.locator(".src-chip")).to_contain_text("this preset")
+    expect(width).to_have_class(re.compile(r"\brow-set\b"))                  # set by this preset
     # the preview draws the Curves sample (plan 21.4), with the style as edited; under load the
     # first preview's answer (still 120 mm) can come after the click, so wait for the one asked after it
     def after_removal(r):
@@ -41,7 +41,7 @@ def test_opens_on_the_default_and_the_preview_shows_a_removal(viewer, new_page, 
         return r.request.post_data_json["style"]["rcparams"]["figure.figsize"][0] != 120 * MM
 
     with page.expect_response(after_removal) as answer:
-        width.locator("button.src-chip").click()                           # back to the built-in value
+        width.get_by_role("button", name="Remove Width (mm) from this preset").click()   # the built-in value again
     assert answer.value.json()["size_mm"][0] == 85                         # the removal shows (bug 4)
 
 

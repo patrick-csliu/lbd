@@ -61,8 +61,8 @@ def test_duplicate_keeps_the_settings_kept_from_a_newer_lbd(cfg, viewer, new_pag
                                                        "future_section": {"a": 1}}), encoding="utf-8")
     page = new_page()
     open_styles(page, "newer")
-    page.get_by_label("Description").fill("unsaved here")
-    page.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
+    page.get_by_label("Description", exact=True).fill("unsaved here")
+    page.get_by_label("Description", exact=True).press("Enter")   # applies (plan 29 item 9a)
     page.get_by_role("button", name="Duplicate").click()
     dialog = confirm_dialog(page)
     dialog.get_by_role("textbox").fill("newer dup")
@@ -300,8 +300,8 @@ def rename_in_another_page(cfg, new_page):
     a, b = new_page(), new_page()
     open_styles(a, "lab")
     open_styles(b, "lab")
-    b.get_by_label("Description").fill("mine, unsaved")
-    b.get_by_label("Description").press("Enter")   # applies (plan 29 item 9a)
+    b.get_by_label("Description", exact=True).fill("mine, unsaved")
+    b.get_by_label("Description", exact=True).press("Enter")   # applies (plan 29 item 9a)
     a.get_by_role("button", name="Rename…").click()
     confirm_dialog(a).get_by_role("textbox").fill("group")
     confirm_dialog(a).get_by_role("button", name="OK").click()
@@ -317,7 +317,7 @@ def test_a_rename_in_another_page_names_the_new_name(cfg, viewer, new_page):
     # Save as group (yours): page b's settings go into "group"; no "lab" is made again
     bar.get_by_role("button", name="Save as group (yours)").click()
     expect(b.locator(".style-editor h2")).to_contain_text("group")
-    expect(b.get_by_label("Description")).to_have_value("mine, unsaved")
+    expect(b.get_by_label("Description", exact=True)).to_have_value("mine, unsaved")
     expect(b.get_by_role("button", name="Save", exact=True)).to_be_disabled()
     assert cfg.preset("group")["description"] == "mine, unsaved"
     assert "lab" not in cfg.style_names()
@@ -328,7 +328,7 @@ def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
     b = rename_in_another_page(cfg, new_page)
     b.locator(".styles-notice.msg-warning").get_by_role("button", name="Show group").click()
     expect(b.locator(".style-editor h2")).to_contain_text("group")
-    expect(b.get_by_label("Description")).not_to_have_value("mine, unsaved")
+    expect(b.get_by_label("Description", exact=True)).not_to_have_value("mine, unsaved")
     expect(b.locator(".styles-notice.msg-warning")).to_have_count(0)
     # nothing is unsaved now: another preset opens without a question
     b.locator(".style-list").get_by_role("button", name=re.compile("^default")).click()
@@ -337,15 +337,20 @@ def test_show_the_new_name_after_a_rename_elsewhere(cfg, viewer, new_page):
 
 
 def test_older_presets_are_listed_as_older_and_only_deleted(cfg, viewer, new_page):
-    """Plan 28a §6, D3: a preset file of an older LBD (style version 3) is listed as "made by an older
-    LBD, not used", is never read or drawn, and can be deleted; nothing is converted."""
+    """Plan 28a §6, D3: a preset file of an older LBD (style version 3) is listed apart
+    under "Can't be used" (plan 36), is never read or drawn, and can be deleted; nothing is converted."""
     folder = cfg.store.dir
     folder.mkdir(parents=True, exist_ok=True)
     (folder / "thesis.lbd.json").write_text(json.dumps({"lbd_style": 3, "figure": {"width_mm": 120}}), encoding="utf-8")
     page = new_page()
     open_styles(page)
-    item = page.locator(".style-list li", has_text="thesis")
-    expect(item).to_contain_text("older LBD, not used")
+    group = page.locator(".style-list .older-styles")
+    item = group.locator("li", has_text="thesis")
+    expect(group.locator("summary")).to_contain_text("Can't be used (1)")
+    expect(item).not_to_be_visible()                                # folded, and no tag as a source's
+    expect(page.locator(".style-list .badge", has_text="older")).to_have_count(0)
+    group.locator("summary").click()
+    expect(group).to_contain_text("Made by an older LBD; this one doesn't read them")
     asked = []
     page.on("request", lambda r: asked.append(r.url) if "/api/styles/thesis" in r.url else None)
     item.get_by_role("button").click()

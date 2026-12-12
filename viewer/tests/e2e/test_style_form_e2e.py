@@ -61,15 +61,15 @@ def test_width_in_mm_stores_figsize_in_inches_and_says_where_it_comes_from(viewe
     page, figure, w = open_form(viewer, new_page, style={"rcparams": {"font.size": 9}})
     search(w, "width")
     width = field(w, "Width (mm)")
-    expect(width.locator(".src-chip")).to_contain_text("preset")
+    expect(width.locator(".row-src")).to_contain_text("preset")
     assert width.get_by_role("textbox").get_attribute("placeholder") == "85"
     style = sent_style(page, lambda: (width.get_by_role("textbox").fill("70"), width.get_by_role("textbox").press("Enter")))
     assert style["rcparams"]["figure.figsize"] == [70 * MM, 64 * MM]       # the whole pair, in inches
-    expect(width.locator(".src-chip")).to_contain_text("this file")
+    expect(width).to_have_class(re.compile(r"\brow-unsaved\b"))               # this file's own, not saved yet
     search(w, "height")
-    expect(field(w, "Height (mm)").locator(".src-chip")).to_contain_text("this file")
+    expect(field(w, "Height (mm)")).to_have_class(re.compile(r"\brow-unsaved\b"))
     search(w, "width")
-    answer = rendered(page, lambda: field(w, "Width (mm)").locator("button.src-chip").click())   # the value below again
+    answer = rendered(page, lambda: field(w, "Width (mm)").get_by_role("button", name=re.compile(r"^Width \(mm\): back to not set")).click())   # the value below again
     assert answer["size_mm"][0] == 85
 
 

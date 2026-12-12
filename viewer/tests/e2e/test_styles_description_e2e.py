@@ -30,7 +30,7 @@ def test_the_description_is_one_line_at_rest_and_grows_over_the_settings_while_e
     page.set_viewport_size({"width": 1440, "height": 900})
     open_styles(page, "cream")
     field = page.locator(".style-field.description-field")
-    box = field.get_by_label("Description")
+    box = field.get_by_label("Description", exact=True)
     text = CREAM["description"]
     # as wide as the form, not the 16em of a short setting
     form_width = page.locator(".styles-form .style-form-body").evaluate("e => e.clientWidth")
@@ -75,30 +75,37 @@ def test_the_remove_buttons_show_a_cross_and_say_what_they_remove(cfg, viewer, n
     open_styles(page, "three")
     page.get_by_role("searchbox", name="Find a setting").fill("alpha")
     arg = page.locator(".style-field[data-argument='scatter.alpha']")
-    remove = arg.get_by_role("button", name="Remove scatter alpha")
-    expect(remove).to_have_attribute("title", "Remove it here: the value below again")
+    remove = arg.get_by_role("button", name="Remove scatter alpha from this preset")
+    expect(remove).to_have_attribute("title", re.compile("^Set by this preset. Remove it from this preset: uses built-in"))
     expect(remove.locator("svg")).to_have_count(1)
     expect(remove).to_have_text("")
     remove.click()
-    expect(remove).to_have_count(0)                     # the value below again: its chip says where from
-    expect(arg.locator(".src-chip")).to_have_text("built-in")
+    expect(remove).to_have_count(0)                     # the value below again, marked until it is saved
+    expect(arg.get_by_role("button", name="scatter alpha: back to 0.5")).to_be_visible()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(arg.locator(".row-src")).to_have_text("built-in")
 
 
-def test_the_default_styles_description_is_the_built_in_one(cfg, viewer, new_page):
-    """Plan 33 item 2: Default's description belongs to the built-in style, so its chip says
-    "built-in" (it said "this preset", as if written by hand); another preset shows the text in grey
-    until it writes its own."""
-    page = new_page()
-    page.set_viewport_size({"width": 1440, "height": 900})
-    open_styles(page, "default")
-    field = page.locator(".style-field.description-field")
-    expect(field.locator(".src-chip")).to_have_text("built-in")
-    expect(field.locator(".src-chip")).not_to_contain_text("this preset")
-    expect(field.get_by_label("Description")).to_have_value("")
-    expect(field.get_by_label("Description")).to_have_attribute("placeholder", re.compile(r"^built-in: Journal figure for APS and AIP"))
-
+def test_the_description_is_no_setting(cfg, viewer, new_page):
+    """Plan 36 A: the description is words about the style: an empty box says only what it is for (no
+    built-in text), it shows no source and no remove button, only the back arrow while a change isn't
+    saved, and Only changed neither counts nor lists it."""
     cfg.save_preset("plain", {"rcparams": {"font.size": 9}})
-    page.reload()
+    page = new_page()
     open_styles(page, "plain")
-    expect(field.locator(".src-chip")).to_have_text("built-in")
-    expect(field.get_by_label("Description")).to_have_attribute("placeholder", re.compile(r"^built-in: Journal figure"))
+    field = page.locator(".style-field.description-field")
+    box = field.get_by_label("Description", exact=True)
+    expect(box).to_have_attribute("placeholder", "What this style is for")
+    expect(field.locator(".row-mark")).to_have_count(0)
+    box.click()
+    box.fill("For the group's talks")
+    box.press("Enter")
+    back = field.get_by_role("button", name="Description: back to not set")
+    expect(back).to_be_visible()
+    expect(page.get_by_label("Only changed (1)")).to_be_visible()
+    page.get_by_label("Only changed (1)").check()
+    expect(field).to_have_count(0)
+    page.get_by_label("Only changed (1)").uncheck()
+    page.get_by_role("button", name="Save", exact=True).click()
+    expect(field.locator(".row-mark")).to_have_count(0)
+    assert cfg.preset("plain")["description"] == "For the group's talks"

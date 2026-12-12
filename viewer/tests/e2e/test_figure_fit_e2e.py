@@ -16,7 +16,7 @@ def test_fit_shows_the_whole_figure(viewer, new_page, width, height):
     page.set_viewport_size({"width": width, "height": height})
     fig = page.locator("main:not([hidden]) .tab-body:not([hidden])")
     # a tall figure: its height is what limits it
-    h = section(fig, "Style").get_by_label("Height (mm)")
+    h = section(fig, "Style").get_by_label("Height (mm)", exact=True)
     rendered(page, lambda: (h.fill("150"), h.press("Enter")))
     page.wait_for_timeout(300)
     box = fig.locator(".figure").bounding_box()

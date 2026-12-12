@@ -20,7 +20,7 @@ import type { SchemaNode } from "./jsonTools";
 import { fieldOf, fieldValueText, jsonValue, numberProblem, pairValue, rangeText, shownValue } from "./schemaFields.ts";
 import type { Field } from "./schemaFields.ts";
 import { titleOf } from "./styleLayers.ts";
-import type { Json, JsonObject, Source } from "./styleLayers.ts";
+import type { Json, JsonObject } from "./styleLayers.ts";
 import { RemoveButton } from "./ui/buttons";
 import { FoldMark } from "./ui/Fold";
 import { useToast } from "./toast";
@@ -152,17 +152,60 @@ export function SchemaGroup({ title, sampleKey, depth, defaultOpen = false, forc
   );
 }
 
-/** Where a field's value comes from: set here (a button that takes the value below again), or the
- * layer below's name ("built-in", "default" …). */
-export function SourceChip({ src, onReset, label }: { src: Pick<Source, "from" | "inherited" | "inheritedFrom">; onReset: () => void; label: string }) {
-  if (src.from === "changed") {
+/** A setting's state from what is saved and what the form holds now (undefined: not set): "below" (a
+ * layer below gives its value), "set" (saved here) or "unsaved" (changed or removed, not saved yet). */
+export type RowState = "below" | "set" | "unsaved";
+export function rowState(now: Json | undefined, saved: Json | undefined): RowState {
+  if (JSON.stringify(now) !== JSON.stringify(saved)) return "unsaved";
+  return now === undefined ? "below" : "set";
+}
+
+/** The mark at the end of a style setting's row (Styles page, Figure's Style section and All style
+ * settings): where its value comes from, when a layer below gives it; a button that removes it, when
+ * it is saved here; a back arrow, while a change isn't saved, its tooltip saying what was. The bar
+ * left of the row (`row-set`, `row-unsaved` in styles.css) shows the same state.
+ * `what`: the setting's name; `label`: whose settings these are ("this preset", "this file"). */
+export function RowMark({ what, now, saved, below, belowFrom, label, text, onRemove, onBack }: {
+  what: string;
+  now: Json | undefined;
+  saved: Json | undefined;
+  below: Json | undefined;
+  belowFrom: string;
+  label: string;
+  text: (v: Json | undefined) => string;
+  onRemove: () => void;
+  onBack: () => void;
+}) {
+  const state = rowState(now, saved);
+  const from = belowFrom || "matplotlib";
+  if (state === "below")
     return (
-      <button className="src-chip changed" title={`Set by ${label}; click to take the value below again (${src.inheritedFrom || "matplotlib"}: ${shownValue(src.inherited)})`} onClick={onReset}>
-        {label} <Icon name="reset" />
-      </button>
+      <span className="row-mark">
+        <span className="row-src">{from}</span>
+      </span>
     );
-  }
-  return <span className="src-chip">{src.from || "matplotlib"}</span>;
+  if (state === "set")
+    return (
+      <span className="row-mark">
+        <button type="button" className="row-remove" title={`Set by ${label}. Remove it from ${label}: uses ${from}, ${text(below)}`} aria-label={`Remove ${what} from ${label}`} onClick={onRemove}>
+          <Icon name="close" />
+        </button>
+      </span>
+    );
+  const was = saved === undefined ? `not set (${from}: ${text(below)})` : text(saved);
+  const words =
+    now === undefined
+      ? `Not saved: removed from ${label}, was ${text(saved)}`
+      : JSON.stringify(now) === JSON.stringify(below)
+        ? `Not saved: same as ${from}, so not kept when saved`
+        : `Not saved, was ${was}`;
+  return (
+    <span className="row-mark">
+      <button type="button" className="row-back" title={`${words}. Click: back to ${was}`} aria-label={`${what}: back to ${was}`} onClick={onBack}>
+        ↶
+      </button>
+    </span>
+  );
 }
 
 /** The colour map and marker lists the text fields offer (`list=`), once per form. */

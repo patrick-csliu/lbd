@@ -47,6 +47,8 @@ export interface FigureControlsProps {
   setPreset: (p: string | null) => void;
   /** The file's own style as shown (saved, with this page's changes). */
   style: JsonObject;
+  /** The file's own style as saved in it. */
+  savedStyle: JsonObject;
   setStyle: (s: JsonObject) => void;
   /** Set one style setting (undefined: remove it). */
   setStyleAt: (path: string[], value: unknown) => void;
@@ -65,7 +67,7 @@ const LABELS: { path: string; label: string; axis: string | null }[] = [
   { path: "kwargs.colorbar.label", label: "Colour bar label", axis: "color" },
 ];
 
-export function FigureControls({ info, resolved, update, view, styles, defaultStyle, preset, setPreset, style, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
+export function FigureControls({ info, resolved, update, view, styles, defaultStyle, preset, setPreset, style, savedStyle, setStyle, setStyleAt, result, placing, onPlace }: FigureControlsProps) {
   const [open, setOpen] = useFolds(SECTIONS_KEY, OPEN_FIRST);
   const controlsRef = useRef<HTMLDivElement>(null);
   // the Curves section's link to where the legend is placed and shown: open Style, show its Legend row
@@ -136,7 +138,7 @@ export function FigureControls({ info, resolved, update, view, styles, defaultSt
         <StyleChoice entries={entries} defaultStyle={defaultStyle} fileName={info.style_name} result={result} fallbackInFile={!!info.style_base} preset={preset} setPreset={setPreset} />
         {noCatalogue && <div className="error-text small" role="alert">{noCatalogue}</div>}
         {catalogue ? (
-          <StyleCommon kind={kind} catalogue={catalogue} style={style} layers={layers} lists={words?.words ?? null} setStyle={setStyle} />
+          <StyleCommon kind={kind} catalogue={catalogue} style={style} saved={savedStyle} layers={layers} lists={words?.words ?? null} setStyle={setStyle} />
         ) : (
           !noCatalogue && <p className="muted small">Loading the settings…</p>
         )}
@@ -159,6 +161,7 @@ export function FigureControls({ info, resolved, update, view, styles, defaultSt
           fileStyleBase={info.style_base ?? null}
           fileStyle={null}
           changes={style}
+          saved={savedStyle}
           onChange={setStyle}
           onClose={() => setAllStyle(false)}
           kind={kind}

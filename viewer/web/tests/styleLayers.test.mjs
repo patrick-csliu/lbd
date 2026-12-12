@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "../src/styleLayers.ts";
+import { countSet, getAt, matches, setAt, settingPaths, sourceOf, swatch, titleOf } from "../src/styleLayers.ts";
 
 const MATPLOTLIB = { rcparams: { "font.size": 10, "xtick.major.size": 3.5, "axes.grid": false } };
 const BUILTIN = { rcparams: { "figure.figsize": [3.35, 2.52], "xtick.major.size": 3.5 }, lbd: { bars3d: { cmap: null } } };
@@ -76,4 +76,9 @@ test("a layer giving a new place inside puts the legend back inside over a lower
   assert.deepEqual(sourceOf([...LAYERS, beside, same], {}, ["kwargs", "legend", "loc"]).value, "outside upper center");
   // in the changes too
   assert.deepEqual(sourceOf([...LAYERS, beside], { rcparams: { "legend.loc": "lower right" } }, ["kwargs", "legend", "loc"]).value, null);
+});
+
+test("the paths of the settings set, a list as one", () => {
+  assert.deepEqual(settingPaths({ rcparams: { "font.size": 9, "figure.figsize": [1, 2] }, kwargs: {} }), [["rcparams", "font.size"], ["rcparams", "figure.figsize"]]);
+  assert.deepEqual(settingPaths(undefined), []);
 });

@@ -112,7 +112,7 @@ def test_a_cycle_not_set_here_shows_the_layer_below_and_the_first_edit_copies_it
     open_styles(page, "paper")
     field = colours(page)
     expect(field.locator(".cycle-field.inherited")).to_be_visible()
-    expect(field.locator(".src-chip")).to_have_text("built-in")
+    expect(field.locator(".row-src")).to_have_text("built-in")
     expect(field.locator("tr.cycle-entry")).to_have_count(7)
     text = stored_after(page, lambda: type_into(field.get_by_label("Property cycle 1 color"), "tab:red"))
     assert text.startswith("cycler('color', ['tab:red', '#0072B2', '#E69F00'")

@@ -25,16 +25,16 @@ import type { SchemaNode } from "./jsonTools";
 import { applyWrites, argsShown, argText, argValue, choicesOf, COMMON, found, jsonText, matplotlibLayer, rcGroups, rcMatches, rcRefusal, rcText, rcValue, resetField, setByLbd, targetOf, targetsOf } from "./styleFields";
 import type { CommonField, Shown } from "./styleFields";
 import { docsUrl } from "./help";
-import { ChoiceLists, NumberInput, SchemaControl, SchemaGroup as Group, SourceChip, TextInput } from "./SchemaForm";
+import { ChoiceLists, NumberInput, RowMark, rowState, SchemaControl, SchemaGroup as Group, TextInput } from "./SchemaForm";
 import { deref, fieldOf, primitive, shownValue } from "./schemaFields.ts";
-import { countSet, getAt, matches, setAt, sourceOf, swatch, titleOf } from "./styleLayers";
+import { countSet, getAt, matches, setAt, settingPaths, sourceOf, swatch, titleOf } from "./styleLayers";
 import type { Json, JsonObject, Layer } from "./styleLayers";
 import { RemoveButton } from "./ui/buttons";
 import { FilterBox } from "./ui/FilterBox";
 import { GrowingText } from "./ui/GrowingText";
 
 // The inputs and the source chip moved to SchemaForm.tsx (plan 30 step 0c); still found here.
-export { NumberInput, numberProblem, PairInput, rangeText, SourceChip, TextInput } from "./SchemaForm";
+export { NumberInput, numberProblem, PairInput, rangeText, TextInput } from "./SchemaForm";
 
 /** Lists the form offers (from the server: /api/editor/words). */
 export interface StyleLists {
@@ -60,6 +60,8 @@ interface Props {
    *  <type>: <why>" with no input. Left out (the Styles page): a style is for every plot type, so
    *  the field keeps its input and says which types set it themselves. */
   kind?: string | null;
+  /** What is saved now (the preset, or the file's own style): each row marks what differs from it. */
+  saved: JsonObject;
 }
 
 const SKIP = new Set(["lbd_style", "name"]);
@@ -88,15 +90,14 @@ function itemsOf(node: SchemaNode, defs: Record<string, SchemaNode>, path: strin
 
 /** The items to show: those matching the search (a group's title matching shows all of it), and
  * with "Only changed" those set in the changes. */
-function shownItems(items: Item[], query: string, onlyChanged: boolean, changes: JsonObject, parentMatch = false): Item[] {
+function shownItems(items: Item[], query: string, listed: (path: string[]) => boolean, parentMatch = false): Item[] {
   const out: Item[] = [];
   for (const it of items) {
     const hit = parentMatch || matches(query, it.path, it.title, it.description);
-    const changed = getAt(changes, it.path) !== undefined;
     if (it.kind === "group") {
-      const children = shownItems(it.children, query, onlyChanged, changes, hit && !!query.trim());
+      const children = shownItems(it.children, query, listed, hit && !!query.trim());
       if (children.length) out.push({ ...it, children });
-    } else if (hit && (!onlyChanged || changed)) {
+    } else if (hit && listed(it.path)) {
       out.push(it);
     }
   }
@@ -121,9 +122,10 @@ interface Ctx {
   lbdSets: (path: string[]) => string[];
   /** a plot type is in view: what it sets itself has no input */
   locked: boolean;
+  saved: JsonObject;
 }
 
-export function StyleForm({ catalogue, layers: below, changes, onChange, lists, changedLabel = "changed", refusedSays = "the figure says why", kind = null }: Props) {
+export function StyleForm({ catalogue, layers: below, changes, onChange, lists, changedLabel = "changed", refusedSays = "the figure says why", kind = null, saved }: Props) {
   const [query, setQuery] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
   const schema = catalogue.lbd_schema as SchemaNode;
@@ -143,19 +145,23 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
     return out;
   }, [schema]);   // eslint-disable-line react-hooks/exhaustive-deps
   const descNode = schema.properties?.description;
-  const n = countSet(Object.fromEntries(Object.entries(changes).filter(([k]) => !SKIP.has(k))) as JsonObject);
+  const n = countSettings(changes);
+  const removed = removedSettings(changes, saved);
   // what C0, C1 … stand for: the colours of the cycle as matplotlib reads it (any way it is written)
   const cycle = useCycleColours(sourceOf(layers, changes, ["rcparams", "axes.prop_cycle"]).value);
   const lbdSets = (path: string[]) => setByLbd(catalogue.kinds, "style", path, kind);
-  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, cycleProps: catalogue.cycle ?? [], changedLabel, refusedSays, defs, lbdSets, locked: kind !== null };
+  const ctx: Ctx = { layers, changes, onChange, set: (path, v) => onChange(setAt(changes, path, v)), lists, cycle, cycleProps: catalogue.cycle ?? [], changedLabel, refusedSays, defs, lbdSets, locked: kind !== null, saved };
   const searching = !!query.trim() || onlyChanged;
 
-  const common = COMMON.filter((f) => matchesCommon(f, query) && (!onlyChanged || f.paths.some((p) => getAt(changes, p) !== undefined)));
-  const rcItems = catalogue.rcparams.filter((it) => rcMatches(query, it) && (!onlyChanged || getAt(changes, ["rcparams", it.key]) !== undefined));
-  const unknownRc = unknownKeys(layers, changes, catalogue.rcparams).filter((k) => rcMatches(query, { key: k, help: "" }) && (!onlyChanged || getAt(changes, ["rcparams", k]) !== undefined));
-  const calls = catalogue.kwargs.filter((c) => !searching || callShown(c, query, onlyChanged, layers, changes));
-  const lbd = shownItems(lbdItems, query, onlyChanged, changes);
-  const showDesc = !!descNode && matches(query, ["description"], "Description") && (!onlyChanged || changes.description !== undefined);
+  // Only changed: what is set here, and what is removed and not saved yet (its back arrow must stay
+  // in reach, F-3106). The description is words about the style, not a setting: not counted, not listed.
+  const listed = (path: string[]) => !onlyChanged || stateAt(ctx, path) !== "below";
+  const common = COMMON.filter((f) => matchesCommon(f, query) && (!onlyChanged || f.paths.some(listed)));
+  const rcItems = catalogue.rcparams.filter((it) => rcMatches(query, it) && listed(["rcparams", it.key]));
+  const unknownRc = unknownKeys(layers, changes, saved, catalogue.rcparams).filter((k) => rcMatches(query, { key: k, help: "" }) && listed(["rcparams", k]));
+  const calls = catalogue.kwargs.filter((c) => !searching || callShown(c, query, listed, argsOf(c, ctx)));
+  const lbd = shownItems(lbdItems, query, listed);
+  const showDesc = !!descNode && matches(query, ["description"], "Description") && !onlyChanged;
   const nothing = !common.length && !rcItems.length && !unknownRc.length && !calls.length && !lbd.length && !showDesc;
 
   return (
@@ -164,11 +170,11 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
         <FilterBox className="style-form-find" placeholder="Find a setting (e.g. tick, legend, font.size)" label="Find a setting" value={query} onChange={setQuery} />
         <label className="check">
           <input type="checkbox" checked={onlyChanged} onChange={(e) => setOnlyChanged(e.target.checked)} />
-          Only changed{n ? ` (${n})` : ""}
+          Only changed{removed ? ` (${n}, ${removed} removed)` : n ? ` (${n})` : ""}
         </label>
       </div>
       <div className="style-form-body">
-        {nothing && <p className="muted small">{onlyChanged && !n ? `Nothing ${changedLabel === "changed" ? "changed" : `set by ${changedLabel}`} yet.` : "No setting matches."}</p>}
+        {nothing && <p className="muted small">{onlyChanged && !n && !removed ? `Nothing ${changedLabel === "changed" ? "changed" : `set by ${changedLabel}`} yet.` : "No setting matches."}</p>}
         {showDesc && <DescriptionField help={String(descNode.description ?? "")} ctx={ctx} />}
         {common.length > 0 && (
           <Group title="Common" sampleKey="common" depth={0} defaultOpen forceOpen={searching} badge={countAt(changes, COMMON.flatMap((f) => f.paths))} help="The settings most figures change, in LBD's words; each says which matplotlib setting it stores.">
@@ -193,7 +199,7 @@ export function StyleForm({ catalogue, layers: below, changes, onChange, lists, 
         )}
         {calls.length > 0 && (
           <Group title="Arguments of LBD's calls (kwargs)" sampleKey="kwargs" depth={0} forceOpen={searching} badge={countSet(getAt(changes, ["kwargs"]))} help="Arguments LBD passes to the matplotlib calls it makes, by call, in the call's own argument names.">
-            {() => calls.map((c) => <CallGroup key={c.call} call={c} ctx={ctx} query={query} onlyChanged={onlyChanged} forceOpen={searching} />)}
+            {() => calls.map((c) => <CallGroup key={c.call} call={c} ctx={ctx} query={query} listed={listed} forceOpen={searching} />)}
           </Group>
         )}
         {lbd.map((it) => (
@@ -215,19 +221,19 @@ function matchesCommon(f: CommonField, query: string): boolean {
 
 /** Keys in `rcparams` of a layer or the changes that matplotlib doesn't have (a typo in JSON, or a
  * setting of a newer matplotlib): shown with why they can't draw. */
-function unknownKeys(layers: Layer[], changes: JsonObject, items: RcParamEntry[]): string[] {
+function unknownKeys(layers: Layer[], changes: JsonObject, saved: JsonObject, items: RcParamEntry[]): string[] {
   const known = new Set(items.map((i) => i.key));
   const out: string[] = [];
-  for (const v of [...layers.map((l) => l.value), changes]) {
+  for (const v of [...layers.map((l) => l.value), saved, changes]) {
     const rc = getAt(v, ["rcparams"]);
     if (rc && typeof rc === "object" && !Array.isArray(rc)) for (const k of Object.keys(rc)) if (!known.has(k) && !out.includes(k)) out.push(k);
   }
   return out;
 }
 
-function callShown(c: CallEntry, query: string, onlyChanged: boolean, layers: Layer[], changes: JsonObject): boolean {
-  const args = argsShown(c, layers, changes).filter((a) => !onlyChanged || getAt(changes, ["kwargs", c.call, a]) !== undefined);
-  if (onlyChanged && !args.length) return false;
+function callShown(c: CallEntry, query: string, listed: (path: string[]) => boolean, all: string[]): boolean {
+  if (!listed(["kwargs", c.call])) return false;
+  const args = all.filter((a) => listed(["kwargs", c.call, a]));
   const words = `${c.call} ${c.what} ${c.matplotlib}`;
   return matches(query, ["kwargs", c.call], words) || args.some((a) => matches(query, ["kwargs", c.call, a], a)) || c.arguments.some((a) => matches(query, [a], a));
 }
@@ -253,7 +259,7 @@ function ItemView({ item, ctx, depth, open }: { item: Item; ctx: Ctx; depth: num
 
 function CommonFields({ fields, ctx }: { fields: CommonField[]; ctx: Ctx }) {
   const rows = Array.from(new Set(fields.map((f) => f.row).filter((r): r is string => !!r)));
-  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} cycleProps={ctx.cycleProps} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} />;
+  const one = (f: CommonField) => <CommonSetting key={f.id} field={f} layers={ctx.layers} changes={ctx.changes} onChange={ctx.onChange} lists={ctx.lists} changedLabel={ctx.changedLabel} cycle={ctx.cycle} cycleProps={ctx.cycleProps} lbdSets={fieldSetByLbd(f, ctx.lbdSets)} locked={ctx.locked} saved={ctx.saved} />;
   return (
     <>
       {fields.filter((f) => !f.row).map(one)}
@@ -293,7 +299,7 @@ const shownText = (s: Shown | null): string => (s && "value" in s && s.value !==
  * the layers below the changes, matplotlib's defaults included. `lbdSets`: what the plot types
  * set themselves among its settings ("set by LBD for Matrix: …"); with `locked` (the plot type in
  * view sets it) the field has no input, else it keeps its input and says so below it. */
-export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], cycleProps = [], lbdSets = [], locked = false }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; cycleProps?: CycleProperty[]; lbdSets?: string[]; locked?: boolean }) {
+export function CommonSetting({ field, layers, changes, onChange, lists, changedLabel, cycle = [], cycleProps = [], lbdSets = [], locked = false, saved }: { field: CommonField; layers: Layer[]; changes: JsonObject; onChange: (c: JsonObject) => void; lists: { cmaps: string[]; markers: string[] } | null; changedLabel: string; cycle?: string[]; cycleProps?: CycleProperty[]; lbdSets?: string[]; locked?: boolean; saved: JsonObject }) {
   const [problem, setProblem] = useState<string | null>(null);
   const f = found(layers, changes, field.paths);
   const mine = f.from === "changed" ? field.show(f.values) : null;
@@ -301,6 +307,16 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
   // a cycle that isn't text is shown by the cycle's table, with why
   const inJson = mine && "json" in mine && field.input !== "cycle" ? mine.json : null;
   const belowText = "json" in under ? `set in JSON: ${jsonText(under.json)}` : shownText(under) || "not set";
+  // the field's values below, saved and now, each as one JSON value over its paths (RowMark)
+  const pack = (vs: (Json | undefined)[]): Json | undefined => (vs.every((v) => v === undefined) ? undefined : (vs.map((v) => v ?? null) as Json));
+  const nowV = pack(field.paths.map((p) => getAt(changes, p)));
+  const savedV = pack(field.paths.map((p) => getAt(saved, p)));
+  const textOf = (v: Json | undefined) => {
+    if (v === undefined) return "not set";
+    const vs = v as (Json | null)[];
+    const s = field.show(field.paths.map((_, i) => (vs[i] ?? f.below[i]) as Json));
+    return "json" in s ? jsonText(s.json) : shownText(s) || "not set";
+  };
   const write = (v: number | string | boolean | string[] | undefined) => {
     if (v === undefined) {
       setProblem(null);
@@ -334,7 +350,7 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     const value = mineValue === null ? "" : String(mineValue);
     control = (
       <select id={id} value={inJson !== null ? "__json" : value} onChange={(e) => (e.target.value === "__json" ? undefined : write(e.target.value === "" ? undefined : field.input === "bool" ? e.target.value === "true" : e.target.value))}>
-        <option value="">{`(${f.belowFrom || "matplotlib"}: ${belowText})`}</option>
+        <option value="">{`Not set · ${belowText}`}</option>
         {inJson !== null && <option value="__json">{`set in JSON: ${jsonText(inJson)}`}</option>}
         {value && !options.includes(value) && <option value={value}>{value}</option>}
         {options.map((o) => (
@@ -372,12 +388,12 @@ export function CommonSetting({ field, layers, changes, onChange, lists, changed
     );
   }
   return (
-    <div className={`style-field${field.input === "cycle" ? " cycle-row" : ""}${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
+    <div className={`style-field${field.input === "cycle" ? " cycle-row" : ""}${f.from === "changed" ? " is-changed" : ""}${locked && lbdSets.length ? " refused" : ""} row-${rowState(nowV, savedV)}`} data-common={field.id} data-set-by-lbd={lbdSets.length ? "" : undefined}>
       <label className="style-field-name" htmlFor={field.input === "cycle" || (locked && lbdSets.length) ? undefined : id} title={field.help || undefined}>
         {field.label}
       </label>
       <span className="style-field-control">{control}</span>
-      <SourceChip src={{ from: f.from, inherited: (f.below.length === 1 ? f.below[0] : f.below.map((x) => x ?? null)) as Json | undefined, inheritedFrom: f.belowFrom }} label={changedLabel} onReset={() => write(undefined)} />
+      <RowMark what={field.row ? `${field.row}: ${field.label}` : field.label} now={nowV} saved={savedV} below={pack(f.below)} belowFrom={f.belowFrom} label={changedLabel} text={textOf} onRemove={() => write(undefined)} onBack={() => onChange(field.paths.reduce((c, p) => setAt(c, p, getAt(saved, p)), changes))} />
       {inJson !== null && <small className="set-in-json">set in JSON: {jsonText(inJson)}; kept until you change it here</small>}
       {problem && (
         <small className="error-text" role="alert">
@@ -418,6 +434,28 @@ export function TargetLine({ paths, short }: { paths: string[][]; short?: string
   );
 }
 
+/** One stored path's state (below, set, unsaved), its row's class for it, and its mark. */
+const stateAt = (ctx: Ctx, path: string[]) => rowState(getAt(ctx.changes, path), getAt(ctx.saved, path));
+const rowClass = (ctx: Ctx, path: string[]) => ` row-${stateAt(ctx, path)}`;
+function PathMark({ what, ctx, path, src, text }: { what: string; ctx: Ctx; path: string[]; src: ReturnType<typeof sourceOf>; text: (v: Json | undefined) => string }) {
+  const saved = getAt(ctx.saved, path);
+  return <RowMark what={what} now={getAt(ctx.changes, path)} saved={saved} below={src.inherited} belowFrom={src.inheritedFrom} label={ctx.changedLabel} text={text} onRemove={() => ctx.set(path, undefined)} onBack={() => ctx.set(path, saved)} />;
+}
+
+/** A value for a tooltip: its numbers to 6 digits (a size in inches has 16). */
+const shortened = (v: Json): Json => (typeof v === "number" ? Number(v.toPrecision(6)) : Array.isArray(v) ? v.map(shortened) : v);
+const plainText = (v: Json | undefined) => (v === undefined ? "not set" : typeof v === "string" ? (v.length > 40 ? `${v.slice(0, 40)}…` : v) : jsonText(shortened(v)));
+
+/** The arguments of a call with a row: set in a layer, here, or saved here and removed since. */
+const argsOf = (call: CallEntry, ctx: Ctx) => argsShown(call, [...ctx.layers, { name: "saved", value: ctx.saved }], ctx.changes);
+
+/** A style's settings without what is about the style: its format, name and description. */
+const settingsOf = (style: JsonObject) => Object.fromEntries(Object.entries(style).filter(([k]) => !SKIP.has(k) && k !== "description")) as JsonObject;
+/** How many settings a style sets (the form's Only changed, and the line under the Styles form). */
+export const countSettings = (style: JsonObject) => countSet(settingsOf(style));
+/** How many saved settings are removed here and not saved yet. */
+const removedSettings = (changes: JsonObject, saved: JsonObject) => settingPaths(settingsOf(saved)).filter((p) => getAt(changes, p) === undefined).length;
+
 // ---- every rcParam ----------------------------------------------------------------------------
 
 /** One rcParam: its name (matplotlib's), LBD's words for it if it is a common one, matplotlib's
@@ -436,6 +474,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
   const mineText = rcText(item, mine);
   const belowText = rcText(item, src.inherited);
   const placeholder = src.inherited === undefined ? "" : belowText ?? `set in JSON: ${jsonText(src.inherited)}`;
+  const textOf = (v: Json | undefined) => (v === undefined ? "not set" : (rcText(item, shortened(v)) ?? jsonText(shortened(v))));
   if (!refusal) {
     if (item.kind === "bool" || item.kind === "choice") {
       // a choice's values as matplotlib takes them (texts mostly); the box shows each as text
@@ -444,7 +483,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
       const chosen = (text: string): Json => values[options.indexOf(text)];
       control = (
         <select aria-label={item.key} value={mine === undefined ? "" : mineText === null ? "__json" : mineText} onChange={(e) => (e.target.value === "__json" ? undefined : set(e.target.value === "" ? undefined : chosen(e.target.value)))}>
-          <option value="">{`(${src.inheritedFrom || "matplotlib"}: ${placeholder || "not set"})`}</option>
+          <option value="">{`Not set · ${placeholder || "matplotlib's choice"}`}</option>
           {mine !== undefined && mineText === null && <option value="__json">{`set in JSON: ${jsonText(mine)}`}</option>}
           {options.map((o) => (
             <option key={o} value={o}>
@@ -479,7 +518,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
     }
   }
   return (
-    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${refusal ? " refused" : ""}`} data-rcparam={item.key} data-set-by-lbd={typeSets.length ? "" : undefined}>
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${refusal ? " refused" : ""}${rowClass(ctx, path)}`} data-rcparam={item.key} data-set-by-lbd={typeSets.length ? "" : undefined}>
       <span className="style-field-name" title={item.help || undefined}>
         {item.key}
       </span>
@@ -487,7 +526,7 @@ function RcField({ item, ctx }: { item: RcParamEntry; ctx: Ctx }) {
         {control}
         {refusal && <span className="src-chip refused-chip">{refusal}</span>}
       </span>
-      {!refusal && <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />}
+      {!refusal && <PathMark what={item.key} ctx={ctx} path={path} src={src} text={textOf} />}
       {refusal && mine !== undefined && (
         <RemoveButton what={item.key} title="Remove it: the value below again" onClick={() => set(undefined)} />
       )}
@@ -528,14 +567,14 @@ function UnknownRcField({ name, ctx }: { name: string; ctx: Ctx }) {
 
 /** One call LBD makes: the arguments set (in a layer or here), each with its value as JSON or
  * text and where it comes from; + Argument adds one of the call's arguments. */
-function CallGroup({ call, ctx, query, onlyChanged, forceOpen }: { call: CallEntry; ctx: Ctx; query: string; onlyChanged: boolean; forceOpen: boolean }) {
+function CallGroup({ call, ctx, query, listed, forceOpen }: { call: CallEntry; ctx: Ctx; query: string; listed: (path: string[]) => boolean; forceOpen: boolean }) {
   const [adding, setAdding] = useState<string[]>([]);
   const [newArg, setNewArg] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
-  const set = argsShown(call, ctx.layers, ctx.changes);
+  const set = argsOf(call, ctx);
   const titleHit = matches(query, ["kwargs", call.call], `${call.call} ${call.what} ${call.matplotlib}`);
   const names = [...set, ...adding.filter((a) => !set.includes(a))].filter(
-    (a) => (titleHit || matches(query, ["kwargs", call.call, a], a)) && (!onlyChanged || getAt(ctx.changes, ["kwargs", call.call, a]) !== undefined),
+    (a) => (titleHit || matches(query, ["kwargs", call.call, a], a)) && listed(["kwargs", call.call, a]),
   );
   const add = () => {
     const a = newArg.trim();
@@ -588,7 +627,7 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
   const typeSets = ctx.lbdSets(path);
   const locked = ctx.locked && typeSets.length > 0;
   return (
-    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${locked ? " refused" : ""}`} data-argument={`${call.call}.${arg}`} data-set-by-lbd={typeSets.length ? "" : undefined}>
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${locked ? " refused" : ""}${rowClass(ctx, path)}`} data-argument={`${call.call}.${arg}`} data-set-by-lbd={typeSets.length ? "" : undefined}>
       <span className="style-field-name">{arg}</span>
       <span className="style-field-control">
         {locked ? (
@@ -607,10 +646,10 @@ function ArgField({ call, arg, ctx, onDropped }: { call: CallEntry; arg: string;
         />
         )}
       </span>
-      {src.from === "changed" || src.from === "" ? (
-        <RemoveButton what={`${call.call} ${arg}`} title="Remove it here: the value below again" onClick={() => (onDropped(), ctx.set(path, undefined))} />
+      {src.from === "" && stateAt(ctx, path) === "below" ? (
+        <RemoveButton what={`${call.call} ${arg}`} title="Take this empty row away" onClick={onDropped} />   // just added, no value yet
       ) : (
-        <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
+        <PathMark what={`${call.call} ${arg}`} ctx={ctx} path={path} src={src} text={plainText} />
       )}
       {unknown && <small className="error-text">{call.matplotlib} takes no argument {arg} a style may give ({ctx.refusedSays})</small>}
       {locked && mine !== undefined && (
@@ -633,9 +672,9 @@ function DescriptionField({ help, ctx }: { help: string; ctx: Ctx }) {
   const path = ["description"];
   const src = sourceOf(ctx.layers, ctx.changes, path);
   const mine = getAt(ctx.changes, path);
-  const below = typeof src.inherited === "string" ? src.inherited : "";
+  const unsaved = stateAt(ctx, path) === "unsaved";   // the one state it marks: no setting, so no source and no remove
   return (
-    <div className={`style-field description-field${src.from === "changed" ? " is-changed" : ""}`} data-field="description">
+    <div className={`style-field description-field${src.from === "changed" ? " is-changed" : ""}${unsaved ? " row-unsaved" : ""}`} data-field="description">
       <span className="style-field-name" title={help}>
         Description
       </span>
@@ -643,11 +682,11 @@ function DescriptionField({ help, ctx }: { help: string; ctx: Ctx }) {
         className="description-box"
         label="Description"
         value={typeof mine === "string" ? mine : ""}
-        placeholder={below ? `${src.inheritedFrom || "built-in"}: ${below.replace(/\s*[\r\n]+\s*/g, " ")}` : "What this style is for"}
+        placeholder="What this style is for"
         onCommit={(t) => ctx.set(path, t.trim() === "" ? undefined : t)}
       />
       <div className="description-foot">
-        <SourceChip src={src} label={ctx.changedLabel} onReset={() => ctx.set(path, undefined)} />
+        {unsaved && <PathMark what="Description" ctx={ctx} path={path} src={src} text={plainText} />}
         {help && <small className="muted style-field-help">{help}</small>}
       </div>
     </div>
@@ -659,14 +698,14 @@ function LeafField({ item, ctx }: { item: Extract<Item, { kind: "leaf" }>; ctx: 
   const mine = getAt(ctx.changes, item.path);
   const set = (v: Json | undefined) => ctx.set(item.path, v);
   return (
-    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}`}>
+    <div className={`style-field${src.from === "changed" ? " is-changed" : ""}${rowClass(ctx, item.path)}`}>
       <span className="style-field-name" title={item.description}>
         {item.title}
       </span>
       <span className="style-field-control">
         <SchemaControl field={fieldOf(item.node, ctx.defs)} defs={ctx.defs} label={item.title} value={mine} below={`${src.inheritedFrom || "built-in"}: ${shownValue(src.inherited)}`} placeholder={shownValue(src.inherited)} effective={src.value} onChange={set} lists={ctx.lists} />
       </span>
-      <SourceChip src={src} label={ctx.changedLabel} onReset={() => set(undefined)} />
+      <PathMark what={item.title} ctx={ctx} path={item.path} src={src} text={plainText} />
       {item.description && <small className="muted style-field-help">{item.description}</small>}
     </div>
   );

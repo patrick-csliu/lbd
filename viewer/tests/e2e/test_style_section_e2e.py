@@ -3,6 +3,8 @@ settings (the Styles page's Common fields, in LBD's words over matplotlib's valu
 comes from, the legend row, and the ⚠ when the style saved in the file differs from the preset of
 that name on this computer (its window: the differences, and which one draws)."""
 
+import re
+
 import numpy as np
 import pytest
 from playwright.sync_api import expect
@@ -38,26 +40,32 @@ def field(style, common):
     return style.locator(f"[data-common='{common}']")
 
 
+def save_view(page):
+    save = page.get_by_role("group", name="View").get_by_role("button", name="Save view")
+    save.click()
+    expect(save).to_be_disabled()                                      # saved: nothing left to save
+
+
 def test_common_settings_show_where_their_value_comes_from(viewer, new_page):
     path = ramp(viewer, style={"rcparams": {"font.size": 12}})
     page = new_page("Figure")
     fig, style = open_style(page)
     size = field(style, "font-size")
-    expect(size.locator(".src-chip")).to_contain_text("this file")
-    expect(size.get_by_label("Font size (pt)")).to_have_value("12")
+    expect(size).to_have_class(re.compile(r"\brow-set\b"))                   # saved in the file
+    expect(size.get_by_label("Font size (pt)", exact=True)).to_have_value("12")
     height = field(style, "height")
-    expect(height.locator(".src-chip")).to_contain_text("preset")
-    expect(height.get_by_label("Height (mm)")).to_have_attribute("placeholder", "64")
-    box = height.get_by_label("Height (mm)")
+    expect(height.locator(".row-src")).to_contain_text("preset")
+    expect(height.get_by_label("Height (mm)", exact=True)).to_have_attribute("placeholder", "64")
+    box = height.get_by_label("Height (mm)", exact=True)
     answer = rendered(page, lambda: (box.fill("50"), box.press("Enter")))
     assert answer["size_mm"] == [85, 50]                               # the width as shown, written with it
-    box = size.get_by_label("Font size (pt)")
+    box = size.get_by_label("Font size (pt)", exact=True)
     rendered(page, lambda: (box.fill(""), box.press("Enter")))
-    expect(size.locator(".src-chip")).to_contain_text("preset")
-    grid = field(style, "grid").get_by_label("Grid")
+    expect(size).to_have_class(re.compile(r"\brow-unsaved\b"))               # removed, until Save view
+    expect(size.get_by_role("button", name="Font size (pt): back to 12")).to_have_attribute("title", re.compile("^Not saved: removed from this file"))
+    grid = field(style, "grid").get_by_label("Grid", exact=True)
     rendered(page, lambda: grid.select_option("true"))
-    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
-    page.wait_for_timeout(500)
+    save_view(page)
     saved = lbd.load(path).style["rcparams"]                           # matplotlib's names and values
     assert saved["axes.grid"] is True and "font.size" not in saved
     assert saved["figure.figsize"] == pytest.approx([85 * MM, 50 * MM])
@@ -97,24 +105,23 @@ def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
     page = new_page("Figure")
     fig, style = open_style(page)
     legend = style.get_by_role("group", name="Legend")
-    answer = rendered(page, lambda: legend.get_by_label("Show").select_option("off"))
+    answer = rendered(page, lambda: legend.get_by_label("Show", exact=True).select_option("off"))
     assert "legend_1" not in answer["svg"]
-    answer = rendered(page, lambda: legend.get_by_label("Show").select_option("on"))
+    answer = rendered(page, lambda: legend.get_by_label("Show", exact=True).select_option("on"))
     assert "legend_1" in answer["svg"]                                 # also for one curve
-    expect(field(legend, "legend-show").locator(".src-chip")).to_contain_text("this file")
+    expect(field(legend, "legend-show")).to_have_class(re.compile(r"\brow-unsaved\b"))
     inside = answer["spec"]["frame"]["box"][2]
-    answer = rendered(page, lambda: legend.get_by_label("Where").select_option("outside right"))
+    answer = rendered(page, lambda: legend.get_by_label("Where", exact=True).select_option("outside right"))
     assert answer["spec"]["frame"]["box"][2] < inside - 0.05           # the plot made room beside it
-    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
-    page.wait_for_timeout(500)
+    save_view(page)
     saved = lbd.load(path).style
     assert saved["lbd"]["legend"] == {"show": "on"}
     assert saved["kwargs"]["legend"] == {"loc": "outside right upper"}
     page.get_by_role("button", name="Close ramp.lbd").click()
     fig, style = open_style(page)
     legend = style.get_by_role("group", name="Legend")
-    expect(legend.get_by_label("Where")).to_have_value("outside right")
-    answer = rendered(page, lambda: legend.get_by_label("Where").select_option("upper left"))
+    expect(legend.get_by_label("Where", exact=True)).to_have_value("outside right")
+    answer = rendered(page, lambda: legend.get_by_label("Where", exact=True).select_option("upper left"))
     assert answer["spec"]["frame"]["box"][2] > inside - 0.05           # inside again: no room beside it
 
 
@@ -153,7 +160,7 @@ def test_a_number_outside_its_range_is_marked_and_not_sent(viewer, new_page):
     fig, style = open_style(page)
     page.wait_for_timeout(600)
     sent = renders_sent(page)
-    width = style.get_by_label("Width (mm)")
+    width = style.get_by_label("Width (mm)", exact=True)
     width.fill("0")
     width.press("Enter")
     width.blur()

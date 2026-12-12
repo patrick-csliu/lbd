@@ -1060,6 +1060,7 @@ export default function FileView(props: Props) {
               preset={changes.preset}
               setPreset={setPreset}
               style={wholeStyle}
+              savedStyle={savedStyle}
               setStyle={setStyle}
               setStyleAt={setStyleAt}
               result={result}

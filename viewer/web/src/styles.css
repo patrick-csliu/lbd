@@ -23,6 +23,8 @@
   --warn-soft: #fff6dc;
   --warn-text: #5c4400;   /* a notes box and a warning message (F-1805) */
   --warn-line: #e0b252;
+  --unsaved: #d9a21b;        /* a style setting changed and not saved yet: its bar, and its arrow */
+  --unsaved-text: #8a6100;
   --figure-bg: #ffffff;
   /* around a figure: not white, so the figure's own white edge shows where it ends (plan 22.10c) */
   --figure-surround: #dde1e6;
@@ -64,6 +66,8 @@
   --warn-soft: #3a3320;
   --warn-text: #f3dca6;
   --warn-line: #7a6431;
+  --unsaved: #d9a21b;
+  --unsaved-text: #e3b341;
   /* figures stay on white: they are print figures */
   --figure-bg: #ffffff;
   --figure-surround: #2b3036;
@@ -387,6 +391,10 @@ td.num { font-variant-numeric: tabular-nums; }
 .style-list li button { width: 100%; text-align: left; border: none; border-radius: 0; background: none; padding: 6px 12px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .style-list li button.active { background: var(--accent-soft); }
 .style-list p { padding: 0 12px; }
+.older-styles { margin: 10px 0; }
+.older-styles > summary { cursor: pointer; padding: 4px 12px; color: var(--muted); font-size: 12.5px; list-style: none; }
+.older-styles > summary::-webkit-details-marker { display: none; }
+.older-styles li button { color: var(--muted); }
 .style-editor { padding: 14px 18px 40px; min-width: 0; }
 .editor-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .editor-head h2 { margin: 0; font-size: 18px; }
@@ -439,6 +447,12 @@ td.num { font-variant-numeric: tabular-nums; }
 .preview-picks button.on { background: var(--accent-soft); border-color: var(--accent); }
 .preview-picks .file-pick { max-width: 18em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .styles-preview { --sticky-top: 12px; --sticky-max: calc(100vh - 110px); margin: 6px 0 14px; max-width: 760px; }
+/* narrow: the preset's name, Save and Discard stay in view above the preview, which can fold (F-3115) */
+.styles-save-line { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.styles-save-line strong { flex: 1 1 0; min-width: 3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.styles-save-line button { white-space: nowrap; }
+.styles-preview.folded .styles-save-line { margin: 0; }
+.styles-preview.folded > :not(.preview-top), .styles-preview.folded .preview-top > :not(.styles-save-line) { display: none; }
 .styles-preview h3 { margin-top: 0; }
 .styles-preview img { width: 100%; }
 .styles-preview .sticky-picture { background: var(--figure-surround); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
@@ -1370,12 +1384,26 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-group-body { padding-left: 14px; border-left: 1px solid var(--line-soft); margin-left: 4px; }
 .style-field { display: grid; grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; gap: 2px 10px; align-items: center;
   padding: 4px 0; border-bottom: 1px solid var(--line-soft); }
+/* a setting's state (SchemaForm rowState) as a bar left of its row, outside it, so nothing moves:
+   set here, or changed and not saved yet; the mark at the row's end (RowMark) says which and undoes it */
+.style-field.row-set, .style-field.row-unsaved { position: relative; }
+.style-field.row-set::before, .style-field.row-unsaved::before { content: ""; position: absolute; left: -9px; top: 4px; bottom: 4px; width: 3px; border-radius: 2px; background: var(--accent); }
+.style-field.row-unsaved::before { background: var(--unsaved); }
+.row-mark { display: inline-flex; align-items: center; justify-content: flex-end; min-width: 24px; }
+.row-src { max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-style: italic; color: var(--muted); }
+.row-mark button { border: none; background: none; padding: 2px 4px; line-height: 1; border-radius: 4px; color: var(--muted); }
+.row-mark button:hover { background: var(--panel-2); color: var(--text); }
+.row-mark .row-back { font-size: 20px; font-weight: 600; color: var(--unsaved-text); }
+/* unseen until the row is pointed at or has the focus, but always there for the keyboard (F-3109) */
+.row-mark .row-remove { opacity: 0; }
+.style-field:hover .row-remove, .style-field:focus-within .row-remove { opacity: 1; }
+@media (hover: none) { .row-mark .row-remove { opacity: 1; } }
 .style-field.wide { grid-template-columns: minmax(8em, 13em) minmax(0, 1fr) auto; }
 /* the Description (plan 29 item 9a): the name, the box across the whole form, then chip and help */
 .style-field.description-field { grid-template-columns: minmax(0, 1fr); }
 .style-field.description-field > .description-box { width: 100%; }
 .description-foot { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
-.description-foot > .src-chip { flex: none; }
+.description-foot > .row-mark { flex: none; }
 .style-field-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .style-field.is-changed .style-field-name { font-weight: 600; }
 .style-field-control { display: flex; gap: 6px; align-items: center; min-width: 0; }
@@ -1417,7 +1445,7 @@ button.src-chip.changed, .src-chip.changed { background: var(--accent-soft); col
 .cycle-table td > input { width: 5em; }
 /* the cycle's table takes the row under its name and chip, the whole width of the form */
 .style-field.cycle-row > .style-field-control { grid-column: 1 / -1; grid-row: 2; }
-.style-field.cycle-row > .src-chip { grid-column: -2; grid-row: 1; justify-self: end; }
+.style-field.cycle-row > .row-mark { grid-column: -2; grid-row: 1; justify-self: end; }
 .cycle-table select { max-width: 9em; }
 .cycle-table td.cycle-actions { white-space: nowrap; }
 .cycle-actions button.ib { width: 22px; height: 22px; }
@@ -1617,7 +1645,7 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 
 /* The Styles page's form (StylesPage.tsx): the shared StyleForm, flowing with the page */
 .styles-form .style-form-body { overflow: visible; padding: 6px 0 12px; }
-.styles-form .style-form-bar { padding: 8px 0; position: sticky; top: 0; background: var(--bg); z-index: 2; }
+.styles-form .style-form-bar { padding: 8px 0; position: sticky; top: var(--form-bar-top, 0px); background: var(--bg); z-index: 2; }
 /* settings a newer LBD wrote that this one can't use: shown read-only (plan 23, F-700) */
 .kept-settings { margin: 8px 0 12px; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--warn-soft); }
 .kept-settings h3 { margin: 0 0 4px; font-size: 13px; }

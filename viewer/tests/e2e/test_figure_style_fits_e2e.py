@@ -67,12 +67,12 @@ def test_every_setting_of_the_style_section_lies_inside_the_panel(viewer, new_pa
     assert common.locator(".cycle-scroll").evaluate("e => e.scrollWidth <= e.clientWidth + 1")
 
 
-def test_the_styles_page_keeps_name_input_and_chip_on_one_line(cfg, viewer, new_page):
+def test_the_styles_page_keeps_name_input_and_mark_on_one_line(cfg, viewer, new_page):
     page = new_page()
     page.set_viewport_size({"width": 1440, "height": 900})
     open_styles(page)
     f = page.locator(".style-field[data-common='font-size']")
-    name, control, chip = (f.locator(s).evaluate(BOX) for s in (".style-field-name", ".style-field-control", ".src-chip"))
-    assert abs(name["top"] - control["top"]) < 12 and abs(chip["top"] - control["top"]) < 12
-    assert name["right"] <= control["left"] <= control["right"] <= chip["left"]
+    name, control, mark = (f.locator(s).evaluate(BOX) for s in (".style-field-name", ".style-field-control", ".row-mark"))
+    assert abs(name["top"] - control["top"]) < 12 and abs(mark["top"] - control["top"]) < 12
+    assert name["right"] <= control["left"] <= control["right"] <= mark["left"]
     expect(f.locator(".style-field-control input")).to_have_attribute("placeholder", re.compile("10"))

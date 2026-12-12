@@ -93,6 +93,13 @@ export function countSet(v: Json | undefined): number {
   return Object.values(v).reduce<number>((n, x) => n + countSet(x), 0);
 }
 
+/** The path of every setting set in `v` (the leaves countSet counts). */
+export function settingPaths(v: Json | undefined, at: string[] = []): string[][] {
+  if (v === undefined) return [];
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return [at];
+  return Object.entries(v).flatMap(([k, x]) => settingPaths(x, [...at, k]));
+}
+
 /** Whether a setting matches the search: every word in its path, title or description. */
 export function matches(query: string, path: string[], title: string, description = ""): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);

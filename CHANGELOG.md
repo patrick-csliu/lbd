@@ -7,6 +7,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**After the project check** (plan 36)
+
+- **Style settings say their state at a glance**: on the Styles page, in Figure's Style section and in All style settings, a setting that isn't set here names what gives its value (*built-in*, *matplotlib*, a preset); one set here has a blue bar and, on pointing at it or with Tab, **×** to remove it; a change not saved yet has an amber bar and **↶** back to the saved value. Nothing moves when the state changes. The legend's dragged position has the same marks in place of **Clear**.
+- **Only changed** on the Styles page keeps a setting you removed until you save, so it can be taken back; it counts what the line under the form counts, without the description.
+- **Presets made by an older LBD** are apart, folded under **Can't be used (N)** at the end of the Styles list, in place of a tag that looked like a preset's source.
+- **The Styles page in a narrow window** keeps the preset's name, Save, Discard changes and the search in view, and its preview can be hidden.
+
 **Plugins** (plan 35)
 
 - **The ☰ menu, shorter, with submenus** (plan 35 §1): Add a folder…, Open a file…, Check folders now, Rebuild the Library…; **Plugins ▸** (Manage plugins…, Add a plugin…, Start without plugins…); **Tools ▸** *the plugin* **▸** its commands, actions and pages; Output, Documentation, Keyboard shortcuts…, Report a problem; Check for updates, About. The Pages section and the on/off entry of each plugin are gone (Styles and Language modules are in the top bar; a plugin is turned on and off on its card). Every menu of the viewer (☰, right-click, tab menus) is one menu: an entry with ▸ opens its submenu beside it on pointing, a click or →, ← and Esc close it, and a submenu that doesn't fit on the right opens on the left.
