@@ -5,14 +5,10 @@ update of lbd-textdata to a second version whose fixed result differs.
 
 The examples' own behaviour is tested in their folders (examples/plugins/*/tests)."""
 
-import json
 
-import h5py
-import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-import lbd
 from lbd_viewer import plugin_install
 from lbd_viewer.pages import Pages
 from lbd_viewer.plugin_state import Plugins
@@ -66,21 +62,6 @@ def call(client, pid, kind, name, **args):
     return r.json()
 
 
-def fitted_file(folder):
-    """A file with a fit kept in its part for lbd-fit (as LBD keeps a plugin's results, spec §1.10)."""
-    x = np.linspace(0.0, 6.0, 601)
-    d = lbd.Dataset(title="One peak")
-    d.add_axis("time", x, unit="s")
-    d.add_value("signal", 0.5 + 2.0 * np.exp(-0.5 * ((x - 3.2) / 0.2) ** 2), axes="time", unit="V")
-    path = d.save(folder / "one peak.lbd")
-    with h5py.File(path, "a") as f:
-        g = f.require_group("plugins").create_group("lbd-fit")
-        g.attrs.update({"plugin": "lbd-fit", "version": "0.1.0", "written": "2026-12-06T10:00:00.000Z",
-                        "from": json.dumps({"contribution": "fit_curve", "parameters": {"model": "gaussian"}})})
-        g["centre"] = 3.2                     # one curve fitted: Keep in file keeps each parameter as one number
-    return path
-
-
 def test_lbd_fit_bundle_installs_scipy_from_the_bundle_into_its_own_folder(viewer, scipy_wheel, tmp_path):
     client, state = viewer
     file = bundle(tmp_path / "lbd-fit-0.1.0.lbdplugin", [plugin_wheel(FIT, tmp_path / "wheels"), scipy_wheel])
@@ -94,12 +75,8 @@ def test_lbd_fit_bundle_installs_scipy_from_the_bundle_into_its_own_folder(viewe
     assert not (state.plugins.folder.parent / "plugin-staging").exists() or         not list((state.plugins.folder.parent / "plugin-staging").iterdir())
 
     client.post("/api/plugins/lbd-fit/on").raise_for_status()
-    data = tmp_path / "data"
-    data.mkdir()
-    client.post("/api/roots", json={"path": str(data)}).raise_for_status()
-    # the file action imports the plugin's fitting core, and with it scipy from the plugin's folder
-    (proposal,) = call(client, "lbd-fit", "file_actions", "propose_metadata", path=str(fitted_file(data)))["proposals"]
-    assert {c["key"]: c["new_text"] for c in proposal["changes"]}["fit/model"] == "Gaussian"
+    # the command imports the plugin's models, and with them scipy from the plugin's folder
+    assert call(client, "lbd-fit", "commands", "check_scripts")["result"]["value"].startswith("Fit: you have no fit scripts")
 
 
 def test_a_pack_adds_both_examples_each_with_its_own_packages(viewer, scipy_wheel, tmp_path):

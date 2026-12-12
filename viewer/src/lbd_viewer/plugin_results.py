@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -74,6 +74,9 @@ class Proposal:
     olds: Dict[str, Any] = field(default_factory=dict)         # meta: each key's value now (or absent)
     writing: bool = False           # an answer is being written now (a second one waits its turn)
     screen: bool = False            # asked by the plugin's own screen (lbd.call), not by a menu: said so (30h #10)
+    groups: bool = False            # results: only the groups named replace the part's, the others stay (plan 36)
+    meta: Dict[str, Any] = field(default_factory=dict)         # results: metadata offered in the same question
+    after: Optional[Callable[[], None]] = None                 # called once it is written
 
     def page(self) -> Dict[str, Any]:
         out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
@@ -81,10 +84,14 @@ class Proposal:
                **({"screen": True} if self.screen else {})}
         if self.kind == "results":
             return {**out, "text": self.text, "contents": contents_text(self.payload),
-                    "replaces": bool(self.olds.get("replaces"))}
-        return {**out, "why": self.text,
-                "changes": [{"key": k, "old_text": value_text(self.olds[k]) if k in self.olds else None,
-                             "new_text": value_text(v)} for k, v in self.payload.items()]}
+                    "replaces": bool(self.olds.get("replaces")),
+                    **({"changes": self._changes(self.meta, self.olds["meta"])} if self.meta else {})}
+        return {**out, "why": self.text, "changes": self._changes(self.payload, self.olds)}
+
+    @staticmethod
+    def _changes(new: Dict[str, Any], olds: Dict[str, Any]) -> List[Dict[str, Any]]:
+        return [{"key": k, "old_text": value_text(olds[k]) if k in olds else None, "new_text": value_text(v)}
+                for k, v in new.items()]
 
 
 # ---- what a value is, in words
@@ -149,6 +156,9 @@ def check_data_values(path: Path, results: Dict[str, Any]) -> None:
     import h5py
 
     mine = {k: v for k, v in results.items() if _is_data_value(v)}
+    for name, v in results.items():                  # the groups directly below may hold them too
+        if isinstance(v, dict):
+            mine.update({f"{name}/{k}": x for k, x in v.items() if _is_data_value(x)})
     if not mine:
         return
     with h5py.File(path, "r") as f:
@@ -176,7 +186,7 @@ def _name_problem(name: Any, top: bool) -> Optional[str]:
     return None
 
 
-def checked_results(results: Any, where: str = "results", top: bool = True) -> Dict[str, Any]:
+def checked_results(results: Any, where: str = "results", top: bool = True, level: int = 0) -> Dict[str, Any]:
     """The results as they will be written: arrays as numpy arrays of numbers, attributes as
     metadata holds them (checked as metadata is, at most 64 KB each), groups as dicts. Raises
     Refused naming the first problem."""
@@ -192,15 +202,19 @@ def checked_results(results: Any, where: str = "results", top: bool = True) -> D
             raise Refused(f"{where}: {problem}")
         here = f"{where}/{name}"
         if _is_data_value(v):
-            if not top:
-                raise Refused(f"{here}: a DataValue is kept at the top of the results, not in a group")
+            if level > 1:
+                raise Refused(f"{here}: a DataValue is kept at the top of the results or in a group there, not deeper")
             data = np.asarray(v.data)
             if data.dtype.kind == "b":
                 raise Refused(f"{here}: a DataValue holds numbers, not true and false")
+            if v.role not in ("", "summary", "state"):
+                raise Refused(f"{here}: a DataValue's role is \"summary\" or \"state\" (or left out), not {v.role!r}")
+            if v.error_of and not _is_data_value(results.get(v.error_of)):
+                raise Refused(f"{here}: it is the error of {v.error_of!r}, which isn't a DataValue beside it")
             out[name] = type(v)(_normalize_dtype(data, here, quiet=True), list(v.axes), unit=str(v.unit),
-                                label=str(v.label))
+                                label=str(v.label), error_of=str(v.error_of), role=str(v.role))
         elif isinstance(v, dict):
-            out[name] = checked_results(v, here, top=False)
+            out[name] = checked_results(v, here, top=False, level=level + 1)
         elif isinstance(v, np.ndarray) and v.ndim > 0:
             if v.dtype.kind not in "biufc":
                 raise Refused(f"{here}: an array of {v.dtype} can't be kept; arrays hold numbers (texts go in a list)")
@@ -463,10 +477,13 @@ class Proposals:
         return Proposal(kind="meta", payload=new, text=str(item.why or ""), olds=olds, **common)
 
     def propose(self, state: Any, plugin_id: str, path: Path, results: Dict[str, Any], origin: Dict[str, Any],
-                text: str) -> Dict[str, Any]:
+                text: str, groups: bool = False, meta: Optional[Dict[str, Any]] = None,
+                after: Optional[Callable[[], None]] = None) -> Dict[str, Any]:
         """A proposal LBD makes itself from what a plugin worked out in Explore (Keep in file, plan
         35 §9): results to keep in the file's part for the plugin, checked as a plugin's would
-        be, asked as every proposal; its page entry."""
+        be, asked as every proposal; its page entry. `groups`: `results` are groups, each replacing
+        the one of its name; the part's others stay. `meta`: metadata offered with it, each key a tick
+        of the same question, written in the same change of the file. `after`: called once written."""
         from . import versions
 
         found = state.plugins.get_on(plugin_id)
@@ -484,7 +501,21 @@ class Proposals:
         _read(path, lambda q: check_data_values(q, results))
         p = Proposal(id=0, kind="results", plugin=found.id, plugin_name=found.name, version=found.version, call_id=None,
                      path=path, file_version=_read(path, versions.content), made=time.monotonic(), payload=results,
-                     text=text, origin=origin, olds={"replaces": found.id in {q["plugin"] for q in _read(path, parts)}})
+                     text=text, origin=origin, groups=groups, after=after,
+                     olds={"replaces": bool(set(results) & set(_read(path, lambda q: _groups(q, found.id)))) if groups
+                           else found.id in {q["plugin"] for q in _read(path, parts)}})
+        if meta:
+            now, p.olds["meta"] = _read(path, _file_meta), {}
+            for key, v in meta.items():
+                try:
+                    has, old = _old_value(now, key)
+                except Refused:
+                    continue                            # the file uses this place for something else: not offered
+                if has and _same(old, v):
+                    continue
+                if has:
+                    p.olds["meta"][key] = old
+                p.meta[key] = v
         self._keep(p)
         _log(state, found, None, "Info", f"LBD proposed keeping the results of {origin.get('contribution')} in {path}: "
                                          f"shown to the user (proposal {p.id})")
@@ -519,25 +550,30 @@ class Proposals:
     def _write(self, state: Any, p: Proposal, keys: Optional[List[str]]) -> Dict[str, Any]:
         from . import files
 
-        if p.kind == "meta":
-            keys = list(p.payload) if keys is None else list(keys)
-            unknown = [k for k in keys if k not in p.payload]
-            if unknown:
-                raise Refused(f"'{unknown[0]}' isn't one of the proposed keys ({', '.join(p.payload)})")
-            if not keys:
-                raise Refused("no change is ticked: nothing was written")
+        offered = p.payload if p.kind == "meta" else p.meta
+        keys = list(offered) if keys is None else list(keys)
+        unknown = [k for k in keys if k not in offered]
+        if unknown:
+            raise Refused(f"'{unknown[0]}' isn't one of the proposed keys ({', '.join(offered) or 'none'})")
+        if p.kind == "meta" and not keys:
+            raise Refused("no change is ticked: nothing was written")
         state.pages.check_unlocked(str(p.path))
         found_name = f"{p.plugin_name} {p.version}"
         if p.kind == "results":
-            change = _results_change(p)
+            results, meta = _results_change(p), _meta_change(p, keys, p.meta) if keys else None
+
+            def change(f: Any) -> None:                 # one change of the file: both or neither
+                results(f)
+                if meta is not None:
+                    meta(f)
         else:
-            change = _meta_change(p, keys)
+            change = _meta_change(p, keys, p.payload)
         files.edit_data_file(p.path, change, state.config.settings()["library"]["data_file_edits"],
                              expect=p.file_version)
         if p.kind == "results":
             _log_by_id(state, p, "Info", f"LBD wrote its results into {p.path} (/plugins/{p.plugin}: "
                                          f"{contents_text(p.payload)}), as the user confirmed", record=True)
-            written = [f"/plugins/{p.plugin}"]
+            written = [f"/plugins/{p.plugin}"] + [f"/meta/{k}" for k in keys]
         else:
             lines = [f"{k}: {value_text(p.olds[k]) if k in p.olds else '(none)'} → {value_text(p.payload[k])}"
                      for k in keys]
@@ -545,6 +581,8 @@ class Proposals:
                                          f"into {p.path}, as the user ticked them", "\n".join(lines),
                        record=f" ({', '.join(keys)})")
             written = [f"/meta/{k}" for k in keys]
+        if p.after is not None:
+            p.after()
         _refresh(state, p.path)
         return {"path": str(p.path), "written": written, "plugin": found_name}
 
@@ -566,6 +604,9 @@ def _results_change(p: Proposal):
                 ds.attrs.create("axes", ",".join(v.axes), dtype=h5py.string_dtype("utf-8"))
                 ds.attrs.create("unit", v.unit, dtype=h5py.string_dtype("utf-8"))
                 ds.attrs.create("label", v.label or name, dtype=h5py.string_dtype("utf-8"))
+                for key in ("error_of", "role"):
+                    if getattr(v, key):
+                        ds.attrs.create(key, getattr(v, key), dtype=h5py.string_dtype("utf-8"))
             elif isinstance(v, dict):
                 write(group.create_group(name), v)
             elif isinstance(v, tuple):                  # a boolean array: uint8 with lbd_bool (spec §3)
@@ -590,18 +631,32 @@ def _results_change(p: Proposal):
         if top is not None and p.plugin in top and not isinstance(top[p.plugin], h5py.Group):
             raise Refused(f"{p.path.name} has /plugins/{p.plugin} as a dataset, not a group: LBD writes nothing")
         top = f.require_group("plugins")
-        if p.plugin in top:
+        if p.plugin in top and not p.groups:
             del top[p.plugin]                           # replaced whole (spec §1.10)
-        g = top.create_group(p.plugin)
+        g = top.require_group(p.plugin)
+        for name in (p.payload if p.groups else ()):    # … or these groups of it, the others left as they are
+            if name in g:
+                del g[name]
         g.attrs["plugin"] = p.plugin
         g.attrs["version"] = p.version
         g.attrs["written"] = _now_text()
         g.attrs["from"] = json.dumps(p.origin, ensure_ascii=False, default=str)
         write(g, p.payload)
+        for name in (p.payload if p.groups else ()):
+            g[name].attrs["written"] = g.attrs["written"]
     return change
 
 
-def _meta_change(p: Proposal, keys: List[str]):
+def _groups(path: Path, plugin: str) -> List[str]:
+    """The names of the groups in a file's part for `plugin`."""
+    import h5py
+
+    with h5py.File(path, "r") as f:
+        g = f.get(f"plugins/{plugin}")
+        return [n for n in g if isinstance(g[n], h5py.Group)] if isinstance(g, h5py.Group) else []
+
+
+def _meta_change(p: Proposal, keys: List[str], values: Dict[str, Any]):
     def change(f: Any) -> None:
         import h5py
         from lbd.io import _check_editable, _meta_to_attr
@@ -632,7 +687,7 @@ def _meta_change(p: Proposal, keys: List[str]):
             g = meta
             for part in parts[:-1]:
                 g = g.require_group(part)
-            g.attrs[parts[-1]] = _meta_to_attr(p.payload[key], f"meta/{key}")
+            g.attrs[parts[-1]] = _meta_to_attr(values[key], f"meta/{key}")
     return change
 
 

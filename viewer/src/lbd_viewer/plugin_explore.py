@@ -509,6 +509,7 @@ class Row:
     here: bool = True                            # at the panel's slider positions when it was run (drawn, listed)
     fixed: List[str] = field(default_factory=list)             # results the analysis was given, not worked out
     summary: List[Dict[str, Any]] = field(default_factory=list)   # {name, value, error, unit, fixed}: below the table
+    doubts: List[str] = field(default_factory=list)            # why the answer should be looked at (plan 36)
 
     def page(self, form: Optional[str], colors: List[str]) -> Dict[str, Any]:
         out = {"index": self.index, "color": colors[self.index] if 0 <= self.index < len(colors) else None, "at": self.at, "t": self.t, "numbers": self.numbers, "points": self.points,
@@ -563,6 +564,7 @@ class Run:
     ended: bool = True                           # False while its thread works (its results are placed last)
     named: bool = False                          # results = "from_function": the first answer names the columns
     named_taken: bool = False                    # … and that answer has been taken
+    about: Dict[str, str] = field(default_factory=dict)         # what made the numbers, in its words (plan 36)
 
     def page(self, since: int = 0) -> Dict[str, Any]:
         """The rows from `since` on (at most ROWS_SENT_MAX). The state is read before the rows: a
@@ -631,13 +633,14 @@ def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
 
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
                    along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None,
-                   over: str = "shown") -> Run:
+                   over: str = "shown", on_end: Optional[Callable[[Run], None]] = None) -> Run:
     """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
     rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`).
     `seed`: for an analysis that makes random numbers (`random = true`), the seed to make them with
     (None: LBD chooses one); every row's call gets it, and the run keeps it (its page, Save as .lbd).
     `over`: "shown" (the panel's slider positions) or "all" (every slider position, plan 35 §9:
-    the same traces at each, so its results are over every swept axis)."""
+    the same traces at each, so its results are over every swept axis), or "one": `trace` alone (an
+    analysis in a tab, analysis_tab.py). `on_end(run)` is called when its rows are done."""
     from lbd.plugins import api
 
     from .plugin_host import check_seed, new_seed
@@ -654,8 +657,8 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
     along = along or c.along[0]
     if along not in c.along:
         raise ExploreError(f"{c.title} runs {' or '.join(c.along)}, not {along}")
-    if over not in ("shown", "all"):
-        raise ExploreError(f"an analysis runs over the slider positions shown or all of them, not {over!r}")
+    if over not in ("shown", "all", "one"):
+        raise ExploreError(f"an analysis runs over the slider positions shown, all of them or one curve, not {over!r}")
     with s.lock:
         kind = s.view.name
         if kind not in EXPLORE_KINDS or kind not in c.offered_on:
@@ -707,6 +710,12 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
         if trace is None or not 0 <= trace < g.a.shape[0]:
             raise ExploreError(f"{c.title} works on the trace under cursor 1: place cursor 1 on a trace first")
         shown = [trace]
+    if over == "one":
+        if trace is None or not 0 <= trace < g.a.shape[0]:
+            raise ExploreError("choose a curve first (put cursor 1 on it)")
+        shown = [k for k in shown if k == trace]
+        if not shown:
+            raise ExploreError("the curve chosen has no value")
     if not shown:
         raise ExploreError("no trace shown has a value")
     if c.max_traces is not None and c.per_trace is False and len(shown) > c.max_traces:
@@ -737,7 +746,7 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
     if getattr(s, "read_only", None) is not None and run.keep is None:
         run.keep = "this file is read by a plugin's reader: convert it to .lbd to keep results in it"
     _keep(s, run)
-    threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api), name=f"analysis-{run.id}",
+    threading.Thread(target=_work, args=(run, s, plugins, found, c, g, shown, api, on_end), name=f"analysis-{run.id}",
                      daemon=True).start()
     return run
 
@@ -857,7 +866,8 @@ def _slab_number(run: Run, slab: Dict[str, int]) -> int:
     return n
 
 
-def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any) -> None:
+def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: List[int], api: Any,
+          on_end: Optional[Callable[[Run], None]] = None) -> None:
     from lbd.plugins.calling import points_problem
 
     hosting = _plugin_failure()
@@ -918,7 +928,10 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
     finally:
         run.call = None
         try:
-            _place(run, s)                           # plan 35 §9: its results on the file's axes
+            if on_end is not None:                   # an analysis in a tab keeps its results itself
+                on_end(run)
+            else:
+                _place(run, s)                       # plan 35 §9: its results on the file's axes
         except Exception as e:                       # noqa: BLE001 - said on the card, never lost
             run.made, run.made_note = {}, f"its results couldn't be placed on the file's axes ({e})"
         run.seconds = time.monotonic() - run.started
@@ -955,7 +968,7 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
             if problem:
                 return problem
         else:
-            first = [{"name": n.name, "title": n.name, "unit": n.unit} for n in value.numbers]
+            first = [{"name": n.name, "title": n.name, "unit": n.unit, **({"on": n.on} if n.on else {})} for n in value.numbers]
     declared = {col["name"]: col for col in (run.columns or first)}
     for n in value.numbers:
         if not isinstance(n, api.Number):
@@ -1005,6 +1018,9 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
             return "returned a mark that isn't at a number"
         row.marks.append({"x": x, "y": y, "label": str(m.label)})
     row.notes += [str(t) for t in value.notes][:20]
+    row.doubts = [str(t) for t in value.doubts][:20]
+    if not run.about:
+        run.about = {str(k): str(v) for k, v in dict(value.about).items()}
     if run.named and not run.named_taken:
         run.columns, run.named_taken = first, True     # the table, from its first answer taken
     return None

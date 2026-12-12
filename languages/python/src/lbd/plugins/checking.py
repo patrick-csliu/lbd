@@ -506,6 +506,8 @@ class Checker:
             raise _Wrong(f"it connected to {', '.join(called.hosts)}, but the manifest declares no internet use "
                          f"([declares] network = {{ uses = false }})")
         text = self._answer(kind, c, called, args, probe)
+        if kind == "analyses" and c.curve is not None:
+            text += self._curves(what, c, called.value, args)
         if called.warnings:
             text += f"; warned: {'; '.join(called.warnings[:3])}"
         return f"{text} ({called.seconds:.2f} s)"
@@ -622,6 +624,29 @@ class Checker:
             if size > DISPLAY_MAX:
                 raise _Wrong(f"its answer is {size // 1024} KB as JSON; LBD shows at most {DISPLAY_MAX // 1024} KB")
         return f"answered {_plain(v)}"
+
+    def _curves(self, what: str, c: Any, answer: Any, args: Dict[str, Any]) -> str:
+        """An analysis with a tab: its `start` and `curve` on the sample it was just called with, as
+        LBD calls them to draw its curves (the numbers it gave, one per trace)."""
+        import numpy as np
+
+        grid = args["grid"]
+        rest = {k: v for k, v in args.items() if k != "grid"}
+        numbers = [answer.numbers]
+        if c.start is not None:
+            first = self.plugin.call(what, run="start", grid=grid, **rest).value
+            if type(first).__name__ != "Analysis" or [n.name for n in first.numbers] != [n.name for n in answer.numbers]:
+                raise _Wrong(f"its start {c.start} should return an Analysis with the numbers it works out "
+                             f"({', '.join(n.name for n in answer.numbers)})")
+            numbers.append(first.numbers)
+        want = (1 if c.per_trace else len(grid.t), len(grid.x))
+        for given in numbers:
+            y = self.plugin.call(what, run="curve", x=np.asarray(grid.x), t=None if c.per_trace else np.asarray(grid.t),
+                                 numbers={n.name: np.array([n.value], dtype=float) for n in given}, **rest).value
+            if not isinstance(y, np.ndarray) or y.shape != want or np.iscomplexobj(y):
+                raise _Wrong(f"its curve {c.curve} should return real numbers of shape {want} (a line per curve, a number "
+                             f"per x), not {_plain(y) if not isinstance(y, np.ndarray) else f'an array {y.shape} of {y.dtype}'}")
+        return "; its curve from them"
 
     def _languages(self, what: str, files: Sequence[Path]) -> None:
         """A converter's files read by every language's reader (`[crosslang] read`), at most

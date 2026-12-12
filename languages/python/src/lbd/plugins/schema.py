@@ -6,14 +6,20 @@ values the schema accepts. LBD's own needs are a few extra keywords:
 
 - `x-lbd-kind`: `"range"` (two numbers, low and high, or nothing for "all"), `"point"` (one
   number, chosen from a cursor or typed), `"file"` (one file's path: the file a file action or a
-  panel tab is for, filled by LBD; elsewhere typed in the form) or `"files"` (a list of paths:
-  the selected files an action on several files works on, filled by LBD);
+  panel tab is for, filled by LBD; elsewhere typed in the form), `"files"` (a list of paths:
+  the selected files an action on several files works on, filled by LBD) or `"constraints"` (what
+  the user set for the numbers an analysis with a `tab` works out, in the table of its results:
+  {name: {"start": a starting value} or {"fixed": a value to hold}, with "low" and "high", the
+  lowest and highest allowed});
 - `x-lbd-unit-from`: `"x"`, `"value"` or `"t"`: the number has the unit of the data's x axis,
   of the value or of the traces' coordinate (so the form shows it with that unit and prefix);
 - `x-lbd-unit`: a fixed unit (stored units, no prefix: `"Hz"`, not `"GHz"`);
 - `x-lbd-default`: where a range or point starts when the form opens: a range `"all"`, `"view"`
   (the visible range) or `"cursors"`; a point `"cursor1"`;
-- `x-lbd-advanced`: `true` puts the field under **More**; `x-lbd-group`: a heading;
+- `x-lbd-advanced`: `true` puts the field under **More settings**; `x-lbd-group`: a heading;
+- `x-lbd-show-when`: `{model = "polynomial"}` (or a list of values): the field is shown only while
+  that other parameter has the value; the call still gets it (its default), so the function needs
+  no case for it;
 - `x-lbd-crop`: `true` on an analysis's range: LBD cuts the data to the range before the call
   (the plugin gets only those points; `min_points` counts them);
 - `x-lbd-choices-from`: the name of one of the plugin's settings that is a list of texts (or of
@@ -34,7 +40,8 @@ import re
 from typing import Any, Dict, List, Mapping, Optional
 
 JSON_TYPES = ("null", "boolean", "integer", "number", "string", "array", "object")
-LBD_KINDS = ("range", "point", "file", "files")
+LBD_KINDS = ("range", "point", "file", "files", "constraints")
+CONSTRAINTS = ("start", "fixed", "low", "high")      # what one number's entry in "constraints" may say
 UNIT_FROM = ("x", "value", "t")
 LBD_DEFAULTS = {"range": ("all", "view", "cursors"), "point": ("cursor1",)}
 
@@ -47,7 +54,7 @@ _KEYWORDS = _ANNOTATIONS | {
     "items", "prefixItems", "minItems", "maxItems", "uniqueItems",
     "properties", "required", "additionalProperties",
     "x-lbd-kind", "x-lbd-unit-from", "x-lbd-unit", "x-lbd-default", "x-lbd-advanced", "x-lbd-group",
-    "x-lbd-crop", "x-lbd-choices-from",
+    "x-lbd-crop", "x-lbd-choices-from", "x-lbd-show-when",
 }
 TITLE_MAX = 60
 HELP_MAX = 200
@@ -74,7 +81,7 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
     for key in schema:
         if key not in _KEYWORDS:
             why = " (LBD's own keywords: x-lbd-kind, x-lbd-unit-from, x-lbd-unit, x-lbd-default, " \
-                  "x-lbd-advanced, x-lbd-group, x-lbd-crop, x-lbd-choices-from)" if str(key).startswith("x-") else \
+                  "x-lbd-advanced, x-lbd-group, x-lbd-crop, x-lbd-choices-from, x-lbd-show-when)" if str(key).startswith("x-") else \
                   " (LBD accepts a part of JSON Schema: see the manifest reference)"
             problems.append(f"{where}: unknown keyword '{key}'{why}")
     get = schema.get
@@ -132,6 +139,11 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
                         "'oneOf' or 'enum' (at least one choice, its default among them)")
     if "x-lbd-crop" in schema and get("x-lbd-kind") != "range":
         problems.append(f"{where}: 'x-lbd-crop' is for a range (x-lbd-kind = \"range\")")
+    if "x-lbd-show-when" in schema:
+        when = get("x-lbd-show-when")
+        if not isinstance(when, Mapping) or len(when) != 1:
+            problems.append(f"{where}: 'x-lbd-show-when' should name one other parameter and its value, "
+                            "e.g. {model = \"polynomial\"} (or a list of values)")
     for key in ("uniqueItems", "x-lbd-advanced", "x-lbd-crop", "deprecated"):
         if key in schema and not isinstance(get(key), bool):
             problems.append(f"{where}: '{key}' should be true or false")
@@ -181,12 +193,14 @@ def check_schema(schema: Any, where: str, top: bool = True) -> List[str]:
 
 def _check_kind(schema: Mapping[str, Any], kind: str, where: str) -> List[str]:
     """An LBD kind fixes the JSON type: a range is a list of two numbers (or null), a point a
-    number, a file a text, files a list of texts. The type may be left out; if given it must agree."""
+    number, a file a text, files a list of texts, constraints a table. The type may be left out; if given it must agree."""
     t = schema.get("type")
     types = set(t if isinstance(t, list) else [t]) if t is not None else None
     expected = {"range": ({"array"}, {"array", "null"}), "point": ({"number"}, {"number", "null"}),
-                "file": ({"string"}, {"string", "null"}), "files": ({"array"}, {"array"})}[kind]
-    what = {"range": "list of two numbers", "point": "number", "file": "text", "files": "list of texts"}[kind]
+                "file": ({"string"}, {"string", "null"}), "files": ({"array"}, {"array"}),
+                "constraints": ({"object"}, {"object"})}[kind]
+    what = {"range": "list of two numbers", "point": "number", "file": "text", "files": "list of texts",
+            "constraints": "table"}[kind]
     if types is not None and types not in expected:
         return [f"{where}: x-lbd-kind = \"{kind}\" is a {what}; "
                 f"its 'type' should be {sorted(expected[0])[0]!r} (or left out), not {t!r}"]
@@ -254,6 +268,27 @@ def full_schema(schema: Mapping[str, Any]) -> Dict[str, Any]:
     elif kind == "files":
         out.setdefault("type", "array")
         out.setdefault("items", {"type": "string"})
+    elif kind == "constraints":
+        out.setdefault("type", "object")
+        out.setdefault("additionalProperties", {"type": "object", "additionalProperties": False,
+                                                "properties": {k: {"type": "number"} for k in CONSTRAINTS}})
+    return out
+
+
+def shown_parameters(parameters: Mapping[str, Any], values: Mapping[str, Any]) -> List[str]:
+    """The names of the parameters a form shows with `values` (a missing one: its default), by
+    their `x-lbd-show-when`."""
+    def now(name: str) -> Any:
+        return values.get(name, (parameters.get(name) or {}).get("default"))
+
+    out = []
+    for name, schema in parameters.items():
+        when = schema.get("x-lbd-show-when") if isinstance(schema, Mapping) else None
+        if isinstance(when, Mapping) and when:
+            other, wanted = next(iter(when.items()))
+            if now(other) not in (wanted if isinstance(wanted, list) else [wanted]):
+                continue
+        out.append(name)
     return out
 
 

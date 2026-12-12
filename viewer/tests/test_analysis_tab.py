@@ -1,0 +1,271 @@
+"""An analysis in a tab of its own (plan 36 E, analysis_tab.py), with the fitting plugin
+(examples/plugins/lbd-fit) on files whose answers are known: one curve or every curve, its numbers and
+the curves drawn from them, saved in the file as numbers only, and read again from it."""
+
+import json
+import time
+from pathlib import Path
+
+import h5py
+import numpy as np
+import pytest
+
+import lbd
+
+PLUGIN = Path(__file__).parents[2] / "examples" / "plugins" / "lbd-fit"
+F = np.linspace(5.99e9, 6.01e9, 201)
+POWER = np.linspace(-30.0, 0.0, 31)
+CENTRE = 6e9 + 1e6 * np.sin(POWER / 5)
+NOISE = 5                                           # this curve of the sweep is only noise
+
+
+def dip(x, centre, width=2e6, amplitude=-0.8, offset=1.0):
+    return amplitude * (width / 2) ** 2 / ((x - centre) ** 2 + (width / 2) ** 2) + offset
+
+
+@pytest.fixture(scope="module")
+def viewer(tmp_path_factory):
+    from fastapi.testclient import TestClient
+
+    from lbd_viewer.config import Config
+    from lbd_viewer.server import AppState, create_app
+
+    root = tmp_path_factory.mktemp("tab")
+    (root / "data").mkdir()
+    state = AppState(Config(root / "config"), token="t")
+    state.plugins.use_options(dev_folders=[PLUGIN])
+    client = TestClient(create_app(state), base_url="http://127.0.0.1:8000")
+    client.headers["X-LBD-Token"] = "t"
+    client.state = state
+    client.post("/api/roots", json={"path": str(root / "data")}).raise_for_status()
+    yield client, root / "data"
+    state.close()
+
+
+@pytest.fixture
+def sweep(viewer, request):
+    rng = np.random.default_rng(1)
+    z = np.array([dip(F, c) for c in CENTRE]) + rng.normal(0, 0.02, (31, 201))
+    z[NOISE] = rng.normal(0, 0.02, 201)
+    d = lbd.Dataset(title="sweep")
+    d.add_axis("power", POWER, unit="dBm", label="Power")
+    d.add_axis("freq", F, unit="Hz", label="Frequency")
+    d.add_value("S21", z, axes=["power", "freq"], unit="V", label="S21")
+    d.add_value("other", z * 2, axes=["power", "freq"], unit="V", label="Other")
+    return d.save(viewer[1] / f"{request.node.name[:60]}.lbd")
+
+
+class Panel:
+    """An Explore panel of a file, with the Fit tab's requests."""
+
+    def __init__(self, client, path, spec, name="fit_curve", value="S21"):
+        self.client, self.of = client, {"plugin": "lbd-fit", "name": name, "value": value}
+        r = client.post("/api/explore", json={"path": str(path), "width": 640, "height": 420, "dpr": 1, "spec": spec})
+        assert r.status_code == 200, r.text
+        self.id = r.json()["session"]
+        client.post(f"/api/explore/{self.id}/render", json={"settings": {}}).raise_for_status()
+
+    def ask(self, what, at=None, params=None, scope="one", ok=True):
+        r = self.client.post(f"/api/explore/{self.id}/analysis-tab/{what}",
+                             json={**self.of, "at": at or {}, "params": params or {}, "scope": scope})
+        assert (r.status_code == 200) is ok, r.text
+        return r.json()
+
+    def run(self, scope, at=None, **params):
+        page = self.ask("run", at, params, scope)
+        end = time.monotonic() + 120
+        while page["state"] == "running" and time.monotonic() < end:
+            time.sleep(0.05)
+            page = self.client.get(f"/api/explore/{self.id}/analyses/{page['run']}").json()
+        assert page["state"] == "done", page
+        return page
+
+
+CURVES = {"kind": "curve", "x": "freq", "series": "power", "values": ["S21"]}
+
+
+def test_the_start_is_shown_before_any_fit(viewer, sweep):
+    p = Panel(viewer[0], sweep, CURVES)
+    nothing = p.ask("shown", {"power": 3})
+    assert nothing["row"] is None and nothing["all"] is None and nothing["curves"] == [] and nothing["total"] == 31
+    first = p.ask("start", {"power": 3}, {"model": "lorentzian", "constraints": {"offset": {"fixed": 1.0}}})
+    assert list(first["numbers"]) == ["amplitude", "centre", "fwhm", "offset"] and first["numbers"]["offset"] == 1.0
+    assert first["numbers"]["centre"] == pytest.approx(CENTRE[3], abs=3e5)
+    assert first["about"]["model"] == "Lorentzian" and "fwhm" in first["about"]["formula"]
+    (line,) = first["curves"]
+    assert line["index"] == 3 and len(line["x"]) == len(line["y"]) >= 400
+
+
+def test_one_curve_has_its_numbers_stays_with_its_place_and_isnt_saved(viewer, sweep):
+    p = Panel(viewer[0], sweep, CURVES)
+    p.run("one", {"power": 3}, model="lorentzian")
+    got = p.ask("shown", {"power": 3})
+    assert got["from"]["scope"] == "one" and got["all"] is None and got["row"]["state"] == 0
+    v, e = got["row"]["numbers"]["centre"]
+    assert abs(v - CENTRE[3]) < 4 * e < 1e5
+    assert [c["index"] for c in got["curves"]] == [3]
+    assert p.ask("shown", {"power": 4})["row"] is None                    # another curve: no numbers, no line
+    assert p.ask("shown", {"power": 4})["curves"] == []
+    assert Panel(viewer[0], sweep, CURVES).ask("shown", {"power": 3})["row"] is not None     # any panel of the file
+    assert "centre\t" in p.ask("copy", {"power": 3})["text"]
+    assert "run it on all curves first" in p.ask("save", ok=False)["detail"]
+
+
+def test_every_curve_is_fitted_the_doubtful_ones_said_and_the_numbers_are_right(viewer, sweep):
+    p = Panel(viewer[0], sweep, CURVES)
+    p.run("all", model="lorentzian")
+    got = p.ask("shown", {"power": 7})
+    over = got["all"]
+    assert over["axes"][0]["name"] == "power" and over["kept"] is False
+    assert over["good"] + over["look"] + over["none"] == 31 and over["state"][NOISE] != 0    # noise isn't called good
+    assert over["good"] >= 29
+    centre = next(c for c in over["columns"] if c["name"] == "centre")
+    assert centre["on"] == "x" and centre["unit"] == "Hz"
+    off = [(v - c) / e for k, (v, e, c) in enumerate(zip(centre["values"], centre["errors"], CENTRE)) if k != NOISE]
+    assert max(map(abs, off)) < 5 and np.std(off) < 2
+    assert len(got["curves"]) >= 30                                       # a line per curve shown
+    doubt = p.ask("shown", {"power": NOISE})["row"]
+    assert doubt["state"] == 1 and any("explains little" in t for t in doubt["doubts"])
+    # over a map: the places on x, and the line of the row shown
+    m = Panel(viewer[0], sweep, {"kind": "heatmap", "x": "freq", "y": "power", "values": ["S21"]}).ask("shown", {"power": 7})
+    assert len(m["points"]) >= 30 and [c["index"] for c in m["curves"]] == [7]
+    assert m["points"][7]["x"] == pytest.approx(CENTRE[7], abs=1e5) and m["points"][7]["y"] == POWER[7]
+
+
+def test_saving_writes_numbers_only_and_the_metadata_in_one_go(viewer, sweep):
+    client, _ = viewer
+    before = lbd.load(sweep).values["S21"].data.copy()
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    (asked,) = p.ask("save")["proposals"]
+    assert asked["kind"] == "results" and not asked["replaces"]
+    offered = {c["key"]: c["new_text"] for c in asked["changes"]}
+    assert offered["fit/model"] == "Lorentzian" and offered["fit/curves"] == "31" and "fit/centre_min" in offered
+    with h5py.File(sweep) as f:
+        assert "plugins" not in f                                         # nothing before the answer
+    keys = [k for k in offered if k != "fit/value"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": keys}).raise_for_status()
+    with h5py.File(sweep) as f:
+        g = f["plugins/lbd-fit/S21"]
+        assert g.attrs["label"] == "Fit of S21: Lorentzian" and "fwhm" in g.attrs["formula"]
+        assert g["centre"].attrs["unit"] == "Hz" and g["centre_error"].attrs["error_of"] == "centre"
+        assert g["r_squared"].attrs["role"] == "summary" and g["state"].attrs["role"] == "state"
+        assert all(ds.shape == (31,) for ds in g.values())                # no array along the fitted axis
+        origin = json.loads(g.attrs["from"])
+        assert origin["parameters"]["model"] == "lorentzian" and origin["along"] == "freq"
+    d = lbd.load(sweep)
+    assert d.meta["fit"]["model"] == "Lorentzian" and d.meta["fit"]["curves"] == 31 and "value" not in d.meta["fit"]
+    assert np.array_equal(d.values["S21"].data, before) and set(d.values) == {"S21", "other"}
+    # what was made here still shows, now as kept once read again
+    assert p.ask("shown", {"power": 7})["all"] is not None
+
+
+def test_a_saved_fit_is_read_again_from_the_file_and_drawn(viewer, sweep):
+    from lbd_viewer import analysis_tab
+
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    before = p.ask("shown", {"power": 7})
+    (asked,) = p.ask("save")["proposals"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    assert "fit" not in lbd.load(sweep).meta                              # no metadata ticked: none
+    analysis_tab.store().forget_all()                                     # as another viewer, another day
+    q = Panel(client, sweep, CURVES)
+    got = q.ask("shown", {"power": 7})
+    assert got["all"]["kept"] is True and got["all"]["stale"] is False and got["all"]["written"]
+    assert got["row"]["numbers"] == before["row"]["numbers"] and got["from"]["params"] == before["from"]["params"]
+    assert got["curves"][7]["y"] == pytest.approx(before["curves"][7]["y"])
+    # another value's fit beside it; saving it leaves this one
+    o = Panel(client, sweep, {**CURVES, "values": ["other"]}, value="other")
+    o.run("all", model="gaussian")
+    (asked,) = o.ask("save")["proposals"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    part = lbd.plugin_data(sweep, "lbd-fit")
+    assert part["S21"]["model"] == "Lorentzian" and part["other"]["model"] == "Gaussian"
+
+
+def test_a_panel_that_shows_something_else_says_why_no_curve_is_drawn(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    turned = Panel(client, sweep, {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}).ask("shown")
+    assert turned["curves"] == [] and "run along Frequency" in turned["apart"] and turned["all"] is not None
+    smooth = Panel(client, sweep, CURVES)
+    client.post(f"/api/explore/{smooth.id}/render", json={"settings": {"ops": [{"op": "subtract", "along": "x"}]}})
+    got = smooth.ask("shown", {"power": 7})
+    if got["apart"] is not None:
+        assert "operations" in got["apart"]
+
+
+def test_data_changed_since_is_said(viewer, sweep):
+    from lbd_viewer import analysis_tab
+
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    (asked,) = p.ask("save")["proposals"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    analysis_tab.store().forget_all()
+    with h5py.File(sweep, "a") as f:
+        f["values/S21"][0, 0] = 99.0
+    assert Panel(client, sweep, CURVES).ask("shown", {"power": 7})["all"]["stale"] is True
+
+
+def test_a_file_with_one_curve_can_save_its_fit(viewer):
+    client, data = viewer
+    rng = np.random.default_rng(2)
+    t = np.linspace(10e-6, 100e-6, 301)
+    d = lbd.Dataset(title="decay")
+    d.add_axis("t", t, unit="s", label="Delay")
+    d.add_value("S21", 0.9 * np.exp(-(t - t[0]) / 23e-6) + 0.1 + rng.normal(0, 0.01, t.size), axes="t", unit="V")
+    path = d.save(data / "decay.lbd")
+    p = Panel(client, path, {"kind": "curve", "x": "t", "values": ["S21"]})
+    p.run("one", model="exponential_decay")
+    got = p.ask("shown")
+    assert got["total"] == 1 and got["from"]["scope"] == "all" and got["all"]["axes"] == []
+    tau, e = got["row"]["numbers"]["tau"]
+    assert abs(tau - 23e-6) < 4 * e
+    assert got["row"]["numbers"]["x_start"][0] == pytest.approx(10e-6) and "x_start" in got["row"]["fixed"]
+    (asked,) = p.ask("save")["proposals"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={}).raise_for_status()
+    assert lbd.load(path).meta["fit"]["tau"] == tau
+    assert float(lbd.plugin_data(path, "lbd-fit")["S21"]["tau"]) == tau
+
+
+def test_a_map_fitted_as_an_image_is_drawn_as_contours(viewer):
+    client, data = viewer
+    x, y = np.linspace(-3, 3, 61), np.linspace(-2, 2, 41)
+    xx, yy = np.meshgrid(x, y)
+    z = 2 * np.exp(-0.5 * (((xx - 0.5) / 0.8) ** 2 + ((yy + 0.3) / 0.4) ** 2)) + 0.1
+    d = lbd.Dataset(title="spot")
+    d.add_axis("y", y, unit="m")
+    d.add_axis("x", x, unit="m")
+    d.add_value("S21", z + np.random.default_rng(3).normal(0, 0.02, z.shape), axes=["y", "x"], unit="V")
+    path = d.save(data / "spot.lbd")
+    p = Panel(client, path, {"kind": "heatmap", "x": "x", "y": "y", "values": ["S21"]}, name="fit_map")
+    p.run("all")
+    got = p.ask("shown")
+    assert got["total"] == 1 and got["row"]["state"] == 0
+    assert [got["row"]["numbers"][n][0] for n in ("x0", "y0", "sigma_x", "sigma_y")] == pytest.approx([0.5, -0.3, 0.8, 0.4], abs=0.02)
+    assert len(got["lines"]) >= 5 and len(got["lines"][0]["x"]) > 10
+
+
+def test_two_swept_axes_give_the_numbers_over_both(viewer):
+    client, data = viewer
+    flux = np.linspace(-1, 1, 7)
+    rng = np.random.default_rng(4)
+    c = 6e9 + 1e6 * flux[:, None] + 2e5 * np.arange(5)[None, :]
+    z = np.array([[dip(F, c[i, j]) for j in range(5)] for i in range(7)]) + rng.normal(0, 0.02, (7, 5, 201))
+    d = lbd.Dataset(title="cube")
+    d.add_axis("flux", flux, unit="T")
+    d.add_axis("gate", np.arange(5.0), unit="V")
+    d.add_axis("freq", F, unit="Hz")
+    d.add_value("S21", z, axes=["flux", "gate", "freq"], unit="V")
+    path = d.save(data / "cube.lbd")
+    p = Panel(client, path, {"kind": "curve", "x": "freq", "series": "flux", "values": ["S21"], "index": {"gate": 2}})
+    p.run("all", model="lorentzian")
+    got = p.ask("shown", {"flux": 3, "gate": 2})
+    centre = next(col for col in got["all"]["columns"] if col["name"] == "centre")
+    assert np.reshape(centre["values"], (7, 5)) == pytest.approx(c, abs=2e5) and got["total"] == 35
+    assert got["row"]["numbers"]["centre"][0] == pytest.approx(c[3, 2], abs=1e5)

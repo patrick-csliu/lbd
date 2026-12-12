@@ -587,3 +587,73 @@ def test_a_command_cant_have_a_key_yet():
     data["contributions"]["commands"][0]["shortcut"] = True
     assert any(p.startswith("[[contributions.commands]] 1: 'shortcut': a command can't have a key yet: keys belong to "
                             "a page") for p in problems(data))
+
+
+# ---- plan 36 E: an analysis in a tab of its own ---------------------------------------------------
+
+TAB = """
+[[contributions.analyses]]
+name = "fit"
+title = "Fit"
+function = "lbd_x.fit:fit"
+start = "lbd_x.fit:start"
+curve = "lbd_x.fit:curve"
+tab = "Fit"
+results = "from_function"
+  [contributions.analyses.parameters.model]
+  title = "Model"
+  enum = ["line", "polynomial"]
+  default = "line"
+  [contributions.analyses.parameters.degree]
+  type = "integer"
+  title = "Degree"
+  default = 2
+  x-lbd-show-when = { model = "polynomial" }
+  [contributions.analyses.parameters.held]
+  x-lbd-kind = "constraints"
+  title = "Held and limited"
+  default = {}
+"""
+
+
+def problems_of(toml):
+    """The problems of the demo's manifest with these contributions added (none: [])."""
+    data = demo_data()
+    for kind, items in tomllib.loads(toml)["contributions"].items():
+        data["contributions"].setdefault(kind, []).extend(items)
+    try:
+        mf.parse(data, "lbd-plugin.toml")
+    except mf.ManifestError as e:
+        return e.problems
+    return []
+
+
+def test_a_form_shows_a_parameter_only_for_the_choice_it_belongs_to():
+    from lbd.plugins.schema import check_schema, shown_parameters, validate
+
+    params = {"model": {"title": "Model", "enum": ["line", "polynomial", "cubic"], "default": "line"},
+              "degree": {"title": "Degree", "type": "integer", "default": 2, "x-lbd-show-when": {"model": ["polynomial", "cubic"]}}}
+    assert shown_parameters(params, {}) == ["model"]
+    assert shown_parameters(params, {"model": "cubic"}) == ["model", "degree"]
+    assert check_schema({"title": "D", "type": "integer", "x-lbd-show-when": "model"}, "d")[0].startswith("d: 'x-lbd-show-when'")
+    held = {"title": "Held", "x-lbd-kind": "constraints", "default": {}}
+    assert check_schema(held, "held") == []
+    assert validate({"offset": {"fixed": 0.0}, "width": {"start": 2, "low": 0}}, held) == []
+    assert validate({"offset": {"about": 0.0}}, held) and validate({"offset": 1}, held)
+
+
+@pytest.mark.parametrize("old, new, says", [
+    ('curve = "lbd_x.fit:curve"\n', "", "an analysis with a tab needs 'curve'"),
+    ('tab = "Fit"\n', "", "'curve', 'start' and 'metadata' are for an analysis with a tab"),
+    ('tab = "Fit"\n', 'tab = "Fit"\nvalues = [{ name = "fitted", title = "Fitted" }]\n', "an analysis with a tab has no 'values'"),
+    ("{ model = \"polynomial\" }", "{ kind = \"polynomial\" }", "x-lbd-show-when names 'kind', which isn't another parameter"),
+])
+def test_an_analysis_with_a_tab_is_checked(old, new, says):
+    assert problems_of(TAB) == []
+    assert old in TAB
+    assert any(says in p for p in problems_of(TAB.replace(old, new))), problems_of(TAB.replace(old, new))
+
+
+def test_constraints_need_the_table_of_a_tab():
+    plain = TAB.replace('tab = "Fit"\n', "").replace('curve = "lbd_x.fit:curve"\n', "").replace('start = "lbd_x.fit:start"\n', "")
+    assert any('"constraints" is only for an analysis with a tab' in p for p in problems_of(plain))

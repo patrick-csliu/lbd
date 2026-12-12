@@ -313,6 +313,22 @@ class Analysis(WithParameters):
     max_traces: Optional[Annotated[int, Field(ge=1)]] = Field(None, description="Most traces one call takes (without `per_trace`): with more shown, the run is refused.")
     seconds: Optional[Annotated[float, Field(gt=0, le=300)]] = Field(None, description="Time limit per call (default 30 s, at most 300).")
     random: bool = Field(False, description="True: it gets a random generator whose seed LBD records.")
+    tab: Optional[Annotated[str, Field(min_length=1, max_length=20)]] = Field(None, description='A tab of its own in Explore\'s Inspector, beside the plot (e.g. `"Fit"`), instead of a card under Processing → Analysis: one curve or every curve of the file, its numbers in a table that also holds and limits them, its curves drawn by `curve`, and **Save in file**. Several analyses with the same tab share it.')
+    curve: Optional[Function] = Field(None, description="With `tab`: `\"module:function\"` that gives its curves from its numbers (`curve(x, numbers, *, t, <parameters>)`), so they are drawn, also for results kept in a file, without being stored.")
+    start: Optional[Function] = Field(None, description="With `curve`: `\"module:function\"` that gives the numbers it would start from (`start(grid, <parameters>)`, an `Analysis` of numbers): the table and the curve before the first run.")
+
+    metadata: Optional[Name] = Field(None, description='With `tab`: the metadata group **Save in file** offers to write with the results (e.g. `"fit"`: `fit/model`, `fit/curves`, each number), so the Library can search them.')
+
+    @model_validator(mode="after")
+    def _tab_has_curves(self):
+        if self.tab is not None and self.curve is None:
+            raise ValueError("an analysis with a tab needs 'curve': the function that gives its curves from its numbers")
+        if self.tab is None and (self.curve is not None or self.start is not None or self.metadata is not None):
+            raise ValueError("'curve', 'start' and 'metadata' are for an analysis with a tab (tab = \"…\")")
+        if self.tab is not None and self.values:
+            raise ValueError("an analysis with a tab has no 'values': its curves come from its numbers (curve), nothing "
+                             "on the data's points is kept")
+        return self
 
     @model_validator(mode="after")
     def _names_once(self):
@@ -812,6 +828,30 @@ def _choices_from_problems(m: Manifest) -> List[str]:
     return problems
 
 
+def _show_when_problems(m: Manifest) -> List[str]:
+    """A parameter's `x-lbd-show-when` names another parameter of the same contribution; only an
+    analysis with a tab has a parameter of the kind "constraints" (its table sets it), at most one."""
+    problems: List[str] = []
+    for kind in type(m.contributions).model_fields:
+        for i, c in enumerate(getattr(m.contributions, kind)):
+            params = getattr(c, "parameters", None) or {}
+            where = f"[[contributions.{kind}]] {i + 1}"
+            for k, s in params.items():
+                when = s.get("x-lbd-show-when") if isinstance(s, dict) else None
+                other = next(iter(when), None) if isinstance(when, dict) else None
+                if other is not None and (other == k or other not in params):
+                    problems.append(f"{where}, parameters.{k}: x-lbd-show-when names {other!r}, which isn't another "
+                                    f"parameter of it ({', '.join(p for p in params if p != k) or 'it has no other'})")
+            held = [k for k, s in params.items() if _kind_of(s) == "constraints"]
+            if held and not (kind == "analyses" and c.tab is not None):
+                problems.append(f"{where}, parameters.{held[0]}: x-lbd-kind = \"constraints\" is only for an analysis with "
+                                "a tab (the table of its results sets it)")
+            elif len(held) > 1:
+                problems.append(f"{where}: {len(held)} parameters with x-lbd-kind = \"constraints\" ({', '.join(held)}); LBD "
+                                "fills only one")
+    return problems
+
+
 def _place_problems(m: Manifest) -> List[str]:
     """Where things show: a command's `on`, a view's pages, a page's file kinds."""
     problems: List[str] = []
@@ -883,6 +923,7 @@ def check(m: Manifest) -> List[str]:
                             f"this plugin's converters ({', '.join(sorted(converters)) or 'it has none'})")
     problems += _file_parameter_problems(m)
     problems += _choices_from_problems(m)
+    problems += _show_when_problems(m)
     problems += _place_problems(m)
     problems += _status_item_problems(m)
     if not m.contributions.items():

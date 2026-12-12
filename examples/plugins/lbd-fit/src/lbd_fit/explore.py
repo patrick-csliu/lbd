@@ -1,7 +1,8 @@
-"""lbd-fit in Explore: two analyses (a curve fitted trace by trace, a map fitted as one image), an
-operation (subtracting a fitted background) and a value form (|value|²). Each runs in the plugin's
-own process on what Explore hands it, and hands numbers back; LBD draws them, places them over the
-file's axes and keeps the file as it is (until you choose Keep in file…)."""
+"""lbd-fit in Explore: two analyses in the Inspector's **Fit** tab (a curve, or every curve of a sweep;
+a map fitted as one image), an operation (subtracting a fitted background) and a value form
+(|value|²). Each runs in the plugin's own process on what Explore hands it, and hands numbers back.
+LBD shows them, asks for the fitted curves to draw them, and writes the numbers into the file only
+when you choose **Save in file**."""
 
 from pathlib import Path
 from typing import Dict, Tuple
@@ -10,7 +11,7 @@ import numpy as np
 
 from lbd.plugins import Analysis, Number, PluginError, log
 
-from . import engine, forms, models
+from . import engine, models
 from .engine import FitError
 from .scripts import ScriptError, load_script
 
@@ -57,19 +58,59 @@ def squared(unit: str) -> str:
     return "" if not unit else f"({unit})²" if any(c in unit for c in "/*^ ") else f"{unit}²"
 
 
-def answer(r, value_unit: str, *, errors=None, notes=()) -> Analysis:
-    """A fit's result as LBD's answer: each parameter a result named by the model (held ones marked),
-    the goodness of fit and the points fitted (missing ones left out) below the table, the model
-    and the residuals as values on the data's points."""
-    errors = errors or r.errors
-    numbers = [Number(n, r.parameters[n], error=None if n in r.fixed else errors[n], unit=r.units.get(n, ""),
-                      fixed=n in r.fixed) for n in r.parameters]
+def held(m: models.Model, constraints: dict) -> Tuple[dict, dict, dict]:
+    """(start values, held values, limits) from what the table's rows say (`x-lbd-kind =
+    "constraints"`): {name: {"start" or "fixed": value, "low": …, "high": …}}. A row of another model
+    (the table keeps what you typed while you try models) is left out."""
+    start, fixed, limits = {}, {}, {}
+    for name, c in (constraints or {}).items():
+        if name not in m.parameters:
+            continue
+        if "fixed" in c:
+            fixed[name] = float(c["fixed"])
+            continue
+        if "start" in c:
+            start[name] = float(c["start"])
+        if "low" in c or "high" in c:
+            low, high = m.bounds.get(name, (None, None))
+            limits[name] = (c.get("low", low), c.get("high", high))
+    return start, fixed, limits
+
+
+def settled(m: models.Model, constraints: dict, x) -> models.Model:
+    """The model with what it counts from settled: a decay's `x_start`, held in the table, else the
+    lowest x of the data."""
+    if m.settle is None:
+        return m
+    given = (constraints or {}).get("x_start", {}).get("fixed")
+    return m.for_data([x]) if given is None else models.model(m.name, x_start=given)
+
+
+def numbers(m: models.Model, parameters: dict, units: dict, errors=None, fixed=()) -> list:
+    """The parameters as LBD's numbers, named by the model, held ones marked, a peak's place on x
+    said so (LBD draws it over a map); then `x_start`, what a decay is counted from."""
+    out = [Number(n, v, error=None if errors is None or n in fixed else errors[n], unit=units.get(n, ""),
+                  fixed=n in fixed, on="x" if n in m.places else None) for n, v in parameters.items()]
+    if "x_start" in m.options:
+        out.append(Number("x_start", float(m.options["x_start"]), unit=units.get("tau", ""), fixed=True))
+    return out
+
+
+def about(m: models.Model) -> dict:
+    """What LBD shows and keeps beside the numbers: the model and its formula."""
+    return {"model": m.title, **({"formula": m.help} if m.help else {})}
+
+
+def answer(m: models.Model, r, value_unit: str, coords, *, errors=None, notes=(), limits=None) -> Analysis:
+    """A fit's result as LBD's answer: each parameter a result named by the model, how well it fits
+    below the table, and why it should be looked at, if so."""
     summary = [Number("r_squared", r.r_squared),
                Number("reduced_chi_squared", r.reduced_chi_squared,
                       unit="" if r.settings.get("weighted") else squared(value_unit)),
-               Number("n_points", r.n_points)]
-    return Analysis(numbers=numbers, summary=summary, notes=[*r.notes, *notes],
-                    values={"fit": r.fitted, "residuals": r.residuals})
+               Number("points", r.n_points)]
+    return Analysis(numbers=numbers(m, r.parameters, r.units, errors or r.errors, r.fixed), summary=summary,
+                    notes=[*(n for n in r.notes if not n.startswith("x is counted from")), *notes],
+                    about=about(m), doubts=engine.doubts(m, r, coords, limits))
 
 
 def _fit(do):
@@ -82,29 +123,56 @@ def _fit(do):
         raise PluginError(str(e)) from None
 
 
+def units_of(m: models.Model, units: dict) -> dict:
+    return {n: models.unit_of(m.units[n], units) if n in m.units else "" for n in m.parameters}
+
+
 # --8<-- [start:fit_curve]
-def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, fixed="", bounds="",
-              refits=0, ctx=None):
-    """An analysis (one call per trace): the model fitted to the trace by least squares. Its
-    results are the model's parameters, named by the model (a script's by the script), with their
-    errors from the fit's covariance, or, with `refits`, the spread of as many fits of points drawn
-    again at random (`ctx.rng`: LBD records the seed). Below the table R² and the reduced χ²; the
-    model on the trace's points (`fit`, drawn dashed over the data) and the residuals are values.
-    (`fit_range` is LBD's: it cuts the trace to the range before the call, `x-lbd-crop`.)"""
-    m = chosen(model, 1, degree=degree, peaks=peaks)
-    keep = forms.numbers(fixed, m.parameters, "Held fixed")
-    limits = forms.bounds(bounds, m.parameters)
+def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, constraints=None, refits=0, ctx=None):
+    """An analysis (one call per curve): the model fitted to the curve by least squares. Its results
+    are the model's parameters, named by the model (a script's by the script), with their errors from
+    the fit's covariance, or, with `refits`, the spread of as many fits of points drawn again at random
+    (`ctx.rng`: LBD records the seed). Only numbers are returned: LBD asks `curve` for the curve.
+    (`fit_range` is LBD's: it cuts the curve to the range before the call, `x-lbd-crop`.)"""
     x, y = np.asarray(grid.x, dtype=float), np.asarray(grid.a[0], dtype=float)
+    m = settled(chosen(model, 1, degree=degree, peaks=peaks), constraints, x[np.isfinite(x) & np.isfinite(y)])
+    start, fixed, limits = held(m, constraints)
     units = {"x": grid.xq.unit, "value": grid.value.unit}
-    r = _fit(lambda: engine.fit_curve(m, x, y, units=units, fixed=keep, bounds=limits))
+    r = _fit(lambda: engine.fit_curve(m, x, y, units=units, start=start, fixed=fixed, bounds=limits))
     notes, errors = [], None
     if refits:
-        errors, note = refitted(m, x, y, r, refits, ctx, units=units, fixed=keep, bounds=limits)
+        errors, note = refitted(m, x, y, r, refits, ctx, units=units, fixed=fixed, bounds=limits)
         notes.append(note)
-    elif ctx is not None:                          # random = true: LBD records a seed for every run
-        notes.append("errors from the fit's covariance (no refits: the run's seed is unused)")
-    return answer(r, grid.value.unit, errors=errors, notes=notes)
+    return answer(m, r, grid.value.unit, [x], errors=errors, notes=notes, limits=limits)
+
+
+def start_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, constraints=None, refits=0):
+    """Where the fit of this curve would start: the model's guess from the data, and what the table
+    says. LBD shows the numbers and their curve before the first fit."""
+    x, y = np.asarray(grid.x, dtype=float), np.asarray(grid.a[0], dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y)
+    m = settled(chosen(model, 1, degree=degree, peaks=peaks), constraints, x[ok])
+    return _start(m, [x[ok]], y[ok], constraints, {"x": grid.xq.unit, "value": grid.value.unit})
+
+
+def curve(x, numbers, *, t=None, model="gaussian", degree=2, peaks=2, **settings):
+    """The fitted curves from their numbers: a line per curve (`numbers`: {name: one per curve}) at
+    each `x`. LBD draws them, also for a fit kept in a file, so no curve is ever stored."""
+    m = chosen(model, 1, degree=degree, peaks=peaks)
+    count = len(next(iter(numbers.values())))
+    out = np.empty((count, len(x)))
+    for i in range(count):
+        one = models.model(m.name, x_start=float(numbers["x_start"][i])) if m.settle is not None else m
+        out[i] = _fit(lambda one=one, i=i: engine.curve(one, {n: float(numbers[n][i]) for n in one.parameters}, x))
+    return out
 # --8<-- [end:fit_curve]
+
+
+def _start(m, coords, values, constraints, units) -> Analysis:
+    """A model's starting values: its guess, with what the table holds or starts from in its place."""
+    start, fixed, _ = held(m, constraints)
+    guess = _fit(lambda: engine.start_values(m, coords, values))
+    return Analysis(numbers=numbers(m, {**guess, **start, **fixed}, units_of(m, units), fixed=tuple(fixed)), about=about(m))
 
 
 def refitted(m, x, y, r, refits: int, ctx, **keywords):
@@ -114,7 +182,6 @@ def refitted(m, x, y, r, refits: int, ctx, **keywords):
     if ctx is None:
         raise PluginError("refits draw points at random with LBD's seed (ctx.rng); call it with ctx, or with refits = 0")
     ok = np.flatnonzero(np.isfinite(x) & np.isfinite(y))
-    m = m.for_data([x[ok]])                         # counted from the same x_start as the fit (a decay)
     free = [n for n in m.parameters if n not in r.fixed]
     found = []
     for _ in range(int(refits)):
@@ -134,22 +201,41 @@ def refitted(m, x, y, r, refits: int, ctx, **keywords):
 
 
 # --8<-- [start:fit_map]
-def fit_map(grid, *, model="gaussian_2d", fixed="", bounds="", ctx=None):
+def fit_map(grid, *, model="gaussian_2d", constraints=None, ctx=None):
     """An analysis (one call with every trace): the map fitted as one image, all its points
     together, by a model of x (the horizontal axis) and y (the traces' coordinate)."""
-    if grid.t is None or grid.tq is None:
-        raise PluginError("a map is fitted over its two axes; these traces have no coordinate of their own")
-    m = chosen(model, 2)
-    keep = forms.numbers(fixed, m.parameters, "Held fixed")
-    limits = forms.bounds(bounds, m.parameters)
+    m = _map_model(grid, model)
+    start, fixed, limits = held(m, constraints)
     units = {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit}
-    r = _fit(lambda: engine.fit_image(m, grid.x, grid.t, grid.a, units=units, fixed=keep, bounds=limits))
+    r = _fit(lambda: engine.fit_image(m, grid.x, grid.t, grid.a, units=units, start=start, fixed=fixed, bounds=limits))
     notes = []
     if m.name == "gaussian_2d" and units["x"] != units["y"] and "angle" not in r.fixed:
         notes.append("x and y have different units: sigma_x and sigma_y are given in each axis's unit, "
                      "the rotation mixes them")
-    return answer(r, grid.value.unit, notes=notes)
+    return answer(m, r, grid.value.unit, [grid.x], notes=notes, limits=limits)
+
+
+def start_map(grid, *, model="gaussian_2d", constraints=None):
+    """Where the fit of this map would start (as `start_curve`)."""
+    m = _map_model(grid, model)
+    x, y = np.meshgrid(np.asarray(grid.x, dtype=float), np.asarray(grid.t, dtype=float))
+    z = np.asarray(grid.a, dtype=float)
+    ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
+    return _start(m, [x[ok], y[ok]], z[ok], constraints, {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit})
+
+
+def map_of(x, numbers, *, t, model="gaussian_2d", **settings):
+    """The fitted map from its numbers: a line per `t`, a number per `x` (LBD draws its contours)."""
+    m = chosen(model, 2)
+    xs, ys = np.meshgrid(np.asarray(x, dtype=float), np.asarray(t, dtype=float))
+    return np.asarray(m.evaluate([xs, ys], [float(numbers[n][0]) for n in m.parameters]), dtype=float)
 # --8<-- [end:fit_map]
+
+
+def _map_model(grid, model: str) -> models.Model:
+    if grid.t is None or grid.tq is None:
+        raise PluginError("a map is fitted over its two axes; these traces have no coordinate of their own")
+    return chosen(model, 2)
 
 
 # --8<-- [start:subtract_background]

@@ -2425,12 +2425,18 @@ def plugin_data(path: PathLike, plugin_id: str) -> Optional[Dict[str, Any]]:
 
 
 def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
-    """The values plugins keep in a file (spec §1.10): each dataset directly in a plugin's group
-    `/plugins/<id>/` that has the value attributes of §1.3 (`axes`, `unit`, `label`) over the
-    file's fixed axes, as an `lbd.Value` named `<id>/<name>` (a name no value of the file can
-    have), with its data when `data` (True: all; a list: the values of those names). Plotting code shows them beside the file's values (lbd.plot,
-    LBD Viewer); `load` and `info` leave them out, as the spec says. A dataset whose axes aren't
-    the file's fixed axes, or whose shape doesn't fit them, is left out with a warning naming it."""
+    """The values plugins keep in a file (spec §1.10): each dataset in a plugin's group
+    `/plugins/<id>/`, or in a group directly below it, that has the value attributes of §1.3 (`axes`,
+    `unit`, `label`) over the file's fixed axes, as an `lbd.Value` named `<id>/<name>` or
+    `<id>/<group>/<name>` (a name no value of the file can have), with its data when `data` (True:
+    all; a list: the values of those names). Plotting code shows them beside the file's values
+    (lbd.plot, LBD Viewer); `load` and `info` leave them out, as the spec says. A dataset whose axes
+    aren't the file's fixed axes, or whose shape doesn't fit them, is left out with a warning
+    naming it.
+
+    What its group says of a value is on it as `_kept`: {"group": the group's name, "title": its
+    label, "role": "result", "error", "summary" or "state", "error_of": the name of the value whose
+    error it is}."""
     path = Path(path)
     out: Dict[str, Value] = {}
     with _open(path, "r") as f:
@@ -2440,15 +2446,13 @@ def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
         axes = f.get("axes")
         lengths = {n: int(a.shape[0]) for n, a in axes.items()
                    if isinstance(a, h5py.Dataset) and a.ndim == 1} if isinstance(axes, h5py.Group) else {}
-        for pid in sorted(top):
-            g = top[pid]
-            if not isinstance(g, h5py.Group):
-                continue
+
+        def take(g: h5py.Group, prefix: str, kept: Dict[str, Any]) -> None:
             for name in sorted(g):
                 ds = g[name]
                 if not isinstance(ds, h5py.Dataset) or "axes" not in ds.attrs:
                     continue
-                where = f"/plugins/{pid}/{name}"
+                where = f"/plugins/{prefix}/{name}"
                 names = _axes_list(_attr_str(ds, "axes", "", path))
                 want = tuple(lengths.get(a, -1) for a in names)
                 if any(a not in lengths for a in names) or len(set(names)) != len(names) or tuple(ds.shape) != want \
@@ -2457,13 +2461,25 @@ def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
                           "isn't one number per point of those fixed axes of the file (or its numbers aren't of a "
                           "stored type); it isn't shown as a value", cause=YOUR_FILE, rule="1.10")
                     continue
-                full = f"{pid}/{name}"
+                full = f"{prefix}/{name}"
                 read = data is True or (not isinstance(data, bool) and full in data)
                 v = Value(full, ds[()] if read else None, names, unit=_attr_str(ds, "unit", "", path),
                           label=_attr_str(ds, "label", name, path), shape=tuple(ds.shape), dtype=str(ds.dtype))
                 if read and not isinstance(v.data, np.ndarray):
                     v.data = np.asarray(v.data)
+                of = _attr_str(ds, "error_of", "", path)
+                v._kept = {**kept, "role": "error" if of else _attr_str(ds, "role", "result", path),
+                           **({"error_of": f"{prefix}/{of}"} if of else {})}
                 out[v.name] = v
+
+        for pid in sorted(top):
+            g = top[pid]
+            if not isinstance(g, h5py.Group):
+                continue
+            take(g, pid, {})
+            for name in sorted(g):
+                if isinstance(g[name], h5py.Group):
+                    take(g[name], f"{pid}/{name}", {"group": name, "title": _attr_str(g[name], "label", name, path)})
     return out
 
 

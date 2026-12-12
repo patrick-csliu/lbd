@@ -192,6 +192,34 @@ def _inside(value: float, lo: float, hi: float) -> float:
     return hi - step
 
 
+def _guess(model: Model, pts, y) -> Dict[str, float]:
+    """What the model's guess gives for these points, by name ({}: the model has none)."""
+    g = _call(model, "guess()", model.start, pts, y)
+    if g is None:
+        return {}
+    if isinstance(g, Mapping):
+        return {k: v for k, v in g.items() if k in model.parameters}
+    g = list(np.ravel(g))
+    if len(g) != len(model.parameters):
+        raise FitError(f"The guess gives {len(g)} starting values; the model has "
+                       f"{len(model.parameters)} parameters ({', '.join(model.parameters)}).")
+    return dict(zip(model.parameters, g))
+
+
+def start_values(model: Union[Model, str], coords: Sequence[np.ndarray], values: np.ndarray) -> Dict[str, float]:
+    """Where a fit of these points (finite ones) would start: the model's guess, 1 where it has none."""
+    model = _model(model)
+    if np.size(values) == 0:
+        raise FitError("There are no points with a value to start from.")
+    try:
+        with np.errstate(all="ignore"):
+            guess = _guess(model.for_data(coords), coords, values)
+    except _ModelFailed as failed:
+        raise _script_error(model, failed) from failed.error
+    out = {n: float(guess.get(n, 1.0)) for n in model.parameters}
+    return {n: v if math.isfinite(v) else 1.0 for n, v in out.items()}
+
+
 def _settings(model: Model, fixed, bounds, start, sigma) -> Dict[str, Any]:
     return {"model": model.name, "options": dict(model.options), "script": model.source,
             "fixed": {k: float(v) for k, v in fixed.items()},
@@ -272,17 +300,8 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
         # starting values: given, else the model's guess, else 1 (inside the bounds)
         guess: Dict[str, float] = {}
         if any(name not in start for name in free):
-            g = _call(model, "guess()", model.start, pts, y)
-            if g is not None:
-                if isinstance(g, Mapping):
-                    guess = {k: v for k, v in g.items() if k in model.parameters}
-                else:
-                    g = list(np.ravel(g))
-                    if len(g) != len(model.parameters):
-                        raise FitError(f"The guess gives {len(g)} starting values; the model has "
-                                       f"{len(model.parameters)} parameters ({', '.join(model.parameters)}).")
-                    guess = dict(zip(model.parameters, g))
-            else:
+            guess = _guess(model, pts, y)
+            if not guess:
                 notes.append("No guess: the parameters without a starting value started at 1.")
         p0 = []
         for name in free:
@@ -504,3 +523,39 @@ def fit_sweep(model: Union[Model, str], x, values, axis: int = -1, *,
         settings=last.settings if last else _settings(model, fixed, keywords.get("bounds") or {},
                                                       keywords.get("start") or {}, sigma),
         notes=[f"{note} ({k} of {total} curves)" for note, k in notes.items()])
+
+
+def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
+           bounds: Optional[Mapping[str, Any]] = None) -> List[str]:
+    """Why a fit should be looked at before its numbers are used, in a few words each; none for a good
+    one. It looks at what makes a fit's numbers mean nothing although they were worked out: a model
+    that explains little of the data, a peak that isn't clear of its error, outside the data or
+    narrower than the points, a parameter that ran into its limit, errors that couldn't be estimated."""
+    out: List[str] = []
+    p, e = result.parameters, result.errors
+    free = [n for n in p if n not in result.fixed]
+    if math.isfinite(result.r_squared) and result.r_squared < 0.5:
+        out.append(f"the model explains little of the data (R² {result.r_squared:.2f})")
+    if any(not math.isfinite(e[n]) for n in free):
+        out.append("the errors couldn't be worked out")
+    for n in model.heights:
+        if n in free and math.isfinite(e[n]) and abs(p[n]) < 2 * e[n]:
+            out.append(f"{n} isn't clear of its error")
+    x = np.asarray(coords[0], dtype=float)
+    x = np.unique(x[np.isfinite(x)])
+    if len(x) > 1:
+        span, step = float(x[-1] - x[0]), float(np.median(np.diff(x)))
+        for n in model.places:
+            if not x[0] <= p[n] <= x[-1]:
+                out.append(f"{n} is outside the data")
+        for n in model.widths:
+            if p[n] > span:
+                out.append(f"{n} is wider than the data")
+            elif p[n] < step:
+                out.append(f"{n} is narrower than the step between the points")
+    for n in free:
+        low, high = {**model.bounds, **(bounds or {})}.get(n, (None, None))
+        for limit in (low, high):
+            if limit is not None and abs(p[n] - limit) <= 1e-6 * max(abs(limit), abs(p[n]), 1e-300):
+                out.append(f"{n} is at its limit ({limit:.6g})")
+    return out

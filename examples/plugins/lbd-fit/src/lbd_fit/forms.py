@@ -1,9 +1,8 @@
-"""Parameters a form takes as text, "name = value, …": the numbers of a model curve, the
-parameters a fit holds fixed, their bounds ("name = low..high", either side may be left out).
-What can't be read is a `PluginError` saying what and how to write it."""
+"""Parameters a form takes as text, "name = value, …": the numbers of a model curve on a figure. What
+can't be read is a `PluginError` saying what and how to write it."""
 
 import math
-from typing import Dict, Optional, Sequence, Tuple
+from typing import Dict, Sequence
 
 from lbd.plugins import PluginError
 
@@ -36,14 +35,3 @@ def number(text: str, name: str, what: str) -> float:
 def numbers(text: str, names: Sequence[str], what: str) -> Dict[str, float]:
     """`"a = 1, b = 2"` as {name: number}."""
     return {n: number(v, n, what) for n, v in assignments(text, names, what).items()}
-
-
-def bounds(text: str, names: Sequence[str], what: str = "Bounds") -> Dict[str, Tuple[Optional[float], Optional[float]]]:
-    """`"sigma = 0..2, tau = 0.."` as {name: (lowest, highest)}, None for a side left open."""
-    out = {}
-    for n, v in assignments(text, names, what).items():
-        low, sep, high = (s.strip() for s in v.partition(".."))
-        if not sep:
-            raise PluginError(f"{what}: write {n} = low..high (a side may be left out, as {n} = 0..); not {n} = {v}")
-        out[n] = (number(low, n, what) if low else None, number(high, n, what) if high else None)
-    return out

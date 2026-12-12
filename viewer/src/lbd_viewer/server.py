@@ -886,6 +886,16 @@ class AnalysisBody(_Body):
     over: str = "shown"                   # "shown": the slider positions shown; "all": every one (plan 35 §9)
 
 
+class AnalysisTabBody(_Body):
+    """An analysis in a tab of its own (plan 36, analysis_tab.py), for one value of the file."""
+    plugin: str
+    name: str
+    value: str
+    params: Dict[str, Any] = Field(default_factory=dict)
+    scope: str = "one"                    # "one": the curve at `at`; "all": every curve of the value
+    at: Dict[str, int] = Field(default_factory=dict)      # the panel's curve: its place on each axis
+
+
 class AnalysisSaveBody(_Body):
     path: Optional[str] = None            # None: only suggest a file name
 
@@ -3707,6 +3717,34 @@ def create_app(state: AppState) -> FastAPI:
             return {"proposals": [plugin_explore.keep_in_file(state, s, run)]}
         except plugin_results.Refused as e:
             raise HTTPException(409, str(e)) from None
+
+    @app.post("/api/explore/{session_id}/analysis-tab/{what}")
+    def explore_analysis_tab(session_id: str, what: str, body: AnalysisTabBody):
+        """An analysis in a tab (analysis_tab.py): `run` it on one curve or all (polled as any
+        analysis), `shown` (its numbers and curves for the panel now), `start` (where it would start),
+        `copy` (the numbers as text), `save` (ask to save every curve's in the file)."""
+        from . import analysis_tab, plugin_results
+
+        s = _session(session_id)
+        s.last_used = time.monotonic()
+        plugins = _plugins_if_any()
+        of = (body.plugin, body.name, body.value)
+        if what == "shown":
+            return jsonable(analysis_tab.shown(s, plugins, *of, body.at))
+        if what == "copy":
+            return {"text": analysis_tab.copy_text(s, *of, body.at)}
+        if plugins is None:
+            raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
+        if what == "run":
+            return analysis_tab.start(s, plugins, *of, body.params, body.scope, body.at).page()
+        if what == "start":
+            return jsonable(analysis_tab.start_numbers(s, plugins, *of, body.params, body.at))
+        if what == "save":
+            try:
+                return {"proposals": [analysis_tab.propose(state, s, *of)]}
+            except plugin_results.Refused as e:
+                raise HTTPException(409, str(e)) from None
+        raise HTTPException(404, f"nothing called {what!r}")
 
     @app.get("/api/explore/{session_id}/analyses/{run_id}")
     def explore_analysis(session_id: str, run_id: int, since: int = Query(0, ge=0)):

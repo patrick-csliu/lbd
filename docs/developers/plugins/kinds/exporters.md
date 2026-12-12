@@ -4,7 +4,7 @@ search:
 ---
 # Exporters
 
-An exporter writes a file format LBD doesn't have. Its button is in Figure → **Export**, after
+An exporter writes a file format LBD doesn't have. Its button is in Figure → **Export** (with several of plugins, in **More formats ▾**), after
 LBD's own formats, and in Explore's Save as CSV dialog under **Other formats**.
 
 (The manifest parts and code included on this page from LBD's test plugin or an example are shown

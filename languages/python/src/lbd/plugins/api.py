@@ -151,12 +151,14 @@ class Number:
     `results = "from_function"`, chosen by the function), its value, optionally its error (one
     standard deviation), its unit (stored units) and `fixed`: True for a number the analysis was
     given rather than worked out (a fit parameter held fixed; the table marks it). NaN is allowed,
-    with a note saying why."""
+    with a note saying why. `on = "x"`: it is a place on the data's horizontal axis (a peak's
+    centre), so LBD draws it over a map of the data."""
     name: str
     value: float
     error: Optional[float] = None
     unit: str = ""
     fixed: bool = False
+    on: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -207,13 +209,22 @@ class Analysis:
 
     With `results = "from_function"` in the manifest, `numbers` names the results itself: LBD makes
     the table from the first answer, and every later answer of the run (another trace, another
-    slider position) names the same results in the same units."""
+    slider position) names the same results in the same units.
+
+    `about`: {word: text}, what made the numbers, for people: {"model": "Lorentzian", "formula":
+    "offset + amplitude / (1 + …)"}. An analysis with a `tab` shows it and LBD keeps it with the
+    results; its first text names them ("Fit of S21: Lorentzian").
+
+    `doubts`: why this answer should be looked at before it is used, in a few words each ("the
+    centre is outside the data"); empty for a good one. LBD marks such a curve."""
     numbers: Sequence[Number] = ()
     curves: Sequence[Curve] = ()
     marks: Sequence[Mark] = ()
     notes: Sequence[str] = ()
     values: Mapping[str, Any] = field(default_factory=dict)
     summary: Sequence[Number] = ()
+    about: Mapping[str, str] = field(default_factory=dict)
+    doubts: Sequence[str] = ()
 
 
 @dataclass(frozen=True)
@@ -233,7 +244,7 @@ class FileResults:
     - `file`: the path of the file (one the call was given).
     - `results`: {name: value}: a number, a text, a list of numbers or of texts (kept as
       attributes, as metadata is), a numpy array (a dataset), a `DataValue` (numbers over the
-      file's axes, plotted like its values; at the top only), or a dict of the same (a group).
+      file's axes, plotted like its values; at the top or in a group directly below it), or a dict of the same (a group).
     - `text`: a few words saying what they are ("3 peaks found"), shown when asking.
 
     The plugin's manifest must declare `extra = { writes = true }`."""
@@ -254,11 +265,17 @@ class DataValue:
     - `data`: one number per point of `axes` (shape: their lengths, in that order); a single
       number with `axes` empty.
     - `axes`: names of the file's fixed axes (not an axis group's), outer to inner.
-    - `unit`, `label`: as a value's (stored units: "Hz", not "GHz")."""
+    - `unit`, `label`: as a value's (stored units: "Hz", not "GHz").
+    - `error_of`: the name of the result beside it whose errors these are: drawn as its error bars,
+      not listed as a value of its own.
+    - `role`: `"summary"` (how good the results are) or `"state"` (how each point ended: 0 good, 1 to
+      look at, 2 no result); empty: a result."""
     data: Any
     axes: Sequence[str] = ()
     unit: str = ""
     label: str = ""
+    error_of: str = ""
+    role: str = ""
 
     def __post_init__(self):
         a = np.asarray(self.data)

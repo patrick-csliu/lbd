@@ -44,6 +44,9 @@ class Model:
     - `settle`: what the model takes from the data it is fitted to or drawn on, or None: a
       function of the coordinates giving the model with it settled (a decay's x_start, the
       lowest x); `note` says what was taken, for the fit's notes;
+    - `heights`, `places`, `widths`: its parameters that are a peak's height, its place on x and its
+      width (one per peak, in the same order): what LBD draws over a map, and what tells a doubtful
+      fit (`engine.doubts`);
     - `tidy`: one way of writing parameters that can be written several ways (a 2-D Gaussian's
       angle and widths), or None: a function of (parameters, errors, held fixed, units) giving
       them tidied and notes.
@@ -62,6 +65,9 @@ class Model:
     settle: Optional[Callable[[Sequence[np.ndarray]], "Model"]] = None
     note: str = ""
     tidy: Optional[Callable[..., Tuple[Dict[str, float], Dict[str, float], List[str]]]] = None
+    heights: Tuple[str, ...] = ()
+    places: Tuple[str, ...] = ()
+    widths: Tuple[str, ...] = ()
 
     def coordinate_names(self) -> Tuple[str, ...]:
         """The words that stand for the coordinates in `units`: x; x, y; x1 … xN."""
@@ -442,7 +448,10 @@ def peak_sum(shape: str, count: int) -> Model:
     return Model(f"{shape}_sum", f"Sum of {count} {shape.capitalize()}s", names, function, 1,
                  _peaks_guess(shape, count), bounds=bounds, units=units,
                  options={"count": int(count)},
-                 help=f"{count} {shape} peaks on one offset")
+                 help=f"{count} {shape} peaks on one offset",
+                 heights=tuple(f"amplitude_{k}" for k in range(1, count + 1)),
+                 places=tuple(f"centre_{k}" for k in range(1, count + 1)),
+                 widths=tuple(f"{width}_{k}" for k in range(1, count + 1)))
 
 
 # ---- maps ---------------------------------------------------------------------------------------
@@ -528,10 +537,12 @@ def _fixed_models() -> Dict[str, Model]:
               units={"slope": "value/x", "intercept": "value"}, help="slope·x + intercept"),
         Model("gaussian", "Gaussian", ("amplitude", "centre", "sigma", "offset"), _gaussian, 1,
               _gaussian_guess, bounds={"sigma": (0.0, None)}, units={**peak_units, "sigma": "x"},
-              help="amplitude·exp(−(x − centre)²/(2·sigma²)) + offset"),
+              help="amplitude·exp(−(x − centre)²/(2·sigma²)) + offset", heights=("amplitude",), places=("centre",),
+              widths=("sigma",)),
         Model("lorentzian", "Lorentzian", ("amplitude", "centre", "fwhm", "offset"), _lorentzian, 1,
               _lorentzian_guess, bounds={"fwhm": (0.0, None)}, units={**peak_units, "fwhm": "x"},
-              help="amplitude·(fwhm/2)²/((x − centre)² + (fwhm/2)²) + offset"),
+              help="amplitude·(fwhm/2)²/((x − centre)² + (fwhm/2)²) + offset", heights=("amplitude",),
+              places=("centre",), widths=("fwhm",)),
         Model("gaussian_2d", "2-D Gaussian (with rotation)",
               ("amplitude", "x0", "y0", "sigma_x", "sigma_y", "angle", "offset"), _gaussian_2d, 2,
               _gaussian_2d_guess, bounds={"sigma_x": (0.0, None), "sigma_y": (0.0, None)},

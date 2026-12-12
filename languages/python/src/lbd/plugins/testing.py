@@ -792,7 +792,8 @@ class Plugin:
         - `seed`: for a contribution that declares `random = true` (default: 1);
         - `limit`: seconds (default: the kind's, `LIMITS`, or the contribution's `seconds`; None:
           no limit, as LBD's long work);
-        - `run`: `"probe"` runs a converter's probe instead of its function (with `path`).
+        - `run`: another function of the contribution: `"probe"` (a converter's, with `path`), or an
+          analysis's `"start"` (with `grid`) or `"curve"` (with `x`, `numbers`, `t`).
 
         Raises the plugin's `PluginError` (its words) or `CallFailed`."""
         from .calling import limit_of, paths_as_text, prepare
@@ -803,18 +804,18 @@ class Plugin:
         except (KeyError, AttributeError):
             raise LookupError(f"{self.found} has no contribution {contribution!r} (give \"<kind>/<name>\", e.g. "
                               f"\"analyses/peak_fit\")") from None
-        function = getattr(c, run, None) if run in ("function", "probe") else None
+        function = getattr(c, run, None) if run in ("function", "probe", "start", "curve") else None
         if not function:
             raise LookupError(f"{self.found} {contribution} runs no {run} of its own")
         if limit == "kind":
             limit = limit_of(kind, c)
-        if getattr(c, "random", False):
+        if getattr(c, "random", False) and run == "function":
             seed = 1 if seed is None else seed
         elif seed is not None:
             raise ValueError(f"{self.found} {contribution} doesn't declare random = true, so it takes no seed")
         if settings is None:
             settings = self.manifest.default_settings()
-        args = prepare(kind, c, args, settings, self.manifest.settings) if run == "function" else paths_as_text(args)
+        args = prepare(kind, c, args, settings, self.manifest.settings) if run in ("function", "start", "curve") else paths_as_text(args)
         if kind in NO_SETTINGS:
             settings = {}
         given, writable = _given_files(args)

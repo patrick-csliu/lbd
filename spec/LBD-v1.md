@@ -302,12 +302,22 @@ Below these, the results: attributes (as in `/meta`, §1.4: text, numbers, lists
 datasets (arrays, in the dimension order of §2, complex numbers as in §3) and groups holding the
 same, named as §4 says. An attribute and a dataset or group of one group don't share a name.
 
-A dataset directly in a plugin's group that has the attributes of a value (§1.3: `axes`, `unit`,
-`label`) is a value over the file's fixed axes, one number per point of the axes it names. LBD
-Viewer and the Python module's plotting show it beside the file's values, named
-`<plugin-id>/<name>` (e.g. a fitted curve over the data, a fit's parameter over the swept axes);
-one whose axes aren't fixed axes of the file, or whose shape doesn't fit them, is left out with a
-warning. Readers still leave it out when loading the file; the plugin-data function reads it as
+A dataset directly in a plugin's group, or in a group directly below it, that has the attributes of
+a value (§1.3: `axes`, `unit`, `label`) is a value over the file's fixed axes, one number per point
+of the axes it names (none: a single number). LBD Viewer and the Python module's plotting show it
+beside the file's values, named `<plugin-id>/<name>` or `<plugin-id>/<group>/<name>` (e.g. a fit's
+parameter over the swept axes); one whose axes aren't fixed axes of the file, or whose shape doesn't
+fit them, is left out with a warning. It may also have:
+
+| Attribute | Type | Meaning |
+|---|---|---|
+| `error_of` | string | It holds the errors (one standard deviation) of the dataset of this name in the same group: drawn as its error bars, not listed as a value of its own. |
+| `role` | string | What it is: `result` (the same as no attribute), `summary` (how good the result is, e.g. R²) or `state` (how each point ended: 0 good, 1 to look at, 2 no result). A program that doesn't know another word treats it as `result`. |
+
+A group directly below the plugin's group holds one set of results that belong together, for example
+the fit of one value of the file. Its attributes `label` (text: what it is, e.g. `Fit of S21:
+Lorentzian`), `written` and `from` (as above, for this set) say so; others are the plugin's words about
+it (e.g. `model`, `formula`). A program may replace one such group and leave the others as they are. Readers still leave it out when loading the file; the plugin-data function reads it as
 any dataset.
 
 - **Readers** loading a file ignore `/plugins` (§6). Each language module reads one plugin's group
@@ -319,7 +329,7 @@ any dataset.
   every part they don't know (§6).
 - **Not measured data** (§7.1): writing, replacing or removing a plugin's group needs no request
   to change measured data and adds no `edited` entry. A program writing it changes only that
-  plugin's group, and replaces it whole.
+  plugin's group, and replaces it whole, or one group directly below it.
 - **No format version of its own:** `/plugins` is optional content that every reader already
   ignores, so a file with it keeps the version the rest of its content needs (§6).
 
