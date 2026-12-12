@@ -71,6 +71,7 @@ class Grid:
     one_to_one: bool = True          # each point is still the stored point at the same indices
     labels: Optional[List[str]] = None   # the traces' names (curves)
     kind: str = "curve"              # drawn as curves or as a map (rows = traces, along t)
+    units: Tuple[str, ...] = ()      # curves of values of different units, drawn on one axis: their units
 
 
 class OpError(Exception):
@@ -133,7 +134,7 @@ def normalize(g: Grid, along: str = "x") -> Grid:
         return (r - np.nanmean(r)) / sd if sd > 0 else r * np.nan
     with np.errstate(invalid="ignore"):
         a = _per_row(g, along, f)
-    return replace(g, a=a, value=Quantity(f"({g.value.label} − mean)/σ", ""))
+    return replace(g, a=a, value=Quantity(f"({g.value.label} − mean)/σ", ""), units=())     # no unit left to differ
 
 
 def derivative(g: Grid, along: str = "x") -> Grid:
@@ -670,10 +671,32 @@ def plotted_quantity(d, name: str, mode: str) -> Quantity:
     return Quantity(label, unit)
 
 
+SEVERAL = "Value"        # what the values of one plot are called together, when their names differ
+
+
+def shared_quantity(d, names: Sequence[str], mode: str) -> Tuple[Quantity, Tuple[str, ...]]:
+    """The label and unit that are true for every one of these values (operations draw them on one
+    axis), and their units when they differ: one name and unit stay, different names become
+    "Value" (the legend names each curve), different units none."""
+    quantities = [plotted_quantity(d, name, mode) for name in names]
+    labels = {q.label for q in quantities}
+    units = tuple(dict.fromkeys(q.unit for q in quantities))
+    return (Quantity(quantities[0].label if len(labels) == 1 else SEVERAL, units[0] if len(units) == 1 else ""),
+            units if len(units) > 1 else ())
+
+
+def units_note(g: Grid) -> Optional[str]:
+    """What to say about curves of different units on one axis; None when they don't differ."""
+    if not g.units:
+        return None
+    return (f"After the operations, values of different units ({', '.join(u or 'no unit' for u in g.units)}) share "
+            "one axis: compare their shapes, not their numbers.")
+
+
 def grid_of_model(m, d, spec: Dict[str, Any], kind: str) -> Grid:
     """A curve plot's or heat map's model (`kind` "curve" or "heatmap") before operations, as a
     grid in stored units."""
-    value = plotted_quantity(d, spec["values"][0], spec["complex"])
+    value, units = shared_quantity(d, spec["values"] if kind == "curve" else spec["values"][:1], spec["complex"])
     if kind == "heatmap":
         xa, ya = d.axes[spec["x"]], d.axes[spec["y"]]
         return Grid(a=np.array(m.z, dtype=float), x=m.x, t=m.y, value=value,
@@ -697,7 +720,8 @@ def grid_of_model(m, d, spec: Dict[str, Any], kind: str) -> Grid:
     xname = spec["x"]
     xa = d.values[xname] if xname in d.values else d.axes[xname]
     return Grid(a=a, x=m.xs[0] if shared else list(m.xs), t=t, value=value,
-                xq=Quantity(xa.label or xa.name, xa.unit), tq=tq, ragged=not shared, labels=[lab for _, lab in m.lines])
+                xq=Quantity(xa.label or xa.name, xa.unit), tq=tq, ragged=not shared, labels=[lab for _, lab in m.lines],
+                units=units)
 
 
 def _axis_shown(m, axis: str, changed: bool, numbers: Any, q: Optional[Quantity], fmt: str
@@ -979,6 +1003,9 @@ def prepared(kind, d, spec: Dict[str, Any], style) -> Tuple[Any, Any, Any]:
             _warn(f"operation {i + 1} ({title(step['op'])}): {note}", RenderWarning)
     if not result.applied:
         return kind, data, model
+    shared = units_note(result.grid) if result.grid.kind == "curve" else None
+    if shared:
+        _warn(shared, RenderWarning)
     operated, _ = model_of(model, kind.name, base, result.grid, style.lbd.labels.unit_format)
     if type(operated) is type(model) and getattr(model, "ids", None) and len(operated.lines) == len(model.lines):
         operated.ids, operated.not_chosen = model.ids, model.not_chosen    # the view's `lines` still name them

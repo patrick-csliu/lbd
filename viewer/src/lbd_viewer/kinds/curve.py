@@ -18,6 +18,14 @@ class Curve(Interaction):
     def limits(self):
         return self.s._curve_limits()
 
+    def right_axis(self):
+        apart = getattr(self.s.model, "units_apart", None)
+        if not apart:
+            return None
+        factor, unit, _ = apart["prefix"]
+        return {"scale": float(apart["a"]), "offset": float(apart["b"]), "label": apart["label"], "unit": unit,
+                "factor": float(factor)}
+
     def apply(self, settings, chosen, clim):
         self.s._apply_curves(chosen)
 

@@ -23,11 +23,33 @@ class Bars(ShapeOps):
         with hearing.leave_out(rnd.RenderWarning):                  # said when the model was made
             bars.draw(s.fig, s.ax, s.model, s.data, s.spec, s.style)
 
+    def lay_out(self) -> None:
+        """With the legend above the plot: as many entries side by side as fit the picture's width
+        now, moved to the middle of the picture when it would reach past an edge."""
+        s = self.s
+        if s.ax.get_legend() is not None:
+            bars.legend(s.fig, s.ax, s.model, s.style, say=False)
+        s._lay_out()
+        legend = s.ax.get_legend()
+        if legend is None:
+            return
+        box, plot = legend.get_window_extent(s.fig.canvas.get_renderer()), s.ax.bbox
+        if box.x0 < 0 or box.x1 > s.fig.bbox.width:
+            middle = (s.fig.bbox.width / 2 - plot.x0) / plot.width
+            legend.set_bbox_to_anchor((middle, 1.0), transform=s.ax.transAxes)
+
     def limits(self) -> Tuple[Tuple[float, float], Tuple[float, float]]:
         s, m = self.s, self.s.model
         if s.ax.get_yscale() != "log":
             return m.limits
         return m.limits[0], s._padded(s._range([m.bottom + m.z], True), True)
+
+    def right_axis(self) -> Optional[Dict[str, Any]]:
+        m = self.s.model
+        if not m.right_label:
+            return None
+        return {"scale": float(m.bars.right_scale), "offset": 0.0, "label": m.right_label,
+                "unit": m.units.get("right", m.bars.units[1]), "factor": float(m.prefix.get("right", 1.0))}
 
     def picture(self, pxe, pye, stat, draft, w, h) -> Tuple[str, bool]:
         return "every bar shown", False

@@ -89,7 +89,8 @@ function lineRows(c1: CursorRead, c2: CursorRead | null, n: number): LineData | 
     const show = (v: number | null | undefined, r: { unit?: string }) => (oneUnit ? col.show(v) : si(v, unitOf(r)));
     const valueHead = withUnit(t.label, oneUnit ? col.unit : "");
     return {
-      title: t2 ? `${valueHead} at the cursors` : `Every trace at ${place1}`,
+      // several values: no one name is every row's (F-3112)
+      title: t2 ? `${c1.several ? "Every trace" : valueHead} at the cursors` : `Every trace at ${place1}`,
       head: t2 ? [trace.head, "1", "2", "Δ"] : [trace.head, valueHead],
       tips: t2 ? ["", `Cursor 1: ${place1}`, `Cursor 2: ${place2}`, "Cursor 2 − cursor 1, on the same trace"] : ["", place1],
       rawHead: t2

@@ -45,7 +45,7 @@ key.
 | Double-click **Reset view** (⟲) | Shows all the data and turns **Follow the data** on. |
 | Click | Puts cursor 1 on the data: see [Reading values](reading-values.md). |
 | Right-click | A menu: cursors, Max, Min, Peak, cuts, saving a cut, **Show everything**. |
-| **Limits** (⇔): *from … to* for **Horizontal** / **Vertical** | Shows exactly that range; an empty box means "to the end of the data". |
+| **Limits** (⇔): *from … to* for **Horizontal** / **Vertical** | Shows exactly that range, in the axis' unit; an empty box means "to the end of the data". With a right-hand axis: **Left** and **Right**, which move together. |
 | Esc | Closes what is open (help, limits); with nothing open, removes the cursors (**Undo** in the message). |
 
 While you zoom or pan, the data is drawn at half resolution; once the mouse rests, the sharp
@@ -120,7 +120,9 @@ to six. Single numbers never get a panel.
 
 *Two units in one panel:* a value in another unit than the panel's first goes on a right-hand
 axis, labelled in its colour, its curves dashed. Both axes zoom together. A panel shows two units
-at most: show a third in another panel. With operations or equations the panel has one axis.
+at most: show a third in another panel. With operations or equations the panel has one axis, named
+for all its curves (*dValue/dTime*; the legend names each curve); a note says when values of
+different units share it.
 
 ### Sync: panels that follow each other
 

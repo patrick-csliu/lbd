@@ -194,3 +194,26 @@ def test_a_figure_with_a_plugin_step_says_so_and_draws_without_it():
         fig = lp.plot(sweep(), kind="curve", x="t", series="power", steps=[PLUGIN_STEP, {"op": "subtract_mean"}])
     for y in lines_of(fig):
         assert y == pytest.approx(np.arange(20.0) - 9.5)
+
+
+def two_units(second_unit="rad"):
+    d = lbd.Dataset(title="two units")
+    d.add_axis("t", np.arange(20.0), unit="s", label="Time")
+    d.add_value("a", np.arange(20.0), axes="t", unit="V", label="Level")
+    d.add_value("b", 2 * np.arange(20.0), axes="t", unit=second_unit, label="Phase")
+    return d
+
+
+def test_an_operation_on_several_values_names_the_axis_for_every_curve():
+    """Check 3, F-3102: the result was named after the first value only, for curves of two units."""
+    with pytest.warns(RenderWarning, match=r"different units \(V, rad\) share one axis"):
+        fig = lp.plot(two_units(), kind="curve", values=["a", "b"], steps=[{"op": "derivative"}])
+    assert fig.axes[0].get_ylabel() == "dValue/dTime"
+    # one unit: it is every curve's, so it stays, and there is nothing to say
+    fig = lp.plot(two_units("V"), kind="curve", values=["a", "b"], steps=[{"op": "subtract_mean"}])
+    assert fig.axes[0].get_ylabel() == "Value − mean (V)"
+    # one value: its own name, as before; normalized numbers have no unit left to differ
+    assert lp.plot(two_units(), kind="curve", values=["a"],
+                   steps=[{"op": "derivative"}]).axes[0].get_ylabel() == "dLevel/dTime"
+    assert lp.plot(two_units(), kind="curve", values=["a", "b"],
+                   steps=[{"op": "normalize"}]).axes[0].get_ylabel() == "(Value − mean)/σ"

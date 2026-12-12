@@ -767,8 +767,8 @@ class ExploreSession:
     def _lay_out(self) -> None:
         """Place the plot box from the picture's size and the style only (16.37): the margins
         make room for the widest tick labels zooming can bring (WIDEST_TICK), the axis labels,
-        the title, a colour bar and a right-hand axis, all measured from their font sizes, never
-        from what is drawn now. The same size gives the same box, whatever came before (another
+        the title, a legend above the plot, a colour bar and a right-hand axis, all measured from
+        their font sizes, never from what is drawn now. The same size gives the same box, whatever came before (another
         size, another value, another slider step), and no step needs a new layout. A label too
         long for its room is shortened with "…". Call under the render lock."""
         if self.bare:
@@ -812,7 +812,8 @@ class ExploreSession:
         left = edge + ytick_w + yout + (label_room(ylabel) + ax.yaxis.labelpad * px if label_room(ylabel) else 0)
         bottom = edge + xtick_h + xout + (label_room(xlabel) + ax.xaxis.labelpad * px if label_room(xlabel) else 0)
         title = label_room(ax.title)
-        top = edge + max(title + matplotlib.rcParams["axes.titlepad"] * px if title else 0, ytick_h * 1.2)
+        top = edge + max(self._legend_above() + (title + matplotlib.rcParams["axes.titlepad"] * px if title else 0),
+                         ytick_h * 1.2)
         right = edge + size_of(OVERHANG_TICK, xsize)[0] / 2   # the last x tick label hangs over the frame
 
         # what stands to the right of the plot: a right-hand axis, a colour bar (its own axes, or
@@ -850,6 +851,15 @@ class ExploreSession:
         for other in fig.axes:
             if hasattr(other, "_colorbar"):
                 self._shorten(other.yaxis.label, h * H, size_of)
+
+    def _legend_above(self) -> float:
+        """How far a legend that stands above the plot box (Bars': they fill the plot) reaches
+        over it, in pixels; 0 for a legend inside the plot, or none."""
+        legend = self.ax.get_legend()
+        if legend is None or not legend.get_visible():
+            return 0.0
+        box, top = legend.get_window_extent(self.fig.canvas.get_renderer()), self.ax.bbox.y1
+        return float(box.y1 - top) if box.y0 >= top - 1 else 0.0
 
     @staticmethod
     def _shorten(label: Any, room: float, size_of: Any) -> None:
@@ -1286,6 +1296,9 @@ class ExploreSession:
         if key == getattr(self, "_hidden_key", None):
             return self._hidden_value
         notes = list(getattr(self, "log_refused", []))
+        if self.kind == "curve" and self.ops_result is not None and self.ops_result.applied:
+            shared = ops_mod.plot_ops.units_note(self.ops_result.grid)
+            notes += [shared] if shared else []
         m, empty = self.model, None
         xlog, ylog = self.ax.get_xscale() == "log", self.ax.get_yscale() == "log"
         with np.errstate(invalid="ignore"):
@@ -2099,6 +2112,7 @@ class ExploreSession:
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(), "shown": self.shown_units(),
             # the axes' labels as drawn (the unit with its prefix): what the page names an axis by
             "labels": {"x": full_text(self.ax.xaxis.label), "y": full_text(self.ax.yaxis.label)},
+            "right": self.view.right_axis(),
             "crange": self.crange_state(), "clim_shown": self.clim_shown(), "strips": self.view.strips, **self.view.meta(),
             "ms": {"wait": round((t1 - t0) * 1000, 1), "reduce": round((t2 - t1) * 1000, 1),
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},

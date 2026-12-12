@@ -9,6 +9,14 @@ export { apartDigits, columnSi, differenceUnit, si } from "./units";
  * and how their numbers are written.
  */
 
+// What the server's cursor answer (reading.py) also holds, for the parts here that read it
+declare module "./api" {
+  interface CursorRead {
+    several?: boolean; // the table's rows are of values with different names
+    line_dash?: number[]; // the trace's dashes as drawn (on, off … in CSS pixels); absent: a solid line
+  }
+}
+
 /** Remembered with the view (LBD's database, never the file). Positions are the file's numbers,
  *  as the plot draws them (plan 28a, D1). */
 export interface CursorsState {

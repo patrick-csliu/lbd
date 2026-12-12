@@ -73,3 +73,47 @@ def test_a_third_unit_is_refused_with_what_to_do(client, values_files):
     same = client.post("/api/explore", json={"path": path, "spec": {"values": ["I", "Q"]}, "width": 500, "height": 300}).json()
     sess = client.app.state.lbd.explore.get(same["session"])
     assert not getattr(sess.model, "units_apart", None)                 # one unit (V): one axis
+
+
+def test_operations_on_several_values_are_named_for_every_curve(client, frame, values_files):
+    """Check 3, F-3102: the one axis was labelled with the first value's name, without a word about
+    the two units on it."""
+    both = {"values": ["population", "phase"]}
+    f = frame("6 rabi.lbd", both, {"ops": [{"op": "derivative"}]})
+    assert f["labels"]["y"] == f["ops"]["shows"] == "dValue/dDrive amplitude" and f["right"] is None
+    assert any("different units (no unit, rad) share one axis" in note for note in f["hidden"])
+    assert frame("6 rabi.lbd", both)["hidden"] == []
+    assert frame("6 rabi.lbd", {"values": ["I", "Q"]}, {"ops": [{"op": "smooth"}]})["hidden"] == []      # one unit
+    # a cursor says which curve it is on: the label is every curve's
+    path = next(str(p) for p in values_files if p.name == "6 rabi.lbd")
+    sid = client.post("/api/explore", json={"path": path, "spec": both, "width": 500, "height": 300}).json()["session"]
+    f = client.post(f"/api/explore/{sid}/render", json={"settings": {"ops": [{"op": "derivative"}]}}).headers["X-LBD-Frame"]
+    view = {k: json.loads(f)[k] for k in ("xlim", "ylim")}
+    c = client.post(f"/api/explore/{sid}/cursors", json={"cursors": [{"x": 0.1, "y": 0, "trace": 1}], "type": "cross", **view,
+                                                         "width": 500, "height": 300}).json()["cursors"][0]
+    assert [i["text"] for i in c["items"] if i["role"] == "series"] == ["Phase"]
+
+
+def test_the_right_hand_axis_is_told_to_the_page(client, frame, values_files):
+    """Check 3, F-3108, F-3111, F-3112, F-3114: the right axis' numbers for the limits and the mouse,
+    a highlighted curve's dashes, and a table's name when its rows are of several values."""
+    import numpy as np
+
+    both = {"values": ["population", "phase"]}
+    f = frame("6 rabi.lbd", both)
+    right = f["right"]
+    assert (right["label"], right["unit"], right["factor"]) == ("Phase (rad)", "rad", 1.0)
+    path = next(str(p) for p in values_files if p.name == "6 rabi.lbd")
+    sid = client.post("/api/explore", json={"path": path, "spec": both, "width": 500, "height": 300}).json()["session"]
+    client.post(f"/api/explore/{sid}/render", json={"settings": {}})
+    sess = client.app.state.lbd.explore.get(sid)
+    phase = np.asarray(sess.data.values["phase"].data, dtype=float)
+    drawn = np.asarray(sess.model.lines[1][0], dtype=float)
+    assert (drawn - right["offset"]) / right["scale"] == pytest.approx(phase)
+    a = client.post(f"/api/explore/{sid}/cursors", json={
+        "cursors": [{"x": 0.1, "y": 0, "trace": 0}, {"x": 0.2, "y": 0, "trace": 1}], "type": "vertical",
+        "xlim": f["xlim"], "ylim": f["ylim"], "width": 500, "height": 300}).json()["cursors"]
+    assert "line_dash" not in a[0] and len(a[1]["line_dash"]) == 2 and min(a[1]["line_dash"]) > 0
+    assert a[0]["several"] is True and a[0]["table"]["label"] == "Value"
+    bars = frame("18 bars.lbd", {"kind": "bars", "values": ["population", "error"]})
+    assert bars["right"] is None and frame("6 rabi.lbd", {"values": ["I", "Q"]})["right"] is None
