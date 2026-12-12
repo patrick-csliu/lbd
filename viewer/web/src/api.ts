@@ -1106,7 +1106,7 @@ export interface FileInfo {
    *  file (empty: Recover can), and the note in words */
   rescue?: { error: string; becomes: string; beside: boolean; problems: string[]; note: string };
   /** plan 30e: a file that isn't LBD's, opened read-only through a plugin's reader */
-  read_only?: { plugin: string; plugin_name: string; version: string; reader: string; title: string };
+  read_only?: { plugin: string; plugin_name: string; version: string; reader: string; title: string; note: string };
 }
 
 export interface Slice {
@@ -1525,7 +1525,9 @@ export interface PlotSpec {
   along?: string; // answer: the axis the points of curves run along, when x is a value
   /** answer (plan 35 §19a): the view's plot type is a plugin's that isn't here, drawn as its fallback
    *  `kind` (`title`); `needs`: the plugin with its version; `words`: what is missing and where to get it. */
-  drawn_as?: { kind: string; title: string; type: string; type_title: string; needs: string; words: string };
+  drawn_as?: { kind: string; title: string; type: string; type_title: string; needs: string; words: string;
+    /** the plugin is here but turned off: its id */
+    off?: string };
 
 }
 

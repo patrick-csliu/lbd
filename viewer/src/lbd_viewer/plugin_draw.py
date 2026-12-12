@@ -490,7 +490,8 @@ def forget() -> None:
     with _viewer_lock:
         for pid in list(_viewer["declared"]):
             plugin_parts.remove(pid)
-        _viewer.update(plugins=None, declared={}, key=None)
+        plugin_parts.OFF.clear()
+        _viewer.update(plugins=None, declared={}, off={}, key=None)
 
 
 def end(plugin_id: str) -> None:
@@ -596,6 +597,10 @@ def declare() -> Dict[str, Any]:
                 if plugins.is_on(f) and _drawing(f):
                     on[pid] = f
             _viewer["key"] = key
+            _viewer["off"] = {f.id: plugin_parts.off_record(f.name, f.version, f.id, f.manifest.contributions)
+                              for f in (plugins.get(pid) for pid in dict.fromkeys(f.id for f in found))
+                              if f.usable and not plugins.is_on(f) and _drawing(f)}
+            plugin_parts.in_viewer(_viewer["off"])
         declared = _viewer["declared"]
         for pid, f in list(declared.items()):
             if pid not in on or (on[pid].version, on[pid].where) != (f.version, f.where):
@@ -627,6 +632,14 @@ def declare() -> Dict[str, Any]:
                 _explore_types(f, add=True)
                 declared[pid] = f
         return dict(declared)
+
+
+def turned_off() -> Dict[str, Any]:
+    """The plugins with drawing parts that are added but turned off, by id, as a view records one
+    (`plugin_parts.off_record`): a view that uses one is told to turn it on, not to get it."""
+    declare()
+    with _viewer_lock:
+        return dict(_viewer.get("off") or {})
 
 
 def _explore_types(found: Any, add: bool) -> None:

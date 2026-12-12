@@ -20,7 +20,7 @@ import AxisSelect from "./AxisSelect";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import { SliceControl } from "./FileView";
 import { useComplexModes } from "./places";
-import { kindOf } from "./plotKinds";
+import { kindOf, useKindOf } from "./plotKinds";
 import type { KindControlsProps } from "./plotKinds";
 import { scaleOf, scalePatch } from "./plotOwn";
 import { PlotKindSelect } from "./PlotKindSelect";
@@ -51,7 +51,7 @@ type Side = "left" | "right";
 const BARS_MOST = 2000;
 
 export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
-  const row = kindOf(kind);
+  const row = useKindOf(kind);
   const complexModes = useComplexModes(kind, page); // LBD's own and any registered later (value forms; a plugin's: Explore only)
   const Controls = row.controls;
   const [curvesOpen, setCurvesOpen] = useState<boolean | undefined>(undefined); // the Figure page's curves list unfolded

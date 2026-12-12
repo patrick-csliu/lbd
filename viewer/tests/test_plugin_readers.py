@@ -37,12 +37,16 @@ def test_a_foreign_file_opens_read_only_and_nothing_is_written_next_to_it(viewer
     h = head.json()
     assert h["name"] == "run 1.demo.txt" and h["path"] == str(src)
     assert h["read_only"]["plugin"] == "lbd-demo" and h["read_only"]["reader"] == "demo_table"
-    assert h["warnings"][0].startswith("run 1.demo.txt is shown read-only, as ")
+    note = h["read_only"]["note"]                           # for the page's head; nothing is wrong, so no warning (F-3218)
+    assert note.startswith("run 1.demo.txt is shown read-only, as ") and not any("read-only" in w for w in h["warnings"])
     assert [v["name"] for v in h["values"]] == ["signal"]
     r = open_explore(client, src)
     assert r.status_code == 200, r.text
     opened = r.json()
-    assert any("read-only" in w for w in opened["warnings"])
+    assert not any("read-only" in w for w in opened["warnings"])
+    open_explore(client, src)
+    lines = [x for x in client.get("/api/output", params={"view": "all"}).json()["lines"] if x["text"] == note]
+    assert [x["level"] for x in lines] == ["Info"]           # once, as information
     picture = client.post(f"/api/explore/{opened['session']}/render", json={"settings": None})
     assert picture.status_code == 200, picture.text
     # the file and its folder are as they were; LBD's copy is in its own folder

@@ -39,6 +39,7 @@ from typing import Any, Callable, Dict, List, Optional
 import lbd
 from lbd.plugins import converting as cv
 
+from . import log
 from .plugin_host import PluginFailure, PluginStopped
 from .plugin_state import PluginRefused
 
@@ -362,6 +363,9 @@ def summary(rows: List[Dict[str, Any]]) -> str:
 # ---- reading a foreign file for Explore ----------------------------------------------------------------
 
 
+_SAID_READ_ONLY: set = set()                       # the copies whose note is in the log
+
+
 class ReadCopy:
     """A foreign file read by a plugin's reader: LBD's own copy (an `.lbd` in its folder) and who
     read it."""
@@ -371,7 +375,14 @@ class ReadCopy:
 
     def info(self) -> Dict[str, Any]:
         return {"plugin": self.found.id, "plugin_name": self.found.name, "version": self.found.version,
-                "reader": self.part.name, "title": self.part.title}
+                "reader": self.part.name, "title": self.part.title, "note": self.note()}
+
+    def say(self) -> None:
+        """The note as an Info line of LBD's log, once for each copy: nothing is wrong, so it is no
+        warning (F-3218)."""
+        if self.copy not in _SAID_READ_ONLY:
+            _SAID_READ_ONLY.add(self.copy)
+            log.write("Info", self.note(), cause=None)
 
     def note(self) -> str:
         said = (f"{self.path.name} is shown read-only, as {_who(self.found, self.part)} "

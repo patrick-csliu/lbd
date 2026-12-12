@@ -254,11 +254,11 @@ keeps them in the file. A Python script sets the same ones.
 - A figure that uses them is drawn by a process of its own that loads only the plugins that figure
   uses; the picture, the export and a Python script give the same figure.
 - **Save view** records which plugins the view uses: their versions, names and where to get them
-  (each plugin's homepage). Opened where a plugin isn't on (not added, turned off, or another
-  computer), the figure says once what is missing and where to get it: "This view uses the plot
+  (each plugin's homepage). Opened where a plugin isn't added (another computer, say), the figure says once what is missing and where to get it: "This view uses the plot
   type '<title>' of the plugin <name> <version> (not here). Get it from <homepage>, or ask whoever
-  made the file." A plugin's plot type is drawn as the LBD plot type it names for this (its
-  fallback, often Curves) with the view's settings, marked *drawn as <type>: needs <plugin>* above
+  made the file." Where it is added but turned off, the words say that, and **Turn it on** above the
+  figure does it. A plugin's plot type is drawn as the LBD plot type it names for this (its
+  fallback, often Curves) with the view's settings, marked *drawn as <type>: needs <plugin>* (or *<plugin> is turned off*) above
   the figure; a drawing addition, axis format or plot options of it are left out of the figure. The
   file is not changed: with the plugin on again, the figure is drawn whole. A file never makes LBD
   run a plugin you didn't add or turn on. A figure open on the Figure page is drawn again as soon
@@ -269,7 +269,7 @@ keeps them in the file. A Python script sets the same ones.
   plugin draws them, without cursors, and the panel says so. Library previews never run a plugin:
   a file whose saved view uses a plugin's drawing is previewed without it, and its preview says
   *needs* and the plugin's name.
-- In a Python script, `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
+- In a Python script (`import lbd`), `lbd.plugins.use("<plugin id>")` before `lp.plot` draws them too (the plugin
   installed in that Python); without it, `lp.plot` draws the file as in the viewer without the
   plugin and its warning says what is missing and where to get it.
 

@@ -33,7 +33,7 @@ import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
 import { Fold, useFolds } from "./ui/Fold";
 import { ShowInOutput } from "./OutputPanel";
-import { usePlugins } from "./plugins/plugins";
+import { setPluginOn, usePlugins } from "./plugins/plugins";
 import { Note, PlotMessages, PlotProblem, Problem, ReportIt, Warning, withoutFileName } from "./ui/messages";
 import type { PlotMessage } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
@@ -1105,7 +1105,12 @@ export default function FileView(props: Props) {
                 {/* a plugin's plot type that isn't here: drawn as its fallback, marked (plan 35 §19a) */}
                 {result?.spec.drawn_as && (
                   <span className="warn small drawn-as" title={result.spec.drawn_as.words}>
-                    drawn as {result.spec.drawn_as.title}: needs {result.spec.drawn_as.needs}
+                    drawn as {result.spec.drawn_as.title}: {result.spec.drawn_as.off ? `${result.spec.drawn_as.needs} is turned off` : `needs ${result.spec.drawn_as.needs}`}
+                    {result.spec.drawn_as.off && (
+                      <button className="link small" onClick={() => void setPluginOn(result.spec.drawn_as!.off!, true).catch((e) => toast((e as Error).message, "error"))}>
+                        Turn it on
+                      </button>
+                    )}
                   </span>
                 )}
                 <span className="spacer" />

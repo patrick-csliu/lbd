@@ -219,13 +219,12 @@ def test_a_plugin_turned_off_is_said_and_its_type_drawn_as_its_fallback(viewer, 
     assert plugin_draw.shared().processes() == []                  # its drawing worker ended
     r = client.post("/api/render", json={"path": str(polar_file)}).json()
     said = [w for w in r["warnings"] if "Polar (demo)" in w]
-    words = ("This view uses the plot type 'Polar (demo)' of the plugin LBD Demo 0.1.0 (not here). Get it from "
-             "https://example.org/lbd-demo, or ask whoever made the file. Drawn as Curves instead (add it or turn it on "
-             "in Settings → Plugins to draw it).")
+    words = ("This view uses the plot type 'Polar (demo)' of the plugin LBD Demo 0.1.0, which is turned off. "     # F-3219
+             "Drawn as Curves instead (turn it on in Settings → Plugins to draw it).")
     assert len(said) == 1 and words in said[0]
     assert r["spec"]["kind"] == "curve" and drawn(r["svg"], "lbd-demo-polar") == 0 and r["svg"].startswith("<?xml")
     assert r["spec"]["drawn_as"] == {"kind": "curve", "title": "Curves", "type": "lbd-demo:polar", "type_title": "Polar (demo)",
-                                     "needs": "LBD Demo 0.1.0", "words": words}
+                                     "needs": "LBD Demo 0.1.0", "words": words, "off": "lbd-demo"}
     again = client.post("/api/render", json={"path": str(polar_file), "spec": r["spec"]}).json()      # the page sends it back
     assert again["spec"]["kind"] == "curve" and again["spec"]["drawn_as"]["needs"] == "LBD Demo 0.1.0"
     title = {**again["spec"], "axes": {**again["spec"].get("axes", {}), "title": "Changed here"}}

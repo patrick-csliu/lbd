@@ -132,8 +132,7 @@ class PluginPicture(Interaction):
         return f"drawn by {self.plugin}", False
 
     def hidden(self) -> Tuple[List[str], Optional[str]]:
-        return [f"{self.title} has no cursors, zoom or Max/Min in Explore: {self.plugin} doesn't say its axes are "
-                "plain data axes (its manifest's explore_cursors). Open it in Figure to set its view."], None
+        return [f"{self.title} has no cursors, zoom or Max/Min in Explore. Open it in Figure to set its view."], None
 
     def table(self, numbers: str, view: Optional[Dict[str, Any]]) -> Any:
         from ..explore import ExploreError

@@ -401,3 +401,34 @@ def test_a_preset_file_that_cant_be_used_is_a_note(tmp_path):
         plugin_parts.remove("lbd-x")
     assert len(notes) == 3 and all(n.startswith("X 1.0: its style preset") for n in notes)
     assert "older LBD" in notes[1] and "in the plugin's package" in notes[2]
+
+
+def test_the_words_of_the_hint_work_after_import_lbd_alone(tmp_path):
+    """F-3205: the warning says to run lbd.plugins.use('…'); with only `import lbd, lbd.plot` it was
+    an AttributeError. Reading files still doesn't import the plugin tools."""
+    import subprocess
+    import sys
+
+    code = ("import sys, lbd, lbd.plot\n"
+            "assert 'lbd.plugins.using' not in sys.modules\n"
+            "print(callable(lbd.plugins.use))\n"
+            "try:\n    lbd.nothing_like_it\nexcept AttributeError as e:\n    print(e)\n")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, cwd=tmp_path)
+    assert out.stdout.splitlines() == ["True", "module 'lbd' has no attribute 'nothing_like_it'"], out.stderr
+
+
+def test_a_plugin_that_is_turned_off_is_said_so_with_its_titles(clean):
+    """F-3219: in LBD Viewer, a plugin that is here but off isn't "not here", and a view that records
+    nothing of it (a panel's) still gets its titles."""
+    from lbd.plot import plugin_parts
+
+    record = {"lbd-demo": {"name": "LBD Demo", "version": "0.1.0", "parts": {"lbd-demo:steps": {"title": "Steps (demo)"}}}}
+    hint = plugin_parts.HINT
+    try:
+        plugin_parts.in_viewer(record)
+        assert plugin_parts.missing("plot type", "lbd-demo:steps", {}, "choose another plot type") == (
+            "This view uses the plot type 'Steps (demo)' of the plugin LBD Demo 0.1.0, which is turned off. Choose another "
+            "plot type (turn it on in Settings → Plugins to draw it).")
+    finally:
+        plugin_parts.in_viewer({})
+        plugin_parts.HINT = hint

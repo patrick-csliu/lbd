@@ -1367,13 +1367,14 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
               "permitted": memory.is_permitted()}
     # a view with parts of plugins that are on: drawn by their drawing worker (plan 30, 3c)
     drawing = plugin_draw.for_figure(spec, header.plot if saved else None)
+    off = plugin_draw.turned_off()
     try:
         if drawing:
             r = plugin_draw.shared().run(drawing, workers.draw_figure, str(p), spec, style, fmt, display, CREATOR,
-                                         saved, whole, budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+                                         saved, whole, budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
         else:
             r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
-                                     budget, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+                                     budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
     except workers.MemoryRefused as e:
         if e.ask:
             raise AskFirst(str(e), e.need, e.free) from None
@@ -3223,7 +3224,7 @@ def create_app(state: AppState) -> FastAPI:
         if foreign is not None:                         # plan 30e (3b): as the plugin reads it, read-only
             summary = read_summary(foreign.copy)
             return {**summary, "path": str(p), "name": p.name, "read_only": foreign.info(),
-                    "warnings": [foreign.note()] + foreign.warnings + summary["warnings"]}
+                    "warnings": foreign.warnings + summary["warnings"]}
         summary = read_summary(p)
         if summary.get("rescue") or scan.is_writing(p.name):
             return summary
@@ -3498,7 +3499,8 @@ def create_app(state: AppState) -> FastAPI:
         notes += spec_notes
         foreign = _foreign(p)                          # plan 30e (3b): a plugin's reader, read-only
         if foreign is not None:
-            notes += [foreign.note()] + foreign.warnings
+            foreign.say()                              # an Info line in the log; the page's head says it as long as it is open
+            notes += foreign.warnings
         shown = foreign.copy if foreign is not None else p
         with collect_warnings() as warns:
             # Explore's own look: LBD's built-in style, never a preset, a style file or the file's

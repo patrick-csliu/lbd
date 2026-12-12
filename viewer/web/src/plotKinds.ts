@@ -1,3 +1,4 @@
+import { useSyncExternalStore } from "react";
 import type { ComponentType } from "react";
 import type { CursorType, FileInfo, KindInfo, PlotSpec, ValueInfo } from "./api";
 import type { StyleLook } from "./plotOwn";
@@ -63,11 +64,15 @@ const OWN = [matrix, bars, bars3d, histogram, scatter].filter((k): k is PlotKind
 
 export const PLOT_KINDS: PlotKind[] = [...BUILT_IN.filter((k) => !OWN.some((o) => o.kind === k.kind)), ...OWN];
 
-/** The rows the server sent for types this page has no row of (`learnKinds`). */
+/** The rows the server sent for types this page has no row of (`learnKinds`), and how often one
+ * changed: the controls drawn from a row (`useKindOf`) are drawn again then. */
 const LEARNED = new Map<string, PlotKind>();
+let learned = 0;
+const followers = new Set<() => void>();
 
 /** Keep the server's rows of the types this page has no row of (from `/api/kinds`). */
 export function learnKinds(kinds: KindInfo[]): void {
+  const before = JSON.stringify([...LEARNED]);
   for (const k of kinds) {
     if (PLOT_KINDS.some((p) => p.kind === k.name)) continue;
     const r = k.row;
@@ -79,8 +84,24 @@ export function learnKinds(kinds: KindInfo[]): void {
       ...(r ? { cursorTypes: r.cursor_types, strips: r.strips, syncs: r.syncs, axes: r.axes, scales: r.scales, findButtons: r.find } : { strips: null }),
     });
   }
+  if (JSON.stringify([...LEARNED]) === before) return;
+  learned += 1;
+  followers.forEach((f) => f());
 }
 
 /** A plot type's row; a type this page doesn't know gets the server's (`learnKinds`), else a curve's. */
 export const kindOf = (kind: string | null | undefined): PlotKind =>
   PLOT_KINDS.find((k) => k.kind === kind) ?? (kind ? LEARNED.get(kind) : undefined) ?? BUILT_IN[0];
+
+/** `kindOf` for a component: drawn again when the server's row of a type arrives (F-3211: a saved
+ * plugin type was drawn with a curve's controls until something else changed). */
+export function useKindOf(kind: string | null | undefined): PlotKind {
+  useSyncExternalStore(
+    (f) => {
+      followers.add(f);
+      return () => followers.delete(f);
+    },
+    () => learned,
+  );
+  return kindOf(kind);
+}

@@ -414,17 +414,18 @@ class MemoryRefused(Exception):
 
 
 def draw_figure(path: str, spec: Any, style: Any, fmt: str, display: bool, creator: str, saved: bool,
-                whole: bool, budget: dict) -> Tuple[bytes, dict]:
+                whole: bool, budget: dict, off: Optional[dict] = None) -> Tuple[bytes, dict]:
     """A Figure-page picture or export, drawn in a worker (F-208): the worker reads the file
     itself. `whole`: the values fit in memory (the viewer decided, memory.fits), so they are
     loaded whole; else they are read by part, and each part read asks the memory rule first
     with the viewer's `budget` ({"maximum": bytes unused under the maximum set or None, "free":
-    bytes free, "always_whole", "permitted": the user chose Try anyway}) (F-212)."""
+    bytes free, "always_whole", "permitted": the user chose Try anyway}) (F-212). `off`: the
+    plugins turned off (plugin_draw.turned_off), for the words about a part of one."""
     from lbd.plot import plugin_parts, render as rnd
 
     from . import memory
 
-    plugin_parts.in_viewer()                 # a plugin's part not here: said in the viewer's words (plan 30)
+    plugin_parts.in_viewer(off or {})        # a plugin's part not here: said in the viewer's words (plan 30)
     load = None
     if not whole:
         free = int(budget["free"])

@@ -7,7 +7,7 @@ import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground, useLiveS
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
-import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, isLive, LibraryQuery, LIVE_FIGURE_TIP, liveFigureMessage, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, figureShows, isLive, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { isSection, lastSection, onOpenSettingsAt, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
@@ -32,7 +32,7 @@ import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
 import { statusCountsChanged } from "./plugins/statusCounts";
-import { filePages, openInPageEntries, pageLists, pluginPages, pluginsChanged, pluginsNow, readerTakes, readPlugins, usePlugins } from "./plugins/plugins";
+import { filePages, notInFigure, notInFigureMessage, openInPageEntries, pageLists, pluginPages, pluginsChanged, pluginsNow, readerTakes, readPlugins, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyPluginTheme, applyTheme } from "./theme";
@@ -87,7 +87,7 @@ function loadPage(): Page {
   const open = url.searchParams.get("open"), where = url.searchParams.get("in");
   if (where === "explore" || where === "figure") return where;
   if (url.searchParams.get("claim")) return "explore";
-  if (open) return fileKind(open) === "lbd" ? "explore" : "figure";   // the setting may still say Figure
+  if (open) return fileKind(open) !== "lbd" && figureShows(open) ? "figure" : "explore";   // the setting may still say Figure
   return "library";
 }
 
@@ -445,26 +445,27 @@ function Shell() {
     setExploreActive(data[data.length - 1]);
   }, []);
 
-  /** A file being measured never opens on the Figure page: every way into Figure meets here
+  /** A file being measured never opens on the Figure page, nor one only a plugin's reader shows
+   *  (F-3201: it came as a broken image): every way into Figure meets here
    *  (openTab before it asks the viewer for the file, addTabs for files given to this page).
    *  Such files go to Explore instead, with a message saying why. `given`: the viewer gave this
    *  page the files (an older viewer could), so they are given back. Returns the other files. */
-  const liveToExplore = useCallback(
+  const keepInExplore = useCallback(
     (paths: string[], pinned: boolean, given: boolean): string[] => {
-      const live = paths.filter(isLive);
-      if (!live.length) return paths;
+      const stay = paths.filter((p) => notInFigure(p) !== null);
+      if (!stay.length) return paths;
       const page = pageInfo.current;
-      if (given && page) for (const p of live) api.release(page.id, p).catch(() => undefined); // already given back: fine
-      showInExplore(live, pinned);
-      for (const p of live) toast(liveFigureMessage(p));
-      return paths.filter((p) => !isLive(p));
+      if (given && page) for (const p of stay) api.release(page.id, p).catch(() => undefined); // already given back: fine
+      showInExplore(stay, pinned);
+      for (const p of stay) toast(notInFigureMessage(p));
+      return paths.filter((p) => !stay.includes(p));
     },
     [showInExplore, toast],
   );
 
   /** Add tabs locally (the viewer already agreed this page owns them). */
   const addTabs = useCallback((given: string[], pinned: boolean) => {
-    const paths = liveToExplore(given, pinned, true);
+    const paths = keepInExplore(given, pinned, true);
     if (!paths.length) return;
     setPage("figure");
     setTabs((prev) => {
@@ -477,7 +478,7 @@ function Shell() {
       return next;
     });
     setActive(paths[paths.length - 1]);
-  }, [liveToExplore]);
+  }, [keepInExplore]);
 
   /** Remove tabs locally (after releasing them, or because they moved or were deleted). */
   const dropTabs = useCallback((paths: string[]) => {
@@ -523,7 +524,7 @@ function Shell() {
   /** Open a file from this page: single-click (preview) or double-click (kept). */
   const openTab = useCallback(
     async (path: string, pinned: boolean) => {
-      if (!liveToExplore([path], pinned, false).length) return; // being measured: shown in Explore, never asked for as a Figure file
+      if (!keepInExplore([path], pinned, false).length) return; // shown in Explore, never asked for as a Figure file
       const existing = tabsRef.current.find((t) => t.path === path);
       if (existing) return addTabs([path], pinned);
       await pageReady.promise;
@@ -545,7 +546,7 @@ function Shell() {
         } else toast((e as Error).message, "error");
       }
     },
-    [addTabs, askShowElsewhere, closeTabs, liveToExplore, pageReady, showInExplore, toast],
+    [addTabs, askShowElsewhere, closeTabs, keepInExplore, pageReady, showInExplore, toast],
   );
 
   const selectFile = useCallback((path: string) => openTab(path, false), [openTab]);
@@ -890,13 +891,13 @@ function Shell() {
           const live = result.explore ?? [];
           if ((stateRef.current ?? (await api.state())).open_data_in === "explore") {
             // Explore doesn't keep files: give back what was granted for the data files.
-            const data = result.granted.filter((p) => fileKind(p) === "lbd");
+            const data = result.granted.filter((p) => fileKind(p) === "lbd" || readerTakes(p));
             for (const p of data) await api.release(page.id, p).catch(() => undefined);
             addTabs(result.granted.filter((p) => !data.includes(p)), true);
             openExplore([...data, ...live], true);
           } else {
             addTabs(result.granted, true);
-            liveToExplore(live, true, false); // saying why they aren't in Figure
+            keepInExplore(live, true, false); // saying why they aren't in Figure
           }
           for (const [p, n] of Object.entries(result.elsewhere)) toast(`${baseName(p)} is already open in Page ${n}.`);
           for (const p of result.busy) toast(`${baseName(p)} is being moved between pages; try again in a moment.`, "error");
@@ -971,7 +972,7 @@ function Shell() {
       }
     },
     // the plugin pages' functions through pageFns; setPageNow, setPageActive, setDrawerOpen are setters
-    [addTabs, closeExplore, dropTabs, fileRenamed, heldHere, liveToExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
+    [addTabs, closeExplore, dropTabs, fileRenamed, heldHere, keepInExplore, lockTabs, openExplore, receiveTransfer, refreshState, toast],
   );
 
   // Registered as a page: open what the address asks for, or (after sleep) re-check the tabs.
@@ -1009,7 +1010,9 @@ function Shell() {
       if (open) {
         // A data file goes to the workspace asked for, else to the one set in the settings (Explore by default).
         const ws = where ?? (stateRef.current ?? (await api.state())).open_data_in;
-        if (ws === "explore" && fileKind(open) === "lbd") openExplore([open], true);
+        // any other ending may be a plugin's reader's: known once the plugins are read
+        if (!figureShows(open)) await readPlugins();
+        if (ws === "explore" && (fileKind(open) === "lbd" || readerTakes(open))) openExplore([open], true);
         else await openTab(open, true);
       }
     },
@@ -1360,7 +1363,7 @@ function Shell() {
       { label: "Close others", onClick: () => closeExplore(all.filter((p) => p !== path)), disabled: all.length < 2 },
       { label: "Close all", onClick: () => closeExplore(all) },
       "-",
-      { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: isLive(path), title: isLive(path) ? LIVE_FIGURE_TIP : undefined },
+      { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: notInFigure(path) !== null, title: notInFigure(path) ?? undefined },
       ...openInPageEntries(path, openIn),
       {
         label: "Open in a new browser tab",

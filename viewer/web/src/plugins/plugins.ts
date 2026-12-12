@@ -10,7 +10,7 @@
 
 import { useSyncExternalStore } from "react";
 
-import { api, ApiError, IMAGE_ENDINGS } from "../api";
+import { api, ApiError, baseName, IMAGE_ENDINGS, isLive, LIVE_FIGURE_TIP, liveFigureMessage } from "../api";
 import type { Json, JsonObject, PluginCallResult, PluginInfo, PluginList, WindowAsked } from "../api";
 import { showInOutput } from "../OutputPanel";
 import { askProposals } from "./proposals";
@@ -336,6 +336,18 @@ export function pageLists(part: PagePart, path: string): boolean {
  *  LBD checks its signature when it opens it): Explore takes it, read-only (plan 30e). */
 export function readerTakes(path: string): boolean {
   return !isLbdName(path) && contributions(pluginsNow().on, "readers").some(({ part }) => endsWithAny(path, part.suffixes));
+}
+
+/** Why this file can't be opened in Figure, for a greyed "Open in Figure" (null: it can): it is
+ *  still being measured, or it isn't an .lbd file and only a plugin's reader shows it. */
+export function notInFigure(path: string): string | null {
+  if (isLive(path)) return LIVE_FIGURE_TIP;
+  return readerTakes(path) ? "Figure draws .lbd files: convert this one first (Convert to .lbd…)." : null;
+}
+
+/** The message when such a file is sent to Figure and opens in Explore instead. */
+export function notInFigureMessage(path: string): string {
+  return isLive(path) ? liveFigureMessage(path) : `${baseName(path)} isn't an .lbd file: it opens in Explore, read-only. To make a figure of it, convert it first (Convert to .lbd…).`;
 }
 
 /** "Open in <page>" for the plugin pages that list this file, after Explore's and Figure's; for a

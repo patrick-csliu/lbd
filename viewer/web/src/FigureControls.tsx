@@ -19,7 +19,7 @@ import { viewAt } from "./figureState";
 import { HelpLink } from "./help";
 import { Fold, useFolds } from "./ui/Fold";
 import { JsonWindow, useEditorWords, useStyleCatalogue } from "./JsonWindow";
-import { kindOf } from "./plotKinds";
+import { useKindOf } from "./plotKinds";
 import { FigurePluginOptions } from "./plugins/FigureOptions";
 import type { StyleLook } from "./plotOwn";
 import { differsWords, StyleChoice, StyleCommon, useStyleEntries } from "./StyleCommon";
@@ -90,9 +90,10 @@ export function FigureControls({ info, resolved, update, view, styles, defaultSt
     set: (p, v) => setStyleAt(p, v),
   };
 
+  const KindDisplay = useKindOf(resolved?.kind).display; // the plot type's look options (16.47)
+
   if (!resolved) return <div className="controls muted small">Preparing…</div>;
   const kind = resolved.kind ?? "auto";
-  const KindDisplay = kindOf(kind).display; // the plot type's look options (16.47)
   const calls = resolved.calls ?? [];
   const shown = resolved.shown ?? {};
   const look_ = preset ?? (result?.style_saved ? `${info.style_name ?? "the file's"} (saved in the file)` : info.style_name ?? defaultStyle);

@@ -42,6 +42,7 @@ from . import additions, kinds, presets, ticks
 PLUGINS: Dict[str, Tuple[str, str]] = {}
 HOMEPAGES: Dict[str, str] = {}                     # id -> its homepage (where to get it), when it has one
 PART_INFO: Dict[str, Dict[str, str]] = {}          # "<id>:<name>" -> {"title", and a plot type's "fallback"}
+OFF: Dict[str, Dict[str, Any]] = {}                # LBD Viewer: the plugins added here but turned off, as a view's record
 _PARTS: Dict[str, List[Tuple[str, Any]]] = {}      # id -> (registry, key) of each entry added for it
 
 # What a message about a plugin that isn't loaded adds: how to load it (LBD Viewer's processes use
@@ -51,10 +52,20 @@ VIEWER_HINT = "add it or turn it on in Settings → Plugins to draw it"
 HINT = SCRIPT_HINT
 
 
-def in_viewer() -> None:
-    """This process draws for LBD Viewer: messages say how to get a plugin there."""
+def in_viewer(off: Optional[Mapping[str, Dict[str, Any]]] = None) -> None:
+    """This process draws for LBD Viewer: messages say how to get a plugin there. `off`: the plugins
+    that are there but turned off (`off_record`), which need turning on, not getting."""
     global HINT
     HINT = VIEWER_HINT
+    if off is not None:
+        OFF.clear()
+        OFF.update(off)
+
+
+def off_record(name: str, version: str, plugin_id: str, contributions: Any) -> Dict[str, Any]:
+    """A plugin that is turned off, as a view records one: its name, version and parts' titles."""
+    parts = {f"{plugin_id}:{c.name}": {"title": c.title} for what in WHAT for c in getattr(contributions, what) if getattr(c, "title", None)}
+    return {"name": name, "version": version, "parts": parts}
 
 _REF = re.compile(r"^(lbd-[a-z0-9][a-z0-9-]*):([a-z][a-z0-9_]*)$")
 _ID = re.compile(r"^lbd-[a-z0-9][a-z0-9-]*$")
@@ -512,14 +523,15 @@ def needs(name: str, saved: Mapping[str, Dict[str, Any]]) -> str:
     """The plugin a part comes from, in words, as the view records it: "LBD Demo 0.1.0" (its id
     when the view doesn't record its name)."""
     pid = plugin_of(name) or name
-    rec = saved.get(pid) or {}
+    rec = saved.get(pid) or OFF.get(pid) or {}
     return " ".join(x for x in (rec.get("name") or pid, rec.get("version")) if x)
 
 
 def title_of(name: str, saved: Mapping[str, Dict[str, Any]]) -> str:
     """A part's title as the view records it (its name when it doesn't)."""
     pid = plugin_of(name) or name
-    return ((saved.get(pid) or {}).get("parts") or {}).get(name, {}).get("title") or name
+    return next((rec["parts"][name]["title"] for rec in (saved.get(pid) or {}, OFF.get(pid) or {})
+                 if (rec.get("parts") or {}).get(name, {}).get("title")), name)
 
 
 def fallback_of(name: str, saved: Mapping[str, Dict[str, Any]]) -> Optional[str]:
@@ -533,8 +545,13 @@ def fallback_of(name: str, saved: Mapping[str, Dict[str, Any]]) -> Optional[str]
 def missing(what: str, name: str, saved: Mapping[str, Dict[str, Any]], undo: str) -> str:
     """The words for a plugin's part that isn't drawn here (plan 35 §19a): "This view uses the plot
     type 'Polar (demo)' of the plugin LBD Demo 0.1.0 (not here). Get it from <homepage>, or ask
-    whoever made the file. <Undo> (<how to load it>)." Without a homepage: "Ask whoever made the file."."""
+    whoever made the file. <Undo> (<how to load it>)." Without a homepage: "Ask whoever made the file.".
+    One that is there but turned off (LBD Viewer): "… of the plugin LBD Demo 0.1.0, which is turned
+    off. <Undo> (turn it on in Settings → Plugins to draw it)."."""
     pid = plugin_of(name) or name
+    if pid in OFF:
+        return (f"This view uses the {what} '{title_of(name, saved)}' of the plugin {needs(name, saved)}, which is turned off. "
+                f"{undo[:1].upper() + undo[1:]} (turn it on in Settings → Plugins to draw it).")
     homepage = (saved.get(pid) or {}).get("homepage")
     get = f"Get it from {homepage}, or ask whoever made the file." if homepage else "Ask whoever made the file."
     return (f"This view uses the {what} '{title_of(name, saved)}' of the plugin {needs(name, saved)} (not here). {get} "

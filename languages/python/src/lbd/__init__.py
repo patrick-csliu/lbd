@@ -57,3 +57,13 @@ __all__ = [
     "writing_status",
     "writing_progress",
 ]
+
+
+def __getattr__(name: str):
+    """`lbd.plugins` after `import lbd` alone (a message of `lbd.plot` says to use it); imported
+    only when asked for, so reading files stays as quick."""
+    if name == "plugins":
+        import importlib
+
+        return importlib.import_module("lbd.plugins")
+    raise AttributeError(f"module 'lbd' has no attribute {name!r}")

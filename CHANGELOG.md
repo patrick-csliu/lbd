@@ -12,6 +12,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Style settings say their state at a glance**: on the Styles page, in Figure's Style section and in All style settings, a setting that isn't set here names what gives its value (*built-in*, *matplotlib*, a preset); one set here has a blue bar and, on pointing at it or with Tab, **×** to remove it; a change not saved yet has an amber bar and **↶** back to the saved value. Nothing moves when the state changes. The legend's dragged position has the same marks in place of **Clear**.
 - **Only changed** on the Styles page keeps a setting you removed until you save, so it can be taken back; it counts what the line under the form counts, without the description.
 - **Presets made by an older LBD** are apart, folded under **Can't be used (N)** at the end of the Styles list, in place of a tag that looked like a preset's source.
+- **A plugin turned off or on is followed everywhere at once**: the Plot type menus drop and bring back its types, Explore's panels of them are opened again, and a saved plugin type opens with its own controls. A plot type whose plugin is off stays the one shown ("Steps (demo): LBD Demo is off"), so any other, Curves too, can be chosen.
+- **A plugin that is only turned off is said so**: "… of the plugin LBD Demo 0.1.0, which is turned off", with **Turn it on** above the figure, in place of "not here … ask whoever made the file".
+- **A file only a plugin's reader can open** opens in Explore from everywhere (a new browser tab or Open in Figure made a broken image of it); its head says *read-only*, with **Convert to .lbd…**, as long as it is open, and it is no warning any more.
+- **`lbd.plugins` works after `import lbd`**, as the missing-plugin warning of `lbd.plot` says to use it.
 - **The Styles page in a narrow window** keeps the preset's name, Save, Discard changes and the search in view, and its preview can be hidden.
 
 **Plugins** (plan 35)

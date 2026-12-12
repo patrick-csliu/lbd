@@ -102,7 +102,7 @@ def test_turning_a_plugin_off_and_on_draws_its_figures_again(demo_viewer, new_pa
         return answer.value.json()
 
     off = drawn_after(lambda: page.request.post(f"{base}/api/plugins/lbd-demo/off", headers=headers))
-    assert "lbd-demo-mean" not in off["svg"] and any("lbd-demo" in w for w in off["warnings"])
+    assert "lbd-demo-mean" not in off["svg"] and any("LBD Demo 0.1.0, which is turned off" in w for w in off["warnings"])
     on = drawn_after(lambda: page.request.post(f"{base}/api/plugins/lbd-demo/on", headers=headers))
     assert "lbd-demo-mean" in on["svg"] and not any("isn't loaded" in w for w in on["warnings"])
 

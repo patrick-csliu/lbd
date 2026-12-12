@@ -676,7 +676,8 @@ def _without_missing_plot_type(d, spec: Dict[str, Any], saved_plugins: Dict[str,
     words = plugin_parts.missing("plot type", shown, saved_plugins, f"drawn as {title} instead")
     _warn(f"{_where(d)}{words}", RenderWarning)
     drawn_as = {"kind": fallback, "title": title, "type": shown, "type_title": plugin_parts.title_of(shown, saved_plugins),
-                "needs": plugin_parts.needs(shown, saved_plugins), "words": words}
+                "needs": plugin_parts.needs(shown, saved_plugins), "words": words,
+                **({"off": plugin_parts.plugin_of(shown)} if plugin_parts.plugin_of(shown) in plugin_parts.OFF else {})}
     return d, spec, drawn_as
 
 
