@@ -84,6 +84,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Turning off a plugin a figure needs isn't your change** (recheck N3): when Figure can't draw a figure any more because a plugin it uses was turned off, it says *A plugin this figure uses was turned off*, keeps the last figure and your unsaved changes, and offers no **Undo it** (which took back your last change); it draws again when the plugin is on.
 - **The Inspector** is written with a capital in the viewer's buttons and tooltips (*Show the Inspector*, *Width of the Inspector*).
 
+**Explore** (plan 36)
+
+- **Bars of several values show their legend**: it stands above the bars, and Explore now keeps room for it (it was cut off at the picture's edge).
+- **An operation on several values names the axis for every curve** (*dValue/dTime*, not the first value's name; the legend names the curves, a cursor says which one it is on), and a note says when values of different units share that axis. `lbd.plot` labels a view's `steps` the same way, with a warning about the units.
+- **Limits names each axis with its unit** (*Horizontal Frequency (GHz)*) and has a line for the right-hand axis; its boxes show their numbers whole.
+- **The number under the mouse is written as the axes write it** (*x = 5.025 GHz, y = −48 mV*; with two vertical axes *left* and *right*), in the line with the cursors' values instead of over the picture.
+- **A dashed curve stays dashed with a cursor on it**, and the cursors' table is named *Every trace at the cursors* when its rows are of several values; what doesn't fit its width wraps instead of being cut off.
+
 **Figure** (plan 35)
 
 - **View as JSON… is in the View line** (plan 35 §10), at its end after **Save view**; in a narrow page it reads **JSON…**, its full name the tooltip. The link above the sections is gone.

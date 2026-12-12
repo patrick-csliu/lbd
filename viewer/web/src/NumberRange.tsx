@@ -10,12 +10,15 @@ type Range = [number | null, number | null];
  *  the file's numbers. */
 export default function NumberRange({
   label,
+  detail,
   value,
   log,
   factor = 1,
   onChange,
 }: {
   label: string;
+  /** what the range is of, after the label: the axis' name and unit */
+  detail?: string;
   value: Range;
   log: boolean;
   factor?: number;
@@ -54,7 +57,10 @@ export default function NumberRange({
   );
   return (
     <div className="field number-range">
-      <span>{label}</span>
+      <span>
+        {label}
+        {detail && <span className="muted small"> {detail}</span>}
+      </span>
       <div className="row-controls">
         {box(0, "from")}
         <span className="muted">to</span>

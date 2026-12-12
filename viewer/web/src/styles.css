@@ -633,7 +633,9 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .axis-values li:not(.on) span { color: var(--muted); }
 .number-range input:not([type=checkbox]):not([type=radio]) { width: 9ch; }
 .explore-limits { display: flex; flex-wrap: wrap; gap: 4px 18px; }
-.explore-limits .field { flex-direction: row; align-items: center; gap: 6px; }
+.explore-limits .field { gap: 2px; margin-top: 0; }
+.explore-limits .number-range > span:first-child { color: var(--text); }   /* what the axis is of, after it: muted */
+.explore-limits.explore-limits .number-range input { width: 13ch; }   /* "-0.04448724" whole */
 
 /* Explore: cursors, cuts beside a map, the mouse-and-keys list (plan 2) */
 .explore-stage { position: relative; }
@@ -686,7 +688,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .cursor-line-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 .cursor-line-head button { padding: 2px 7px; }
 .cursor-table { max-height: 320px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
-.cursor-table th, .cursor-table td { padding: 1px 3px; white-space: nowrap; font-size: 12px; font-weight: normal; color: var(--text); }
+/* a row is one line where it fits; else its name and units wrap, so no column is cut off (F-3112) */
+.cursor-table th, .cursor-table td { padding: 1px 3px; font-size: 12px; font-weight: normal; color: var(--text); }
 .cursor-table td { font-variant-numeric: tabular-nums; }
 .cursor-table thead th { position: sticky; top: 0; background: var(--bg); color: var(--muted); font-weight: 600; white-space: normal; vertical-align: bottom; }
 .cursor-table.crossings td:nth-child(2) { white-space: normal; }
@@ -1242,8 +1245,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .readout-row > .explore-pick:first-child { flex: 0 0 auto; max-width: 100%; }
 .explore-tab .readout-row > .delta { flex: 0 1 auto; }
 .explore-tab .explore-readout .explore-pick { font-size: 12.5px; }
-.explore-tab .mouse-at { position: absolute; right: 4px; top: 2px; /* not over the x axis multiplier (F-1509) */ z-index: 2; pointer-events: none; padding: 0 5px; border-radius: 3px;
-  background: color-mix(in srgb, var(--panel) 85%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
+.explore-tab .readout-row > .mouse-at { margin-left: auto; font-variant-numeric: tabular-nums; }
 .explore-error .error-actions, .explore-failed .error-actions { display: flex; gap: 6px; margin: 8px 0 4px; }
 .explore-failed { padding: 18px; }
 /* the inspector (ui/SidePanel): in a narrow one, each value and axis is a small block (plan 14) */

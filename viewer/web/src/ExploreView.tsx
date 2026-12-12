@@ -38,6 +38,7 @@ import {
   isLive,
   LIVE_FIGURE_TIP,
 } from "./api";
+import { AxisUnit, leftLimits, onAxis, RightAxis, rightLimits, toRight } from "./axisNumbers";
 import { labelPlaces, between, CursorsState, findRange, HELP, item, readText, si } from "./cursors";
 import { ConfirmDialog, ConfirmRequest, ContextMenu, MenuAt, MenuEntry, Popover } from "./menu";
 import type { ExportSource } from "./ExportDialog";
@@ -375,6 +376,17 @@ const shiftWithin = (want: number, lo: number, hi: number, a: number, b: number)
 const cursorsKey = (type: string, at: CursorAsk[], cuts: boolean, on: boolean, every?: boolean, atLine?: string) =>
   JSON.stringify({ type, cuts, on, every: every !== false, atLine: atLine ?? "interpolated", at: at.map((a) => [a.x, a.y, a.trace ?? null, !!a.free]) });
 
+/** The number under the mouse on each axis, as the axis writes it: "x = 5.025 GHz, y = −48 mV"; with a
+ *  right-hand axis the two vertical ones are called left and right. */
+function mouseText([x, y]: [number, number], meta: ExploreFrameMeta): string {
+  const [w, h] = [meta.plot[2] / meta.dpr, meta.plot[3] / meta.dpr];
+  const ylog = meta.yscale === "log", right = meta.right;
+  const unit = (axis: "x" | "y"): AxisUnit | undefined => meta.shown?.[axis];
+  const atX = `x = ${onAxis(x, meta.xlim, w, unit("x"), meta.xscale === "log")}`;
+  const atY = onAxis(y, meta.ylim, h, unit("y"), ylog);
+  return right ? `${atX}, left = ${atY}, right = ${onAxis(toRight(right, y), rightLimits(right, meta.ylim), h, right, ylog)}` : `${atX}, y = ${atY}`;
+}
+
 /** Two plot settings that differ only in the slider positions (the view is kept then). */
 function onlySlicesDiffer(a: PlotSpec, b: PlotSpec): boolean {
   return JSON.stringify({ ...a, index: undefined }) === JSON.stringify({ ...b, index: undefined });
@@ -664,7 +676,9 @@ export default function ExploreView({
       ctx.stroke();
       ctx.strokeStyle = c.line_color ?? "#333";
       ctx.lineWidth = 2.5;
+      ctx.setLineDash(c.line_dash ?? []); // a dashed curve stays dashed, as in the legend (F-3108)
       ctx.stroke();
+      ctx.setLineDash([]);
     });
     // a chosen cell or bar is marked by its box, not by lines through it
     const cellMark = kindOf(kindRef.current).cursorMark === "cell" && r?.type === "cross";
@@ -2170,22 +2184,25 @@ export default function ExploreView({
         {meta && limitsOpen && (
           // placed on the window, under its button (above it when there's no room): never cut by
           // a short panel's edge (F-1813)
-          <div className="explore-float" style={floatUnder(limitsButton.current, 150)}>
+          <div className="explore-float" style={floatUnder(limitsButton.current, 240)}>
           <Popover className="explore-limits" label="Limits" onClose={() => setLimitsOpen(false)} opener={limitsButton}>
             <NumberRange
               label="Horizontal"
+              detail={meta.labels?.x}
               value={meta.xlim}
               log={meta.xscale === "log"}
               factor={meta.shown?.x?.factor}
               onChange={(v) => setView({ xlim: [v[0] ?? meta.full[0][0], v[1] ?? meta.full[0][1]], ylim: wanted.current?.ylim ?? meta.ylim })}
             />
             <NumberRange
-              label="Vertical"
+              label={meta.right ? "Left" : "Vertical"}
+              detail={meta.labels?.y}
               value={meta.ylim}
               log={meta.yscale === "log"}
               factor={meta.shown?.y?.factor}
               onChange={(v) => setView({ xlim: wanted.current?.xlim ?? meta.xlim, ylim: [v[0] ?? meta.full[1][0], v[1] ?? meta.full[1][1]] })}
             />
+            {meta.right && <RightLimits axis={meta.right} meta={meta} onLeft={(ylim) => setView({ xlim: wanted.current?.xlim ?? meta.xlim, ylim })} />}
           </Popover>
           </div>
         )}
@@ -2205,6 +2222,12 @@ export default function ExploreView({
           {noRoomForStrips && !!stripsNow && cursors.cuts && (
             <span className="muted small" role="status" title="Make the panel taller (a larger window, or fewer panels) to see them">
               {stripsNow === "histograms" ? "Histograms" : "Cuts"} left out: too little room
+            </span>
+          )}
+          {mouse && meta && kindOf(kindOfPanel).axes === "2d" && (
+            // beside the cursors' numbers, never over the picture; not read aloud while the mouse moves
+            <span className="mouse-at muted small" aria-hidden="true">
+              {mouseText(mouse, meta)}
             </span>
           )}
           {note && (
@@ -2297,7 +2320,6 @@ export default function ExploreView({
           </div>
         )}
         <canvas ref={picture} className={"explore-picture " + (opened?.kind ?? "")} style={cssSize} />
-        {mouse && kindOf(kindOfPanel).axes === "2d" && <span className="mouse-at small">x = {fmt(mouse[0])}, y = {fmt(mouse[1])}</span>}
         <canvas
           ref={overlay}
           className="explore-overlay"
@@ -2379,9 +2401,23 @@ function notAppliedText(n: number, equation: boolean): string {
   return `${n} ${n === 1 ? (equation ? "equation" : "operation") : equation ? "operations or equations" : "operations"} not applied`;
 }
 
-function fmt(v: number | null | undefined): string {
-  if (v === null || v === undefined || !Number.isFinite(v)) return "—";
-  return Number(v.toPrecision(7)).toString();
+/** The right-hand axis' limits, typed in its own numbers. Both vertical axes share one picture, so the
+ *  left one moves with them (and the other way round), which a line says. */
+function RightLimits({ axis, meta, onLeft }: { axis: RightAxis; meta: ExploreFrameMeta; onLeft: (ylim: Lim) => void }) {
+  const now = rightLimits(axis, meta.ylim), full = rightLimits(axis, meta.full[1]);
+  return (
+    <>
+      <NumberRange
+        label="Right"
+        detail={axis.label}
+        value={now}
+        log={meta.yscale === "log"}
+        factor={axis.factor}
+        onChange={(v) => onLeft(leftLimits(axis, [v[0] ?? full[0], v[1] ?? full[1]], now, meta.ylim))}
+      />
+      <span className="muted small">The left and the right axis move together.</span>
+    </>
+  );
 }
 
 /** One cursor's numbers under the plot: its value first, then where it is. */

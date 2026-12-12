@@ -179,3 +179,16 @@ def test_new_plots_start_with_the_looks_the_settings_turn_on(values_files, data_
     previews = ExploreSession(data_dir / "6 rabi.lbd", "v", {}, style, 400, 300, 1)   # no settings (previews): the style's
     assert previews.looks_below() == {"axes.grid": grid, "lines.marker": "None"} and not previews.points
     previews.close()
+
+
+@pytest.mark.parametrize("width, height", [(600, 350), (300, 200), (180, 160)])
+def test_the_legend_of_several_bars_lies_inside_the_picture(values_files, data_dir, width, height):
+    """Check 3, F-3101: the legend stands above the bars, where Explore kept no room for it."""
+    s = ExploreSession(data_dir / "18 bars.lbd", "v", {"kind": "bars", "values": ["population", "error"]}, lp.load_style(), 600, 350, 1)
+    s.resize(width, height, 1)
+    s.render(None, None)
+    legend = s.ax.get_legend()
+    box = legend.get_window_extent(s.fig.canvas.get_renderer())
+    assert len(legend.get_texts()) == 2
+    assert box.x0 >= 0 and box.y0 >= s.ax.bbox.y1 - 1 and box.x1 <= width and box.y1 <= height
+    s.close()

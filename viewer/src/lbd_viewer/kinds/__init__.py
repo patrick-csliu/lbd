@@ -129,6 +129,12 @@ class Interaction:
         """Notes the page keeps on screen, and why nothing is shown when nothing can be."""
         return [], None
 
+    def right_axis(self) -> Optional[Dict[str, Any]]:
+        """The right-hand axis, which follows the left one (its numbers = (left − offset) / scale, the
+        file's numbers both): {scale, offset, label, unit, factor}, the last three as drawn (the
+        prefix: numbers shown per file number). None: one vertical axis."""
+        return None
+
     def ops_info(self) -> Dict[str, Any]:
         """A type with `operations = "before"`: what the page shows about its operations."""
         raise NotImplementedError

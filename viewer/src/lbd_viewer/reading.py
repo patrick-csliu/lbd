@@ -21,6 +21,7 @@ from matplotlib import colors as mcolors
 
 import lbd
 from lbd.plot import render as rnd
+from lbd.plot.operations import SEVERAL
 from lbd.plot.reduce import cell_edges, curve_minmax
 
 from . import crange, summaries
@@ -142,6 +143,11 @@ def _trace_value(s: "ExploreSession", k: int) -> str:
     return vals[min(k // _per_value(s), len(vals) - 1)]
 
 
+def _several_names(s: "ExploreSession") -> bool:
+    """Whether the plot's values have different names (one label can't stand for all its curves)."""
+    return len({_plotted(s, name)[0] for name in s.spec["values"]}) > 1
+
+
 def _visible(s: "ExploreSession") -> List[int]:
     return [k for k, v in enumerate(s.visible) if v]
 
@@ -226,6 +232,9 @@ def cursors(s: "ExploreSession", items: List[Dict[str, Any]], kind: str, view: D
                                  for a, b in zip(*drawn)]
                     # its own colour: the page marks it with a halo, never in another colour (F-1216)
                     c["line_color"] = _dot(s, int(c["trace"]), 0.0, 0.0)["color"]
+                    dash = _dash(s, int(c["trace"]))
+                    if dash:
+                        c["line_dash"] = dash
     if s.path.name.lower().endswith(".lbd.writing"):
         _not_measured_yet(out["cursors"])
     return out
@@ -395,6 +404,8 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
         j = k % _per_value(s)
         items.append(_axis_item(s, "series", series, j))
         index[series] = int(j)
+    elif _operated(s) and same_traces and _several_names(s):     # the label is every curve's: say which one
+        items.append({"role": "series", "name": name, "label": "Curve", "unit": "", "value": None, "text": m.lines[k][1]})
     one_to_one = not _operated(s) or s.ops_result.grid.one_to_one
     out = {"x": px, "y": py, "free": free, "trace": int(k), "label": m.lines[k][1],
            "index": index if one_to_one else {}, "items": items}
@@ -407,6 +418,7 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
         if off:
             out["line_note"] = off
         if kind == "vertical":
+            out["several"] = _several_names(s)
             out["table"] = _table(s, k, i, shown, px, at_line if not off else "stored", not off, geo[4][0] == "log")
             if not off:
                 out["points"] = [_dot(s, r["trace"], r["px"], r["py"]) for r in out["table"]["rows"] if r["py"] is not None]
@@ -444,6 +456,16 @@ def _dot(s: "ExploreSession", t: int, x: float, y: float) -> Dict[str, Any]:
     if t < len(artists) and hasattr(artists[t], "get_color"):
         color = mcolors.to_hex(artists[t].get_color())
     return {"x": float(x), "y": float(y), "trace": int(t), "label": s.model.lines[t][1], "color": color}
+
+
+def _dash(s: "ExploreSession", t: int) -> List[float]:
+    """Trace t's dash pattern as drawn (on, off, … in the page's pixels), so its mark keeps the
+    dashes; empty for a solid line, and for many curves painted as one picture (all solid)."""
+    artists = getattr(s, "lines", None) or []
+    if t >= len(artists) or not artists[t].get_visible():
+        return []
+    _, dashes = artists[t]._dash_pattern                 # in points, scaled by the line's width
+    return [float(v) * s.fig.dpi / 72 / s.dpr for v in dashes or []]
 
 
 def _at_x(xs: Any, ys: Any, x0: float, log: bool) -> Optional[float]:
@@ -608,7 +630,10 @@ def _table(s: "ExploreSession", k: int, i: int, shown: List[int], at: Optional[f
     name = _trace_value(s, k)
     shown_item = _value_item(s, "y", name, 0.0, k)
     label, unit = shown_item["label"], shown_item["unit"]
-    return {"rows": rows, "more": max(len(order) - TABLE_LIMIT, 0), "label": label, "unit": unit, "mode": at_line}
+    out = {"rows": rows, "more": max(len(order) - TABLE_LIMIT, 0), "label": label, "unit": unit, "mode": at_line}
+    if _several_names(s):                                # the table is of every value, not of the cursor's
+        out["label"] = SEVERAL
+    return out
 
 
 # -- cuts through a map ----------------------------------------------------------------------------
