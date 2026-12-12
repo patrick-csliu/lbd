@@ -177,7 +177,8 @@ export function SidePanel({
 
   // an area too short for it and the rest folds it until it is asked for (the button, a tab, the
   // head's ⓘ, its size dragged), and again once the area is tall enough and short again
-  const short = shortArea || (!side && !!area && area.clientHeight > 0 && area.clientHeight - tall.width < keep);
+  // (a height chosen by hand says how much it may take: then only a short area folds it)
+  const short = shortArea || (!side && !tall.chosen && !!area && area.clientHeight > 0 && area.clientHeight - tall.width < keep);
   const [anyway, setAnyway] = useState(false);
   const lastAsked = useRef(state.asked);
   useEffect(() => {

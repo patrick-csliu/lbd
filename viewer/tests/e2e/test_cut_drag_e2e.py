@@ -4,7 +4,7 @@ the cut above the map across (x), in the cut beside it up and down (y)."""
 from pageui import row
 from playwright.sync_api import Page, expect
 from test_explore_e2e import at, explore, frames, small_map  # noqa: F401  (fixture)
-from test_reading_e2e import cursor_answer
+from test_reading_e2e import cursor_answer, first_cursor
 
 
 def in_top_cut(page: Page, meta, x):
@@ -52,7 +52,7 @@ def last_answer(page: Page, action, quiet_ms=500):
 def test_a_drag_in_a_cut_moves_the_cursor_along_it_only(small_map, new_page):
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
-    a = cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 4, 20)))
+    a, meta = first_cursor(page, meta, 4, 20)
     assert place(a["cursors"][0]) == (4, 20)
     top = explore(page).locator(".explore-cut-top canvas")
     page.mouse.move(*in_top_cut(page, meta, 4))
@@ -82,7 +82,7 @@ def test_a_drag_in_a_cut_moves_the_cursor_along_it_only(small_map, new_page):
 def test_the_nearest_cursor_is_moved_and_a_line_moves_one_way(small_map, new_page):
     page = new_page("Explore")
     meta = frames(page, lambda: row(page, "small_map.lbd").dblclick())
-    cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 2, 10)))
+    _, meta = first_cursor(page, meta, 2, 10)
     page.keyboard.down("Shift")
     cursor_answer(page, lambda: page.mouse.click(*at(page, meta, 16, 40)))
     page.keyboard.up("Shift")

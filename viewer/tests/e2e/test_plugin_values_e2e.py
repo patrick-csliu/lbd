@@ -53,7 +53,8 @@ def test_a_runs_values_draw_over_the_data_open_as_panels_and_are_kept(demo_viewe
     frames(page, lambda: opens.get_by_role("button", name="Show Residuals alone").click())
     expect(panels(page)).to_have_count(2)
     expect(shown(page).locator(".panel-title .panel-name").nth(1)).to_contain_text("Residuals")
-    frames(page, lambda: shown(page).locator(".panel-title").first.click())      # the data's panel again (opened anew: its file changed)
+    shown(page).locator(".panel-title").first.click()                            # the data's panel again
+    page.wait_for_timeout(2500)          # (opened anew, its file changed: before the click or after it, so no picture is waited for)
     card = run_line(page)
     frames(page, lambda: card.locator("thead th", has_text="Slope").get_by_role("button", name="Plot").click())
     expect(panels(page)).to_have_count(3)
