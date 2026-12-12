@@ -174,7 +174,8 @@ they are offered, with **Set key…** (press the keys, with Ctrl or Alt, or ⌘ 
 **Remove**. A key LBD uses on that page or on every page, or one another function already has, is
 refused, and LBD says which has it. The key works only on those pages and does what the
 function's menu entry does: a file action on the file open in Explore or Figure or the one file
-selected in the Library, an action on the Library's selected files. Your keys are kept in your
+selected in the Library, an action on the Library's selected files. A function for files that
+aren't LBD's has its key in Explore and on a plugin's own page with such a file open. Your keys are kept in your
 settings: while a plugin is off or removed they stay (greyed, *plugin off*) and do nothing. If an
 update of a plugin no longer lets a function have a key, its key is removed and LBD says so once.
 
@@ -429,12 +430,13 @@ A plugin can bring a converter or a reader for another program's data files:
   converters take a file, the dialog asks which. The Library lists `.lbd` files only; when its
   folders hold files a converter takes, its status line says so with the plugins' names, e.g.
   "1 file can be converted to .lbd (Text tables). **Show…**": **Show…** lists them, each with its
-  folder and the plugin that takes it, with **Convert to .lbd…** for one or all of them; a
+  folder and the plugin that takes it, with **Convert to .lbd…** for one or all of them (each with the converter that takes it); a
   double-click opens one read-only in Explore when a plugin's reader takes it. The plugin reads; LBD writes, under a temporary name first, and never over another file.
   The files themselves aren't changed. Each new file notes where it came from (the file's name,
   size and checksum, the converter and its version), in its metadata. A file converted before is
   said, with **Convert it again** to make new files beside the earlier ones (their labels aren't
-  carried over). The conversion runs as a job: status bar → **Jobs**, with **Stop**.
+  carried over). The conversion runs as a job: status bar → **Jobs**, with **Stop**. Its message names the
+  new files, with **Show in Library**.
 - **Open in Explore** on such a file (where a plugin page lists it) shows it read-only, as the
   plugin reads it: nothing is written to it or next to it, and nothing is saved from it until it
   is converted (it has no labels and no Library picture either). LBD keeps what the plugin read in

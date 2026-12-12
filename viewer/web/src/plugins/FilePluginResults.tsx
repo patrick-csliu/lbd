@@ -51,7 +51,7 @@ export function FilePluginResults({ path }: { path: string }) {
           <div key={part.plugin} className="plugin-part">
             <span title={fromText(part)}>
               {`${part.plugin_name ?? part.plugin} ${part.version}`}
-              <span className="muted small">{` · ${part.contents}${part.written ? ` · ${part.written.slice(0, 16).replace("T", " ")} UTC` : ""}`}</span>
+              <span className="muted small">{` · ${part.contents}${part.written ? ` · ${new Date(part.written).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}`}</span>
             </span>
             <button className="link" onClick={() => remove(part)}>
               Remove

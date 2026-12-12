@@ -49,7 +49,7 @@ export function addsOf(plugin: Plugin): string[] {
   for (const [suffixes, readers] of groupBy(p.readers, (r) => endings(r.suffixes)))
     out.push(`A ${suffixes} file's right-click → Open in Explore (read-only, not converted): ${quoted(readers)}`);
   for (const [suffixes, converters] of groupBy(p.converters, (c) => endings(c.suffixes)))
-    out.push(`Converts ${suffixes} files to .lbd (a file's right-click → Convert to .lbd…, the Library's status line → Show…, and \`lbd convert\`): ${quoted(converters)}`);
+    out.push(`Converts ${suffixes} files to .lbd (a file's right-click → Convert to .lbd…, the Library's status line → Show…, and lbd convert in a terminal): ${quoted(converters)}`);
 
   // side bars, the Library, the Inspector, the status bar
   for (const side of ["left", "right"] as const) {

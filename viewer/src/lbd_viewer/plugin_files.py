@@ -260,6 +260,8 @@ def convert(plugins: Any, jobs: Any, library: Any, paths: List[Path], ref: str, 
                     continue
                 row["state"] = "skipped" if skipped else "done"
                 job.item_done(k, {"written": row["written"], "skipped": skipped})
+                if row["written"]:                         # Jobs names the new files
+                    job.items[k].text = "written as " + ", ".join(Path(p).name for p in row["written"])
             job.fraction = 1.0
         except PluginStopped:
             from .jobs import Cancelled

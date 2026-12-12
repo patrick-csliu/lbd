@@ -54,7 +54,7 @@ function FilesViewSetting({ value, onSettings }: { value: FilesView; onSettings:
     <Setting
       id="display.files_view"
       name="Files view"
-      help="Where the Files sidebar of Explore and Figure opens in a window 1280 pixels wide or more: beside the page, which makes room for it, or over the page, which keeps its place and closes it again when you click the page. A narrower window always shows it over the page. The pin in its header changes this too."
+      help="Where the Files sidebar (Explore, Figure and plugins' pages with files) opens in a window 1280 pixels wide or more: beside the page, which makes room for it, or over the page, which keeps its place and closes it again when you click the page. A narrower window always shows it over the page. The pin in its header changes this too."
     >
       <Segmented<FilesView> name="files-view" label="Files view" value={value} onChange={choose} options={[["beside", "Beside the page"], ["over", "Over the page"]]} />
     </Setting>

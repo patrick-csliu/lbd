@@ -69,7 +69,7 @@ export const KEY_SECTIONS: KeySection[] = [
           { keys: "Tab", what: "the next control" },
           { keys: "Menu key, Shift+F10", what: "the menu of the focused row, tab or plot" },
           { keys: "↑ ↓, → ←", what: "in a menu: the entry below or above; open or close a submenu (▸)" },
-          { keys: "Esc", what: "closes what is on top (menu, pop-up, window, dialog, drawer)" },
+          { keys: "Esc", what: "closes what is on top (menu, pop-up, window, dialog, drawer); a plugin's window stays" },
           { keys: "Ctrl+,", what: "opens Settings", combos: ["Mod+,"] },
           { keys: "← → on a dragged edge", what: "makes a column wider or narrower (↑ ↓ for a strip below); Home: its first size" },
         ],

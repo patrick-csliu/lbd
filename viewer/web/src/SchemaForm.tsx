@@ -483,6 +483,7 @@ export function NumberInput({ title, node, value, placeholder, onChange, auto, i
     if (next !== value) onChange(next);
   };
   return (
+    <>
     <input
       id={id}
       aria-label={id ? undefined : title}
@@ -504,6 +505,17 @@ export function NumberInput({ title, node, value, placeholder, onChange, auto, i
       }}
       onKeyUp={(e) => spin && (e.key === "ArrowUp" || e.key === "ArrowDown") && commit()}
     />
+      {problem && <NotUsed why={problem} />}
+    </>
+  );
+}
+
+/** Below a field: why what was typed isn't used (F-3214: a red border alone said nothing). */
+function NotUsed({ why }: { why: string }) {
+  return (
+    <small className="error-text field-why" role="alert">
+      {why}. Not used.
+    </small>
   );
 }
 
@@ -547,6 +559,7 @@ export function PairInput({ title, names, items, value, placeholders, onChange }
           </label>
         );
       })}
+      {draft !== null && problems.some((w) => w) && <NotUsed why={problems.find((w) => w)!} />}
     </span>
   );
 }

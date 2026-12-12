@@ -23,6 +23,14 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Analyses take room only when added**: Explore → Processing has **+ Add analysis ▾**, by plugin, in place of every form of every plugin; a wide table of results scrolls instead of being cut.
 - **Results no longer mix with the data** in the lists of values: each set is one folded line ("Fit of S21: Lorentzian"), and errors are drawn as error bars, not listed.
 - **Plugins' forms** show the default as simply chosen (no "(Gaussian)" beside Gaussian), fold what is seldom needed under **More settings**, and show a setting only with the choice it belongs to (`x-lbd-show-when`).
+- **A floating window comes to the front** from a press anywhere in it, a plugin's own page included; before, only its title bar did it.
+- **Axes say From, To and Step** with their units in the Library, Explore and Figure ("uneven" when the points aren't evenly spaced).
+- **Convert all converts all**: each file with the converter that takes it, asking only where several do; the message and Jobs name the new files, with **Show in Library**.
+- **Plugins' forms keep what you typed**: Run with a needed field empty says which one and stays open; a number outside its range says so below the field, and that it isn't used.
+- **Add a plugin** shows what it declares first, and the words about trust beside **Add**.
+- **Plugins' own pages** hear which file is opened on them (`lbd.on("file", f)`) and can take LBD's look from one stylesheet (`/plugin-ui/lbd-screen.css`); a plugin's key works there too, and is offered only where its function can run.
+- **The first start checks a typed folder at once**, also a path in quotes.
+- **Smaller words**: Figure's *Look* says when the figure has changes of its own; ☰ → Check for updates checks; a plugin's settings are in ☰ → Tools for every plugin; a missing Library column and plot type are named by their titles; a plugin that stopped is said once.
 - **`lbd.plugins` works after `import lbd`**, as the missing-plugin warning of `lbd.plot` says to use it.
 - **The Styles page in a narrow window** keeps the preset's name, Save, Discard changes and the search in view, and its preview can be hidden.
 

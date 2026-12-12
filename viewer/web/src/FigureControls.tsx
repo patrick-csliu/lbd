@@ -254,7 +254,7 @@ export function ViewLine(p: ViewLineProps) {
   const what = p.from ? `from ${p.from}` : p.base === "saved" ? "saved in the file" : "automatic";
   const state = p.saving
     ? "saving…"
-    : p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "nothing saved in the file" : "";
+    : p.from ? (p.changedSinceFrom ? "changed" : "not saved") : p.changed ? "changed" : p.base === "automatic" ? "no view saved" : "";
   const somethingToSave = p.changed || !!p.from || p.base === "automatic";
   return (
     <div className="view-line" role="group" aria-label="View">

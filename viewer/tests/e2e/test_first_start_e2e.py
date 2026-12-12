@@ -123,13 +123,17 @@ def test_folders_are_kept_until_start_and_can_be_removed(viewer, cfg, context, t
     assert [p.lower() for p in cfg.settings()["roots"]] == [str(other.resolve()).lower()]
 
 
-def test_a_folder_that_doesnt_exist_is_named_at_start(viewer, cfg, context, tmp_path):
+def test_a_folder_gone_since_it_was_added_is_named_at_start(viewer, cfg, context, tmp_path):
     fresh(cfg)
     page = context.new_page()
     page.goto(viewer.url)
     dialog = first_start(page)
-    dialog.get_by_label("A folder's path").fill(str(tmp_path / "missing"))
+    gone = tmp_path / "missing"
+    gone.mkdir()
+    dialog.get_by_label("A folder's path").fill(str(gone))
     dialog.get_by_role("button", name="Add", exact=True).click()
+    expect(dialog.locator(".first-start-folders li", has_text="missing")).to_be_visible()
+    gone.rmdir()
     for _ in range(3):                                                  # folders, kinds, previews
         dialog.get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Start").click()
@@ -163,3 +167,25 @@ def test_the_version_check_is_turned_on_and_off_in_about(viewer, cfg, new_page):
     box.click()
     expect(box).to_be_checked()
     assert cfg.settings()["check_updates"] is True
+
+
+def test_a_typed_folder_is_checked_at_once_and_may_be_in_quotes(viewer, cfg, context, tmp_path):
+    """F-3113: a wrong path joined the list and was refused only at Start; Windows' "Copy as path" quotes it."""
+    fresh(cfg)
+    other = tmp_path / "more data"
+    other.mkdir()
+    page = context.new_page()
+    page.goto(viewer.url)
+    dialog = first_start(page)
+    folders = dialog.locator(".first-start-folders li")
+    expect(folders).not_to_have_count(0)
+    before = folders.count()
+    box = dialog.get_by_label("A folder's path")
+    box.fill(str(tmp_path / "nope"))
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    expect(dialog).to_contain_text("not a folder")
+    expect(folders).to_have_count(before)
+    box.fill(f'"{other}"')
+    dialog.get_by_role("button", name="Add", exact=True).click()
+    expect(folders).to_have_count(before + 1)
+    expect(folders.last.locator("span")).to_have_text(str(other.resolve()))

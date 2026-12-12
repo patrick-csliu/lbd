@@ -139,7 +139,10 @@ class Columns:
                 why = f"{p['name']} is off (Settings → Plugins)"
             else:
                 why = f"{p['name']} {p['version']} has no column '{name}'"
-            notes.append(f"The Library column {c['id']} isn't shown: {why}. It comes back when the plugin offers it again.")
+            title = next((x.get("title") for x in ((p or {}).get("manifest") or {}).get("contributions", {}).get("library_columns", [])
+                          if x.get("name") == name), None)
+            called = f"{title} ({p['name']})" if title else c["id"]
+            notes.append(f"The Library column {called} isn't shown: {why}. It comes back when the plugin offers it again.")
         return shown, notes
 
     def shown_ids(self) -> Dict[str, str]:

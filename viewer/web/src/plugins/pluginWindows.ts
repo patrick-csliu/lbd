@@ -61,6 +61,12 @@ export function wasRestored(id: string): boolean {
   return restored.has(id);
 }
 
+/** This copy to the front (a press inside its screen). */
+export function raiseWindow(id: string): void {
+  raised.set(id, (raised.get(id) ?? 0) + 1);
+  changed();
+}
+
 export function raisedAt(id: string): number | undefined {
   return raised.get(id);
 }

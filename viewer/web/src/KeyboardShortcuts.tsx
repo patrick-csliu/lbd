@@ -74,6 +74,13 @@ export const KEY_PAGES_OF: Record<"actions" | "file_actions", KeyPage[]> = {
   actions: ["library"],
 };
 
+/** The pages where this function can run: one on files that aren't LBD's only where such a file can be
+ *  open, Explore (read-only, by a reader) and the plugins' own pages (F-3217). */
+function keyPagesOf(f: Keyable): KeyPage[] {
+  if (f.kind === "file_actions" && !fileActionSuffixes(f.plugin, f.part as FileActionPart).some((s) => s.toLowerCase().endsWith(".lbd"))) return ["explore"];
+  return KEY_PAGES_OF[f.kind];
+}
+
 export interface Keyable {
   plugin: Plugin;
   kind: "actions" | "file_actions";
@@ -162,7 +169,8 @@ export function usePluginKeys(page: string, file: string | null) {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || !(e.ctrlKey || e.altKey || e.metaKey)) return;
       const { page, file, given, on, toast } = now.current;
-      if (page !== "library" && page !== "explore" && page !== "figure") return;
+      const lbdPage = page === "library" || page === "explore" || page === "figure";
+      if (!lbdPage && !file) return;                       // (a plugin's page: with a file open on it)
       // not in a dialog (it is on top of the page), a floating window or an editor with its own keys
       const t = e.target instanceof Element ? e.target : null;
       if (document.querySelector("dialog[open]") || t?.closest(".floating, .cm-editor")) return;
@@ -171,7 +179,8 @@ export function usePluginKeys(page: string, file: string | null) {
       if (!k) return;
       const plugin = on.find((p) => p.id === k.plugin);
       const fn = plugin && keyableFunctions(plugin).find((f) => f.fn === k.function);
-      if (!plugin || !fn || !KEY_PAGES_OF[fn.kind].includes(page)) return;      // off, gone, or not offered here
+      if (!plugin || !fn) return;                                                // off or gone
+      if (lbdPage ? !keyPagesOf(fn).includes(page) : fn.kind !== "file_actions") return; // not offered here
       e.preventDefault();
       runKey(toast, fn, page, file);
     };
@@ -182,10 +191,10 @@ export function usePluginKeys(page: string, file: string | null) {
 
 type Toast = ReturnType<typeof useToast>;
 
-function runKey(toast: Toast, { plugin, kind, part }: Keyable, page: KeyPage, file: string | null) {
+function runKey(toast: Toast, { plugin, kind, part }: Keyable, page: string, file: string | null) {
   if (kind === "actions") return void runAndSay(toast, plugin, kind, part);            // the Library's selection
   const files = page === "library" ? librarySelection() : file ? [file] : [];
-  const where = page === "library" ? "select it in the Library" : `open it in ${KEY_PAGE_TITLES[page]}`;
+  const where = page === "library" ? "select it in the Library" : `open it in ${KEY_PAGE_TITLES[page as KeyPage] ?? "this page"}`;
   if (files.length !== 1) {
     toast(`${plugin.name}: “${part.title}” works on one file: ${files.length ? `${files.length} are selected` : "none is chosen"}; ${where}.`, "warning");
     return;
@@ -258,7 +267,7 @@ function KeyboardShortcuts({ plugin: first, onClose }: { plugin: string | null; 
   // every function that allows a key, of every plugin found (on or off), and the keys of plugins
   // not found now (removed), which stay until they come back
   const rows: FnRow[] = all.flatMap((p) =>
-    keyableFunctions(p).map((f) => ({ plugin: p.id, pluginName: p.name, on: on.includes(p), fn: f.fn, title: f.part.title, pages: KEY_PAGES_OF[f.kind] })),
+    keyableFunctions(p).map((f) => ({ plugin: p.id, pluginName: p.name, on: on.includes(p), fn: f.fn, title: f.part.title, pages: keyPagesOf(f) })),
   );
   for (const k of given)
     if (!rows.some((r) => r.plugin === k.plugin && r.fn === k.function) && !all.some((p) => p.id === k.plugin)) {
@@ -337,7 +346,7 @@ function KeyboardShortcuts({ plugin: first, onClose }: { plugin: string | null; 
           <tr>
             <th colSpan={2} className="keys-plugin-name">
               {mine[0].pluginName}
-              {off && <span className="muted small"> plugin off</span>}
+              {off && <span className="muted small"> · plugin off</span>}
             </th>
           </tr>
           {mine.map((r) => {

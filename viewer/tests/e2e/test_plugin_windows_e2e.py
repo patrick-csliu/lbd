@@ -212,3 +212,25 @@ def test_a_window_for_a_file_closes_with_it(demo_viewer, new_page):
     expect(windows(page)).to_have_count(1)
     tab(page, "curve.lbd").get_by_role("button", name="Close curve.lbd").click()
     expect(windows(page)).to_have_count(0)
+
+
+def test_a_press_anywhere_in_a_window_brings_it_to_the_front(demo_viewer, new_page):
+    """Plan 36: only the title bar did; the plugin's own page kept the press. The press still does its work."""
+    page = new_page("Library")
+    open_from_tools(page)
+    open_from_tools(page)
+    expect(windows(page)).to_have_count(2)
+    def z(i):
+        return int(windows(page).nth(i).evaluate("e => getComputedStyle(e).zIndex"))
+    for i in (0, 1, 0, 1):                                 # from one window's page straight to the other's
+        screen = windows(page).nth(i).frame_locator("iframe")
+        b = box(windows(page).nth(i).locator("iframe"))
+        other = box(windows(page).nth(1 - i))
+        # a place of this window that the other doesn't cover: its left or right edge
+        x = b["x"] + 6 if b["x"] < other["x"] else b["x"] + b["width"] - 6
+        page.mouse.click(x, b["y"] + b["height"] - 10)
+        page.wait_for_function("([i]) => { const w = [...document.querySelectorAll('.plugin-window')].map(e => +getComputedStyle(e).zIndex);"
+                               " return w[i] > w[1 - i] }", arg=[i])
+        assert z(i) > z(1 - i)
+    screen.get_by_role("button", name="Context").click()
+    expect(screen.locator("#answer")).to_contain_text("page: demo_window")

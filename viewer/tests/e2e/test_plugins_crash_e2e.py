@@ -30,8 +30,8 @@ def test_keep_it_on_and_dont_ask_again(viewer, new_page):
     asked = question(page)
     expect(asked).to_contain_text("stopped working once")
     expect(question(other)).to_be_visible()                             # every browser tab is asked
-    expect(toast(page, "stopped unexpectedly")).to_be_visible()        # the failure, named, with Show in Output
-    expect(page.locator(".toast", has_text="stopped unexpectedly").get_by_role("button", name="Show in Output")).to_be_visible()
+    expect(asked.get_by_role("button", name="Show in Output")).to_be_visible()
+    expect(toast(page, "stopped unexpectedly")).to_have_count(0)        # the question says it: not a message too (F-3225)
     asked.get_by_label("Don't ask again for this plugin").check()
     asked.get_by_role("button", name="Keep it on").click()
     expect(asked).to_have_count(0)

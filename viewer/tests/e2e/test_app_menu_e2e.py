@@ -55,7 +55,7 @@ def test_plugins_submenu_and_tools(demo_viewer, new_page):
     demo = page.get_by_role("menu", name="LBD Demo")
     expect(demo.get_by_role("menuitem", name="Demo page page")).to_be_visible()                  # its pages too
     demo.get_by_role("menuitem", name="Fit every selected file…").click()
-    expect(toast(page, "LBD Demo: command “Fit every selected file” ran")).to_be_visible()
+    expect(toast(page, "works on the selected files: select them in the Library first")).to_be_visible()   # none is (F-3225)
     expect(page.get_by_role("menu", name="App menu")).to_have_count(0)                           # a choice closes it all
 
     demo_viewer.state.plugins.turn_off("lbd-demo")                                              # off: its tools go

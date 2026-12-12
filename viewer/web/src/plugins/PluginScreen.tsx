@@ -15,6 +15,7 @@
 // - `lbd.selection()`: {files: the Library's selected files, file: the file open on its page};
 // - `lbd.toast(text)`: a message in LBD's toasts, always as the plugin's ("<name> (plugin): …");
 // - `lbd.theme()`: {scheme: "light" | "dark", colors}; `lbd.on("theme", f)` hears a change;
+// - `lbd.on("file", f)`: another file was opened on the page (its path, or null);
 // - `lbd.context()`: {page, for, title, file}: what this screen was opened for (plan 35 §8);
 // - `lbd.openWindow(page, {for, title})`: one of the same plugin's window pages (pluginWindows.ts);
 // - `lbd.setTitle(text)`: a window's own words in its title bar.
@@ -44,7 +45,7 @@ import { cut, failureAction, failureText, librarySelection, MESSAGE_MAX, openAsk
 import { askProposals } from "./proposals";
 import type { PagePart, PartKind, Plugin } from "./plugins";
 import {
-  closeWindow, closeWindowsWhere, hearWindows, openWindow, raisedAt, replaceCopy, setWindowsContext, setWindowShape, setWindowTitle,
+  closeWindow, closeWindowsWhere, hearWindows, openWindow, raisedAt, raiseWindow, replaceCopy, setWindowsContext, setWindowShape, setWindowTitle,
   sizeOf, wasRestored, windowCopies, windowMoved,
 } from "./pluginWindows";
 import { IN_FLIGHT, pluginToast, RATE, refusedText, screenLimits, take } from "./screenRules";
@@ -223,6 +224,11 @@ function ScreenChannel({ plugin, part, file, inWindow, src, proof, openAgain }: 
         l.pong = true;
         return;
       }
+      if (m.event === "press") {
+        // a press in the screen never reaches this page: its window comes to the front (the press still works)
+        if (latest.current.inWindow) raiseWindow(latest.current.inWindow.id);
+        return;
+      }
       if (typeof m.id !== "number" || typeof m.method !== "string") return;
       const params = m.params && typeof m.params === "object" ? m.params : {};
       answer(m.method, params).then(
@@ -256,6 +262,14 @@ function ScreenChannel({ plugin, part, file, inWindow, src, proof, openAgain }: 
       l.port?.close();
     };
   }, []);
+
+  // another file open on the page: the screen hears it (`lbd.on("file", f)`)
+  const told = useRef(file);
+  useEffect(() => {
+    if (told.current === file) return;
+    told.current = file;
+    if (!link.current.left) link.current.port?.postMessage({ lbd: 1, event: "file", data: file });
+  }, [file]);
 
   if (left)
     return (

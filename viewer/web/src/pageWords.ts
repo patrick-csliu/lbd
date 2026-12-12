@@ -30,6 +30,7 @@ export function inPageWords(message: string, labels: Record<string, string> = {}
   if (m) return `Curves: ${m[1]}`;
   m = message.match(/^invalid style: ([\w.]+): (.*)$/);
   if (m) return `Style: ${styleField(m[1])}: ${m[2]}.`.replace(/\.\.$/, ".");
+  if (message.startsWith("right_axes isn't used")) return "The saved right-hand axis settings aren't used: this plot has no right-hand axis.";
   return message;
 }
 

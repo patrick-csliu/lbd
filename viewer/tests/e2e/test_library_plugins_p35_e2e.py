@@ -11,7 +11,7 @@
   has a **Convert to .lbd…** button. The Library lists .lbd files only, and without plugins it is as
   before."""
 
-from pageui import menu, row, toast
+from pageui import app_menu, menu, row, toast
 from playwright.sync_api import Page, expect
 from plugin_helpers import make_plugin
 from test_library_e2e import every_file, lib_row, shows
@@ -196,3 +196,72 @@ def test_without_plugins_nothing_says_files_can_be_converted(viewer, new_page):
     expect(actions(page)).to_have_count(0)
     expect(note(page)).to_have_count(0)
     expect(page.locator(".library-status")).not_to_contain_text("converted")
+
+
+def test_convert_all_uses_the_converter_of_each_file_and_shows_the_new_files(demo_viewer, tmp_path, new_page):
+    """F-3212: one converter was asked for all, and the other plugins' files were left out. F-3223: the
+    new files are named, and shown in the Library."""
+    from conftest import DEMO_PLUGIN
+
+    code = """
+        import lbd
+        def convert(ctx, path):
+            d = lbd.Dataset(title="other")
+            d.add_value("v", 1.0)
+            return d
+    """
+    other = make_plugin(tmp_path / "plugins", "lbd-other", code, SECOND.replace(".demo.txt", ".other.txt"), name="Other")
+    demo_viewer.state.plugins.use_options(dev_folders=[DEMO_PLUGIN, other])
+    (demo_viewer.data / "one.demo.txt").write_text(TABLE, encoding="utf-8")
+    (demo_viewer.data / "two.other.txt").write_text("x", encoding="utf-8")
+    page = new_page("Library")
+    expect(note(page)).to_contain_text("2 files can be converted", timeout=CALL_MS)
+    note(page).get_by_role("button", name="Show…").click()
+    page.get_by_role("button", name="Convert all 2 to .lbd…").click()
+    ask = page.get_by_role("dialog", name="Convert 2 files to .lbd")
+    expect(ask.get_by_role("listitem").filter(has_text="two.other.txt")).to_contain_text("with Other table (Other)")
+    ask.get_by_role("button", name="Convert", exact=True).click()
+    said = toast(page, "2 files written: one.lbd, two.lbd")
+    expect(said).to_be_visible(timeout=CALL_MS)
+    page.get_by_role("button", name="Show in Library").click()
+    expect(lib_row(page, "one.lbd")).to_be_visible()
+    expect(lib_row(page, "two.lbd")).to_be_visible()
+    expect(lib_row(page, "a.lbd")).to_have_count(0)
+
+
+def test_a_plugins_form_stays_open_until_what_it_needs_is_filled_in(demo_viewer, tmp_path, new_page):
+    """F-3213: Run closed the form, then said a field was needed, and what was typed was lost."""
+    command = """
+[[contributions.commands]]
+name = "greet"
+title = "Greet"
+function = "PACKAGE.calls:greet"
+  [contributions.commands.parameters.who]
+  type = "string"
+  title = "Whom"
+  [contributions.commands.parameters.times]
+  type = "integer"
+  title = "How often"
+  default = 1
+  minimum = 1
+  maximum = 3
+"""
+    code = "def greet(who, times=1, ctx=None):\n    return 'hello ' * times + who\n"
+    other = make_plugin(tmp_path / "plugins", "lbd-other", code, command, name="Other")
+    demo_viewer.state.plugins.use_options(dev_folders=[other])
+    page = new_page("Library")
+    app_menu(page, "Tools", "Other").get_by_role("menuitem", name="Greet").click()
+    form = page.get_by_role("dialog", name="Other: Greet")
+    often = form.get_by_label("How often")
+    often.fill("9")
+    often.press("Tab")
+    expect(form.locator(".field-why")).to_have_text("Outside the range: from 1 to 3. Not used.")      # F-3214
+    often.fill("2")
+    often.press("Tab")
+    form.get_by_role("button", name="Run").click()
+    expect(form).to_contain_text("Fill in “Whom” first.")
+    expect(often).to_have_value("2")
+    form.get_by_label("Whom").fill("you")
+    form.get_by_label("Whom").press("Tab")
+    form.get_by_role("button", name="Run").click()
+    expect(toast(page, "hello hello you")).to_be_visible(timeout=CALL_MS)

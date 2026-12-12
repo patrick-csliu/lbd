@@ -3,6 +3,7 @@ screen, a cursor's value shows on its panel, maps keep a usable width (or the pa
 inspector shows the file's values, axes and metadata, and nothing is wider than the window.
 Full screen, half screen and split windows are everyday sizes."""
 
+import re
 import lbd
 import numpy as np
 import pytest
@@ -215,7 +216,8 @@ def test_values_and_axes_are_a_list_in_a_narrow_inspector(values_files, new_page
     explore(page).get_by_role("tab", name="Values & axes").click()
     body = explore(page).locator(".side-panel-body")
     expect(body.locator("thead").first).to_be_hidden()
-    to = body.locator("td[data-label='To']").first
+    to = body.locator("td[data-label='Range']").first                       # From, To and Step on one line
+    expect(to).to_contain_text(re.compile(r" to .*, step "))
     expect(to).to_be_visible()
     assert to.bounding_box()["x"] + to.bounding_box()["width"] <= body.bounding_box()["x"] + body.bounding_box()["width"]
     assert body.evaluate("e => e.scrollWidth <= e.clientWidth")

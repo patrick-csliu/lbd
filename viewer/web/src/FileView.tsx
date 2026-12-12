@@ -35,11 +35,11 @@ import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
 import { Fold, useFolds } from "./ui/Fold";
 import { ShowInOutput } from "./OutputPanel";
-import { setPluginOn, usePlugins } from "./plugins/plugins";
+import { contributions, pluginsNow, setPluginOn, usePlugins } from "./plugins/plugins";
 import { Note, PlotMessages, PlotProblem, Problem, ReportIt, Warning, withoutFileName } from "./ui/messages";
 import type { PlotMessage } from "./ui/messages";
 import { TabBoundary } from "./TabBoundary";
-import { columnSi, shownUnit, takesPrefix } from "./units"; // columnSi: FileDetails' From / To (F-1605)
+import { columnSi, shownUnit, takesPrefix, si } from "./units"; // columnSi: FileDetails' From / To (F-1605)
 
 interface Props {
   path: string;
@@ -688,7 +688,7 @@ export default function FileView(props: Props) {
     const replacing = !!info.plot && (otherPlot || losing.length > 0);
     if (!asked && (replacing || older.length)) {
       const label = (n: string | undefined) => (n ? info.axes.find((a) => a.name === n)?.label || info.values.find((v) => v.name === n)?.label || n : "automatic");
-      const describe = (s: PlotSpec, x: string | undefined) => `${KIND_NAMES[s.kind ?? "auto"] ?? s.kind} over ${label(x)}`;
+      const describe = (s: PlotSpec, x: string | undefined) => `${KIND_NAMES[s.kind ?? "auto"] ?? pluginTypeTitle(s.kind!)} over ${label(x)}`;
       const was = info.plot as PlotSpec;
       setConfirm({
         title: replacing ? "Replace the saved view?" : "Replace what an older LBD saved?",
@@ -866,11 +866,13 @@ export default function FileView(props: Props) {
     wait: waiting || busy,
     why: saveBlocked ?? (changed || fromShown || !info.plot ? null : "nothing to save: this is the view saved in the file"),
   };
-  const look = changes.preset
+  // (the settings the file or your changes have over the preset: the figure isn't the preset alone, F-3117)
+  const ownLook = !changes.preset && Object.values(wholeStyle ?? {}).some((v) => v !== null && typeof v === "object" && Object.keys(v as object).length > 0);
+  const look = (changes.preset
     ? `'${changes.preset}'`
     : result?.style_saved
       ? `'${info.style_name ?? "the style"}' (saved in the file)`
-      : `'${result?.preset || info.style_name || defaultStyle}'`;
+      : `'${result?.preset || info.style_name || defaultStyle}'`) + (ownLook ? ", with its own changes" : "");
   // the plot's notes, each with its cause (the server's: `causes`; the page's own are about your
   // choices); they float over the figure's top right (plan 30 §3d.1)
   const causes: Record<string, Cause> = { ...(info.causes ?? {}), ...(result?.causes ?? {}) };
@@ -1201,6 +1203,10 @@ export default function FileView(props: Props) {
 const PLUGIN_REF = /"lbd-[a-z0-9_-]+:[^"]+"/;
 
 // The plot types as Save view's question names them.
+/** A plugin's plot type ("<id>:<name>") by its title, as the Plot type menu shows it. */
+const pluginTypeTitle = (kind: string) =>
+  contributions(pluginsNow().all, "plot_types").find(({ plugin, part }) => `${plugin.id}:${part.name}` === kind)?.part.title ?? kind;
+
 const KIND_NAMES: Record<string, string> = { auto: "automatic", curve: "curves", heatmap: "heat map", scatter: "scatter", matrix: "matrix", bars: "bars", bars3d: "3D bars", histogram: "histogram" };
 /** A drawn figure's settings, without what the drawing found (frame, axes shown …). */
 /** "a", "a and b", "a, b and c". */
@@ -1499,6 +1505,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
             <th>Points</th>
             <th>From</th>
             <th>To</th>
+            <th>Step</th>
           </tr>
         </thead>
         <tbody>
@@ -1516,7 +1523,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
               {aCols.unit && <td data-label="Unit">{a.unit}</td>}
               <td className="num" data-label="Points">{pointsText(a)}</td>
               {a.elements ? (
-                <td colSpan={2} data-label="Elements" title={a.elements.join(", ")}>
+                <td colSpan={3} data-label="Elements" title={a.elements.join(", ")}>
                   {a.elements.slice(0, 6).join(", ")}
                   {a.elements.length > 6 ? ", …" : ""}
                 </td>
@@ -1687,11 +1694,18 @@ function AxisEnds({ a }: { a: AxisInfo }) {
   const from = a.variable ? a.variable.min : a.first ?? a.min;
   const to = a.variable ? a.variable.max : a.last ?? a.max;
   const col = columnSi([from, to], a.unit ?? "");
+  const step = a.uneven ? "uneven" : a.step == null ? "" : si(a.step, a.unit ?? "", 6);
   const text = (v: number | null) => (v == null ? "—" : col.unit ? `${col.show(v)} ${col.unit}` : col.show(v));
   return (
     <>
-      <td className="num" data-label="From">{text(from)}</td>
-      <td className="num" data-label="To">{text(to)}</td>
+      <td className="num axis-wide" data-label="From">{text(from)}</td>
+      <td className="num axis-wide" data-label="To">{text(to)}</td>
+      <td className="num axis-wide" data-label="Step">{a.variable ? "" : step}</td>
+      {/* in a narrow panel the three on one line, so an axis stays short */}
+      <td className="axis-narrow" data-label="Range">
+        {from === to || from == null ? text(from) : `${text(from)} to ${text(to)}`}
+        {!a.variable && step ? `, ${a.uneven ? "uneven steps" : `step ${step}`}` : ""}
+      </td>
     </>
   );
 }

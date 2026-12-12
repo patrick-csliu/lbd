@@ -1254,6 +1254,7 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .explore-tab .readout-row > .mouse-at { margin-left: auto; flex-shrink: 0.2; /* a note beside it gives way first */ font-variant-numeric: tabular-nums; }
 .explore-error .error-actions, .explore-failed .error-actions { display: flex; gap: 6px; margin: 8px 0 4px; }
 .explore-failed { padding: 18px; }
+.axis-narrow { display: none; }
 /* the inspector (ui/SidePanel): in a narrow one, each value and axis is a small block (plan 14) */
 @container side-panel (max-width: 420px) {
   .side-panel-body .details table, .side-panel-body .details tbody, .side-panel-body .details tr { display: block; }
@@ -1264,6 +1265,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
   .side-panel-body .details td:first-child { display: block; }   /* the name, not bold: the titles stand out */
   .side-panel-body .details td[data-label]::before { content: attr(data-label); color: var(--muted); }
   .side-panel-body .details td:empty { display: none; }
+  .side-panel-body .details td.axis-wide { display: none; }
+  .side-panel-body .details td.axis-narrow { display: grid; }
 }
 .side-panel-body .details table { font-size: 12px; width: 100%; }
 .side-panel-body .cursor-panel { border: none; padding: 0; background: none; min-width: 0; }
@@ -1418,6 +1421,8 @@ button.ib:disabled { opacity: 0.4; cursor: default; }
 .style-field-control { display: flex; gap: 6px; align-items: center; min-width: 0; }
 .style-field-control > input, .style-field-control > select, .style-text input { min-width: 0; width: 100%; max-width: 16em; }
 .style-field-control input.bad { border-color: var(--danger); }
+.field-why { flex-basis: 100%; }
+.style-field-control:has(.field-why) { flex-wrap: wrap; }
 .style-field-help { grid-column: 1 / -1; font-size: 11.5px; }
 .style-field-target { grid-column: 1 / -1; font-size: 11.5px; }   /* what the field writes, linked to LBD's Help (plan 32 item 2) */
 .style-field-target a { color: inherit; text-decoration: underline dotted; }

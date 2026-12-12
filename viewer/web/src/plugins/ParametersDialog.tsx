@@ -28,7 +28,12 @@ function Asking({ question }: { question: ParametersQuestion }) {
       text: question.part.help ?? undefined,
       action: "Run",
       body: <Form question={question} onChange={(v) => (values.current = v)} />,
-      onConfirm: () => question.answer(values.current),
+      onConfirm: () => {
+        // a field that is needed and empty: said here, the form stays as filled in (F-3213)
+        const empty = Object.entries(question.parameters).filter(([name, p]) => values.current[name] === undefined && p.default === undefined && p["x-lbd-default"] === undefined);
+        if (empty.length) throw new Error(`Fill in ${empty.map(([name, p]) => `“${typeof p.title === "string" ? p.title : name}”`).join(" and ")} first.`);
+        question.answer(values.current);
+      },
     }),
     [question],
   );

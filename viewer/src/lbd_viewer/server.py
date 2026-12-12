@@ -1099,6 +1099,24 @@ def _catalogue() -> Dict[str, Any]:
     return {**catalogue(), "kinds": kinds, "cycle": cycle_properties()}
 
 
+def axis_step(data: Any) -> Dict[str, Any]:
+    """An axis's step from point to point, for the tables: {"step": number} when its points are evenly
+    spaced (to the precision a file's numbers have), {"uneven": True} when not, {} with fewer than two
+    points, points that aren't numbers, or missing ones."""
+    x = np.asarray(data)
+    if x.ndim != 1 or x.size < 2 or x.dtype.kind not in "iuf":
+        return {}
+    x = x.astype(float)
+    if not np.isfinite(x).all():
+        return {}
+    step = (x[-1] - x[0]) / (x.size - 1)
+    off = float(np.max(np.abs(np.diff(x) - step)))
+    rounding = 8 * np.finfo(np.asarray(data).dtype if np.asarray(data).dtype.kind == "f" else float).eps * float(np.max(np.abs(x)))
+    if off > max(1e-6 * abs(step), rounding):
+        return {"uneven": True}
+    return {"step": float(step)}
+
+
 def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
     sweeps, swept_values = variable_sweeps(d)      # the real axes of variable sweeps (16.42)
     # a variable sweep's axis in the flat view counts points (no unit); the table and the index
@@ -1129,6 +1147,7 @@ def file_summary(d: "lbd.Dataset") -> Dict[str, Any]:
             # the first and last stored points: the tables' From / To, in the sweep's direction (F-1605)
             "first": jsonable(finite[0]) if finite.size else None,
             "last": jsonable(finite[-1]) if finite.size else None,
+            **({} if a.elements else axis_step(data)),
             **({"variable": sweeps[a.name]} if a.name in sweeps else {}),
         }
 
@@ -1282,7 +1301,7 @@ def rescue_summary(p: Path) -> Dict[str, Any]:
                 (("min", finite.min() if finite.size else 0), ("max", finite.max() if finite.size else 0),
                  ("first", finite[0] if finite.size else 0), ("last", finite[-1] if finite.size else 0))}
         return {"name": name, "unit": a["unit"], "label": a["label"], "length": int(data.size), "dtype": str(data.dtype),
-                "elements": None, "group": None, **ends}
+                "elements": None, "group": None, **ends, **(axis_step(data) if numbers else {})}
 
     values = []
     for name, v in r["values"].items():
@@ -1690,14 +1709,16 @@ def plugin_screen_csp(base: str, plugin_id: str, key: str) -> str:
     lbd-screen.js), no connection anywhere, no form, no frame, no other page framing it."""
     own = f"{base}/plugin-ui/{plugin_id}/{key}/"
     return (f"sandbox allow-scripts; default-src 'none'; script-src {own} {base}/plugin-ui/lbd-screen.js; "
-            f"style-src {own} 'unsafe-inline'; img-src {own} data:; font-src {own}; connect-src 'none'; "
+            f"style-src {own} {base}/plugin-ui/lbd-screen.css 'unsafe-inline'; img-src {own} data:; font-src {own}; connect-src 'none'; "
             f"frame-src 'none'; worker-src 'none'; form-action 'none'; base-uri 'none'; frame-ancestors 'self'")
 
 
 # LBD's script in a plugin's screen: `lbd.call(contribution, args)`, `lbd.selection()`,
 # `lbd.toast(text)`, `lbd.theme()`, `lbd.context()`, `lbd.openWindow(page, {for, title})`,
 # `lbd.setTitle(text)` (plan 35 §8), each a Promise answered by the page (PluginScreen.tsx) by
-# postMessage; `lbd.on("theme", f)` hears the theme change. It says "hello" to the page that shows
+# postMessage; `lbd.on("theme", f)` hears the theme change, `lbd.on("file", f)` another file open on
+# the page (plan 36). It sets LBD's colours as --lbd-… on the document (for lbd-screen.css), and tells
+# the page of a press in the screen, so a window comes to the front wherever it is pressed. It says "hello" to the page that shows
 # it, which hands this document a channel of its own (a MessagePort) once: every request and answer
 # goes through it, so a page loaded in the screen's place later can't use it (review 30e #2).
 PLUGIN_SCREEN_JS = """\
@@ -1713,9 +1734,17 @@ PLUGIN_SCREEN_JS = """\
       if (port) port.postMessage(m); else waiting.push(m);
     });
   }
+  function colours(theme) {
+    var root = document.documentElement;
+    if (!theme || !theme.colors) return;
+    Object.keys(theme.colors).forEach(function (name) { root.style.setProperty("--lbd-" + name, theme.colors[name]); });
+    root.style.colorScheme = theme.scheme;
+  }
+  window.addEventListener("pointerdown", function () { if (port) port.postMessage({ lbd: 1, event: "press" }); }, true);
   function heard(e) {
     var m = e.data;
     if (!m || m.lbd !== 1) return;
+    if (m.event === "theme") colours(m.data);
     if (m.event === "ping") { port.postMessage({ lbd: 1, event: "pong" }); return; }
     if (typeof m.event === "string") {
       (listeners[m.event] || []).forEach(function (f) { f(m.data); });
@@ -1735,6 +1764,7 @@ PLUGIN_SCREEN_JS = """\
     port.onmessage = heard;
     waiting.forEach(function (w) { port.postMessage(w); });
     waiting = [];
+    ask("theme").then(colours, function () {});
   });
   // the proof LBD wrote into this opening's own document (review 2 #2): without it, no channel
   var proof = document.querySelector('meta[name="lbd-proof"]');
@@ -1753,6 +1783,31 @@ PLUGIN_SCREEN_JS = """\
     on: function (event, f) { (listeners[event] = listeners[event] || []).push(f); }
   });
 })();
+"""
+
+# LBD's look for a plugin's screen, if it links it (plan 36): text, buttons, fields, tables and links as
+# on LBD's pages, light or dark (the colours: lbd-screen.js). Only elements, no classes to learn.
+PLUGIN_SCREEN_CSS = """\
+:root { --lbd-bg: #f5f6f8; --lbd-panel: #fff; --lbd-text: #1f2328; --lbd-muted: #5f6873; --lbd-border: #d0d5dc;
+  --lbd-accent: #0063a0; --lbd-accent-text: #fff; --lbd-danger: #b42318; --lbd-warn: #8a5300; }
+body { font: 14px/1.45 system-ui, sans-serif; margin: 14px 18px; background: var(--lbd-panel); color: var(--lbd-text); }
+h1 { font-size: 18px; margin: 0 0 8px; }
+h2 { font-size: 15px; margin: 18px 0 6px; }
+a { color: var(--lbd-accent); }
+small { color: var(--lbd-muted); }
+button, input, select, textarea { font: inherit; color: var(--lbd-text); background: var(--lbd-panel);
+  border: 1px solid var(--lbd-border); border-radius: 6px; padding: 5px 10px; box-sizing: border-box; max-width: 100%; }
+button { cursor: pointer; }
+button:hover:not(:disabled) { border-color: var(--lbd-accent); }
+button[type="submit"], button.primary { background: var(--lbd-accent); border-color: var(--lbd-accent); color: var(--lbd-accent-text); }
+button:disabled { opacity: 0.5; cursor: default; }
+input[type="checkbox"], input[type="radio"] { padding: 0; accent-color: var(--lbd-accent); }
+:focus-visible { outline: 2px solid var(--lbd-accent); outline-offset: 1px; }
+table { border-collapse: collapse; }
+th, td { text-align: left; padding: 4px 10px 4px 0; border-bottom: 1px solid var(--lbd-border); }
+th { color: var(--lbd-muted); font-weight: 600; }
+pre, output { display: block; padding: 8px 10px; border: 1px solid var(--lbd-border); border-radius: 6px; overflow-x: auto; }
+pre, code { font-family: ui-monospace, Consolas, monospace; font-size: 12.5px; }
 """
 # ---- end of lane 3e's part
 # the viewer's icon, as the page's own (viewer/web/index.html), for a browser's GET /favicon.ico
@@ -2721,6 +2776,11 @@ def create_app(state: AppState) -> FastAPI:
         state.pages.broadcast("roots_changed")
         state.wake_library()
         return {"roots": roots}
+
+    @app.post("/api/check-folder")
+    def check_folder(body: PathBody):
+        """A folder typed in the first start, checked as Add is pressed: {"path": whole}; nothing is added."""
+        return {"path": cfg.folder_of(body.path)}
 
     @app.post("/api/pick-folder")
     def pick_folder():
@@ -4116,6 +4176,12 @@ def create_app(state: AppState) -> FastAPI:
     def plugin_screen_script():
         """LBD's script for a plugin's screen: `lbd.call`, `lbd.selection`, `lbd.toast`, `lbd.theme`."""
         return Response(PLUGIN_SCREEN_JS, media_type="text/javascript",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
+
+    @app.get("/plugin-ui/lbd-screen.css")
+    def plugin_screen_style():
+        """LBD's look for a plugin's screen that links it."""
+        return Response(PLUGIN_SCREEN_CSS, media_type="text/css",
                         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "no-cache"})
 
     @app.get("/plugin-ui/{plugin_id}/{key}/{path:path}")

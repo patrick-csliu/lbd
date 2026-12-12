@@ -3,6 +3,7 @@
 // from its manifest, plugins.ts), so a plugin's rarely used commands need no buttons on the pages.
 // It is LBD's one menu component (menu.tsx ContextMenu), as the right-click and tab menus are.
 
+import { checkWhenOpened } from "../Updates";
 import { useMemo, useRef, useState } from "react";
 
 import { docsUrl } from "../help";
@@ -40,7 +41,6 @@ export function AppMenu(props: {
   // ☰ → Tools ▸ <plugin> ▸: for each plugin that is on, its commands, its actions on the selected
   // files, its pages and windows, and its settings
   const tools: MenuEntry[] = plugins.on
-    .filter((p) => p.parts.commands.length + p.parts.actions.length + p.parts.pages.length > 0)
     .map((p) => ({
       label: p.name,
       items: [
@@ -49,7 +49,7 @@ export function AppMenu(props: {
         ...pluginPages([p]).map((page) => ({ label: page.part.title, hint: "page", onClick: () => props.onPage(page.key) })),   // plan 30d, 2c
         // plan 30e, 3e: a page that opens as a floating window
         ...p.parts.pages.filter((w) => w.opens === "window").map((w) => ({ label: w.title, hint: "window", onClick: () => openPluginWindow(p, w) })),
-        ...(Object.keys(p.settings).length ? [{ label: `${p.name} settings…`, onClick: () => props.onSettings(`plugin:${p.id}`) }] : []),
+        { label: `${p.name} settings…`, onClick: () => props.onSettings(`plugin:${p.id}`) },
       ],
     }));
 
@@ -80,7 +80,7 @@ export function AppMenu(props: {
     { label: "Keyboard shortcuts…", onClick: () => openKeyboardShortcuts() },
     { label: "Report a problem", onClick: () => window.open(docsUrl("getting-started/about-these-docs.html", "report-a-problem"), "_blank", "noopener") },
     "-",
-    { label: "Check for updates", onClick: () => props.onSettings("about") },
+    { label: "Check for updates", onClick: () => (checkWhenOpened(), props.onSettings("about")) },
     { label: "About LBD Viewer", onClick: () => props.onSettings("about") },
   ];
   const menu = useMemo<MenuAt | null>(() => (at ? { ...at, items } : null), [at, plugins]);   // eslint-disable-line react-hooks/exhaustive-deps

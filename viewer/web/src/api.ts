@@ -981,6 +981,9 @@ export interface AxisInfo {
   /** its first and last stored points (the sweep's direction; F-1605) */
   first?: number | null;
   last?: number | null;
+  /** from point to point, when its points are evenly spaced; `uneven`: they aren't */
+  step?: number;
+  uneven?: boolean;
   /** a text for each position (format 1.2), or null: numbered */
   elements?: string[] | null;
   /** the axis group it is in (format 2.0): its points are listed with the group's other axes */
@@ -2611,6 +2614,8 @@ export const api = {
   addRoot: (path: string) => call<{ roots: string[] }>("POST", "/api/roots", { path }),
   removeRoot: (path: string) => call<{ roots: string[] }>("DELETE", "/api/roots", undefined, { path }),
   rootSummary: (path: string) => call<RootSummary>("GET", "/api/roots/summary", undefined, { path }),
+  /** a folder typed: its whole path, or why it isn't one */
+  checkFolder: (path: string) => call<{ path: string }>("POST", "/api/check-folder", { path }),
   pickFolder: () => call<{ path: string | null }>("POST", "/api/pick-folder"),
   /** ☰ → Open a file… (plan 35 §1.1): the system's Open dialog; the path chosen can then be read */
   pickOpenFile: () => call<{ path: string | null }>("POST", "/api/pick-open-file"),

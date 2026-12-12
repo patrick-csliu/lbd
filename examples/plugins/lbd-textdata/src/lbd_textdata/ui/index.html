@@ -3,9 +3,10 @@
 <head>
 <meta charset="utf-8">
 <title>Text tables</title>
-<link rel="stylesheet" href="page.css">
-<!-- LBD's script first (lbd.call, lbd.selection, lbd.toast, lbd.theme), then the page's own.
+<!-- LBD's look (buttons, fields, tables, light or dark), and LBD's script first (lbd.call,
+     lbd.selection, lbd.toast, lbd.theme, lbd.on), then the page's own.
      Scripts come only from files: a screen runs no script written into its HTML. -->
+<link rel="stylesheet" href="/plugin-ui/lbd-screen.css">
 <script src="/plugin-ui/lbd-screen.js"></script>
 <script src="page.js" defer></script>
 </head>
@@ -13,7 +14,6 @@
 <h1>Text tables</h1>
 <p>The Files view on the left lists text tables (<code>.table.txt</code>) beside data files. Open a
 table here to see what it holds; right-click it for <b>Convert to .lbd…</b> or <b>Open in Explore</b>.</p>
-<p><button id="describe">Describe the open table</button></p>
 <output id="answer">No table open.</output>
 <h2>The format</h2>
 <pre># text-table 1

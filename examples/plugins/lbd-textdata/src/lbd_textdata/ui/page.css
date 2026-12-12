@@ -1,6 +1,0 @@
-body { font: 14px/1.45 system-ui, sans-serif; margin: 16px 20px; }
-h1 { font-size: 18px; margin: 0 0 8px; }
-h2 { font-size: 15px; margin: 20px 0 6px; }
-pre, output { display: block; padding: 8px 10px; border: 1px solid var(--border, #ccc); border-radius: 4px; }
-pre { font-size: 12px; }
-button { font: inherit; padding: 3px 10px; }

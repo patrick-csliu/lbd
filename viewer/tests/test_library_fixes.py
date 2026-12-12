@@ -7,6 +7,7 @@ from pathlib import Path
 
 import lbd
 import mock_values
+import numpy as np
 from lbd_viewer import library_labels as ll
 from lbd_viewer import search
 from lbd_viewer.library import LibraryIndex, meta_entries
@@ -138,3 +139,17 @@ def test_a_quoted_project_ignores_the_case_of_any_letter(tmp_path):
     ll.set_labels(ix, [str(path)], {"project": "Ωmega/Δelta", "add_tags": ["Über"]})
     for q in ('project:"ωmega"', 'project:"ΩMEGA/δELTA"', 'tag:"über"'):
         assert ix.list(q=q)["total"] == 1, q
+
+
+def test_an_axis_summary_says_its_step_or_that_it_is_uneven(tmp_path):
+    """Plan 36: From, To and Step in the axes tables."""
+    d = lbd.Dataset(title="steps")
+    for name, points in {"even": np.linspace(4.5e9, 5.5e9, 201), "down": [8.0, 6.0, 4.0], "single": np.linspace(0, 1, 11, dtype="f4"),
+                         "logs": np.logspace(0, 3, 7), "one": [3.0]}.items():
+        d.add_axis(name, points)
+        d.add_value(f"v_{name}", np.zeros(len(points)), axes=name)
+    d.save(tmp_path / "steps.lbd")
+    a = {x["name"]: x for x in file_summary(lbd.info(tmp_path / "steps.lbd"))["axes"]}
+    assert a["even"]["step"] == 5e6 and a["down"]["step"] == -2.0 and abs(a["single"]["step"] - 0.1) < 1e-6
+    assert a["logs"]["uneven"] is True and "step" not in a["logs"]
+    assert "step" not in a["one"] and "uneven" not in a["one"]

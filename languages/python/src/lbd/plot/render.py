@@ -1723,7 +1723,7 @@ def build_figure(d: "lbd.Dataset", spec: Dict[str, Any], style: Style,
             _apply_axes(panel, spec["axes"], "axes")
     if spec.get("right_axes"):
         if rax is None:
-            _warn("right_axes isn't used: this plot has no right-hand axis", RenderWarning)
+            _warn("right_axes isn't used: this plot has no right-hand axis", RenderWarning)   # (pageWords.ts says it in the page's words)
         else:
             _apply_axes(rax, spec["right_axes"], "right_axes")
     # 4. lines, then the right-hand axis' look and colour

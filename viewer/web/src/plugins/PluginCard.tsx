@@ -43,13 +43,25 @@ export function declaresOf(plugin: Plugin): string[] {
 }
 
 /** What it adds and declares, as the card and the Add dialog show them. */
-export function PluginFacts({ plugin, addsOpen = false }: { plugin: Plugin; addsOpen?: boolean }) {
+export function PluginFacts({ plugin, addsOpen = false, declaresFirst = false }: { plugin: Plugin; addsOpen?: boolean; /** before adding it: what it declares, open, above what it adds */ declaresFirst?: boolean }) {
   const adds = addsOf(plugin);
   const parts = Object.values(plugin.parts).reduce((n, p) => n + p.length, 0);
+  const declares = plugin.info.manifest && (
+    <details key="declares" open={declaresFirst}>
+      <summary>What it declares</summary>
+      <ul className="small">
+        {declaresOf(plugin).map((d) => (
+          <li key={d}>{d}</li>
+        ))}
+      </ul>
+      <p className="muted small">Declarations are the author's statements; LBD checks some of them, not all.</p>
+    </details>
+  );
   return (
     <>
+      {declaresFirst && declares}
       {adds.length > 0 && (
-        <details open={addsOpen}>
+        <details key="adds" open={addsOpen}>
           <summary>
             What it adds <span className="muted small">· {parts} part{parts === 1 ? "" : "s"}</span>
           </summary>
@@ -60,17 +72,7 @@ export function PluginFacts({ plugin, addsOpen = false }: { plugin: Plugin; adds
           </ul>
         </details>
       )}
-      {plugin.info.manifest && (
-        <details>
-          <summary>What it declares</summary>
-          <ul className="small">
-            {declaresOf(plugin).map((d) => (
-              <li key={d}>{d}</li>
-            ))}
-          </ul>
-          <p className="muted small">Declarations are the author's statements; LBD checks some of them, not all.</p>
-        </details>
-      )}
+      {!declaresFirst && declares}
     </>
   );
 }

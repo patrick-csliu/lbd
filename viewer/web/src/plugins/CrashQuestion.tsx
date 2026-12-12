@@ -104,7 +104,7 @@ function CrashDialog({ q }: { q: CrashAsk }) {
       }}
     >
       <h3 id="crash-title">{q.text}</h3>
-      <p className="crash-what">{q.what}</p>
+      <p className="crash-what">{q.what.charAt(0).toUpperCase() + q.what.slice(1)}</p>
       <p className="small">
         {q.name} {q.version} has stopped working {q.count === 1 ? "once" : `${q.count} times`}. Keep it on (it starts again at its next use), or turn it off: its parts
         leave every page until you turn it on in{" "}

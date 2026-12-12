@@ -120,14 +120,15 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
               </li>
             ))}
           </ul>
-          <button className="first-start-browse" onClick={browse}>
+          <button className="first-start-browse" onClick={browse} autoFocus>
             Add a folder…
           </button>
           <form
             className="row-controls first-start-type"
             onSubmit={(e) => {
               e.preventDefault();
-              if (typed.trim()) addFolder(typed.trim());
+              // checked now, not at Start (F-3113)
+              if (typed.trim()) api.checkFolder(typed).then((r) => addFolder(r.path), (err) => setError((err as Error).message));
             }}
           >
             <input aria-label="A folder's path" placeholder="or type a folder's path" value={typed} onChange={(e) => setTyped(e.target.value)} />

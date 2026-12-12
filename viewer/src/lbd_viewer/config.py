@@ -476,11 +476,20 @@ class Config:
                 self._save_settings(s)
             return before
 
+    @staticmethod
+    def folder_of(path: str) -> str:
+        """A folder's path as typed or pasted (Windows' "Copy as path" puts it in quotes), whole; a
+        ConfigError if there is no such folder."""
+        text = path.strip()
+        if len(text) > 1 and text[0] == text[-1] and text[0] in "\"'":
+            text = text[1:-1].strip()
+        p = Path(text).expanduser()
+        if not text or not p.is_dir():
+            raise ConfigError(f"not a folder: {text or path}")
+        return str(p.resolve())
+
     def add_root(self, path: str) -> List[str]:
-        p = Path(path).expanduser()
-        if not p.is_dir():
-            raise ConfigError(f"not a folder: {path}")
-        resolved = str(p.resolve())
+        resolved = self.folder_of(path)
         with self._lock:
             s = self.settings()
             if not any(_same_path(resolved, r) for r in s["roots"]):

@@ -198,15 +198,21 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
                     </Note>
                   )}
                   {!p.error && <Packages packages={p.packages} download={p.download} />}
-                  <PluginFacts plugin={plugin} />
+                  <PluginFacts plugin={plugin} declaresFirst />
                 </div>
               );
             })}
-            <p className="muted small">
-              A plugin is a program: it runs with your rights on this computer, and LBD can't fence it in. What LBD does: the plugin stays off until you turn it on, runs
-              in its own process, is turned off when its files change, and what it declares is shown above. Add it only if you trust where it comes from.
-            </p>
           </div>
+        )}
+        {shown && (
+          // beside Add, whatever the list above holds (F-3216)
+          <p className="small add-plugin-trust">
+            <strong>Add it only if you trust where it comes from.</strong>{" "}
+            <span className="muted">
+              A plugin is a program: it runs with your rights on this computer, and LBD can't fence it in. It stays off until you turn it on, runs in its own process, and is
+              turned off when its files change.
+            </span>
+          </p>
         )}
         <div className="dialog-buttons">
           <button type="button" onClick={onClose} autoFocus>

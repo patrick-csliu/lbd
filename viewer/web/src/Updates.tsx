@@ -37,6 +37,12 @@ function InstallCommand({ command }: { command: string }) {
   );
 }
 
+/** ☰ → Check for updates: Settings → About opens and checks at once, as Check now does. */
+let checkAtOnce = false;
+export function checkWhenOpened(): void {
+  checkAtOnce = true;
+}
+
 /** Settings → About: the newest version, its page, the install command, Check now. */
 export function UpdateSettings({ checkUpdates, onSettings }: { checkUpdates: boolean | null; onSettings: (s: AppState) => void }) {
   const [saving, setSaving] = useState(false);
@@ -54,8 +60,11 @@ export function UpdateSettings({ checkUpdates, onSettings }: { checkUpdates: boo
   const [checking, setChecking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
-    api.updates().then(setState, (e: Error) => setError(e.message));
-  }, []);
+    if (checkAtOnce) {
+      checkAtOnce = false;
+      void checkNow();
+    } else api.updates().then(setState, (e: Error) => setError(e.message));
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const checkNow = async () => {
     setChecking(true);
     setError(null);

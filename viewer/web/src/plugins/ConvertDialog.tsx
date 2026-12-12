@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 
-import { api } from "../api";
+import { api, baseName } from "../api";
 import type { Convertible, ConverterChoice, ConvertPlanFile, JsonObject } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { ConfirmDialog } from "../menu";
@@ -19,7 +19,7 @@ import type { ConfirmRequest } from "../menu";
 import { showInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
-import { cut, MESSAGE_MAX } from "./plugins";
+import { cut, MESSAGE_MAX, showInLibrary } from "./plugins";
 
 type Toast = (text: string, kind?: "info" | "warning" | "error", action?: { label: string; onClick: () => void }) => void;
 
@@ -72,16 +72,22 @@ function choicesOf(files: ConvertPlanFile[]): ConverterChoice[] {
 }
 
 interface Chosen {
-  converter: string;
-  parameters: JsonObject;
+  /** each file's converter ("<plugin id>:<name>") */
+  by: Record<string, string>;
+  /** each converter's parameters */
+  parameters: Record<string, JsonObject>;
   again: string[];
+}
+
+/** The converter of each file: the one asked for if it takes the file, else the file's first. */
+function firstOf(files: ConvertPlanFile[], wanted: string | null): Record<string, string> {
+  return Object.fromEntries(files.filter((f) => f.converters.length).map((f) => [f.path, (f.converters.find((c) => c.ref === wanted) ?? f.converters[0]).ref]));
 }
 
 function Asking({ question }: { question: ConvertQuestion }) {
   const { files, toast } = question;
   const choices = choicesOf(files);
-  const first = choices.find((c) => c.ref === question.converter) ?? choices[0];
-  const chosen = useRef<Chosen>({ converter: first?.ref ?? "", parameters: {}, again: [] });
+  const chosen = useRef<Chosen>({ by: firstOf(files, question.converter), parameters: {}, again: [] });
   const request: ConfirmRequest = useMemo(
     () => ({
       title: files.length === 1 ? `Convert ${files[0].name} to .lbd` : `Convert ${files.length} files to .lbd`,
@@ -90,19 +96,33 @@ function Asking({ question }: { question: ConvertQuestion }) {
           ? "A plugin reads the file; LBD writes the new .lbd file next to it. The file itself is not changed, and no file is overwritten."
           : "A plugin reads each file; LBD writes the new .lbd files next to them. The files themselves are not changed, and no file is overwritten.",
       action: "Convert",
-      body: <Form files={files} choices={choices} first={first ?? null} onChange={(c) => (chosen.current = c)} />,
+      body: <Form files={files} choices={choices} start={chosen.current} onChange={(c) => (chosen.current = c)} />,
       onConfirm: async () => {
         const c = chosen.current;
-        const take = files.filter((f) => f.converters.some((x) => x.ref === c.converter) && (!f.before || c.again.includes(f.path)));
-        if (!c.converter || take.length === 0) throw new Error("No file to convert: none is taken by this converter, or each was converted before and not ticked to convert again.");
-        const r = await api.convert(take.map((f) => f.path), c.converter, c.parameters, c.again);
-        const plugin = c.converter.split(":")[0];
-        toast(r.text, r.files.some((f) => f.state === "failed") ? "warning" : "info");
-        for (const f of r.files) {
-          for (const n of f.notes) toast(cut(n, MESSAGE_MAX), "info");
-          if (f.state === "failed" && f.error)
-            toast(cut(f.error, MESSAGE_MAX), "error", f.call ? { label: "Show in Output", onClick: () => showInOutput(plugin, f.call!) } : undefined);
+        const take = files.filter((f) => c.by[f.path] && !f.problem && (!f.before || c.again.includes(f.path)));
+        if (take.length === 0) throw new Error("No file to convert: no converter takes them, or each was converted before and not ticked to convert again.");
+        // one job per converter, one after the other; what each wrote is said once, together
+        const written: string[] = [];
+        const others: string[] = [];
+        for (const ref of [...new Set(take.map((f) => c.by[f.path]))]) {
+          const r = await api.convert(take.filter((f) => c.by[f.path] === ref).map((f) => f.path), ref, c.parameters[ref] ?? {}, c.again);
+          const plugin = ref.split(":")[0];
+          written.push(...r.files.flatMap((f) => f.written));
+          for (const state of ["skipped", "failed", "stopped"]) {
+            const n = r.files.filter((f) => f.state === state).length;
+            if (n) others.push(`${n} ${state}`);
+          }
+          for (const f of r.files) {
+            for (const n of f.notes) toast(cut(n, MESSAGE_MAX), "info");
+            if (f.state === "failed" && f.error)
+              toast(cut(f.error, MESSAGE_MAX), "error", f.call ? { label: "Show in Output", onClick: () => showInOutput(plugin, f.call!) } : undefined);
+          }
         }
+        toast(
+          cut([`${written.length} file${written.length === 1 ? "" : "s"} written${written.length ? `: ${written.map(baseName).join(", ")}` : ""}`, ...others].join(", "), MESSAGE_MAX),
+          others.length ? "warning" : "info",
+          written.length ? { label: "Show in Library", onClick: () => showInLibrary(written) } : undefined,
+        );
       },
     }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,80 +131,72 @@ function Asking({ question }: { question: ConvertQuestion }) {
   return <ConfirmDialog request={request} onClose={() => show(null)} />;
 }
 
-function Form({ files, choices, first, onChange }: { files: ConvertPlanFile[]; choices: ConverterChoice[]; first: ConverterChoice | null; onChange: (c: Chosen) => void }) {
-  const [converter, setConverter] = useState(first?.ref ?? "");
-  const [parameters, setParameters] = useState<JsonObject>({});
-  const [again, setAgain] = useState<string[]>([]);
-  const current = choices.find((c) => c.ref === converter) ?? null;
-  const tell = (c: Partial<Chosen>) => onChange({ converter, parameters, again, ...c });
+const titled = (c: ConverterChoice) => `${c.title} (${c.plugin_name})`;
+
+function Form({ files, choices, start, onChange }: { files: ConvertPlanFile[]; choices: ConverterChoice[]; start: Chosen; onChange: (c: Chosen) => void }) {
+  const [chosen, setChosen] = useState(start);
+  const tell = (c: Partial<Chosen>) => {
+    const next = { ...chosen, ...c };
+    setChosen(next);
+    onChange(next);
+  };
+  const used = choices.filter((c) => Object.values(chosen.by).includes(c.ref));
   return (
     <div className="convert-form">
-      {choices.length > 1 && (
-        <label className="convert-choice">
-          Converter{" "}
-          <select
-            value={converter}
-            onChange={(e) => {
-              setConverter(e.target.value);
-              setParameters({});
-              tell({ converter: e.target.value, parameters: {} });
-            }}
-          >
-            {choices.map((c) => (
-              <option key={c.ref} value={c.ref}>
-                {c.title} ({c.plugin_name})
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {choices.length === 1 && current && (
+      {used.length === 1 && files.every((f) => f.converters.length <= 1) && (
         <p className="small">
-          With {current.title} ({current.plugin_name} {current.version}).
+          With {used[0].title} ({used[0].plugin_name} {used[0].version}).
         </p>
       )}
       <ul className="convert-files">
-        {files.map((f) => {
-          const takes = f.converters.some((c) => c.ref === converter);
-          return (
-            <li key={f.path}>
-              <span title={f.path}>{f.name}</span>
-              {f.problem ? (
-                <span className="muted"> — can't be converted: {f.problem}</span>
-              ) : !takes ? (
-                <span className="muted"> — not taken by this converter</span>
-              ) : f.before ? (
-                <div className="convert-before warn">
-                  {f.before}{" "}
-                  <label>
-                    <input
-                      type="checkbox"
-                      checked={again.includes(f.path)}
-                      onChange={(e) => {
-                        const next = e.target.checked ? [...again, f.path] : again.filter((p) => p !== f.path);
-                        setAgain(next);
-                        tell({ again: next });
-                      }}
-                    />{" "}
-                    Convert it again
-                  </label>
-                </div>
-              ) : null}
-            </li>
-          );
-        })}
+        {files.map((f) => (
+          <li key={f.path}>
+            <span title={f.path}>{f.name}</span>
+            {f.problem ? (
+              <span className="muted"> — can't be converted: {f.problem}</span>
+            ) : !f.converters.length ? (
+              <span className="muted"> — no converter takes it</span>
+            ) : f.converters.length > 1 ? (
+              // several take it: a choice, for this file
+              <select aria-label={files.length === 1 ? "Converter" : `Converter for ${f.name}`} value={chosen.by[f.path]} onChange={(e) => tell({ by: { ...chosen.by, [f.path]: e.target.value } })}>
+                {f.converters.map((c) => (
+                  <option key={c.ref} value={c.ref}>
+                    {titled(c)}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              used.length > 1 && <span className="muted small"> with {titled(f.converters[0])}</span>
+            )}
+            {!f.problem && f.before && (
+              <div className="convert-before warn">
+                {f.before}{" "}
+                <label>
+                  <input
+                    type="checkbox"
+                    checked={chosen.again.includes(f.path)}
+                    onChange={(e) => tell({ again: e.target.checked ? [...chosen.again, f.path] : chosen.again.filter((p) => p !== f.path) })}
+                  />{" "}
+                  Convert it again
+                </label>
+              </div>
+            )}
+          </li>
+        ))}
       </ul>
-      {current && Object.keys(current.parameters).length > 0 && (
-        <SchemaForm
-          schema={{ type: "object", properties: current.parameters } as SchemaNode}
-          value={parameters}
-          onChange={(v) => {
-            setParameters(v);
-            tell({ parameters: v });
-          }}
-          label={current.title}
-        />
-      )}
+      {used
+        .filter((c) => Object.keys(c.parameters).length > 0)
+        .map((c) => (
+          <div key={c.ref}>
+            {used.length > 1 && <strong className="small">{titled(c)}</strong>}
+            <SchemaForm
+              schema={{ type: "object", properties: c.parameters } as SchemaNode}
+              value={chosen.parameters[c.ref] ?? {}}
+              onChange={(v) => tell({ parameters: { ...chosen.parameters, [c.ref]: v } })}
+              label={c.title}
+            />
+          </div>
+        ))}
     </div>
   );
 }

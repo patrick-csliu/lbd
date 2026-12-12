@@ -32,7 +32,7 @@ import { attention, PageInfo, usePage } from "./pages";
 import { labelsChanged } from "./labelEvents";
 import { jobsChanged } from "./JobsButton";
 import { statusCountsChanged } from "./plugins/statusCounts";
-import { filePages, notInFigure, notInFigureMessage, openInPageEntries, pageLists, pluginPages, pluginsChanged, pluginsNow, readerTakes, readPlugins, usePlugins } from "./plugins/plugins";
+import { filePages, notInFigure, notInFigureMessage, openInPageEntries, pageLists, pluginPages, pluginsChanged, pluginsNow, readerTakes, readPlugins, SHOW_IN_LIBRARY, usePlugins } from "./plugins/plugins";
 import type { PluginPage } from "./plugins/plugins";
 import { docsUrl } from "./help";
 import { applyPluginTheme, applyTheme } from "./theme";
@@ -1268,8 +1268,19 @@ function Shell() {
     }
   };
 
+  // new files shown in the Library (a conversion's message): found by their names
+  useEffect(() => {
+    const on = (e: Event) => {
+      const names = (e as CustomEvent<string[]>).detail.slice(0, 20).map((p) => `"${baseName(p)}"`);
+      setLibraryQuery((old) => ({ ...old, q: `name:${names.join(",")}` }));
+      setPage("library");
+    };
+    window.addEventListener(SHOW_IN_LIBRARY, on);
+    return () => window.removeEventListener(SHOW_IN_LIBRARY, on);
+  }, []);
+
   // the keys given to plugins' functions work on the page shown (plan 35 §1; KeyboardShortcuts.tsx)
-  usePluginKeys(page, page === "explore" ? exploreActive : page === "figure" ? active : null);
+  usePluginKeys(page, page === "explore" ? exploreActive : page === "figure" ? active : filesPage ? pageActive[filesPage.key] ?? null : null);
 
   // A plugin's page in the top bar (plan 35 §3.2): a work page in the left group after Figure, a
   // settings-like page in the right group after Language modules; the tooltip says whose it is.

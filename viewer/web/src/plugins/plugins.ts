@@ -438,6 +438,10 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
     return;
   }
   const filled = filesArgs(kind, part, files ?? librarySelection());
+  if (kind === "commands" && (part as CommandPart).on === "selected_files" && !(files ?? librarySelection()).length) {
+    toast(`${plugin.name}: “${part.title}” works on the selected files: select them in the Library first.`, "warning");
+    return;
+  }
   if (typeof filled === "string") {
     toast(`${plugin.name}: “${part.title}” ${filled}`, "warning");
     return;
@@ -462,7 +466,8 @@ export async function runAndSay(toast: Toast, plugin: Plugin, kind: PartKind, pa
   } catch (e) {
     // Stop pressed (in Jobs, where its long work is listed): said as done by you, not as a failure
     if (e instanceof ApiError && e.plugin?.failure === "stopped") toast(`${plugin.name}: “${part.title}” was stopped.`);
-    else toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
+    // (the plugin stopped and LBD asks what to do: the question says it, not a message too)
+    else if (!(e instanceof ApiError && e.plugin?.question !== undefined)) toast(cut(failureText(plugin, part, e), MESSAGE_MAX), "error", failureAction(e));
   }
 }
 
@@ -548,6 +553,12 @@ export function formParameters(kind: PartKind, part: Contribution): Record<strin
 // The Library's selected files (one, or several chosen), for an action on selected files started
 // from elsewhere (☰ → Tools). Set by the Library page; empty when nothing is selected there.
 let selection: string[] = [];
+
+/** Show new files in the Library: its page, found by their names (heard by App). */
+export const SHOW_IN_LIBRARY = "lbd-show-in-library";
+export function showInLibrary(paths: string[]): void {
+  window.dispatchEvent(new CustomEvent(SHOW_IN_LIBRARY, { detail: paths }));
+}
 
 export function setLibrarySelection(paths: string[]) {
   selection = paths;

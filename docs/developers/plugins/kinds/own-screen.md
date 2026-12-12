@@ -23,7 +23,7 @@ security header (CSP) lets it:
 
 - run scripts only from files in its own folder and LBD's `/plugin-ui/lbd-screen.js`; a script
   written into the HTML doesn't run;
-- use styles from its folder (and inline styles), pictures from its folder or `data:`, fonts from
+- use styles from its folder, LBD's `/plugin-ui/lbd-screen.css` (and inline styles), pictures from its folder or `data:`, fonts from
   its folder;
 - connect nowhere: `fetch`, `XMLHttpRequest` and WebSocket are refused, to LBD's `/api/` too.
 
@@ -50,9 +50,16 @@ LBD's script gives the screen `lbd`; each request answers with a Promise:
 | `lbd.toast(text)` | A message in LBD's messages, as the plugin's: "<name> (plugin): <text>". |
 | `lbd.theme()` | `{scheme, colors}`: `"light"` or `"dark"`, and LBD's colours (`bg`, `panel`, `text`, `muted`, `border`, `accent`, `accent-text`, `danger`, `warn`) as CSS values. |
 | `lbd.on("theme", f)` | `f(theme)` when the theme changes. |
+| `lbd.on("file", f)` | `f(path)` when another file is opened on the page (null: none is open). The file open at first: `lbd.selection()`. |
 | `lbd.context()` | `{page, for, title, file}`: the page's name; in a window, what it was opened for (`for`, or null) and its own title; the file it is for, or the file open on the page (or null). |
 | `lbd.openWindow(page, {for, title})` | Opens one of the same plugin's window pages, for `for` (a text, at most 200 characters; left out: a new copy) with its own `title` (at most 60 characters): `{opened: "new"}`, or `{opened: "front"}` when a copy for that `for` is open. Refused when the page isn't one of the plugin's window pages, or its `copies` are open (said to the user too). At most 5 a second. |
 | `lbd.setTitle(text)` | In a window: its own words in its title bar ("Values · A"), at most 60 characters. Refused on a page. |
+
+**LBD's look**, if you want it: `<link rel="stylesheet" href="/plugin-ui/lbd-screen.css">` gives plain
+buttons, fields, tables and text LBD's look, light or dark, and follows the theme. LBD's colours are there
+as `--lbd-bg`, `--lbd-panel`, `--lbd-text`, `--lbd-muted`, `--lbd-border`, `--lbd-accent`,
+`--lbd-accent-text`, `--lbd-danger` and `--lbd-warn` for your own styles (set by LBD's script, with or
+without the stylesheet).
 
 The demo's screen:
 
@@ -75,8 +82,8 @@ command"), since nobody asked for it; the same contribution from its menu saves 
 
 A page with `opens = "window"` is a floating window over LBD's pages. The user moves it by its
 title bar and resizes it by its edges and corners (at least 240 × 160 pixels, at most the browser
-window), minimises it to its title bar and maximises it to the whole browser window; a click on it
-brings it to the front. With the keyboard: the title bar can be focused (Tab); the arrow keys move
+window), minimises it to its title bar and maximises it to the whole browser window; a press anywhere
+in it, its screen included, brings it to the front. With the keyboard: the title bar can be focused (Tab); the arrow keys move
 it, Shift+arrows resize it. Esc doesn't close it: Esc belongs to the screen.
 
 ```toml
