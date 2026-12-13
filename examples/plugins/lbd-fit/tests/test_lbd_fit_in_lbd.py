@@ -156,13 +156,47 @@ def test_a_decay_says_where_it_is_counted_from_and_the_table_can_hold_it():
 
 @pytest.mark.parametrize("y, params, why", [
     (np.random.default_rng(0).normal(0, 1, X.shape), {}, "explains little of the data"),
-    (peak(), {"constraints": {"sigma": {"high": 0.5}}}, r"sigma is at its limit \(0.5\)"),
+    (peak(), {"constraints": {"sigma": {"high": 0.5}}}, r"sigma is at its limit \(500 ms\)"),
     (peak(centre=14, noise=0.001), {"constraints": {"centre": {"start": 14}}}, "centre is outside the data"),
 ])
 def test_a_fit_that_means_little_says_why_it_should_be_looked_at(y, params, why):
     from lbd_fit.explore import fit_curve
 
     assert any(re.search(why, t) for t in fit_curve(grid(y), model="gaussian", **params).doubts)
+
+
+@pytest.mark.parametrize("model", ["damped_sine", "gaussian_sum"])
+def test_a_model_that_is_not_of_the_data_is_doubted_whatever_its_r_squared(model):
+    """A damped sine fits a decay with R² 0.99 and an amplitude of 0 ± 250000: it was called good (F-3304)."""
+    from lbd_fit.explore import fit_curve
+
+    x = np.linspace(10e-6, 100e-6, 301)
+    y = 0.9 * np.exp(-(x - x[0]) / 23e-6) + 0.1 + 0.01 * np.random.default_rng(2).standard_normal(x.size)
+    try:
+        result = fit_curve(grid(y, x=x), model=model)
+    except PluginError:
+        return                                                           # no result at all: said as that
+    assert result.doubts, numbers(result)
+    assert not fit_curve(grid(y, x=x), model="exponential_decay").doubts
+
+
+def test_a_real_oscillation_is_not_doubted():
+    from lbd_fit.explore import fit_curve
+
+    y = 0.8 * np.exp(-X / 4) * np.sin(2 * np.pi * 0.9 * X + 0.3) + 0.5 + 0.02 * np.random.default_rng(3).standard_normal(X.size)
+    assert not fit_curve(grid(y), model="damped_sine").doubts
+
+
+def test_a_map_model_names_the_files_axes():
+    from lbd_fit.explore import fit_map, start_map
+
+    xs, ys = np.linspace(-3, 3, 31), np.linspace(-2, 2, 21)
+    z = np.exp(-0.5 * ((xs[None, :] - 0.5) / 0.8) ** 2 - 0.5 * ((ys[:, None] + 0.3) / 0.4) ** 2)
+    g = Grid(a=z, x=xs, value=Quantity("I", "V"), xq=Quantity("Across", "mm"), t=ys, tq=Quantity("Up", "mm"))
+    for result in (start_map(g), fit_map(g)):
+        titles = {n.name: n.title for n in result.numbers}
+        assert titles["x0"] == "centre along Across" and titles["y0"] == "centre along Up"
+    assert {n.title for n in fit_map(g, model="plane").numbers} >= {"slope along Across", "slope along Up"}
 
 
 def test_refits_give_the_errors_and_the_same_seed_gives_the_same_numbers():

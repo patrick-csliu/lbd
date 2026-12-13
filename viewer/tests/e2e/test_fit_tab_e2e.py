@@ -78,7 +78,7 @@ def test_one_curve_starts_drawn_is_fitted_and_its_form_folds(fit):
     expect(page.get_by_label("Show fit")).to_be_checked()
     expect(tab.get_by_label("Model").locator("option").first).to_have_text("Gaussian")   # no "(Gaussian)" beside it
     tab.locator(".tab-run .primary").click()
-    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    expect(tab.locator(".tab-verdict.found")).to_be_visible(timeout=CALL_MS)
     assert abs(value(tab, "centre") - 4.0) < 0.02
     expect(numbers(tab, "centre")).to_contain_text("±")
     expect(tab.locator(".tab-form > summary")).to_have_text(re.compile("Gaussian"))      # one line: the result has the room
@@ -90,7 +90,7 @@ def test_one_curve_starts_drawn_is_fitted_and_its_form_folds(fit):
 def test_hold_a_number_with_its_unit_and_a_changed_setting_greys_the_result(fit):
     page, tab = fit("peak")
     tab.locator(".tab-run .primary").click()
-    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    expect(tab.locator(".tab-verdict.found")).to_be_visible(timeout=CALL_MS)
     tab.get_by_role("button", name="Hold centre at this value").click()
     expect(tab.locator(".tab-verdict.stale")).to_be_visible()
     tab.get_by_role("button", name="Set centre").click()
@@ -121,7 +121,7 @@ def test_one_curve_of_a_sweep_is_shown_and_never_saved(fit):
     _, tab = fit("peaks")
     tab.get_by_role("button", name="This curve", exact=True).click()
     tab.locator(".tab-run .primary").click()
-    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    expect(tab.locator(".tab-verdict.found")).to_be_visible(timeout=CALL_MS)
     expect(tab.locator(".tab-where")).to_contain_text("B = 0 T")                         # which curve, in words
     expect(tab.get_by_role("button", name="Copy numbers")).to_be_visible()
     expect(tab.get_by_role("button", name="Save in file…")).to_have_count(0)
@@ -132,7 +132,7 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
     tab.get_by_role("button", name="All 4 curves").click()
     tab.locator(".tab-run .primary").click()
     over = tab.get_by_role("region", name="Every curve")
-    expect(over).to_contain_text("3 good, 1 to check", timeout=CALL_MS)
+    expect(over).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
     over.get_by_role("button", name="Go to the first to check").click()                  # the curve of noise
     expect(tab.locator(".tab-where")).to_contain_text("B = 2 T")
     expect(tab.locator(".tab-verdict.look")).to_be_visible()
@@ -163,7 +163,7 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
     page.reload()
     page, tab = fit("peaks", page)
     over = tab.get_by_role("region", name="Every curve")
-    expect(over).to_contain_text("3 good, 1 to check", timeout=CALL_MS)
+    expect(over).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
     expect(over).to_contain_text("Saved in the file")
     expect(page.get_by_label("Show fit")).to_be_checked()
 
@@ -238,3 +238,64 @@ def test_a_fit_has_a_direction_and_each_is_kept(fit, viewer):
     tab.get_by_role("button", name="along t").click()
     expect(over).to_contain_text("All 4 curves")
     expect(along).to_have_value("t")
+
+
+# ---- plan 37: numbers you can trust (F-3303, F-3314, F-3318, F-3320, F-3321) ------------------------------
+
+
+def test_a_number_without_a_value_is_never_held_at_zero(fit, viewer):
+    d = lbd.Dataset(title="Holes")
+    d.add_axis("B", np.arange(2.0), unit="T")
+    d.add_axis("t", X, unit="s")
+    v = np.stack([peak(c) for c in (3.0, 4.0)]) + noise((2, 201))
+    v[0, 4:] = np.nan                                                    # four points: no fit of four parameters
+    d.add_value("v", v, axes=["B", "t"], unit="V")
+    d.plot = {"kind": "heatmap", "x": "t", "y": "B"}
+    d.save(viewer.data / "holes.lbd")
+    _, tab = fit("holes")
+    tab.get_by_role("button", name="All 2 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.failed")).to_be_visible(timeout=CALL_MS)
+    tab.get_by_role("button", name="Hold centre at this value").click()
+    box = tab.get_by_label("centre: held at")                            # asked for, not held at 0
+    expect(box).to_have_value("")
+    expect(tab.get_by_role("button", name="Hold centre at this value")).to_have_attribute("aria-pressed", "false")
+    box.fill("3.5 s")
+    box.press("Enter")
+    expect(tab.get_by_role("button", name="Let centre change")).to_have_attribute("aria-pressed", "true")
+    expect(tab.get_by_label("centre: held at")).to_have_value("3.5")
+
+
+def test_limits_that_cant_be_are_said_at_the_box(fit):
+    _, tab = fit("peak")
+    tab.get_by_role("button", name="Set sigma").click()
+    low, high = tab.get_by_label("sigma: lowest"), tab.get_by_label("sigma: highest")
+    for box, text in ((low, "500 ms"), (high, "400 ms")):
+        box.fill(text)
+        box.press("Enter")
+    expect(tab.locator(".quantity-box .error-text")).to_have_text(re.compile("must be above the lowest"))
+    high.fill("2 s")
+    high.press("Enter")
+    expect(tab.locator(".quantity-box .error-text")).to_have_count(0)
+    # the limits are the Gaussian's: another model has its own, and they are back with it
+    tab.get_by_label("Model").select_option(label="Lorentzian")
+    expect(numbers(tab, "fwhm")).to_be_visible(timeout=CALL_MS)
+    tab.get_by_label("Model").select_option(label="Gaussian")
+    expect(numbers(tab, "sigma")).to_be_visible(timeout=CALL_MS)
+    expect(tab.get_by_role("button", name="Set sigma")).to_have_class(re.compile(r"\bon\b"))
+
+
+def test_the_ends_of_a_range_never_swap(fit):
+    _, tab = fit("peak")
+    tab.get_by_text("More settings").click()
+    expect(tab.locator(".schema-more .badge")).to_have_count(0)          # nothing is set
+    tab.get_by_role("button", name="Set a range").click()
+    start, end = tab.get_by_label("Range from"), tab.get_by_label("Range to")
+    start.fill("12 s")
+    start.press("Enter")
+    expect(start).to_have_value("12")
+    expect(tab).to_contain_text("The range's start must be below its end")
+    expect(tab.locator(".tab-run .primary")).to_be_disabled()
+    end.fill("14 s")
+    end.press("Enter")
+    expect(tab.locator(".tab-run .primary")).to_be_enabled()

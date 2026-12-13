@@ -181,8 +181,8 @@ results = "from_function"
 - `Number(on="x")` says a number is a place on the horizontal axis (a peak's centre): LBD draws it
   over a map of the data. `Number(title="R²")` is what LBD calls it, when its name isn't enough.
 - `Analysis.doubts` says in a few words why the numbers shouldn't be trusted as they are ("the centre is
-  outside the data"). Without any, the tab says the result is good. Be strict: a curve of noise
-  mustn't be called good.
+  outside the data"). Without any, the tab says a result was found, with the first `summary` number. Be strict: a
+  curve of noise, or numbers smaller than their errors, need a doubt. They are kept with the results.
 - **Names.** The numbers are kept in a file under their names, so a name LBD uses beside them is refused:
   `state`, `label`, `from`, `written`, `plugin`, `version`, `value`, `curves`, `to_check`, `failed`,
   `not_done`, a name in `summary` or `about`, and `<another number>_error`.

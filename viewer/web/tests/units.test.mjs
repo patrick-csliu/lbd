@@ -92,7 +92,10 @@ test("a value shows as many digits as its error has (F-3003)", () => {
   assert.deepEqual(withError(998.835, 2.205, "nm"), { value: "998.8", error: "2.2", unit: "nm" });
   assert.deepEqual(withError(24.2e-6, 0.9e-6, "s"), { value: "24.2", error: "0.9", unit: "µs" });
   assert.deepEqual(withError(-0.8, 0.0042, ""), { value: "−0.800", error: "0.004", unit: "" });
-  assert.deepEqual(withError(0.063, 172, "V"), { value: "0", error: "170", unit: "V" });
+  // smaller than its error: never written "0 ± 170" (F-3318)
+  assert.deepEqual(withError(0.063, 172, "V"), { value: "0.063", error: "170", unit: "V" });
+  assert.deepEqual(withError(-13.7123, 2300, ""), { value: "−13.7", error: "2300", unit: "" });
+  assert.deepEqual(withError(9012.4, 252000, "xy"), { value: "9010", error: "250000", unit: "xy" });
   assert.deepEqual(withError(5, 3e-16, ""), { value: "5", error: "3e−16", unit: "" });
   assert.deepEqual(withError(0.5, null, "V"), { value: "500", error: "", unit: "mV" });
   assert.deepEqual(withError(null, 1, "V"), { value: "–", error: "", unit: "" });

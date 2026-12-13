@@ -89,5 +89,5 @@ def test_your_fit_scripts_are_offered_in_model_beside_the_built_in_models(viewer
     expect(model.locator("option").first).to_have_text("Gaussian")
     model.select_option(label="rise.py")
     tab.locator(".tab-run .primary").click()
-    expect(tab.locator(".tab-verdict.good")).to_be_visible(timeout=CALL_MS)
+    expect(tab.locator(".tab-verdict.found")).to_be_visible(timeout=CALL_MS)
     expect(tab.get_by_role("table", name="Numbers").locator("th")).to_have_text(["amplitude", "rate"])

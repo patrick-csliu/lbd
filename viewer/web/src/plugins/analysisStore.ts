@@ -29,6 +29,8 @@ export interface Form {
   params: JsonObject;
   range: [number, number] | null;
   constraints: Record<string, Constraint>;
+  /** the rows of the other choices of the first setting (another model), kept for when it is chosen again */
+  others?: Record<string, Record<string, Constraint>>;
 }
 
 /** A run going on. */
@@ -121,6 +123,24 @@ export function rememberForm(o: Offered, form: Form): void {
   }
 }
 
+/** The form with other settings. The rows (held, limited) belong to what was chosen in the first setting (the
+ *  model): a limit typed for one never holds another's number of the same name. */
+export function withParams(o: Offered, form: Form, params: JsonObject): Form {
+  const first = Object.keys(o.part.parameters ?? {})[0];
+  const of = (p: JsonObject) => String(p[first] ?? o.part.parameters?.[first]?.default ?? "");
+  const [was, now] = [of(form.params), of(params)];
+  if (!first || was === now) return { ...form, params };
+  const others = { ...(form.others ?? {}), [was]: form.constraints };
+  return { ...form, params, constraints: others[now] ?? {}, others };
+}
+
+/** Why the form can't be run as it is, or null: said before the run, not once per curve after it. */
+export function formProblem(form: Form): string | null {
+  if (form.range && !(form.range[0] < form.range[1])) return "The range's start must be below its end.";
+  const bad = Object.entries(form.constraints).find(([, c]) => c.fixed === undefined && c.low !== undefined && c.high !== undefined && c.low >= c.high);
+  return bad ? `The lowest of ${bad[0]} must be below its highest.` : null;
+}
+
 /** The form as the analysis's parameters: the defaults under what is set, the range (none chosen: what is
  *  in view, `view`; null: everything), the table's rows. */
 export function parametersOf(o: Offered, form: Form, view: [number, number] | null): JsonObject {
@@ -150,7 +170,11 @@ export function sameSettings(o: Offered, form: Form, made: JsonObject): boolean 
 export function formFrom(o: Offered, made: JsonObject): Form {
   const range = paramOfKind(o.part, "range"), held = paramOfKind(o.part, "constraints");
   return {
-    params: Object.fromEntries(Object.entries(made).filter(([n]) => o.part.parameters?.[n] && n !== range && n !== held)),
+    // (what is the default isn't "set")
+    params: Object.fromEntries(Object.entries(made).filter(([n, v]) => {
+      const schema = o.part.parameters?.[n];
+      return schema && n !== range && n !== held && JSON.stringify(v) !== JSON.stringify(schema.default);
+    })),
     range: null,
     constraints: (held ? (made[held] as unknown as Record<string, Constraint>) : undefined) ?? {},
   };

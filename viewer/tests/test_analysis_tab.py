@@ -576,3 +576,28 @@ def test_one_saved_fit_is_removed_and_the_other_stays(viewer, sweep):
     client.post("/api/file/plugin-parts/remove", json={**body, "version": left["version"], "group": "S21_along_power"}).raise_for_status()
     with h5py.File(sweep) as f:
         assert "plugins" not in f                                         # nothing empty stays behind
+
+
+def test_the_reasons_to_look_are_saved_with_the_fit(viewer, sweep):
+    """Opened again, a doubtful fit said only that "it was marked as doubtful" (F-3316)."""
+    from lbd_viewer import analysis_tab
+
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    why = p.ask("shown", {"power": NOISE})["row"]["doubts"]
+    saved(client, p)
+    analysis_tab.store().forget_all()
+    again = Panel(client, sweep, CURVES).ask("shown", {"power": NOISE})
+    assert why and again["all"]["kept"] and again["row"]["doubts"] == why
+
+
+def test_very_many_reasons_are_kept_as_far_as_they_fit(viewer, sweep):
+    from lbd_viewer import analysis_tab
+
+    r = analysis_tab.Results(plugin="p", version="1", name="n", tab="Fit", value="v", form=None, along="x", across=None, axes=["a", "b"],
+                             params={}, steps=[], columns=[], numbers={}, errors={}, state=np.ones((100, 100), dtype=np.uint8),
+                             doubts={(i, j): ["a reason of some length"] for i in range(100) for j in range(100)})
+    kept = analysis_tab.why_to_keep(r)
+    assert 100 < len(kept["doubts"]) < 10_000 and len(json.dumps(kept)) < 64_000          # an attribute's size in HDF5
+    assert analysis_tab._why_kept(kept, "doubts", (100, 100))[(0, 5)] == ["a reason of some length"]

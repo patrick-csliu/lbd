@@ -12,6 +12,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which. Before, the second took the place of the first, also in the file. What was fitted before is still read.
 - **The fit is always of a curve you see**: without a cursor the tab worked on the file's first curve, shown or not, and drew its fit over another. It takes the first curve shown now, names it, and says so when none is shown. A point clicked in the tab's small plot shows its curve.
 - **With many curves, the fit of the tab's curve is strong and the others thin**, so the data stays visible. **Show fit** stays while there are fits, grey with the reason when none can be drawn here.
+- **A fit is never called good**: the line says "Fit found · R² 0.993", or what to check. Every model is checked now, not only peaks: a damped sine fitted to a decay, with an amplitude of 0 ± 250000, was "Good fit". The reasons are saved with the fit.
+- **The lock never holds a parameter at 0 by itself**: without a number it asks for one. A lowest above the highest is said at its box, limits belong to the model they were typed for, and the ends of a range no longer swap.
+- **Numbers smaller than their error keep their digits** (−13.7 ± 2300, not 0 ± 2300), the small plot's scale is readable for very small numbers, and a map model names the file's axes ("centre along Across", not x0).
 - **About lists each saved fit by its name**, with its own **Remove**.
 
 **After the project check** (plan 36)

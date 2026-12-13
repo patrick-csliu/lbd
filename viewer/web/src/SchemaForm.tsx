@@ -102,8 +102,8 @@ function SchemaFields({ node, defs, value, onChange, path, depth, unitOf, lists,
         }
         return <SchemaFieldRow key={key} field={field} defs={defs} title={title} description={description} path={p} value={mine} onChange={(v) => set(key, v)} unitOf={unitOf} lists={lists} label={label} />;
   };
-  // the fields a schema marks x-lbd-advanced are folded; what is set among them is counted
-  const set_ = more.filter((key) => value?.[key] !== undefined).length;
+  // the fields a schema marks x-lbd-advanced are folded; what differs from the default among them is counted
+  const set_ = more.filter((key) => value?.[key] !== undefined && JSON.stringify(value[key]) !== JSON.stringify(node.properties![key].default)).length;
   return (
     <>
       {plain.slice(0, 1).map(one)}

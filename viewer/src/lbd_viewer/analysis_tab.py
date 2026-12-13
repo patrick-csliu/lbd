@@ -46,6 +46,7 @@ KEPT_NOT_DONE = 3                     # … in a file: not worked out (never mea
 NOT_DONE = 255                        # not worked out (a run stopped, or nothing measured there)
 SINGLES_MOST = 500                    # curves with numbers of their own, per file
 DRAWN_POINTS = 400                    # at least, along a drawn curve
+WHY_MOST = 30_000                     # characters of the reasons kept with results in a file
 OVER_MOST = 20_000                    # numbers of a result over the swept axes sent to the page
 CONTOURS = 5
 FOLLOWED = ("select", "ops", "ops_on", "equations")       # the panel's settings that change what is analysed (`follow`)
@@ -458,6 +459,29 @@ def _checksum_now(path: Any, value: str) -> str:
     return _SUMS[key]
 
 
+def why_to_keep(r: Results) -> Dict[str, Any]:
+    """Why curves are to be looked at, or have no result, as kept in the file: {"doubts": {place: [text]},
+    "failures": {place: text}}, a place being the curve's number in the arrays (row by row). As many as fit in
+    WHY_MOST characters; the rest are only marked."""
+    out: Dict[str, Any] = {}
+    left = WHY_MOST
+    for what, texts in (("doubts", r.doubts), ("failures", r.failures)):
+        kept_ = {}
+        for i, text in texts.items():
+            left -= len(json.dumps(text, ensure_ascii=False)) + 12
+            if left < 0:
+                break
+            kept_[str(int(np.ravel_multi_index(i, r.state.shape)) if i else 0)] = text
+        if kept_:
+            out[what] = kept_
+    return out
+
+
+def _why_kept(origin: Dict[str, Any], what: str, shape: Tuple[int, ...]) -> Dict[Tuple[int, ...], Any]:
+    return {tuple(int(k) for k in np.unravel_index(int(i), shape)) if shape else (): text
+            for i, text in (origin.get(what) or {}).items() if int(i) < int(np.prod(shape, dtype=int))}
+
+
 def to_keep(r: Results, path: Any) -> Dict[str, Any]:
     """The group written into the file's part for the plugin: the numbers over the swept axes (never a
     curve), and what made them."""
@@ -468,7 +492,7 @@ def to_keep(r: Results, path: Any) -> Dict[str, Any]:
               "columns": [{"name": c["name"], "title": c["title"], "on": c.get("on")} for c in r.columns],
               "summary": list(r.summary),                      # in the plugin's order: the first says most
               "version": r.version, "data_sha256": lbd.io.data_checksum(path, r.value),
-              **({"files": r.files} if r.files else {}),
+              **why_to_keep(r), **({"files": r.files} if r.files else {}),
               **({"seed": r.seed} if r.seed is not None else {}), **({"notes": r.notes} if r.notes else {})}
     out: Dict[str, Any] = {"label": r.label, **{k: str(v) for k, v in r.about.items()},
                            "from": json.dumps(origin, ensure_ascii=False, default=str)}
@@ -553,6 +577,7 @@ def kept(path: Any, plugin: str, name: str, value: Optional[str] = None) -> List
                 state=np.where(np.asarray(state.data) == KEPT_NOT_DONE, NOT_DONE, state.data).astype(np.uint8),
                 files=dict(origin.get("files") or {}),
                 about={k: v for k, v in group.items() if isinstance(v, str) and k not in ("label", "from", "written")},
+                doubts=_why_kept(origin, "doubts", tuple(state.shape)), failures=_why_kept(origin, "failures", tuple(state.shape)),
                 notes=list(origin.get("notes") or []), seed=origin.get("seed"), kept=True,
                 written=str(group.get("written", "")), checksum=str(origin.get("data_sha256", "")), made=0.0,
                 group=name_, labels=labels))
@@ -618,10 +643,11 @@ def _left_metadata(path: Any, found: Any, new: Dict[str, Any]) -> List[str]:
 
 
 def _described(group: Dict[str, Any]) -> str:
-    """A kept set of results in words: "Fit of S21: Lorentzian (31 curves, 30 good)"."""
+    """A kept set of results in words: "Fit of S21 along Frequency: Lorentzian (31 curves, 1 to check)"."""
     state = np.atleast_1d(np.asarray(group.get("state", [])))
-    n = state.size
-    return str(group.get("label") or "results") + (f" ({n} curve{'s' if n != 1 else ''}, {int((state == GOOD).sum())} good)" if n else "")
+    n, look, none = state.size, int((state == LOOK).sum()), int((state == NONE).sum())
+    said = [f"{n} curve{'s' if n != 1 else ''}", *([f"{look} to check"] if look else []), *([f"{none} without a result"] if none else [])]
+    return str(group.get("label") or "results") + (f" ({', '.join(said)})" if n else "")
 
 
 def _key(s: Any, c: Any, plugin: str, name: str, value: str) -> Tuple[Any, ...]:

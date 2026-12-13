@@ -86,14 +86,23 @@ def settled(m: models.Model, constraints: dict, x) -> models.Model:
     return m.for_data([x]) if given is None else models.model(m.name, x_start=given)
 
 
-def numbers(m: models.Model, parameters: dict, units: dict, errors=None, fixed=()) -> list:
+def numbers(m: models.Model, parameters: dict, units: dict, errors=None, fixed=(), titles=None) -> list:
     """The parameters as LBD's numbers, named by the model, held ones marked, a peak's place on x
-    said so (LBD draws it over a map); then `x_start`, what a decay is counted from."""
+    said so (LBD draws it over a map); then `x_start`, what a decay is counted from. `titles`: other words
+    for some (a map model's, with the names of the file's axes)."""
     out = [Number(n, v, error=None if errors is None or n in fixed else errors[n], unit=units.get(n, ""),
-                  fixed=n in fixed, on="x" if n in m.places else None) for n, v in parameters.items()]
+                  fixed=n in fixed, on="x" if n in m.places else None, **({"title": titles[n]} if n in (titles or {}) else {}))
+           for n, v in parameters.items()]
     if "x_start" in m.options:
         out.append(Number("x_start", float(m.options["x_start"]), unit=units.get("tau", ""), fixed=True, title="counted from"))
     return out
+
+
+def map_titles(grid) -> dict:
+    """The words of a map model's parameters that belong to one axis, with that axis's name: x0 is the
+    centre along the horizontal axis, whatever the file calls it."""
+    x, y = grid.xq.label or "x", grid.tq.label or "y"
+    return {"x0": f"centre along {x}", "y0": f"centre along {y}", "slope_x": f"slope along {x}", "slope_y": f"slope along {y}"}
 
 
 def about(m: models.Model) -> dict:
@@ -101,14 +110,14 @@ def about(m: models.Model) -> dict:
     return {"model": m.title, **({"formula": m.help} if m.help else {})}
 
 
-def answer(m: models.Model, r, value_unit: str, coords, *, errors=None, notes=(), limits=None) -> Analysis:
+def answer(m: models.Model, r, value_unit: str, coords, *, errors=None, notes=(), limits=None, titles=None) -> Analysis:
     """A fit's result as LBD's answer: each parameter a result named by the model, how well it fits
     below the table, and why it should be looked at, if so."""
     summary = [Number("r_squared", r.r_squared, title="R²"),
                Number("reduced_chi_squared", r.reduced_chi_squared, title="reduced χ²",
                       unit="" if r.settings.get("weighted") else squared(value_unit)),
                Number("points", r.n_points)]
-    return Analysis(numbers=numbers(m, r.parameters, r.units, errors or r.errors, r.fixed), summary=summary,
+    return Analysis(numbers=numbers(m, r.parameters, r.units, errors or r.errors, r.fixed, titles), summary=summary,
                     notes=[*(n for n in r.notes if not n.startswith("x is counted from")), *notes],
                     about=about(m), doubts=engine.doubts(m, r, coords, limits))
 
@@ -168,11 +177,12 @@ def curve(x, numbers, *, t=None, model="gaussian", degree=2, peaks=2, **settings
 # --8<-- [end:fit_curve]
 
 
-def _start(m, coords, values, constraints, units) -> Analysis:
+def _start(m, coords, values, constraints, units, titles=None) -> Analysis:
     """A model's starting values: its guess, with what the table holds or starts from in its place."""
     start, fixed, _ = held(m, constraints)
     guess = _fit(lambda: engine.start_values(m, coords, values))
-    return Analysis(numbers=numbers(m, {**guess, **start, **fixed}, units_of(m, units), fixed=tuple(fixed)), about=about(m))
+    return Analysis(numbers=numbers(m, {**guess, **start, **fixed}, units_of(m, units), fixed=tuple(fixed), titles=titles),
+                    about=about(m))
 
 
 def refitted(m, x, y, r, refits: int, ctx, **keywords):
@@ -212,7 +222,7 @@ def fit_map(grid, *, model="gaussian_2d", constraints=None, ctx=None):
     if m.name == "gaussian_2d" and units["x"] != units["y"] and "angle" not in r.fixed:
         notes.append("x and y have different units: sigma_x and sigma_y are given in each axis's unit, "
                      "the rotation mixes them")
-    return answer(m, r, grid.value.unit, [grid.x], notes=notes, limits=limits)
+    return answer(m, r, grid.value.unit, [grid.x], notes=notes, limits=limits, titles=map_titles(grid))
 
 
 def start_map(grid, *, model="gaussian_2d", constraints=None):
@@ -221,7 +231,8 @@ def start_map(grid, *, model="gaussian_2d", constraints=None):
     x, y = np.meshgrid(np.asarray(grid.x, dtype=float), np.asarray(grid.t, dtype=float))
     z = np.asarray(grid.a, dtype=float)
     ok = np.isfinite(x) & np.isfinite(y) & np.isfinite(z)
-    return _start(m, [x[ok], y[ok]], z[ok], constraints, {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit})
+    return _start(m, [x[ok], y[ok]], z[ok], constraints, {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit},
+                  map_titles(grid))
 
 
 def map_of(x, numbers, *, t, model="gaussian_2d", **settings):

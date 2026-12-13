@@ -47,6 +47,8 @@ class Model:
     - `heights`, `places`, `widths`: its parameters that are a peak's height, its place on x and its
       width (one per peak, in the same order): what LBD draws over a map, and what tells a doubtful
       fit (`engine.doubts`);
+    - `scales`: other parameters that must be clear of their error for the fit to mean anything (a decay's
+      tau, an oscillation's frequency);
     - `tidy`: one way of writing parameters that can be written several ways (a 2-D Gaussian's
       angle and widths), or None: a function of (parameters, errors, held fixed, units) giving
       them tidied and notes.
@@ -68,6 +70,7 @@ class Model:
     heights: Tuple[str, ...] = ()
     places: Tuple[str, ...] = ()
     widths: Tuple[str, ...] = ()
+    scales: Tuple[str, ...] = ()
 
     def coordinate_names(self) -> Tuple[str, ...]:
         """The words that stand for the coordinates in `units`: x; x, y; x1 … xN."""
@@ -358,7 +361,8 @@ def damped_sine(x_start: Optional[float] = None) -> Model:
                      guess, bounds={"amplitude": (0.0, None), "frequency": (0.0, None), "tau": (0.0, None)},
                      units={"amplitude": "value", "frequency": "1/x", "phase": "rad", "tau": "x", "offset": "value"},
                      options={"x_start": x0},
-                     help="amplitude·exp(−(x − x_start)/tau)·sin(2π·frequency·(x − x_start) + phase) + offset")
+                     help="amplitude·exp(−(x − x_start)/tau)·sin(2π·frequency·(x − x_start) + phase) + offset",
+                     heights=("amplitude",), scales=("frequency", "tau"))
     return _counted_from(make, _x_start(x_start))
 
 
@@ -548,7 +552,8 @@ def _fixed_models() -> Dict[str, Model]:
               _gaussian_2d_guess, bounds={"sigma_x": (0.0, None), "sigma_y": (0.0, None)},
               units={"amplitude": "value", "x0": "x", "y0": "y", "sigma_x": "x", "sigma_y": "y",
                      "angle": "rad", "offset": "value"},
-              help="a 2-D Gaussian whose axes are turned by angle, on an offset", tidy=_gaussian_2d_tidy),
+              help="a 2-D Gaussian whose axes are turned by angle, on an offset", tidy=_gaussian_2d_tidy,
+              heights=("amplitude",), scales=("sigma_x", "sigma_y")),
         Model("plane", "Plane (background)", ("slope_x", "slope_y", "offset"), _plane, 2, _plane_guess,
               units={"slope_x": "value/x", "slope_y": "value/y", "offset": "value"},
               help="slope_x·x + slope_y·y + offset"),

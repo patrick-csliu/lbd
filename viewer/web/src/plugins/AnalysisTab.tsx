@@ -21,9 +21,9 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark } from "../ui/Fold";
 import { Icon } from "../icons";
-import { shownUnit, si, typedQuantity, withError } from "../units";
+import { apartDigits, shownUnit, si, typedQuantity, withError } from "../units";
 import type { AnalysisLink } from "./AnalysisPanel";
-import { changeResults, formFrom, formOf, offeredKey, paramOfKind, parametersOf, rememberForm, resultsOf, sameSettings, setForm, useResults } from "./analysisStore";
+import { changeResults, formFrom, formOf, formProblem, offeredKey, paramOfKind, parametersOf, rememberForm, resultsOf, sameSettings, setForm, useResults, withParams } from "./analysisStore";
 import type { Constraint, Form, Offered } from "./analysisStore";
 import { contributions, usePlugins } from "./plugins";
 import { askProposals } from "./proposals";
@@ -283,11 +283,13 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
     }
   };
 
+  const cantRun = (noCurve && scope === "one" ? noCurve : null) ?? formProblem(form);
+  const rangeDigits = form.range ? apartDigits(form.range[0], form.range[1], units.x, 4) : 4;
   const set = (f: Partial<Form>) => setForm(path, o, { ...form, ...f });
   const columns = showRow ? answer!.from!.columns : (r.start?.columns ?? []);
   const about = showRow ? answer!.from!.about : (r.start?.about ?? {});
   const formula = about.formula;
-  const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], units.x, 4)} to ${si(form.range[1], units.x, 4)}` : null].filter(Boolean).join(" · ");
+  const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], units.x, rangeDigits)} to ${si(form.range[1], units.x, rangeDigits)}` : null].filter(Boolean).join(" · ");
 
   if (!panel.values.length) return <p className="muted small">Choose a value to plot first.</p>;
   return (
@@ -343,7 +345,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
         <SchemaForm
           schema={{ type: "object", properties: Object.fromEntries(Object.entries(o.part.parameters ?? {}).filter(([n]) => n !== paramOfKind(o.part, "range"))) } as SchemaNode}
           value={form.params}
-          onChange={(params) => set({ params })}
+          onChange={(params) => setForm(path, o, withParams(o, form, params))}
           label={o.part.title}
           afterFirst={formula && <p className="tab-formula small">{formula}</p>}
           inMore={paramOfKind(o.part, "range") && <Range range={form.range} unit={units.x} view={view} onChange={(range) => set({ range })} />}
@@ -359,7 +361,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
             </span>
           </>
         ) : (
-          <button className="primary" disabled={!!noCurve && scope === "one"} title={noCurve && scope === "one" ? noCurve : undefined} onClick={() => void run()}>
+          <button className="primary" disabled={!!cantRun} title={cantRun ?? undefined} onClick={() => void run()}>
             {scope === "all" && total > 1 ? `${tab} all ${total} curves` : total > 1 ? `${tab} this curve` : tab}
           </button>
         )}
@@ -372,6 +374,11 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
       {!row && answer?.problem && (
         <p className="tab-verdict look" role="status">
           {answer.problem}
+        </p>
+      )}
+      {!noCurve && cantRun && (
+        <p className="field-error" role="status">
+          {cantRun}
         </p>
       )}
       {noCurve && (
@@ -484,8 +491,8 @@ function Range({ range, unit, view, onChange }: { range: [number, number] | null
       <span>Range</span>
       {range ? (
         <span className="tab-range-ends">
-          <Quantity label="Range from" value={ends[0]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([Math.min(v, ends[1]), Math.max(v, ends[1])])} />
-          <Quantity label="Range to" value={ends[1]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([Math.min(v, ends[0]), Math.max(v, ends[0])])} />
+          <Quantity label="Range from" value={ends[0]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([v, ends[1]])} />
+          <Quantity label="Range to" value={ends[1]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([ends[0], v])} />
           <button className="link small" onClick={() => onChange(null)} title="What the plot shows when you start it">
             What is in view
           </button>
@@ -503,7 +510,7 @@ function Range({ range, unit, view, onChange }: { range: [number, number] | null
 }
 
 /** A number with a unit, typed with a prefix or in the unit beside it; empty: none. */
-function Quantity({ label, value, unit, shown, onChange, placeholder = "" }: { label: string; value: number | undefined; unit: string; shown: string; onChange: (v: number | undefined) => void; placeholder?: string }) {
+function Quantity({ label, value, unit, shown, onChange, check, placeholder = "", focus = false }: { label: string; value: number | undefined; unit: string; shown: string; onChange: (v: number | undefined) => void; /** why a number can't be it, or null */ check?: (v: number) => string | null; placeholder?: string; focus?: boolean }) {
   const factor = shownFactor(unit, shown);
   const text = value === undefined ? "" : String(Number((value / factor).toPrecision(12)));
   const [typed, setTyped] = useState<string | null>(null);
@@ -516,14 +523,15 @@ function Quantity({ label, value, unit, shown, onChange, placeholder = "" }: { l
       return onChange(undefined);
     }
     const got = typedQuantity(typed, unit, shown);
-    if ("problem" in got) return setProblem(got.problem);
+    const why = "problem" in got ? got.problem : (check?.(got.value) ?? null);
+    if ("problem" in got || why) return setProblem(why);
     setTyped(null);
     setProblem(null);
     onChange(got.value);
   };
   return (
     <span className="quantity-box">
-      <input aria-label={label} value={typed ?? text} placeholder={placeholder} className={problem ? "bad" : ""} onChange={(e) => setTyped(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />
+      <input aria-label={label} value={typed ?? text} placeholder={placeholder} autoFocus={focus} className={problem ? "bad" : ""} onChange={(e) => setTyped(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />
       {shown && <span className="muted small">{shown}</span>}
       {problem && <small className="error-text">{problem}</small>}
     </span>
@@ -536,7 +544,8 @@ const shownFactor = (unit: string, shown: string) => {
 
 // ---- the result ------------------------------------------------------------------------------------------
 
-/** One line: whether to trust it, or what to look at. */
+/** One line: that there is a result and how well it fits, or what to look at. It never says "good": whether the
+ *  right thing was fitted is the user's to judge. */
 function Verdict({ row, word, stale, apart, problem }: { row: TabRow; word: string; stale: boolean; apart: string | null; problem: string | null }) {
   return (
     <>
@@ -545,12 +554,13 @@ function Verdict({ row, word, stale, apart, problem }: { row: TabRow; word: stri
           From the earlier settings: {word} again.
         </p>
       ) : row.state === 0 ? (
-        <p className="tab-verdict good" role="status">
-          <Icon name="check" /> Good {word}
+        <p className="tab-verdict found" role="status">
+          <Icon name="check" /> {word.charAt(0).toUpperCase() + word.slice(1)} found
+          {row.summary.slice(0, 1).map((q) => ` · ${q.title} ${si(q.value, q.unit, 4)}`)}
         </p>
       ) : row.state === 1 ? (
         <p className="tab-verdict look" role="status">
-          <strong>Check this {word}:</strong> {row.doubts.length ? `${row.doubts.join("; ")}.` : "it was marked as doubtful."}
+          <strong>Check this {word}:</strong> {row.doubts.length ? `${row.doubts.join("; ")}.` : `it was marked so when it was made (${word} again for the reasons).`}
         </p>
       ) : (
         <p className="tab-verdict failed" role="status">
@@ -573,6 +583,7 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
   onHeld: (c: Record<string, Constraint>) => void;
 }) {
   const [open, setOpen] = useState<string | null>(null);
+  const [holding, setHolding] = useState<string | null>(null);      // to be held, its number still to be typed
   const id = useId();
   const change = (name: string, c: Constraint) => {
     const next = { ...held };
@@ -588,6 +599,8 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
           const w = withError(v, e, c.unit);
           const mine = held[c.name] ?? {};
           const isHeld = mine.fixed !== undefined;
+          const asks = !isHeld && holding === c.name;
+          const box = { unit: c.unit, shown: w.unit.startsWith("×") ? c.unit : w.unit || shownUnit([mine.fixed ?? mine.start ?? mine.low ?? mine.high], c.unit).unit };
           const limited = mine.low !== undefined || mine.high !== undefined;
           const given = !!row?.fixed.includes(c.name);
           return [
@@ -607,7 +620,13 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
                       aria-pressed={isHeld}
                       aria-label={isHeld ? `Let ${c.title} change` : `Hold ${c.title} at this value`}
                       title={isHeld ? `Held at ${si(mine.fixed, c.unit, 6)}: click to let it change` : "Hold it at this value"}
-                      onClick={() => change(c.name, isHeld ? { ...mine, fixed: undefined } : { ...mine, start: undefined, fixed: v ?? 0 })}
+                      onClick={() => {
+                        if (isHeld) return change(c.name, { ...mine, fixed: undefined });
+                        // without a number there is nothing to hold it at: asked for, never 0
+                        if (v !== null) return change(c.name, { ...mine, start: undefined, fixed: v });
+                        setHolding(c.name);
+                        setOpen(c.name);
+                      }}
                     >
                       <Icon name={isHeld ? "lock" : "unlock"} />
                     </button>
@@ -622,25 +641,29 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
               <tr key={`${c.name}-set`} id={`${id}-${c.name}`} className="tab-set">
                 <td colSpan={4}>
                   <label>
-                    <span>{isHeld ? "Held at" : "Start from"}</span>
+                    <span>{isHeld || asks ? "Held at" : "Start from"}</span>
                     <Quantity
-                      label={`${c.title}: ${isHeld ? "held at" : "start from"}`}
-                      value={isHeld ? mine.fixed : mine.start}
-                      unit={c.unit}
-                      shown={w.unit.startsWith("×") ? c.unit : w.unit}
-                      placeholder="from the data"
-                      onChange={(n) => change(c.name, isHeld ? { ...mine, fixed: n } : { ...mine, start: n })}
+                      key={isHeld || asks ? "held" : "start"}
+                      label={`${c.title}: ${isHeld || asks ? "held at" : "start from"}`}
+                      value={isHeld ? mine.fixed : asks ? undefined : mine.start}
+                      {...box}
+                      placeholder={asks ? "type a value" : "from the data"}
+                      focus={asks}
+                      onChange={(n) => {
+                        setHolding(null);
+                        change(c.name, isHeld || asks ? { ...mine, start: asks ? undefined : mine.start, fixed: n } : { ...mine, start: n });
+                      }}
                     />
                   </label>
-                  {!isHeld && (
+                  {!isHeld && !asks && (
                     <>
                       <label>
                         <span>Lowest</span>
-                        <Quantity label={`${c.title}: lowest`} value={mine.low} unit={c.unit} shown={w.unit.startsWith("×") ? c.unit : w.unit} placeholder="none" onChange={(n) => change(c.name, { ...mine, low: n })} />
+                        <Quantity label={`${c.title}: lowest`} value={mine.low} {...box} placeholder="none" check={(n) => (mine.high !== undefined && n >= mine.high ? `It must be below the highest, ${si(mine.high, c.unit)}` : null)} onChange={(n) => change(c.name, { ...mine, low: n })} />
                       </label>
                       <label>
                         <span>Highest</span>
-                        <Quantity label={`${c.title}: highest`} value={mine.high} unit={c.unit} shown={w.unit.startsWith("×") ? c.unit : w.unit} placeholder="none" onChange={(n) => change(c.name, { ...mine, high: n })} />
+                        <Quantity label={`${c.title}: highest`} value={mine.high} {...box} placeholder="none" check={(n) => (mine.low !== undefined && n <= mine.low ? `It must be above the lowest, ${si(mine.low, c.unit)}` : null)} onChange={(n) => change(c.name, { ...mine, high: n })} />
                       </label>
                     </>
                   )}
@@ -657,11 +680,10 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
 /** How good it is in numbers, and its notes, folded. */
 function Details({ row, notes }: { row: TabRow; notes: string[] }) {
   const [open, setOpen] = useState(false);
-  const line = row.summary.slice(0, 1).map((q) => `${q.title} ${si(q.value, q.unit, 4)}`).join("");   // the first says most; the rest opened
   return (
     <details className="tab-details small" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>
-        <FoldMark open={open} /> {open ? "Details" : line || "Notes"}
+        <FoldMark open={open} /> Details
       </summary>
       <ul className="muted">
         {row.summary.map((q) => (
@@ -697,7 +719,7 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
   const [along, setAlong] = useState<string | null>(null);
   const column = over.columns.find((c) => c.name === name) ?? over.columns.find((c) => c.on === "x") ?? over.columns[0];
   const axis = over.axes.find((a) => a.name === along) ?? over.axes[0];
-  const counts = [`${over.good} good`, ...(over.look ? [`${over.look} to check`] : []), ...(over.none ? [`${over.none} without a result`] : []), ...(over.not_done ? [`${over.not_done} not done`] : [])].join(", ");
+  const counts = [`${over.good} found`, ...(over.look ? [`${over.look} to check`] : []), ...(over.none ? [`${over.none} without a result`] : []), ...(over.not_done ? [`${over.not_done} not done`] : [])].join(", ");
   const first = (wanted: number) => {
     const i = over.state?.findIndex((s) => s === wanted) ?? -1;
     if (i < 0) return;
@@ -714,6 +736,7 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
       {total > 1 && (
         <p className="small" role="status">
           <strong>All {over.state?.length ?? total} curves:</strong> {counts}
+          {over.look > 0 && " "}
           {over.look > 0 && (
             <button className="link small" onClick={() => first(1)}>
               Go to the first to check
@@ -796,7 +819,12 @@ function Chart({ over, column, axis, at, onAt }: { over: TabOver; column: TabOve
   const [y0, y1] = span(Math.min(...bars), Math.max(...bars), 0.08);
   const px = (x: number) => LEFT + ((x - x0) / (x1 - x0)) * (W - LEFT - RIGHT);
   const py = (y: number) => H - BOTTOM - ((Math.min(Math.max(y, y0), y1) - y0) / (y1 - y0)) * (H - BOTTOM - TOP);
-  const ux = shownUnit([x0, x1], axis.unit), uy = shownUnit([y0, y1], column.unit);
+  // (very small or large numbers without a prefix: a power of ten beside the unit, never 0.00000000)
+  const scaled = (a: number, b: number, unit: string) => {
+    const u = shownUnit([a, b], unit), p = Math.floor(Math.log10(Math.max(Math.abs(a), Math.abs(b)) / u.factor || 1));
+    return p >= -3 && p < 6 ? u : { unit: `×10${String(p).replace(/./g, (c) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[+c] ?? "⁻")} ${u.unit}`.trim(), factor: u.factor * 10 ** p };
+  };
+  const ux = scaled(x0, x1, axis.unit), uy = scaled(y0, y1, column.unit);
   const tick = (v: number, f: number, a: number, b: number) => {
     const digits = Math.max(0, Math.min(8, 1 - Math.floor(Math.log10(Math.abs((b - a) / f) || 1))));
     return (v / f).toFixed(digits).replace("-", "−");

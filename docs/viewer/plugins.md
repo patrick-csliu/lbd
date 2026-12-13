@@ -335,12 +335,13 @@ lbd-fit it is **Fit**:
    A, B and C.
 2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table.
 3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown) or **All N curves**.
-4. Press **Fit**. One line says whether the fit is good or what to check; the form folds to a line.
+4. Press **Fit**. One line says that a fit was found and how well it fits (R²), or what to check; the
+   form folds to a line. Whether the model is the right one is for you to judge.
 
 - *Each direction is a fit of its own.* A fit along x and one along y are kept side by side, also in the
   file; turn the plot to see the other one (**Also: along y**).
 - *The table* has each parameter with its error. The lock holds a parameter at its value; **⋯** sets
-  what it starts from, its lowest and its highest. Values can be typed with their unit ("2 MHz"). After
+  what it starts from, its lowest and its highest, for this model. Values can be typed with their unit ("2 MHz"). After
   a change the old result is greyed until you fit again.
 - **More settings** holds what is seldom needed: the range (what is in view, or a range you set)
   and, for the fit, refits for the errors.

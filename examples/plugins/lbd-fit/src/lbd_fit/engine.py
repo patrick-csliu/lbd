@@ -535,10 +535,11 @@ def fit_sweep(model: Union[Model, str], x, values, axis: int = -1, *,
 
 def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
            bounds: Optional[Mapping[str, Any]] = None) -> List[str]:
-    """Why a fit should be looked at before its numbers are used, in a few words each; none for a good
-    one. It looks at what makes a fit's numbers mean nothing although they were worked out: a model
-    that explains little of the data, a peak that isn't clear of its error, outside the data or
-    narrower than the points, a parameter that ran into its limit, errors that couldn't be estimated."""
+    """Why a fit should be looked at before its numbers are used, in a few words each; none where nothing
+    speaks against it. It looks at what makes a fit's numbers mean nothing although they were worked out: a
+    model that explains little of the data, a height, a width, a decay time or a frequency that isn't clear of
+    its error, a peak outside the data or narrower than the points, a parameter that ran into its limit,
+    errors that couldn't be estimated."""
     out: List[str] = []
     p, e = result.parameters, result.errors
     free = [n for n in p if n not in result.fixed]
@@ -549,6 +550,9 @@ def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
     for n in model.heights:
         if n in free and math.isfinite(e[n]) and abs(p[n]) < 2 * e[n]:
             out.append(f"{n} isn't clear of its error")
+    for n in (*model.widths, *model.scales):
+        if n in free and math.isfinite(e[n]) and abs(p[n]) < e[n]:
+            out.append(f"{n} is smaller than its error")
     x = np.asarray(coords[0], dtype=float)
     x = np.unique(x[np.isfinite(x)])
     if len(x) > 1:
@@ -565,5 +569,15 @@ def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
         low, high = {**model.bounds, **(bounds or {})}.get(n, (None, None))
         for limit in (low, high):
             if limit is not None and abs(p[n] - limit) <= 1e-6 * max(abs(limit), abs(p[n]), 1e-300):
-                out.append(f"{n} is at its limit ({limit:.6g})")
+                out.append(f"{n} is at its limit ({with_unit(limit, result.units.get(n, ''))})")
     return out
+
+
+def with_unit(v: float, unit: str) -> str:
+    """A number with its unit, as LBD writes it: "1 MHz" for 1e6 Hz."""
+    if not unit:
+        return f"{v:.6g}"
+    from lbd.plot.units import prefix_scale
+
+    factor, shown = prefix_scale(np.array([v], dtype=float), unit, warn=False) if v else (1.0, unit)
+    return f"{v * factor:.6g} {shown}"
