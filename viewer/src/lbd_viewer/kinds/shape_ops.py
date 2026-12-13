@@ -6,7 +6,7 @@ from typing import Any, Dict, List, Optional
 
 from . import Interaction
 
-KEEP_SHAPE = ("subtract_mean", "normalize", "derivative", "smooth", "subtract_first", "subtract_previous")
+KEEP_SHAPE = ("subtract_mean", "normalize", "scale_0_1", "derivative", "smooth", "subtract_first", "subtract_previous")
 NOT_APPLIED = "not applied (an operation above can't apply)"
 
 

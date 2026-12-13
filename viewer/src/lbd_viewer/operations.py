@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from lbd.plot.operations import (  # noqa: F401 - the operations, as the viewer's modules use them
     ALONG, CORRECTIONS, OPERATIONS, SMOOTH_METHODS, BadOps, Grid, Operation, OpError, Param, Quantity, Result,
     Shown, _principal_angle, _Turned, _turn, average, calculate, check, complex_data, derivative, fft, histogram,
-    iq_grid, normalize, run, shown, smooth, std, subtract_first, subtract_mean, subtract_previous, title, traces_of,
+    iq_grid, normalize, run, scale_0_1, shown, smooth, std, subtract_first, subtract_mean, subtract_previous, title, traces_of,
 )
 from lbd.plot import operations as plot_ops
 
@@ -25,11 +25,11 @@ OFFERED: Dict[str, List[str]] = {
     "curve": EVERY,
     "heatmap": EVERY,
     "groupmap": [],                                     # a variable sweep's map
-    "matrix": ["subtract_mean", "normalize"],
-    "bars": ["subtract_mean", "normalize"],
-    "bars3d": ["subtract_mean", "normalize"],
+    "matrix": ["subtract_mean", "normalize", "scale_0_1"],
+    "bars": ["subtract_mean", "normalize", "scale_0_1"],
+    "bars3d": ["subtract_mean", "normalize", "scale_0_1"],
     # on the numbers, before they are counted
-    "histogram": ["delay", "rotation", "auto_rotate", "subtract_mean", "normalize", "derivative", "smooth"],
+    "histogram": ["delay", "rotation", "auto_rotate", "subtract_mean", "normalize", "scale_0_1", "derivative", "smooth"],
     # on the points (16.8): rotation on the I/Q pair, the mean per axis
     "scatter": ["rotation", "auto_rotate", "subtract_mean"],
 }

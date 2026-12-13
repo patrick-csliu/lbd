@@ -134,7 +134,7 @@ def test_an_operation_not_offered_is_left_out_with_a_note(tmp_path):
     s.render(None, None)
     info = s.ops_info()
     assert info["notes"] == [None, "left out: FFT (not offered on Matrix)", None]
-    assert info["offered"] == ["subtract_mean", "normalize"] and s.model.z.shape == (3, 3)
+    assert info["offered"] == ["subtract_mean", "normalize", "scale_0_1"] and s.model.z.shape == (3, 3)
 
 
 def test_a_saved_bars_view_with_smooth_says_it_is_left_out(tmp_path):

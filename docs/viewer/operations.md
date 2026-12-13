@@ -34,6 +34,7 @@ ones above it.
 |---|---|---|
 | **Subtract the mean** | each trace minus its mean; *along* a map's other axis it removes a background that changes from row to row | as before |
 | **Normalize** | (value − mean) / standard deviation | none (σ) |
+| **Scale 0 to 1** | (value − lowest) / (highest − lowest) of each trace, so curves of very different heights can be compared by their shape. A constant trace has no shape: it is left out, and a note counts them | none |
 | **Derivative** | d/dx, with the real steps (uneven ones too) | none: the label says what it is (d signal/d Frequency) |
 | **Smooth** | a **running mean** over N points; a **Gaussian** of width σ points (it reaches ±3σ); or the **median** of N points (N odd: a one-point spike goes, a step stays sharp). Missing points are skipped and stay missing | as before |
 | **Subtract the first trace** / **Subtract the previous trace** | across the traces (or a map's rows) | as before |
@@ -70,8 +71,8 @@ a histogram the points are new ones, so only the shown value is read, and a cut 
 | Plot type | Operations |
 |---|---|
 | Curves, Heat map | all of them |
-| Matrix, Bars, 3D bars | Subtract the mean, Normalize |
-| Histogram | Electrical delay, Rotation, Auto-rotate, Subtract the mean, Normalize, Derivative, Smooth: on the numbers, before they are counted |
+| Matrix, Bars, 3D bars | Subtract the mean, Normalize, Scale 0 to 1 |
+| Histogram | Electrical delay, Rotation, Auto-rotate, Subtract the mean, Normalize, Scale 0 to 1, Derivative, Smooth: on the numbers, before they are counted |
 | Scatter | Rotation and Auto-rotate (they turn the I/Q plane's points; Auto-rotate turns all shown points together), Subtract the mean (each axis minus its mean); the side histograms follow |
 | A variable sweep's map | none yet |
 

@@ -1292,13 +1292,16 @@ class ExploreSession:
     def hidden(self) -> Tuple[List[str], Optional[str]]:
         """What the scales hide (points ≤ 0 on a log scale, …), and why nothing is shown when
         nothing can be: notes the page keeps on screen. Worked out once per model and scales."""
+        done = self.ops_result
+        left_out = list(getattr(done.grid, "notes", ())) if done is not None and done.applied and done.grid is not None else []
         if self.kind not in ("curve", "heatmap"):
-            return self.view.hidden()
+            notes, empty = self.view.hidden()
+            return [*left_out, *notes], empty
         key = (id(self.model), tuple(self.visible), self.ax.get_xscale(), self.ax.get_yscale(),
-               self.settings.get("cscale"), tuple(getattr(self, "log_refused", [])))
+               self.settings.get("cscale"), tuple(getattr(self, "log_refused", [])), tuple(left_out))
         if key == getattr(self, "_hidden_key", None):
             return self._hidden_value
-        notes = list(getattr(self, "log_refused", []))
+        notes = [*left_out, *getattr(self, "log_refused", [])]
         if self.kind == "curve" and self.ops_result is not None and self.ops_result.applied:
             shared = ops_mod.plot_ops.units_note(self.ops_result.grid)
             notes += [shared] if shared else []

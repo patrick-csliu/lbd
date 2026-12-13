@@ -95,7 +95,7 @@ def file_with_two(data_dir):
 
 def test_kinds_says_why_not(client, file_with_two):
     k = kinds_of(client, file_with_two, {"values": ["line"]})
-    assert k["curve"]["why"] is None and "2 dimensions" in k["heatmap"]["why"]
+    assert k["curve"]["why"] is None and "a heat map needs two" in k["heatmap"]["why"]
     assert k["curve"]["explore"] and k["scatter"]["explore"]
 
 

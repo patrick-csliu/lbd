@@ -337,3 +337,18 @@ def test_a_median_removes_a_spike_the_mean_spreads():
     assert even.applied == 0 and "odd number" in even.notes[0]
     with pytest.raises(ops.BadOps, match="one of mean, gaussian, median"):
         ops.check([{"op": "smooth", "method": "boxcar"}])
+
+
+def test_scale_0_to_1_compares_shapes_and_counts_constant_traces():
+    """Plan 37 (7): every trace from 0 to 1 whatever its height; missing points stay missing."""
+    x = np.linspace(0, 1, 5)
+    a = np.array([300 + 0.3 * x, 300 + 40 * x, np.full(5, 7.0), [np.nan, 1, 2, np.nan, 5], np.full(5, np.nan)])
+    g = ops.Grid(a=a, x=x, t=np.arange(5.0), value=ops.Quantity("T", "K"), xq=ops.Quantity("x"), tq=ops.Quantity("y"))
+    out = ops.scale_0_1(g)
+    np.testing.assert_allclose(out.a[0], x, atol=1e-9)
+    np.testing.assert_allclose(out.a[1], x, atol=1e-12)
+    np.testing.assert_allclose(out.a[3], [np.nan, 0, 0.25, np.nan, 1])
+    assert np.isnan(out.a[2]).all() and out.notes == ("1 constant trace has no shape to scale and is left out.",)
+    assert out.value == ops.Quantity("T, each from 0 to 1", "") and np.isnan(out.a[4]).all()
+    down = ops.scale_0_1(g, along="traces").a                            # each point's column, over the traces
+    assert np.nanmin(down[:, 1]) == 0 and np.nanmax(down[:, 1]) == 1

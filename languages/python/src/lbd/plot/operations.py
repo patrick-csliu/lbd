@@ -1,5 +1,5 @@
 """Operations on plotted data: corrections of complex values (electrical delay, rotation,
-auto-rotate), then on the values as shown: subtract the mean, normalize, d/dx, smoothing, between
+auto-rotate), then on the values as shown: subtract the mean, normalize, scale 0 to 1, d/dx, smoothing, between
 traces, FFT, histogram; and the I/Q histogram of complex values.
 
 LBD Viewer's Explore view uses them as a viewing tool (its list is remembered with the Explore view,
@@ -18,7 +18,7 @@ Each operation is a small function from a grid to a grid, NaN-aware, working in 
 (as plotted: e.g. |S21| in dB); the result knows its label and unit, and whether each shown
 point still comes from one stored point (`one_to_one`), so read-outs can name the stored value.
 Units are not worked out: an operation that keeps the unit (smooth, subtract the mean, …) keeps
-it; one that changes it (derivative, FFT, normalize) shows none, its label says what was done.
+it; one that changes it (derivative, FFT, normalize, scale 0 to 1) shows none, its label says what was done.
 
 **Complex operations** work on the complex values before the complex mode (magnitude, dB, phase
 …) makes numbers of them, so they come first in the list: `complex_data` applies them to a copy
@@ -72,6 +72,7 @@ class Grid:
     labels: Optional[List[str]] = None   # the traces' names (curves)
     kind: str = "curve"              # drawn as curves or as a map (rows = traces, along t)
     units: Tuple[str, ...] = ()      # curves of values of different units, drawn on one axis: their units
+    notes: Tuple[str, ...] = ()      # what an operation left out, in words (Explore keeps them on screen)
 
 
 class OpError(Exception):
@@ -134,7 +135,32 @@ def normalize(g: Grid, along: str = "x") -> Grid:
         return (r - np.nanmean(r)) / sd if sd > 0 else r * np.nan
     with np.errstate(invalid="ignore"):
         a = _per_row(g, along, f)
-    return replace(g, a=a, value=Quantity(f"({g.value.label} − mean)/σ", ""), units=())     # no unit left to differ
+    return replace(g, a=a, value=Quantity(f"({g.value.label} − mean)/σ", ""), units=(),     # no unit left to differ
+                   notes=(*g.notes, *_constant(g, along)))
+
+
+def scale_0_1(g: Grid, along: str = "x") -> Grid:
+    """Each trace from 0 (its lowest value) to 1 (its highest), so traces of very different sizes can be
+    compared by their shape."""
+    def f(r, _):
+        if not np.isfinite(r).any():
+            return r
+        low, high = np.nanmin(r), np.nanmax(r)
+        return (r - low) / (high - low) if high > low else r * np.nan
+    with np.errstate(invalid="ignore"):
+        a = _per_row(g, along, f)
+    return replace(g, a=a, value=Quantity(f"{g.value.label}, each from 0 to 1", ""), units=(), notes=(*g.notes, *_constant(g, along)))
+
+
+def _constant(g: Grid, along: str) -> Tuple[str, ...]:
+    """The traces that are the same everywhere: what divides by a trace's spread leaves them out, and says so."""
+    rows = g.a if along == "x" else g.a.T
+    some = np.isfinite(rows).any(axis=1)
+    with np.errstate(invalid="ignore"), warnings.catch_warnings():
+        warnings.simplefilter("ignore", RuntimeWarning)              # (an empty trace)
+        n = int((some & (np.nanmin(rows, axis=1) == np.nanmax(rows, axis=1))).sum())
+    what = ("trace" if along == "x" else "column") + "s" * (n != 1)
+    return (f"{n} constant {what} {'have' if n != 1 else 'has'} no shape to scale and {'are' if n != 1 else 'is'} left out.",) if n else ()
 
 
 def derivative(g: Grid, along: str = "x") -> Grid:
@@ -415,6 +441,8 @@ for _op in (
     Operation("subtract_mean", "Subtract the mean", "Each trace minus its mean (along the other axis: a background)",
               subtract_mean, ALONG),
     Operation("normalize", "Normalize", "(value − mean) / standard deviation", normalize, ALONG),
+    Operation("scale_0_1", "Scale 0 to 1", "(value − lowest) / (highest − lowest) of each trace: compares their shapes",
+              scale_0_1, ALONG),
     Operation("derivative", "Derivative", "d/dx, with the real steps (uneven ones too)", derivative, ALONG),
     Operation("smooth", "Smooth", "Running mean, Gaussian or median over a few points (missing points skipped)",
               smooth, ALONG, params=(_POINTS, Param("method", "choice", "mean", choices=SMOOTH_METHODS),
