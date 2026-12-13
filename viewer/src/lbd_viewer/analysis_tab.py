@@ -370,9 +370,9 @@ def start(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict
     before = versions.content(s.path)                 # before its data is read: the data this run is of
     with s.lock:
         here = curve_at(s, at) if c.per_trace else dict(s.spec.get("index") or {})
-        if here is None:
+        if here is None and scope == "one":
             raise ExploreError(NO_CURVE)
-        at = here
+        at = here or {}                               # (every curve: also where the plot shows none)
         w = _one_value(s, value)
     basis = basis_now(s.path, value)
     if scope == "all":

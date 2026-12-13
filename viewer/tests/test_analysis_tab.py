@@ -508,6 +508,8 @@ def test_no_curve_shown_is_said_and_nothing_is_fitted(viewer, sweep):
     assert "tick one" in got["no_curve"] and got["row"] is None and got["curves"] == []
     for what in ("start", "run"):
         assert "No curve is shown" in p.ask(what, ok=False)["detail"]
+    p.run("all", model="lorentzian")                                      # every curve needs none shown
+    assert p.ask("shown")["all"]["good"] >= 29
 
 
 def test_the_question_is_answered_for_the_curves_chosen_now(viewer, sweep):
