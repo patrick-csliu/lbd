@@ -64,7 +64,7 @@ def test_fits_says_why_not():
     d = two_axes()
     d.add_value("line", [1.0, 2.0, 3.0], axes="a")
     assert kinds.KINDS["heatmap"].fits(d, "v") is None
-    assert "2 dimensions" in kinds.KINDS["heatmap"].fits(d, "line")
+    assert "a heat map needs two" in kinds.KINDS["heatmap"].fits(d, "line")
 
 
 def test_an_unknown_kind_is_refused_with_its_message():

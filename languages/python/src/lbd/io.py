@@ -2495,7 +2495,7 @@ def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
                 continue
             take(g, pid, {})
             for name in sorted(g):
-                if isinstance(g[name], h5py.Group):
+                if isinstance(g[name], h5py.Group) and not name.startswith("."):      # (".new": a write that was cut off)
                     take(g[name], f"{pid}/{name}", {"group": name, "title": _attr_str(g[name], "label", name, path),
                                                     **_made_of(_attr_str(g[name], "from", "", path))})
     return out

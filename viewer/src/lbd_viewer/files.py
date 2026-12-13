@@ -234,12 +234,9 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     old file or the new one, both whole; needs room for the copy; about 1 s per GB, reported to
     `progress` as 0 … 1; a file changed by another program meanwhile is edited once more, then
     refused). `expect`: the version the user saw (versions.content); a
-    file changed since is refused. A file being written is refused.
+    file changed since is refused. A file being written is refused. `change` never touches measured data:
+    what was worked out from it stays valid (versions.data_kept).
     """
-    import h5py
-
-    from . import versions
-
     path = Path(path)
     if path.name.lower().endswith(".writing"):
         raise DataEditError(f"{path.name} is being written; it can be changed when it is finished")
@@ -271,8 +268,12 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
             with h5py.File(path, "r+") as f:
                 change(f)
             _durable.force(path)               # on the disk once closed (plan 24 decision 6)
+        before = versions.raw(path.stat())
         try:
-            _while_in_use(write)
+            try:
+                _while_in_use(write)
+            finally:                           # (also when it was refused half-way: what it changed isn't the data)
+                versions.data_kept(path, before, versions.raw(path.stat()))
         except OSError as e:
             if disk_full(e):
                 raise DataEditError(disk_full_words(path, 0)) from None
@@ -291,8 +292,9 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
     # Then the copy is dropped and the edit made once more on the new version; if the file changed
     # again, the edit is refused.
     for _ in range(2):
-        copied = versions.content(path)
+        copied, before = versions.content(path), versions.raw(path.stat())
         if _change_a_copy_and_swap(path, change, size, progress, lambda: versions.content(path) == copied):
+            versions.data_kept(path, before, versions.raw(path.stat()))
             return
         size = path.stat().st_size
     raise DataEditError(f"{path.name} was changed by another program while this was saved; nothing was written. "

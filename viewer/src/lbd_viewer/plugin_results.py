@@ -45,6 +45,7 @@ import lbd.io
 
 KEEP_FOR = 3600.0          # seconds a proposal waits for the page's answer
 KEEP_MOST = 50             # proposals kept at most (the oldest dropped first)
+NEW = ".new"               # what is being written, before it takes its place
 ATTRIBUTES = ("plugin", "version", "written", "from")   # spec §1.10: LBD's own, never a result's name
 TEXT_MAX = 200             # characters of a value shown old → new
 # the calls the user starts and whose answer the page says (runAndSay): only their answers are asked
@@ -638,26 +639,48 @@ def _results_change(p: Proposal):
         if top is not None and p.plugin in top and not isinstance(top[p.plugin], h5py.Group):
             raise Refused(f"{p.path.name} has /plugins/{p.plugin} as a dataset, not a group: LBD writes nothing")
         top = f.require_group("plugins")
-        if p.plugin in top and not p.groups:
-            del top[p.plugin]                           # replaced whole (spec §1.10)
-        # … or these groups of it, the others left as they are
+        # these groups of it, the others left as they are
         if p.groups and p.plugin in top:
             flat = [n for n in p.payload if n in top[p.plugin] and not isinstance(top[p.plugin][n], h5py.Group)]
             if flat:
                 raise Refused(f"{p.path.name} has results of another kind called {flat[0]} from {p.plugin_name}: LBD writes "
                               "nothing")
-        g = top.require_group(p.plugin)
-        for name in (p.payload if p.groups else ()):
-            if name in g:
-                del g[name]
         now = _now_text()
+        # The new results are written whole beside the old ones, which go only then: a write that fails half-way
+        # (a full disk) leaves what was there.
+        for holder in (top, *([top[p.plugin]] if p.plugin in top else [])):
+            if NEW in holder:                           # left by a write that was cut off
+                del holder[NEW]
+        old = p.plugin in top
+        g = top.require_group(p.plugin) if p.groups else top.create_group(NEW)
+        part = g.create_group(NEW) if p.groups else g
+        try:
+            write(part, p.payload)
+        except Exception:
+            try:
+                del part.parent[NEW]
+                if p.groups and not old:
+                    del top[p.plugin]
+            except Exception:                           # noqa: BLE001 - the disk is full: the next write clears it
+                pass
+            raise
+        if p.groups:
+            for name in p.payload:
+                if name in g:
+                    del g[name]
+                g.move(f"{NEW}/{name}", name)
+            del g[NEW]
+        else:                                           # replaced whole (spec §1.10)
+            if old:
+                del top[p.plugin]
+            top.move(NEW, p.plugin)
+            g = top[p.plugin]
         g.attrs["plugin"] = p.plugin
         # results kept beside the groups have the part's own words for what made them: those stay theirs
         if not (p.groups and "from" in g.attrs and any(isinstance(g[n], h5py.Dataset) for n in g)):
             g.attrs["version"] = p.version
             g.attrs["written"] = now
             g.attrs["from"] = json.dumps(p.origin, ensure_ascii=False, default=str)
-        write(g, p.payload)
         for name in (p.payload if p.groups else ()):
             g[name].attrs["written"] = now
     return change
@@ -669,7 +692,7 @@ def _groups(path: Path, plugin: str) -> List[str]:
 
     with h5py.File(path, "r") as f:
         g = f.get(f"plugins/{plugin}")
-        return [n for n in g if isinstance(g[n], h5py.Group)] if isinstance(g, h5py.Group) else []
+        return [n for n in g if n != NEW and isinstance(g[n], h5py.Group)] if isinstance(g, h5py.Group) else []
 
 
 def _meta_change(p: Proposal, keys: List[str], values: Dict[str, Any], gone: Optional[List[str]] = None):
@@ -763,7 +786,7 @@ def parts(path: Path) -> List[Dict[str, Any]]:
                 pass                                     # shown as its text
             sets = [{"group": n, "label": attr("label", s), "written": attr("written", s),
                      "curves": int(s["state"].size) if isinstance(s.get("state"), h5py.Dataset) else None}
-                    for n, s in sorted(g.items()) if isinstance(s, h5py.Group) and "label" in s.attrs and "from" in s.attrs]
+                    for n, s in sorted(g.items()) if n != NEW and isinstance(s, h5py.Group) and "label" in s.attrs and "from" in s.attrs]
             out.append({"plugin": pid, "version": attr("version"), "written": attr("written"), "from": origin, "sets": sets,
                         "contents": contents_text(_shape_of(g))})
     return out
@@ -772,8 +795,12 @@ def parts(path: Path) -> List[Dict[str, Any]]:
 def parts_named(state: Any, path: Path) -> List[Dict[str, Any]]:
     """`parts(path)`, each with `plugin_name`: the plugin's name when it is in this viewer, else None
     (a part stays in the file whether or not its plugin is here)."""
+    from . import analysis_tab
+
     out = parts(path)
     for part in out:
+        for s in part["sets"]:                         # the metadata that would go with it
+            s["meta"] = analysis_tab.metadata_there(state, path, part["plugin"], s["group"])
         try:
             part["plugin_name"] = state.plugins.get(part["plugin"]).name if state.plugins.enabled else None
         except Exception:                              # noqa: BLE001 - not in this viewer: shown by its id
@@ -792,13 +819,27 @@ def _shape_of(g: Any, top: bool = True) -> Dict[str, Any]:
     return out
 
 
+def _out_of_meta(f: Any, keys: List[str]) -> None:
+    import h5py
+
+    meta = f.get("meta")
+    for key in keys:
+        where, _, last = key.rpartition("/")
+        node = (meta.get(where) if where else meta) if isinstance(meta, h5py.Group) else None
+        if isinstance(node, h5py.Group) and last in node.attrs:
+            del node.attrs[last]
+
+
 def remove(state: Any, path: Path, plugin_id: str, version: Optional[str], group: Optional[str] = None) -> None:
     """Delete one plugin's part of a data file (the file's details: Remove), or only the set of results
     `group` in it, through `files.edit_data_file` expecting `version`; what is left empty goes too (the
-    plugin's part, `/plugins`). Nothing else in the file is touched."""
+    plugin's part, `/plugins`). With a set go the metadata LBD wrote with it, as long as they are still its
+    (analysis_tab.metadata_there). Nothing else in the file is touched."""
     import h5py
 
-    from . import files
+    from . import analysis_tab, files
+
+    meta = analysis_tab.metadata_there(state, path, plugin_id, group) if group else []
 
     def change(f: Any) -> None:
         from lbd.io import _check_editable
@@ -816,6 +857,7 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str], group
             del top[plugin_id]
         if len(top) == 0 and len(top.attrs) == 0:
             del f["plugins"]
+        _out_of_meta(f, meta)
 
     state.pages.check_unlocked(str(path))
     files.edit_data_file(path, change, state.config.settings()["library"]["data_file_edits"], expect=version)

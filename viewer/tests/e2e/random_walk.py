@@ -43,7 +43,7 @@ from helpers import PROGRAMMER_TEXT  # noqa: E402
 # Requests that run all the time by themselves (long polls, heartbeats, status checks): a page is
 # quiet when nothing else is in flight.
 BACKGROUND = ("/api/pages", "/api/heartbeat", "/api/library/status", "/api/summaries", "/api/live",
-              "/api/changes", "/api/updates", "/api/library/preview", "/api/screen")
+              "/api/changes", "/api/updates", "/api/library/preview", "/api/screen", "/api/output")
 DOUBLED_PREFIX = re.compile(r"\d\s?(mm|µµ|kk|MM|GG|nn|pp|mµ|µm)(V|Hz|s|A|K|W)\b|\b(mmm|kkHz|µmV)\b")
 
 

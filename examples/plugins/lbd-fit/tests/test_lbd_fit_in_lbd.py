@@ -353,7 +353,9 @@ def test_metadata_is_proposed_from_the_last_fit_saved_in_the_file(tmp_path):
     kept_fit(path, [0, 2, 1], value="other", model="Lorentzian")
     kept_fit(path, [0, 2, 1, 0], written="2026-12-13T11:00:00.000Z")
     proposal = propose_metadata(path)
-    assert proposal.changes == {"fit/value": "signal", "fit/model": "Gaussian", "fit/curves": 4, "fit/to_check": 1, "fit/failed": 1}
+    said = dict(proposal.changes)                                         # what Save in file offers: its numbers too
+    assert {k: said[k] for k in ("fit/value", "fit/model", "fit/curves", "fit/to_check", "fit/failed")} == {
+        "fit/value": "signal", "fit/model": "Gaussian", "fit/curves": 4, "fit/to_check": 1, "fit/failed": 1}
     assert proposal.why == "Fit of signal: Gaussian, saved 2026-12-13T11:00:00.000Z"
 
 
@@ -681,6 +683,30 @@ def test_a_figure_draws_a_map_fitted_as_an_image_as_contour_lines(viewer):
         **view, "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
     assert r.status_code == 200 and not [w for w in r.json()["warnings"] if "fit" in w], r.text[:500]
     assert r.json()["svg"].count("stroke-dasharray") > plain.count("stroke-dasharray")
+
+
+def test_a_figure_draws_a_map_model_only_over_its_own_axes(viewer):
+    """The contours of a model over two axes were drawn over a map of two others, without a word."""
+    client, data = viewer
+    a, b, t = np.linspace(-2, 2, 21), np.linspace(-1, 1, 17), np.linspace(0, 5, 31)
+    z = np.exp(-0.5 * ((t[None, None] - 2.5) / 0.8) ** 2) * (np.exp(-0.5 * (b[None, :, None] / 0.4) ** 2) + 0.2 * a[:, None, None])
+    d = lbd.Dataset(title="Three axes")
+    for name, x in (("A", a), ("B", b), ("t", t)):
+        d.add_axis(name, x, unit="mm")
+    d.add_value("signal", z, axes=["A", "B", "t"], unit="V")
+    path = d.save(data / "three.lbd")
+    save_fit(client, path, {"kind": "heatmap", "x": "t", "y": "B", "index": {"A": 10}}, "fit_map", {"model": "gaussian_2d"})
+
+    def drawn(y, index):
+        r = client.post("/api/render", json={"path": str(path), "spec": {
+            "kind": "heatmap", "values": ["signal"], "x": "t", "y": y, "index": index, "plugins": {"lbd-fit": "0.1.0"},
+            "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
+        return r.json()["svg"].count("stroke-dasharray"), " ".join(r.json()["warnings"])
+
+    lines, said = drawn("B", {"A": 10})
+    assert lines and "isn't drawn" not in said, said
+    none, said = drawn("A", {"B": 8})
+    assert none < lines and "it was made over t and B, and the figure shows t and A" in said
 
 
 def test_a_figure_never_draws_a_saved_fit_where_it_doesnt_belong_in_silence(viewer, tmp_path):

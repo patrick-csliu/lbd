@@ -301,6 +301,10 @@ function shiftRange(lim: Lim, by: number, scale: string): Lim {
   return [back(scale, fwd(scale, lim[0]) + by), back(scale, fwd(scale, lim[1]) + by)];
 }
 
+/** Whether none of the data is in view (its range and the view don't meet, along x or y). */
+const outOfView = (m: ExploreFrameMeta) =>
+  !m.angle && ([[m.xlim, m.full[0]], [m.ylim, m.full[1]]] as [Lim, readonly number[]][]).some(([v, f]) => Math.max(...v) < Math.min(...f) || Math.min(...v) > Math.max(...f));
+
 /** Whether a zoom lies mostly on the data: at least a tenth of it. */
 const onData = (a: Lim, b: readonly number[]) => {
   const lo = Math.max(Math.min(...a), Math.min(...b)), hi = Math.min(Math.max(...a), Math.max(...b));
@@ -2445,6 +2449,15 @@ export default function ExploreView({
         {tooSmall && !meta && <div className="explore-status muted">Too little room for this plot: make the window larger, or show fewer panels.</div>}
         {status && !tooSmall && <div className="explore-status muted">{status}</div>}
         {status && <SummaryProgress path={info.path} />}
+        {meta && !meta.empty && !status && !tooSmall && outOfView(meta) && (
+          // a kept view (Follow the data off) over other numbers, after an operation: never a blank plot without a word
+          <div className="explore-empty out-of-view" role="status">
+            The data is outside what is in view.{" "}
+            <button className="small" onClick={() => setView(null)}>
+              Show all
+            </button>
+          </div>
+        )}
         {meta?.empty && !status && (
           <div className="explore-empty" role="status">
             {meta.empty}

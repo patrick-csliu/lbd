@@ -112,8 +112,9 @@ def saved_of(data, name):
     """Which of the fits saved in the file is of the value `name`: of those in several directions, the one
     the figure can show (along its x; a map: over both its axes), else any. None: none."""
     mine = [k for k, g in data.kept.items() if isinstance(g, dict) and isinstance(g.get("from"), dict) and g["from"].get("value") == name]
-    is_map = data.kind == "heatmap"
-    return next((k for k in mine if data.kept[k]["from"].get("along") == data.along and bool(data.kept[k]["from"].get("across")) == is_map),
+    mine.sort(key=lambda k: str(data.kept[k].get("written", "")), reverse=True)           # the newest first
+    across = data.across if data.kind == "heatmap" else None
+    return next((k for k in mine if (data.kept[k]["from"].get("along"), data.kept[k]["from"].get("across")) == (data.along, across)),
                 mine[0] if mine else None)
 
 
@@ -125,8 +126,10 @@ def cant_draw(data, name, grid, made):
                 else "it is a fit of a whole map, and the figure shows curves")
     if data.x != data.along:
         return f"the figure draws it against {data.x}, not along {made.get('along')}"
-    if data.along != made.get("along") or (is_map and grid.tq is not None and made["across"] not in data.places[next(iter(data.places))][0]):
+    if data.along != made.get("along"):
         return f"it was made along {made.get('along')}, and the figure shows {data.along}"
+    if is_map and data.across != made["across"]:
+        return f"it was made over {made.get('along')} and {made['across']}, and the figure shows {data.along} and {data.across}"
     if len(made.get("steps") or []) > 1:
         return "it was made after operations in Explore, which a figure doesn't apply"
     if grid.form != made.get("form"):

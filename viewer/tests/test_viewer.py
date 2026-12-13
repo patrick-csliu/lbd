@@ -99,7 +99,7 @@ def test_render_resolves_slices(client, data_dir):
 
 def test_render_errors(client, data_dir):
     r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "spec": {"kind": "heatmap"}})
-    assert r.status_code == 400 and "2 dimensions" in r.json()["detail"]
+    assert r.status_code == 400 and "a heat map needs two" in r.json()["detail"]
     r = client.post("/api/render", json={"path": str(data_dir / "curve.lbd"), "spec": {"x": "nope"}})
     assert r.status_code == 400
 

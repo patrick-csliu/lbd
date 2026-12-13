@@ -111,9 +111,9 @@ export function withError(v: number | null | undefined, e: number | null | undef
   }
   const { unit: shown, factor } = shownUnit([Math.max(Math.abs(v), e)], unit);
   const [a, b] = [v / factor, e / factor];
-  // an error that would take more digits than anyone reads (data without noise): the value to 10
+  // an error that would take more digits than anyone reads (data without noise): the value to 7
   // digits, and the error as a power of ten
-  if (b < 1e-9 * Math.abs(a)) return { value: minus(String(Number(a.toPrecision(10)))), error: minus(b.toExponential(0)), unit: shown };
+  if (b < 1e-9 * Math.abs(a)) return { value: minus(String(Number(a.toPrecision(7)))), error: minus(b.toExponential(0)), unit: shown };
   const within = b > Math.abs(a);                 // smaller than its error
   const power = Math.floor(Math.log10(b));
   const digits = power - (b / 10 ** power < 2.95 ? 1 : 0);         // the place of the last digit shown

@@ -15,8 +15,9 @@ from lbd.plugins import MetaProposal
 
 # --8<-- [start:propose_metadata]
 def propose_metadata(path, *, ctx=None):
-    """A file action proposing metadata from the last fit saved in the file: its model, how many
-    curves it holds, and how many have no result or need a look. LBD shows each key old → new and
+    """A file action proposing metadata from the last fit saved in the file, as Save in file does: what it is
+    of, its model, how many curves it holds and how many have no result or need a look, and its numbers (of a
+    sweep: the lowest and highest). LBD shows each key old → new and
     writes only the keys the user ticks. A file without a saved fit gets a text saying so."""
     name = Path(path).name
     fits = [g for g in (lbd.plugin_data(path, "lbd-fit") or {}).values() if isinstance(g, dict) and "state" in g]
@@ -26,7 +27,15 @@ def propose_metadata(path, *, ctx=None):
     last = max(fits, key=lambda g: str(g.get("written", "")))
     origin = last["from"] if isinstance(last["from"], dict) else json.loads(last["from"])
     state = np.atleast_1d(last["state"])
-    changes = {"fit/value": origin["value"], "fit/model": last.get("model", "unknown"), "fit/curves": int(state.size),
+    along = ", ".join(a for a in (origin.get("along"), origin.get("across")) if a)
+    changes = {"fit/value": origin["value"], "fit/along": along, "fit/model": last.get("model", "unknown"), "fit/curves": int(state.size),
                "fit/to_check": int((state == 1).sum()), "fit/failed": int((state == 2).sum())}
+    for name in (c["name"] for c in origin.get("columns", []) if c["name"] in last):
+        numbers = np.atleast_1d(np.asarray(last[name], dtype=float))
+        numbers = numbers[np.isfinite(numbers)]
+        if np.ndim(last[name]) == 0 and numbers.size:
+            changes[f"fit/{name}"] = float(numbers[0])
+        elif numbers.size:
+            changes[f"fit/{name}_min"], changes[f"fit/{name}_max"] = float(numbers.min()), float(numbers.max())
     return MetaProposal(file=path, changes=changes, why=f"{last.get('label', 'the fit')}, saved {last.get('written', '')}")
 # --8<-- [end:propose_metadata]

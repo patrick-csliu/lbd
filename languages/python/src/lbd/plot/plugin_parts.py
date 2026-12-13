@@ -156,7 +156,7 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
                          form=spec.get("complex", "abs") if str(v.dtype).startswith("complex") else None)
         places[name] = tuple({b: int(r if b == t else index.get(b, 0)) for b in v.axes if b != along} for r in rows)
     right = tuple(rnd._right_values(spec, [g.value.unit for g in out.values()])) if spec["kind"] == "curve" else ()
-    return PlotData(values=out, kind=spec["kind"], along=along, places=places, x=x or along, right=right)
+    return PlotData(values=out, kind=spec["kind"], along=along, across=t if t in d.axes else None, places=places, x=x or along, right=right)
 
 
 _SUMS: Dict[Tuple[str, int, int, str], str] = {}            # a file's version and value: its data's checksum

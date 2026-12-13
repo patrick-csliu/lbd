@@ -550,9 +550,6 @@ def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
     for n in model.heights:
         if n in free and math.isfinite(e[n]) and abs(p[n]) < 2 * e[n]:
             out.append(f"{n} isn't clear of its error")
-    for n in (*model.widths, *model.scales):
-        if n in free and math.isfinite(e[n]) and abs(p[n]) < e[n]:
-            out.append(f"{n} is smaller than its error")
     x = np.asarray(coords[0], dtype=float)
     x = np.unique(x[np.isfinite(x)])
     if len(x) > 1:
@@ -565,6 +562,10 @@ def doubts(model: Model, result: FitResult, coords: Sequence[np.ndarray],
                 out.append(f"{n} is wider than the data")
             elif p[n] < step:
                 out.append(f"{n} is narrower than the step between the points")
+    said = {t.split(" ")[0] for t in out}                     # (one reason per width is enough)
+    for n in (*model.widths, *model.scales):
+        if n in free and n not in said and math.isfinite(e[n]) and abs(p[n]) < e[n]:
+            out.append(f"{n} is smaller than its error")
     for n in free:
         low, high = {**model.bounds, **(bounds or {})}.get(n, (None, None))
         for limit in (low, high):

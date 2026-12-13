@@ -10,7 +10,12 @@ are unchanged, so nothing of that should be read or drawn again. `label_written`
 new version as the same content as the one before, and `content` gives the version before the
 label write as long as the file stays as LBD left it. Any other change (a script's
 `lbd.set_labels`, a new measurement) gives a new version as before. The records live in memory
-only: after a restart every cache starts fresh anyway. A file LBD renames keeps its record under
+only: after a restart every cache starts fresh anyway.
+
+Every other edit LBD makes of a finished file (metadata, a saved view, a style, a plugin's results:
+files.edit_data_file) leaves its data as it is too, but the file has a new version, since what was
+written is new. `data_kept` records that step, and `same_data` says whether only such steps lie between
+two versions: what was worked out from the data (a fit not saved yet) still holds then. A file LBD renames keeps its record under
 the new name (`renamed`); a file LBD recycles loses it (`forget`).
 """
 
@@ -22,6 +27,10 @@ from typing import Dict, Optional, Tuple
 
 _lock = threading.Lock()
 _same: Dict[str, Tuple[str, str]] = {}      # file → (version on disk after LBD's label write, content version)
+
+
+_kept: Dict[str, Dict[str, str]] = {}       # file → {version on disk before an edit of LBD's: after it}
+KEPT_MOST = 1000                            # steps remembered per file
 
 
 def _key(path: "os.PathLike[str] | str") -> str:
@@ -50,8 +59,35 @@ def label_written(path: "os.PathLike[str] | str", before: str, after: str) -> No
         _same[_key(path)] = (after, was)
 
 
+def data_kept(path: "os.PathLike[str] | str", before: str, after: str) -> None:
+    """LBD itself changed `path` from version `before` to `after` (both raw) and left its data as it is."""
+    with _lock:
+        steps = _kept.setdefault(_key(path), {})
+        if len(steps) >= KEPT_MOST:
+            steps.clear()
+        if before != after:
+            steps[before] = after
+
+
+def same_data(path: "os.PathLike[str] | str", old: str, new: str) -> bool:
+    """Whether `path` holds the same data at version `new` as it did at `old`: only edits of LBD's own lie
+    between them. (Any other program's write breaks the chain: then it isn't known, so False.)"""
+    if old == new:
+        return True
+    with _lock:
+        steps = _kept.get(_key(path), {})
+        seen = set()
+        while old in steps and old not in seen:
+            seen.add(old)
+            old = steps[old]
+            if old == new:
+                return True
+    return False
+
+
 def forget(path: "os.PathLike[str] | str") -> None:
     with _lock:
+        _kept.pop(_key(path), None)
         _same.pop(_key(path), None)
 
 
@@ -60,6 +96,9 @@ def renamed(old: "os.PathLike[str] | str", new: "os.PathLike[str] | str") -> Non
     the modification time and size, so the renamed file still has the content version it had; an
     open Figure tab of it then doesn't think it changed and keeps its unsaved settings."""
     with _lock:
+        steps = _kept.pop(_key(old), None)
+        if steps is not None:
+            _kept[_key(new)] = steps
         same = _same.pop(_key(old), None)
         if same is not None:
             _same[_key(new)] = same

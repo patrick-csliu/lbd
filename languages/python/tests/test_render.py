@@ -105,7 +105,7 @@ def test_heatmap_needs_two_dimensions():
     d = lbd.Dataset()
     d.add_axis("t", [0.0, 1.0])
     d.add_value("v", [1.0, 2.0], axes="t")
-    with pytest.raises(RenderError, match="2 dimensions"):
+    with pytest.raises(RenderError, match="a heat map needs two"):
         resolve_spec(d, {"kind": "heatmap"})
 
 

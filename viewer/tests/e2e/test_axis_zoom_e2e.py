@@ -117,3 +117,21 @@ def test_a_log_axis_a_right_hand_axis_and_a_panel_that_follows(viewer, new_page)
     page.wait_for_timeout(900)
     lims = [a["xlim"] for a in asked if a.get("xlim")]
     assert len(lims) >= 2 and max(span(v) for v in lims[-2:]) == pytest.approx(min(span(v) for v in lims[-2:]), rel=1e-3)
+
+
+def test_data_outside_the_view_is_said_never_a_blank_plot(small_map, new_page):  # noqa: F811
+    """With a zoom kept (Follow the data off), Scale 0 to 1 moved the data out of the view: an empty plot, no word."""
+    page = new_page("Explore")
+    frames(page, lambda: row(page, "small_map.lbd").dblclick())
+    meta = frames(page, lambda: explore(page).get_by_label("Plot type").select_option("curve"))
+    wheel(page, meta, "y", -200)
+    fold = explore(page).get_by_role("button", name="+ Add operation ▾")
+    if not fold.is_visible():
+        explore(page).get_by_text("Processing", exact=True).click()
+    fold.click()
+    frames(page, lambda: page.get_by_role("menuitem", name="Scale 0 to 1").click())
+    hint = explore(page).locator(".out-of-view")
+    expect(hint).to_contain_text("The data is outside what is in view.")
+    shown = frames(page, lambda: hint.get_by_role("button", name="Show all").click())
+    assert shown["ylim"][0] <= 0 and shown["ylim"][1] >= 1
+    expect(hint).to_have_count(0)

@@ -356,10 +356,13 @@ lbd-fit it is **Fit**:
 - *A parameter is data over the other axes.* The centre of a fit along D of data over A, B, C and D is a value
   over A, B and C: choose it in any plot, with sliders, cursors and operations. On a plot of it, the Fit tab shows
   the fit it comes from.
+- *A fit not saved yet* stays while LBD Viewer runs, also when LBD writes metadata, a view or another fit into the
+  file. It goes when another program writes the file, since its data may have changed.
 - **Copy numbers** puts one curve's numbers on the clipboard. A single curve of a sweep can't be saved.
 - **Save in file…** asks once, and can write the same numbers as metadata, so the Library can search them. The
   file gets the parameters, never the curves; its data isn't changed. Open the file again and the fit is
-  there. If the data changed since, the tab says so. Each saved fit is listed under **About**, with its own **Remove**.
+  there. If the data changed since, the tab says so. Each saved fit is listed under **About**, with its own **Remove**
+  (the metadata written with it go too).
 
 On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data. Without the
 plugin, the figure shows the data with a note.

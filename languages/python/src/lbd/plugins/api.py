@@ -142,6 +142,7 @@ class PlotData:
     `along`: the file's axis the points lie on, and `places`: for each value, one `{axis: position}` per
     trace, its place on each of the value's other axes in the file's order. So numbers kept over those
     axes are looked up as `numbers[tuple(place.values())]`, whatever sliders and curves are shown.
+    `across`: the file's axis the traces lie along (a map's vertical one), or None;
     `x`: what is horizontal (`along`, or a value drawn against another); `right`: the values on the
     right-hand axis (`ax` is the left one). `changed(key)`: True when the data the results in `kept[key]` were
     made from (their `from` names the value and has its checksum), or an axis of it, isn't that any more."""
@@ -150,6 +151,7 @@ class PlotData:
     kept: Mapping[str, Any] = field(default_factory=dict)
     along: Optional[str] = None
     places: Mapping[str, Tuple[Mapping[str, int], ...]] = field(default_factory=dict)
+    across: Optional[str] = None
     x: Optional[str] = None
     right: Tuple[str, ...] = ()
     changed: Callable[[str], bool] = lambda name: False

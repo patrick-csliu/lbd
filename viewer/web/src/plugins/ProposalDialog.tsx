@@ -32,9 +32,9 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
               <>
                 {fromScreen}
                 <p className="muted small">
-                  {`LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
+                  {p.groups ? `LBD writes its numbers into the file (/plugins/${p.plugin})` : `LBD writes ${p.contents} into the file's part for ${p.plugin_name} (/plugins/${p.plugin})`}
                   {p.replaced ? `, in place of ${p.replaced}` : p.replaces ? `, in place of its results there now` : ""}
-                  {p.groups ? ". Its results of other values stay" : ""}
+                  {p.groups ? ". The other saved results stay" : ""}
                   {p.changes ? ". Its data, labels and saved views stay as they are" : ". Its data, metadata, labels and saved views stay as they are"}
                   {". Remove takes them out again (the file's details)."}
                 </p>

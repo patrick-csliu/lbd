@@ -425,7 +425,7 @@ export interface FilePluginPart {
   from: Json;
   contents: string;
   /** its sets of results, each with its words (a fit of one value in one direction) */
-  sets: { group: string; label: string; written: string; curves: number | null }[];
+  sets: { group: string; label: string; written: string; curves: number | null; /** the metadata written with it: they go with it */ meta: string[] }[];
 }
 // ---- end of plan 30e, 3d
 
@@ -2190,6 +2190,7 @@ export interface TabRow {
 }
 /** Every curve's results, over the swept axes (row-major, the last axis the fastest). */
 export interface TabOver {
+  run: number;
   kept: boolean;
   /** the settings it was made with */
   params: JsonObject;
@@ -2251,6 +2252,8 @@ interface TabOf {
   scope?: "one" | "all";
   /** the panel's curves chosen and operations as the page has them (its next picture may be on its way) */
   settings?: JsonObject;
+  /** save: the run shown (`TabOver.run`), so that another tab's isn't saved in its place */
+  run?: number;
 }
 const tabCall = <T>(session: string, what: string, body: TabOf) => call<T>("POST", `/api/explore/${encodeURIComponent(session)}/analysis-tab/${what}`, body);
 

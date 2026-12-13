@@ -77,8 +77,13 @@ class Made:
             now = None
         with self._lock:
             runs = self._by_file.get(_key(path), {})
-            for k in [k for k, (version, _) in runs.items() if version != now]:
-                runs.pop(k)
+            for k, (version, vs) in list(runs.items()):
+                if version == now:
+                    continue
+                if now is not None and versions.same_data(path, version, now):
+                    runs[k] = (now, vs)             # only LBD wrote into the file since, never its data
+                else:
+                    runs.pop(k)
             out: Dict[str, Any] = {}
             for _, vs in runs.values():
                 out.update(vs)

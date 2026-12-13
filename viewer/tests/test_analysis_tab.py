@@ -394,13 +394,14 @@ def test_results_of_another_kind_under_the_name_are_never_replaced(viewer, sweep
             ds.attrs.update({"axes": "power", "unit": "", "label": name})
     p = Panel(client, sweep, CURVES)
     p.run("all", model="lorentzian")
-    assert "remove them first" in p.ask("save", ok=False)["detail"]
+    saved(client, p)                                                      # (under a name of its own: never in its place)
     o = Panel(client, sweep, {**CURVES, "values": ["other"]}, value="other")
     o.run("all", model="lorentzian")
     saved(client, o)
     with h5py.File(sweep) as f:
         g = f["plugins/lbd-fit"]
         assert np.array_equal(g["S21_along_freq"][...], np.arange(31.0)) and "elsewhere" in g
+        assert g["S21_along_freq_2"].attrs["label"].startswith("Fit of S21")
         assert g.attrs["version"] == "0.0.1" and g["other_along_freq"].attrs["label"].startswith("Fit of other")
 
 
@@ -660,3 +661,23 @@ def test_the_results_are_known_to_the_plot_types_and_to_a_remembered_view(viewer
     with h5py.File(sweep, "a") as f:
         del f["plugins"]
     assert len(again()["state"]["panels"]) == 1 and "a result that isn't saved goes" in again()["note"]
+
+
+def test_a_fit_of_complex_data_says_of_which_form(viewer):
+    """A fit of the magnitude and one in dB had the same name: one took the other's place in the file unnamed."""
+    client, data = viewer
+    f = np.linspace(4.95e9, 5.05e9, 101)
+    d = lbd.Dataset(title="s21")
+    d.add_axis("p", [0.0, 1.0], unit="dBm")
+    d.add_axis("f", f, unit="Hz")
+    d.add_value("S21", np.stack([1 - 0.8 / (1 + 2j * (f - 5e9 - c) / 6e6) for c in (0, 2e6)]), axes=["p", "f"])
+    path = d.save(data / "forms.lbd")
+    spec = {"kind": "curve", "x": "f", "series": "p", "values": ["S21"]}
+    p = Panel(client, path, {**spec, "complex": "abs"})
+    p.run("all", model="lorentzian")
+    assert saved(client, p)["text"].startswith("Fit of S21 as Magnitude along f: Lorentzian")
+    q = Panel(client, path, {**spec, "complex": "db"})
+    assert "this panel shows Magnitude (dB)" in q.ask("shown")["apart"]
+    q.run("all", model="lorentzian")
+    asked = saved(client, q)
+    assert asked["text"].startswith("Fit of S21 as Magnitude (dB) along f") and asked["replaced"].startswith("Fit of S21 as Magnitude along f")

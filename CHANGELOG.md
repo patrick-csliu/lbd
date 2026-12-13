@@ -9,11 +9,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 **The Fit tab again, and one axis at a time** (plan 37)
 
-- **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which. Before, the second took the place of the first, also in the file. What was fitted before is still read.
+- **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which (of complex data also the form: "as Magnitude (dB)"). Before, the second took the place of the first, also in the file. What was fitted before is still read.
 - **The fit is always of a curve you see**: without a cursor the tab worked on the file's first curve, shown or not, and drew its fit over another. It takes the first curve shown now, names it, and says so when none is shown. A point clicked in the tab's small plot shows its curve.
 - **With many curves, the fit of the tab's curve is strong and the others thin**, so the data stays visible. **Show fit** stays while there are fits, grey with the reason when none can be drawn here.
 - **The parameters of a fit are data over the other axes, joined with their curves**: **With parameters** in the Fit tab shows the parameter you choose beside the curves (over one swept axis with its errors, over more as a map with sliders). Click a point and its curve is shown with its fit; move a slider or choose another curve and its point is marked. On a panel of a parameter, the Fit tab shows the fit it comes from, not "Choose a value to plot first".
 - **One axis at a time with the mouse**: in Explore the wheel over an axis' numbers zooms only that axis, a drag moves it and a double-click shows all of it; the pointer and a tip say so. The wheel there zoomed both axes before, around a place outside the plot. Inside the plot nothing changed.
+- **Data outside the view is said**, with **Show all**: after a zoom, an operation that changes the numbers left a blank plot without a word.
 - **Scale 0 to 1**, a new operation in Explore: each curve from its lowest to its highest value, so flat and tall curves can be compared by their shape. Constant curves are left out, and a note counts them (Normalize says so too now).
 - **A fit is never called good**: the line says "Fit found · R² 0.993", or what to check. Every model is checked now, not only peaks: a damped sine fitted to a decay, with an amplitude of 0 ± 250000, was "Good fit". The reasons are saved with the fit.
 - **The lock never holds a parameter at 0 by itself**: without a number it asks for one. A lowest above the highest is said at its box, limits belong to the model they were typed for, and the ends of a range no longer swap.
@@ -21,7 +22,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **No error without its reason**: a fitted number a plot type can't draw is grey in the list, with the reason and **as curves** beside it (it was offered in a heat map, and choosing it broke the plot until the plot type was changed). A refused change leaves the plot and its controls as they were. "This plot can't be shown" has its reason in view.
 - **Panels of fitted numbers are there when the file is opened again**: LBD said such a number "is gone" and dropped the panel, or the whole view, even when it was saved in the file.
 - **What can't work is said before the fit, not after it**: a range without points, limits that can't be, an equation on the horizontal axis. **Save in file…** and **Copy numbers** are of the fit shown: grey while another is made, after the settings changed and when there is no result. A fit that fails says why in plain words.
-- **About lists each saved fit by its name**, with its own **Remove**.
+- **About lists each saved fit by its name**, with its own **Remove**, which also takes out the metadata written with it.
+- **A fit is never lost or mixed up**: one not saved yet stays when LBD writes metadata, a view or another fit into the file; saving one that takes another's place writes the new one first, so a full disk leaves the old one; a run you stop doesn't replace a whole one; the question names what is replaced, with its direction, form and operations; Save takes the fit the page shows, not one made in another tab; a figure draws the newest fit, and a map's model only over its own two axes.
+- **One curve drawn against another value** can be fitted.
 
 **After the project check** (plan 36)
 

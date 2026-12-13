@@ -279,7 +279,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   };
   const save = async () => {
     try {
-      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, ofPanel));
+      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, { ...ofPanel, run: answer?.all?.run }));
       askProposals(toast, proposals, () => {
         changeResults(path, (now) => ({ version: now.version + 1 }));
         onValues();

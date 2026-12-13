@@ -691,6 +691,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             back: reset ? undefined : s.back,
           };
         });
+        // the curve chosen in an analysis's tab was of the plot before (its place along another axis)
+        if (RESETS_SELECTION.some((k) => k in patch)) changeResults(path, (r) => (r.at ? { at: null } : {}));
         // Synchronized sliders: the same position in every panel with a slider for that axis.
         const moved = patch.index;
         if (moved && recRef.current?.sync.sliders && recRef.current.panels.length > 1) syncSliders(id, moved);
@@ -989,7 +991,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     (live[p.id]?.resolved?.spec.values ?? p.spec.values ?? [plottable[0]?.name ?? ""])
       .map((name) => {
         const v = byName.get(name);
-        return v ? `${v.label || v.name}${v.unit ? ` (${unitText(v.unit)})` : ""}` : name;
+        // (a plugin's result says which it is of: a centre of the fit along x, or along y)
+        return v ? `${v.label || v.name}${v.unit ? ` (${unitText(v.unit)})` : ""}${v.group ? ` · ${v.group.title}` : ""}` : name;
       })
       .join(", ");
   const full = n >= MAX_PANELS;

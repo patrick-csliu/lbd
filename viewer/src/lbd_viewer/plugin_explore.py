@@ -631,6 +631,12 @@ def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
     return crop(grid, c, params)
 
 
+def own_x(g: Any, k: int) -> Any:
+    """Curve `k` of curves each with an x of its own (a value as x), as a grid of that curve alone."""
+    return replace(g, a=g.a[k:k + 1], x=np.asarray(g.x[k], dtype=float), t=None if g.t is None else np.asarray(g.t)[k:k + 1],
+                   labels=[g.labels[k]] if g.labels and len(g.labels) == g.a.shape[0] else None, ragged=False)
+
+
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
                    along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None,
                    over: str = "shown", on_end: Optional[Callable[[Run], None]] = None,
@@ -685,6 +691,7 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
             g = s.grid_shown(chosen)
         source = {"kind": kind, "path": str(s.path), "file": s.path.name, "id": s.data.id, "title": s.data.title,
                   "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_shown(),
+                  "x_value": s.spec.get("x") if s.spec.get("x") in s.header.values else None,    # drawn against a value
                   "x_name": s.axis_names()[0], "t_name": s.axis_names()[1], "value": s.spec["values"][0],
                   "colors": s.trace_colors(), "index": dict(s.spec.get("index") or {}),
                   "values_shown": list(s.spec["values"]), "settings": copy.deepcopy(s.settings or {}),
@@ -706,6 +713,8 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
         g = replace(g, a=g.a.T, x=g.t, t=g.x, xq=g.tq, tq=g.xq, labels=None)
         source["x_name"], source["t_name"] = source["t_name"], source["x_name"]
         source["colors"] = []
+    if g.ragged and over == "one" and trace is not None and 0 <= trace < g.a.shape[0]:
+        g, trace = own_x(g, trace), 0                # one curve against a value: its own x is all it needs
     if g.ragged:
         raise ExploreError(f"{c.title} needs one shared horizontal axis (not a value as x)")
     shown = [k for k in range(g.a.shape[0]) if np.isfinite(g.a[k]).any()]     # traces left out are empty
