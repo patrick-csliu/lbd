@@ -13,7 +13,7 @@ import { LabelsEditor } from "./LabelsEditor";
 import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
-import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, JsonObject, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
 import type { Json } from "./api";
 import { viewAt, viewWith } from "./figureState";
 import { equalOf, ownChoices } from "./plotOwn";
@@ -1092,8 +1092,26 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       link: analysisLink(actionsOf(id), addPanel, valuesMade),
       values: (spec.values ?? []).filter((v) => !v.includes("/")),
       at: Object.fromEntries(Object.entries(at).filter((e): e is [string, number] => typeof e[1] === "number")),
-      key: JSON.stringify([l.resolved!.session, spec.x, spec.y, spec.series, spec.complex, spec.values, p?.settings.ops, p?.settings.ops_on, p?.settings.equations, info.version]),
+      x: spec.x ?? null,
+      settings: { select: p?.settings.select ?? null, ops: p?.settings.ops ?? null, ops_on: p?.settings.ops_on ?? null, equations: p?.settings.equations ?? null } as unknown as JsonObject,
+      key: JSON.stringify([l.resolved!.session, spec.x, spec.y, spec.series, spec.complex, spec.values, info.version]),
     };
+  };
+  /** A panel shows the curve at `to`: its sliders move there, and the curve is drawn if it wasn't (the tab
+   *  works on the curve you see). The place on the curves' own axis is kept for the tab (`at`). */
+  const goToCurve = (id: string, to: Record<string, number>) => {
+    const spec = live[id]?.resolved?.spec, p = rec.panels.find((q) => q.id === id);
+    if (!spec || !p) return;
+    const sliders = new Set((spec.slices ?? []).map((s) => s.axis));
+    const moved = Object.fromEntries(Object.entries(to).filter(([a]) => sliders.has(a)));
+    const rest = Object.fromEntries(Object.entries(to).filter(([a]) => !sliders.has(a)));
+    changeResults(path, () => ({ at: Object.keys(rest).length ? rest : null }));
+    const api = panelApi(id);
+    if (Object.keys(moved).length) api.updateSpec({ index: { ...(spec.index ?? {}), ...moved } });
+    for (const [axis, i] of Object.entries(rest)) {
+      const chosen = p.settings.select?.[axis];
+      if (chosen && !chosen.includes(i)) api.updateSettings({ select: { ...p.settings.select, [axis]: [...chosen, i].sort((a, b) => a - b) } });
+    }
   };
   const nameOf = (name: string) => info.axes.find((a) => a.name === name)?.label || info.values.find((v) => v.name === name)?.label || name;
   const unitOf = (name: string | null | undefined) => info.axes.find((a) => a.name === name)?.unit ?? "";
@@ -1280,7 +1298,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               )}
               {tooNarrow && <span className="muted small stack-note" title="Stacked for now: side by side each panel would be too narrow. Hide the Inspector or the files, or widen the window">too narrow</span>}
               <span className="spacer" />
-              <DrawResults path={path} kind={resolved?.kind} />
+              <DrawResults path={path} kind={resolved?.kind} panels={rec.panels.map((p) => p.id)} />
               <button className="ib" aria-label="Mouse and keys" title="Mouse and keys (?)" onClick={() => actActions.current?.help()}>
                 <Icon name="help" />
               </button>
@@ -1393,11 +1411,12 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                         panel={viewOf(act.id, actLive)}
                         labels={nameOf}
                         units={{ x: unitOf(resolved.spec.x) }}
-                        onAt={(to) => {
-                          const sliders = new Set((resolved.spec.slices ?? []).map((s) => s.axis));
-                          const moved = Object.fromEntries(Object.entries(to).filter(([a]) => sliders.has(a)));
-                          if (Object.keys(moved).length) actApi.updateSpec({ index: { ...(resolved.spec.index ?? {}), ...moved } });
+                        axesOf={(value) => axesOfValue(info, value)}
+                        onAlong={(x) => {
+                          const { x: was, y } = resolved.spec;
+                          actApi.updateSpec(resolved.kind === "heatmap" && x === y ? { x, y: was } : { x, y: undefined, series: undefined, select: undefined });
                         }}
+                        onAt={(to) => goToCurve(act.id, to)}
                         onPanel={(value, map) => addPanel(map ? { values: [value], kind: "heatmap" } : { values: [value] })}
                         onValues={() => void valuesMade()}
                       />
@@ -1489,6 +1508,16 @@ interface ControlsProps {
   colourFactor?: number;
   /** Processing → Analysis for the plot type shown (plan 30, 3a): nothing without a plugin's. */
   analysis?: (kind: string) => ReactNode;
+}
+
+/** The axes of a value that have more than one point, with their words: the directions it can be analysed
+ *  in, and what is left over. */
+function axesOfValue(info: FileInfo, value: string): { name: string; label: string; length: number }[] {
+  const v = info.values.find((x) => x.name === value) ?? info.values.find((x) => x.name === value.replace(/\.[^.]*$/, ""));
+  return (v?.axes ?? []).flatMap((name) => {
+    const a = info.axes.find((x) => x.name === name);
+    return a && a.length > 1 ? [{ name, label: a.label || name, length: a.length }] : [];
+  });
 }
 
 /** A panel's analysis link (its ExploreView's `actions.analysis`), the panel fixed: a drawing

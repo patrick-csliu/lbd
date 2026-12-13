@@ -7,6 +7,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**The Fit tab again, and one axis at a time** (plan 37)
+
+- **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which. Before, the second took the place of the first, also in the file. What was fitted before is still read.
+- **The fit is always of a curve you see**: without a cursor the tab worked on the file's first curve, shown or not, and drew its fit over another. It takes the first curve shown now, names it, and says so when none is shown. A point clicked in the tab's small plot shows its curve.
+- **With many curves, the fit of the tab's curve is strong and the others thin**, so the data stays visible. **Show fit** stays while there are fits, grey with the reason when none can be drawn here.
+- **About lists each saved fit by its name**, with its own **Remove**.
+
 **After the project check** (plan 36)
 
 - **Style settings say their state at a glance**: on the Styles page, in Figure's Style section and in All style settings, a setting that isn't set here names what gives its value (*built-in*, *matplotlib*, a preset); one set here has a blue bar and, on pointing at it or with Tab, **×** to remove it; a change not saved yet has an amber bar and **↶** back to the saved value. Nothing moves when the state changes. The legend's dragged position has the same marks in place of **Clear**.
@@ -21,7 +28,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A fit is saved as parameters, not as curves**: **Save in file…** writes one group per fitted value, the parameters with their errors and how each curve ended, and can add them as metadata in the same question. Opened again, the fit is drawn from them. A single curve of a sweep isn't saved. Fits kept by earlier builds aren't read as fits: fit again.
 - **Figure draws the saved fit** over the data (**+ Add drawing… → Saved fit**), following the sliders and the chosen curves; plugins' drawing parts get what their plugin keeps in the file (`PlotData.kept`, `places`, `along`).
 - **Analyses take room only when added**: Explore → Processing has **+ Add analysis ▾**, by plugin, in place of every form of every plugin; a wide table of results scrolls instead of being cut.
-- **Results no longer mix with the data** in the lists of values: each set is one folded line ("Fit of S21: Lorentzian"), and errors are drawn as error bars, not listed.
+- **Results no longer mix with the data** in the lists of values: each set is one folded line ("Fit of S21 along Frequency: Lorentzian"), and errors are drawn as error bars, not listed.
 - **Plugins' forms** show the default as simply chosen (no "(Gaussian)" beside Gaussian), fold what is seldom needed under **More settings**, and show a setting only with the choice it belongs to (`x-lbd-show-when`).
 - **A floating window comes to the front** from a press anywhere in it, a plugin's own page included; before, only its title bar did it.
 - **Axes say From, To and Step** with their units in the Library, Explore and Figure ("uneven" when the points aren't evenly spaced).

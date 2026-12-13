@@ -315,8 +315,10 @@ fit them, is left out with a warning. It may also have:
 | `role` | string | What it is: `result` (the same as no attribute), `summary` (how good the result is, e.g. R²) or `state` (how each point ended: 0 good, 1 to look at, 2 no result, 3 not worked out, e.g. never measured). A program that doesn't know another word treats it as `result`. |
 
 A group directly below the plugin's group holds one set of results that belong together, for example
-the fit of one value of the file. Its attributes `label` (text: what it is, e.g. `Fit of S21:
-Lorentzian`), `written` and `from` (as above, for this set) say so; others are the plugin's words about
+the fit of one value of the file along one of its axes (the fits along two axes are two groups, e.g.
+`S21_along_freq` and `S21_along_power`). Its attributes `label` (text: what it is, e.g. `Fit of S21 along
+Frequency: Lorentzian`), `written` and `from` (as above, for this set) say so: a program takes what a group is of
+from these, never from its name. Others are the plugin's words about
 it (e.g. `model`, `formula`). A program may replace one such group and leave the others as they are. Readers still leave it out when loading the file; the plugin-data function reads it as
 any dataset.
 

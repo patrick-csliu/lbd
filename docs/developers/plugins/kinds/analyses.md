@@ -172,6 +172,8 @@ results = "from_function"
   For one map fitted as a whole (without `per_trace`), `t` holds the vertical coordinates and the answer
   is the map, a line per `t`; LBD draws it as contour lines. LBD asks for what it draws only, also for results
   read from a file.
+- **Directions.** The curves run along the plot's horizontal axis, which the user also chooses in the tab.
+  Results are kept per value and direction, side by side: your function only ever sees curves along `grid.x`.
 - **`start(grid, <parameters>)`** gives an `Analysis` of the numbers it would start from. They are in the
   table, and their curve on the plot, before the first run.
 - **`constraints`** is `{name: {"start" or "fixed": value, "low": …, "high": …}}`, filled from the rows of

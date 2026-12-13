@@ -25,7 +25,7 @@ labels, saved views and every other part of the file are never touched: the chan
 `/plugins/<plugin-id>` or the ticked `/meta` entries. The plugin's log records what was written.
 
 `parts(path)` lists the plugin parts a file has (the file's details show them, with Remove);
-`remove(path, plugin_id, version)` deletes one, the same careful way.
+`remove(path, plugin_id, version, group)` deletes one, or one set of results in it, the same careful way.
 """
 
 from __future__ import annotations
@@ -735,7 +735,9 @@ def _file_meta(path: Path) -> Dict[str, Any]:
 
 def parts(path: Path) -> List[Dict[str, Any]]:
     """The plugin parts of a data file (`/plugins/<plugin-id>/`), read without their data:
-    [{plugin, version, written, from, contents}]. A part that isn't a group is listed with what it is."""
+    [{plugin, version, written, from, contents, sets}]. `sets`: the groups in it that are a set of results of
+    their own (spec §1.10: a `label` and a `from`), [{group, label, written, curves}]. A part that isn't a
+    group is listed with what it is."""
     import h5py
 
     out: List[Dict[str, Any]] = []
@@ -746,11 +748,11 @@ def parts(path: Path) -> List[Dict[str, Any]]:
         for pid in sorted(top):
             g = top[pid]
             if not isinstance(g, h5py.Group):
-                out.append({"plugin": pid, "version": "", "written": "", "from": None,
+                out.append({"plugin": pid, "version": "", "written": "", "from": None, "sets": [],
                             "contents": "a dataset, not a group (spec §1.10): it is left as it is"})
                 continue
 
-            def attr(name: str) -> str:
+            def attr(name: str, g: Any = g) -> str:
                 v = g.attrs.get(name)
                 return v.decode("utf-8", "replace") if isinstance(v, bytes) else "" if v is None else str(v)
 
@@ -759,7 +761,10 @@ def parts(path: Path) -> List[Dict[str, Any]]:
                 origin = json.loads(origin) if origin else None
             except json.JSONDecodeError:
                 pass                                     # shown as its text
-            out.append({"plugin": pid, "version": attr("version"), "written": attr("written"), "from": origin,
+            sets = [{"group": n, "label": attr("label", s), "written": attr("written", s),
+                     "curves": int(s["state"].size) if isinstance(s.get("state"), h5py.Dataset) else None}
+                    for n, s in sorted(g.items()) if isinstance(s, h5py.Group) and "label" in s.attrs and "from" in s.attrs]
+            out.append({"plugin": pid, "version": attr("version"), "written": attr("written"), "from": origin, "sets": sets,
                         "contents": contents_text(_shape_of(g))})
     return out
 
@@ -787,10 +792,10 @@ def _shape_of(g: Any, top: bool = True) -> Dict[str, Any]:
     return out
 
 
-def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> None:
-    """Delete one plugin's part of a data file (the file's details: Remove), through
-    `files.edit_data_file` expecting `version`; `/plugins` itself goes when it is left empty.
-    Nothing else in the file is touched."""
+def remove(state: Any, path: Path, plugin_id: str, version: Optional[str], group: Optional[str] = None) -> None:
+    """Delete one plugin's part of a data file (the file's details: Remove), or only the set of results
+    `group` in it, through `files.edit_data_file` expecting `version`; what is left empty goes too (the
+    plugin's part, `/plugins`). Nothing else in the file is touched."""
     import h5py
 
     from . import files
@@ -802,7 +807,13 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> No
         top = f.get("plugins")
         if not isinstance(top, h5py.Group) or plugin_id not in top:
             raise Refused(f"{path.name} has no results of {plugin_id} (any more): nothing was removed")
-        del top[plugin_id]
+        part = top[plugin_id]
+        if group is not None:
+            if not isinstance(part, h5py.Group) or not isinstance(part.get(group), h5py.Group):
+                raise Refused(f"{path.name} has no results called {group} of {plugin_id} (any more): nothing was removed")
+            del part[group]
+        if group is None or (len(part) == 0 and not set(part.attrs) - set(ATTRIBUTES)):
+            del top[plugin_id]
         if len(top) == 0 and len(top.attrs) == 0:
             del f["plugins"]
 
@@ -812,9 +823,10 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str]) -> No
         found = state.plugins.get(plugin_id) if state.plugins.enabled else None
     except Exception:                                  # noqa: BLE001 - a plugin not in this viewer: LBD's log only
         found = None
+    where = f"/plugins/{plugin_id}" + (f"/{group}" if group else "")
     in_its_log = found is not None and _log(state, found, None, "Info",
-                                            f"LBD removed its results from {path} (/plugins/{plugin_id}), as the user asked")
-    _record(None, plugin_id, f"LBD removed the results of the plugin {plugin_id} from {path} (/plugins/{plugin_id}), "
+                                            f"LBD removed its results from {path} ({where}), as the user asked")
+    _record(None, plugin_id, f"LBD removed the results of the plugin {plugin_id} from {path} ({where}), "
                              f"as the user asked", record=in_its_log)     # its log has it: said once
     _refresh(state, path)
 

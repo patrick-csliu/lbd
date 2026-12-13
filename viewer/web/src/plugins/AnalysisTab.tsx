@@ -1,5 +1,6 @@
 // An analysis in a tab of Explore's Inspector (plan 36 E; manifest `tab`, e.g. a fitting plugin's **Fit**).
-// Top to bottom: what to work on (one curve or every curve), its form (only what the choice made
+// Top to bottom: which way (the plot's horizontal axis: a result along x and one along y are two, kept side by
+// side) and what comes out of it, what to work on (one curve or every curve), its form (only what the choice made
 // needs; the rest under More settings), one table that is both form and result (each number, its
 // error and unit; a row opens to hold, start or limit it), one line that says whether to trust it, and,
 // for every curve, each number over the swept axis. The curves are drawn on the plot from the numbers:
@@ -13,7 +14,7 @@ import { shortMoment } from "../libraryColumns";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
-import type { TabColumn, TabOver, TabRow, TabShown } from "../api";
+import type { JsonObject, TabColumn, TabOver, TabRow, TabShown } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
@@ -37,9 +38,14 @@ export interface PanelView {
   link: AnalysisLink;
   /** the values drawn */
   values: string[];
-  /** each axis's place: the sliders', and cursor 1's */
+  /** each axis's place: the sliders', and cursor 1's. The server answers with the curve it took, always one
+   *  the panel shows (`TabShown.at`). */
   at: Record<string, number>;
-  /** changes when the plot does (its axes, form, operations, session) */
+  /** the horizontal axis: the direction */
+  x: string | null;
+  /** its curves chosen and operations, as they are now */
+  settings: JsonObject;
+  /** changes when the plot does (its axes, form, session) */
   key: string;
 }
 
@@ -75,7 +81,7 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
   const tabs = useAnalysisTabs(panel.kind);
   const r = useResults(path);
   const at = r.at && starting ? { ...panel.at, ...r.at } : panel.at;
-  const ask = JSON.stringify([panel.key, at, r.version, tabs.map((t) => t.offered.map(offeredKey))]);
+  const ask = JSON.stringify([panel.key, panel.settings, at, r.version, tabs.map((t) => t.offered.map(offeredKey))]);
   useEffect(() => {
     if (!tabs.length) return;
     let live = true;
@@ -83,7 +89,7 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
       for (const o of tabs.flatMap((t) => t.offered))
         for (const value of panel.values.slice(0, MANY_VALUES)) {
           try {
-            const got = await panel.link.call((s) => api.analysisTab.shown(s, { plugin: o.plugin.id, name: o.part.name, value, at }));
+            const got = await panel.link.call((s) => api.analysisTab.shown(s, { plugin: o.plugin.id, name: o.part.name, value, at, settings: panel.settings }));
             if (!live) return;
             changeResults(path, (now) => ({ shown: { ...now.shown, [answerKey(panel.id, o, value)]: got } }));
           } catch {
@@ -124,15 +130,19 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
   return null;
 }
 
-/** Show or hide the results on the plots (in the bar above them), while there are any. */
-export function DrawResults({ path, kind }: { path: string; kind: string | undefined }) {
+/** Show or hide the results on the plots (in the bar above them), while there are any. Where there are some but
+ *  none can be drawn, it stays, grey, with the reason. */
+export function DrawResults({ path, kind, panels }: { path: string; kind: string | undefined; panels: string[] }) {
   const tabs = useAnalysisTabs(kind);
   const r = useResults(path);
-  if (!tabs.length || !(Object.values(r.shown).some((s) => s.curves.length || s.lines.length || s.points.length) || r.start)) return null;
+  const mine = Object.entries(r.shown).filter(([k]) => panels.some((id) => k.startsWith(`${id}|`))).map(([, s]) => s);
+  if (!tabs.length || !(mine.some((s) => s.from) || r.start)) return null;
+  const can = !!r.start || mine.some((s) => s.curves.length || s.lines.length || s.points.length);
+  const why = mine.map((s) => s.from && (s.no_curve ?? s.apart ?? s.problem ?? (s.row?.failure ? "There is no result for this curve." : null))).find(Boolean);
   const word = tabs.map((t) => t.tab.toLowerCase()).join(", ");
   return (
-    <label className="check small draw-results" title={`Draw the ${word} over the data`}>
-      <input type="checkbox" checked={r.draw} onChange={(e) => changeResults(path, () => ({ draw: e.target.checked }))} /> Show {word}
+    <label className={`check small draw-results${can ? "" : " cant"}`} title={can ? `Draw the ${word} over the data` : `Nothing to draw here: ${why ?? `the curves shown have no ${word}`}`}>
+      <input type="checkbox" checked={r.draw} disabled={!can} onChange={(e) => changeResults(path, () => ({ draw: e.target.checked }))} /> Show {word}
     </label>
   );
 }
@@ -145,7 +155,7 @@ function valueOf(path: string, panel: PanelView): string {
 
 // ---- the tab ------------------------------------------------------------------------------------------
 
-export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, onPanel, onValues }: {
+export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, onAlong, onAt, onPanel, onValues }: {
   path: string;
   tab: string;
   offered: Offered[];
@@ -154,7 +164,11 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   labels: (name: string) => string;
   /** the unit of the horizontal axis, for the range */
   units: { x: string };
-  /** go to a curve: the sliders among these axes move there */
+  /** a value's axes with more than one point: the directions it can be worked on */
+  axesOf: (value: string) => { name: string; label: string; length: number }[];
+  /** choose the direction: the plot's horizontal axis */
+  onAlong: (axis: string) => void;
+  /** go to a curve: the plot shows it */
   onAt: (at: Record<string, number>) => void;
   /** a result as a panel of its own */
   onPanel: (value: string, map: boolean) => void;
@@ -167,7 +181,9 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   const value = valueOf(path, panel);
   const form = formOf(path, o);
   const answer = r.shown[answerKey(panel.id, o, value)];
-  const at = r.at ? { ...panel.at, ...r.at } : panel.at;
+  const at = { ...panel.at, ...(r.at ?? {}), ...(answer?.at ?? {}) };
+  const noCurve = answer?.no_curve ?? null;
+  const ofPanel = { plugin: o.plugin.id, name: o.part.name, value, at: r.at ? { ...panel.at, ...r.at } : panel.at, settings: panel.settings };
   const total = answer?.total ?? 1;
   const scope = total === 1 ? "all" : (r.scope[offeredKey(o)] ?? (answer?.all ? "all" : "one"));
   const word = tab.toLowerCase();
@@ -179,10 +195,12 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   // a saved result opened again: the form is the one that made it
   const taken = useRef("");
   useEffect(() => {
-    const key = `${offeredKey(o)}|${value}`;
-    if (!answer?.from || taken.current === key || r.forms[offeredKey(o)]) return;
+    // … and that of the other direction, when the plot is turned to it
+    const key = `${offeredKey(o)}|${value}|${answer?.along?.name}`;
+    if (!answer || taken.current === key) return;
+    const first = taken.current === "";
     taken.current = key;
-    setForm(path, o, formFrom(o, answer.from.params));
+    if (answer.from && !(first && r.forms[offeredKey(o)])) setForm(path, o, formFrom(o, answer.from.params));
   }, [answer, value]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const same = !!answer?.from && sameSettings(o, form, answer.from.params);
@@ -192,8 +210,8 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   const showRow = row !== null && (same || sameColumns || !r.start);
 
   // where it would start, asked when the curve or a setting changes and there is no result of them
-  const wantStart = !!o.part.start && panel.values.length > 0 && answer !== undefined && !r.running && (!row || !same) && answer.apart === null;
-  const startKey = JSON.stringify([offeredKey(o), value, at, form, panel.key]);
+  const wantStart = !!o.part.start && panel.values.length > 0 && answer !== undefined && !r.running && (!row || !same) && answer.apart === null && !noCurve;
+  const startKey = JSON.stringify([offeredKey(o), value, at, form, panel.key, panel.settings]);
   useEffect(() => {
     if (!wantStart) {
       if (r.start) changeResults(path, () => ({ start: null }));
@@ -202,7 +220,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
     let live = true;
     const timer = window.setTimeout(() => {
       panel.link
-        .call((s) => api.analysisTab.start(s, { plugin: o.plugin.id, name: o.part.name, value, at, params: parametersOf(o, form, view()) }))
+        .call((s) => api.analysisTab.start(s, { ...ofPanel, params: parametersOf(o, form, view()) }))
         .then(
           (got) => live && changeResults(path, () => ({ start: { key: startKey, ...got }, problem: null })),
           (e) => live && changeResults(path, () => ({ start: null, problem: { text: e instanceof Error ? e.message : String(e), error: e } })),
@@ -220,7 +238,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
     changeResults(path, () => ({ problem: null }));
     rememberForm(o, form);
     try {
-      let page = await panel.link.call((s) => api.analysisTab.run(s, { plugin: o.plugin.id, name: o.part.name, value, at, params, scope }));
+      let page = await panel.link.call((s) => api.analysisTab.run(s, { ...ofPanel, params, scope }));
       const id = page.run;
       changeResults(path, (now) => ({ running: { run: id, scope, done: 0, total: page.total }, forms: { ...now.forms, [offeredKey(o)]: form } }));
       while (page.state === "running" && resultsOf(path).running?.run === id) {
@@ -246,7 +264,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   };
   const copy = async () => {
     try {
-      const { text } = await panel.link.call((s) => api.analysisTab.copy(s, { plugin: o.plugin.id, name: o.part.name, value, at }));
+      const { text } = await panel.link.call((s) => api.analysisTab.copy(s, ofPanel));
       await navigator.clipboard.writeText(text);
       toast("Copied: paste it into a spreadsheet or your notes.");
     } catch (e) {
@@ -255,7 +273,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
   };
   const save = async () => {
     try {
-      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, { plugin: o.plugin.id, name: o.part.name, value, at }));
+      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, ofPanel));
       askProposals(toast, proposals, () => {
         changeResults(path, (now) => ({ version: now.version + 1 }));
         onValues();
@@ -291,11 +309,30 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
           </select>
         </label>
       )}
+      <Direction word={tab} axes={axesOf(value)} x={panel.x} across={o.part.per_trace ? null : (answer ? axesOf(value).filter((a) => a.name !== panel.x && !answer.where.some((w) => w.name === a.name)) : [])} onAlong={(x) => { changeResults(path, () => ({ at: null, start: null, problem: null })); onAlong(x); }} />
+      {(answer?.elsewhere ?? []).length > 0 && (
+        <p className="small muted tab-elsewhere">
+          Also:{" "}
+          {answer!.elsewhere.map((e, i) => (
+            <span key={`${e.along}|${e.across}`}>
+              {i > 0 && ", "}
+              {e.across ? (
+                `over ${e.label}`
+              ) : (
+                <button className="link small" onClick={() => onAlong(e.along)} title="Turn the plot to it">
+                  along {e.label}
+                </button>
+              )}
+              {e.kept ? " (saved)" : " (not saved)"}
+            </span>
+          ))}
+        </p>
+      )}
       {total > 1 && (
         <Choice
           label="Work on"
           value={scope}
-          options={[["one", "This curve", "The curve at cursor 1 (none: the first), at the sliders' positions"], ["all", `All ${total} curves`, "Every curve of this value, at every slider position"]]}
+          options={[["one", "This curve", "The curve at cursor 1 (none: the first shown), at the sliders' positions"], ["all", `All ${total} curves`, "Every curve of this value, at every slider position"]]}
           onChange={(s) => changeResults(path, (now) => ({ scope: { ...now.scope, [offeredKey(o)]: s as "one" | "all" } }))}
         />
       )}
@@ -322,7 +359,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
             </span>
           </>
         ) : (
-          <button className="primary" onClick={() => void run()}>
+          <button className="primary" disabled={!!noCurve && scope === "one"} title={noCurve && scope === "one" ? noCurve : undefined} onClick={() => void run()}>
             {scope === "all" && total > 1 ? `${tab} all ${total} curves` : total > 1 ? `${tab} this curve` : tab}
           </button>
         )}
@@ -337,7 +374,12 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
           {answer.problem}
         </p>
       )}
-      {total > 1 && columns.length > 0 && (
+      {noCurve && (
+        <p className="tab-verdict look" role="status">
+          {noCurve}
+        </p>
+      )}
+      {total > 1 && !noCurve && columns.length > 0 && (
         <p className="small tab-where">
           {answer!.where.map((w) => `${w.label} = ${w.value === null ? (w.text ?? `point ${w.index + 1}`) : si(w.value, w.unit, 5)}`).join(" · ")}
           {panel.kind === "heatmap" && !panel.cursor && !r.at && <span className="muted"> (click the map to choose another row)</span>}
@@ -372,10 +414,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
           word={word}
           at={at}
           total={total}
-          onAt={(to) => {
-            changeResults(path, () => ({ at: to }));
-            onAt(to);
-          }}
+          onAt={onAt}
           onPanel={onPanel}
           onSave={() => void save()}
           onCopy={total === 1 ? () => void copy() : null}
@@ -383,6 +422,41 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, onAt, on
       )}
       </div>
     </div>
+    </div>
+  );
+}
+
+/** Which way the curves run, the plot's horizontal axis, and what comes out: one result per point of the
+ *  other axes. `across` (an analysis of a whole map): the axes worked on together with it. */
+function Direction({ word, axes, x, across, onAlong }: { word: string; axes: { name: string; label: string; length: number }[]; x: string | null; across: { name: string; label: string }[] | null; onAlong: (axis: string) => void }) {
+  const along = axes.find((a) => a.name === x);
+  if (!along) return null;                    // (a value or a changed quantity on the horizontal axis: said at Fit)
+  const rest = axes.filter((a) => a !== along && !across?.some((b) => b.name === a.name));
+  const n = rest.reduce((k, a) => k * a.length, 1);
+  return (
+    <div className="tab-direction">
+      {across ? (
+        <p className="small">
+          {word} over {[along, ...across].map((a) => a.label).join(" and ")}
+        </p>
+      ) : (
+        <label className="tab-field">
+          <span>{word} along</span>
+          <select aria-label={`${word} along`} value={along.name} disabled={axes.length < 2} title="The plot's horizontal axis" onChange={(e) => onAlong(e.target.value)}>
+            {axes.map((a) => (
+              <option key={a.name} value={a.name}>
+                {a.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {rest.length > 0 && (
+        <p className="small muted">
+          One {word.toLowerCase()} per {rest.map((a) => a.label).join(", ")}: {rest.length > 1 ? `${rest.map((a) => a.length).join(" × ")} = ` : ""}
+          {n}
+        </p>
+      )}
     </div>
   );
 }

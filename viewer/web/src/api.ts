@@ -424,6 +424,8 @@ export interface FilePluginPart {
   written: string;
   from: Json;
   contents: string;
+  /** its sets of results, each with its words (a fit of one value in one direction) */
+  sets: { group: string; label: string; written: string; curves: number | null }[];
 }
 // ---- end of plan 30e, 3d
 
@@ -2197,7 +2199,8 @@ export interface TabOver {
 }
 /** What is drawn on the plot: curves over the data, a map model's contour lines, places over a map. */
 export interface TabDrawn {
-  curves: { index: number; t: number | null; x: number[]; y: (number | null)[] }[];
+  /** `here`: the tab's curve (the others are drawn thin) */
+  curves: { index: number; here?: boolean; t: number | null; x: number[]; y: (number | null)[] }[];
   lines: { x: number[]; y: number[] }[];
   points: { x: number; y: number; state: number; index: number }[];
 }
@@ -2206,6 +2209,14 @@ export interface TabShown extends TabDrawn {
   total: number;
   /** the curve shown: its place on each swept axis */
   where: { name: string; label: string; unit: string; index: number; value: number | null; text: string | null }[];
+  /** that place by axis name: always a curve the panel shows */
+  at: Record<string, number>;
+  /** why there is no curve to work on, or null */
+  no_curve: string | null;
+  /** the axis the curves run along: the direction of the results */
+  along: { name: string; label: string } | null;
+  /** the other directions with results of every curve */
+  elsewhere: { along: string; across: string | null; label: string; kept: boolean }[];
   from: { scope: "one" | "all"; about: Record<string, string>; params: JsonObject; columns: TabColumn[]; notes: string[]; version: string } | null;
   row: TabRow | null;
   all: TabOver | null;
@@ -2225,6 +2236,8 @@ interface TabOf {
   at: Record<string, number>;
   params?: JsonObject;
   scope?: "one" | "all";
+  /** the panel's curves chosen and operations as the page has them (its next picture may be on its way) */
+  settings?: JsonObject;
 }
 const tabCall = <T>(session: string, what: string, body: TabOf) => call<T>("POST", `/api/explore/${encodeURIComponent(session)}/analysis-tab/${what}`, body);
 
@@ -2534,9 +2547,9 @@ export const api = {
   dropPluginProposal: (id: number) => call<{ dropped: boolean }>("DELETE", `/api/plugins/proposals/${id}`),
   filePluginParts: (path: string) =>
     call<{ parts: FilePluginPart[]; version: string | null }>("GET", `/api/file/plugin-parts?${new URLSearchParams({ path })}`),
-  /** Remove one plugin's part from a data file (`version`: the file's as shown; changed since: refused). */
-  removeFilePluginPart: (path: string, plugin: string, version: string) =>
-    call<{ parts: FilePluginPart[]; version: string }>("POST", "/api/file/plugin-parts/remove", { path, plugin, version }),
+  /** Remove one plugin's part from a data file, or one set of results in it (`version`: the file's as shown; changed since: refused). */
+  removeFilePluginPart: (path: string, plugin: string, version: string, group?: string) =>
+    call<{ parts: FilePluginPart[]; version: string }>("POST", "/api/file/plugin-parts/remove", { path, plugin, version, group }),
   // -- end of plan 30e, 3d
   /** A call number for the next pluginCall, given before it so it can be stopped. */
   pluginCallId: () => call<{ call: number }>("POST", "/api/plugins/call-id"),

@@ -163,16 +163,17 @@ _SUMS: Dict[Tuple[str, int, int, str], str] = {}            # a file's version a
 
 
 def _changed(path: Any, kept: Any) -> Callable[[str], bool]:
-    """`PlotData.changed` for a file: the kept set's checksum against the data's now (read once per
+    """`PlotData.changed` for a file: a kept set's checksum against the data's now (read once per
     version of the file)."""
-    def changed(name: str) -> bool:
+    def changed(key: str) -> bool:
         import lbd
 
-        group = kept.get(name.replace(".", "_"))
+        group = kept.get(key)
         made = (group.get("from") if isinstance(group, dict) else None) or {}
         was = made.get("data_sha256") if isinstance(made, dict) else None
         if path is None or not was:
             return False
+        name = str(made.get("value"))
         st = path.stat()
         key = (str(path), st.st_mtime_ns, st.st_size, name)
         if key not in _SUMS:

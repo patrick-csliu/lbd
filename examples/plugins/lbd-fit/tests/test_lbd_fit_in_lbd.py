@@ -611,6 +611,26 @@ def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
     plt.close(fig)
 
 
+def test_a_figure_draws_the_fit_of_its_own_direction(viewer):
+    """A file may have a fit along each axis (plan 37): the figure draws the one it can show."""
+    client, data = viewer
+    a, b = np.linspace(-3, 3, 41), np.linspace(-2, 2, 31)
+    d = lbd.Dataset(title="Both ways")
+    d.add_axis("up", b, unit="mm")
+    d.add_axis("across", a, unit="mm")
+    z = 2 * np.exp(-0.5 * (a[None, :] / 0.8) ** 2 - 0.5 * (b[:, None] / 0.6) ** 2)
+    d.add_value("signal", z + 0.01 * np.random.default_rng(2).standard_normal(z.shape), axes=["up", "across"], unit="V")
+    path = d.save(data / "both ways.lbd")
+    one = {"kind": "curve", "values": ["signal"]}
+    save_fit(client, path, {"kind": "curve", "x": "across"}, "fit_curve", {"model": "gaussian"})
+    drawn, said = picture(client, path, **one, x="up", series="across")
+    assert drawn == 0 and "it was made along across, and the figure shows up" in said
+    save_fit(client, path, {"kind": "curve", "x": "up"}, "fit_curve", {"model": "gaussian"})
+    for x, series, n in (("across", "up", 31), ("up", "across", 41)):
+        drawn, said = picture(client, path, **one, x=x, series=series)
+        assert drawn > n * 0.6 and "isn't drawn" not in said, said
+
+
 def test_a_figure_draws_a_map_fitted_as_an_image_as_contour_lines(viewer):
     client, data = viewer
     xs, ys = np.linspace(-3, 3, 41), np.linspace(-2, 2, 31)

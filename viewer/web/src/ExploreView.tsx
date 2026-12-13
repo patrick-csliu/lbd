@@ -148,7 +148,7 @@ const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
 const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
-function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false) {
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, faint = false) {
   ctx.beginPath();
   let pen = false;
   c.x.forEach((x, i) => {
@@ -161,6 +161,16 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow[
   });
   ctx.lineJoin = "round";
   ctx.setLineDash([]);
+  if (faint) {
+    // one of many beside the curve looked at: a thin line, so the data stays visible
+    ctx.save();
+    ctx.globalAlpha *= 0.5;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   ctx.strokeStyle = ANALYSIS_EDGE;
   ctx.lineWidth = 4;
   ctx.stroke();
@@ -225,14 +235,17 @@ function paintAnalysis(ctx: CanvasRenderingContext2D, m: Mapping, d: AnalysisDra
 /** The colour of an analysis tab's results (a fit): its own, apart from the data's. */
 const RESULT_COLOR = "#d9480f";
 
-/** An analysis tab's results (plan 36): its curves over the data, a map model's contour lines, and its
- *  places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
+/** An analysis tab's results (plan 36): its curves over the data (the tab's curve strong and on top, the
+ *  others thin), a map model's contour lines, and its places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
 function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & { start: boolean }) | null, kind: string) {
   if (!d) return;
   ctx.save();
   if (d.start) ctx.globalAlpha = 0.65;
-  const lines = kind === "heatmap" ? d.lines : d.curves;
-  for (const c of lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, (x, y) => toPx(m, x, y), d.start);
+  const at = (x: number, y: number) => toPx(m, x, y);
+  if (kind === "heatmap") for (const c of d.lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start);
+  else
+    for (const here of [false, true])
+      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, !here);
   if (kind === "heatmap")
     for (const p of d.points) {
       const [px, py] = toPx(m, p.x, p.y);

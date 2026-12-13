@@ -9,7 +9,7 @@ together.
 |---|---|---|
 | Two analyses in a tab of their own, **Curve** (this curve, or every curve of a sweep) and **Map as an image**: the model's parameters, named by the model, with their errors, held and limited in the table; where the fit starts, before the first one; what to check; R², the reduced χ² and the points fitted | Explore → the Inspector's **Fit** tab | `explore.py: fit_curve, start_curve, curve` and `fit_map, start_map, map_of` |
 | Random numbers with a saved seed: with **Refits for the errors**, the errors are the spread of fits of points drawn again at random (LBD records the seed) | **Fit** → **More settings** | `explore.py: refitted` (`ctx.rng`) |
-| Results kept in the file: **Save in file…** keeps the parameters and their errors in `/plugins/lbd-fit/<value>/`, after you confirm; the curves are drawn from them, never stored | the **Fit** tab | (LBD writes them) |
+| Results kept in the file: **Save in file…** keeps the parameters and their errors in `/plugins/lbd-fit/<value>_along_<axis>/`, one per direction fitted, after you confirm; the curves are drawn from them, never stored | the **Fit** tab | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
 | A drawing addition, **Saved fit**: the fit saved in the file drawn over the figure's data, from its parameters | Figure → Data → **+ Add drawing…** | `drawing.py: saved_fit` |

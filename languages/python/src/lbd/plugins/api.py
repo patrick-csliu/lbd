@@ -143,8 +143,8 @@ class PlotData:
     trace, its place on each of the value's other axes in the file's order. So numbers kept over those
     axes are looked up as `numbers[tuple(place.values())]`, whatever sliders and curves are shown.
     `x`: what is horizontal (`along`, or a value drawn against another); `right`: the values on the
-    right-hand axis (`ax` is the left one). `changed(name)`: True when the data of the value `name`, or an
-    axis of it, isn't what the results in `kept[name]` were made from (their `from` has its checksum)."""
+    right-hand axis (`ax` is the left one). `changed(key)`: True when the data the results in `kept[key]` were
+    made from (their `from` names the value and has its checksum), or an axis of it, isn't that any more."""
     values: Mapping[str, Grid]
     kind: str = "curve"
     kept: Mapping[str, Any] = field(default_factory=dict)

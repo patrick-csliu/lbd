@@ -56,7 +56,8 @@ export interface FileResults {
   scope: Record<string, "one" | "all">;
   /** the value worked on, where a panel shows several */
   value: string | null;
-  /** the curve chosen in the tab's plot, until the cursor chooses another */
+  /** the curve chosen in the tab's plot (its place on the curves' own axis; the sliders have theirs), until
+   *  the cursor chooses another */
   at: Record<string, number> | null;
   /** draw the results on the plots */
   draw: boolean;

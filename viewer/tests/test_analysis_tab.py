@@ -82,6 +82,7 @@ class Panel:
 
 
 CURVES = {"kind": "curve", "x": "freq", "series": "power", "values": ["S21"]}
+TURNED = {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}
 
 
 def test_the_start_is_shown_before_any_fit(viewer, sweep):
@@ -146,8 +147,8 @@ def test_saving_writes_numbers_only_and_the_metadata_in_one_go(viewer, sweep):
     keys = [k for k in offered if k != "fit/value"]
     client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": keys}).raise_for_status()
     with h5py.File(sweep) as f:
-        g = f["plugins/lbd-fit/S21"]
-        assert g.attrs["label"] == "Fit of S21: Lorentzian" and "fwhm" in g.attrs["formula"]
+        g = f["plugins/lbd-fit/S21_along_freq"]
+        assert g.attrs["label"] == "Fit of S21 along Frequency: Lorentzian" and "fwhm" in g.attrs["formula"]
         assert g["centre"].attrs["unit"] == "Hz" and g["centre_error"].attrs["error_of"] == "centre"
         assert g["r_squared"].attrs["role"] == "summary" and g["state"].attrs["role"] == "state"
         assert all(ds.shape == (31,) for ds in g.values())                # no array along the fitted axis
@@ -182,7 +183,7 @@ def test_a_saved_fit_is_read_again_from_the_file_and_drawn(viewer, sweep):
     (asked,) = o.ask("save")["proposals"]
     client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
     part = lbd.plugin_data(sweep, "lbd-fit")
-    assert part["S21"]["model"] == "Lorentzian" and part["other"]["model"] == "Gaussian"
+    assert part["S21_along_freq"]["model"] == "Lorentzian" and part["other_along_freq"]["model"] == "Gaussian"
 
 
 def test_a_panel_that_shows_something_else_says_why_no_curve_is_drawn(viewer, sweep):
@@ -190,7 +191,8 @@ def test_a_panel_that_shows_something_else_says_why_no_curve_is_drawn(viewer, sw
     p = Panel(client, sweep, CURVES)
     p.run("all", model="lorentzian")
     turned = Panel(client, sweep, {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}).ask("shown")
-    assert turned["curves"] == [] and "run along Frequency" in turned["apart"] and turned["all"] is not None
+    assert turned["curves"] == [] and turned["all"] is None and turned["row"] is None        # its own direction has none …
+    assert [(e["label"], e["kept"]) for e in turned["elsewhere"]] == [("Frequency", False)]   # … and where one is, is said
     smooth = Panel(client, sweep, CURVES)
     client.post(f"/api/explore/{smooth.id}/render", json={"settings": {"ops": [{"op": "smooth", "along": "x"}]}}).raise_for_status()
     got = smooth.ask("shown", {"power": 7})
@@ -229,7 +231,7 @@ def test_a_file_with_one_curve_can_save_its_fit(viewer):
     (asked,) = p.ask("save")["proposals"]
     client.post(f"/api/plugins/proposals/{asked['id']}", json={}).raise_for_status()
     assert lbd.load(path).meta["fit"]["tau"] == tau
-    assert float(lbd.plugin_data(path, "lbd-fit")["S21"]["tau"]) == tau
+    assert float(lbd.plugin_data(path, "lbd-fit")["S21_along_t"]["tau"]) == tau
 
 
 def test_a_map_fitted_as_an_image_is_drawn_as_contours(viewer):
@@ -378,7 +380,7 @@ def test_what_a_fit_takes_the_place_of_is_named(viewer, sweep):
     assert saved(client, p)["replaced"] == ""
     p.run("all", model="gaussian")
     (asked,) = p.ask("save")["proposals"]
-    assert asked["replaced"].startswith("Fit of S21: Lorentzian (31 curves, ") and asked["groups"] is True
+    assert asked["replaced"].startswith("Fit of S21 along Frequency: Lorentzian (31 curves, ") and asked["groups"] is True
 
 
 def test_results_of_another_kind_under_the_name_are_never_replaced(viewer, sweep):
@@ -387,7 +389,7 @@ def test_results_of_another_kind_under_the_name_are_never_replaced(viewer, sweep
     with h5py.File(sweep, "a") as f:
         g = f.create_group("plugins/lbd-fit")
         g.attrs.update({"plugin": "lbd-fit", "version": "0.0.1", "written": "2026-12-01T00:00:00.000Z", "from": "{}"})
-        for name in ("S21", "elsewhere"):
+        for name in ("S21_along_freq", "elsewhere"):
             ds = g.create_dataset(name, data=np.arange(31.0))
             ds.attrs.update({"axes": "power", "unit": "", "label": name})
     p = Panel(client, sweep, CURVES)
@@ -398,8 +400,8 @@ def test_results_of_another_kind_under_the_name_are_never_replaced(viewer, sweep
     saved(client, o)
     with h5py.File(sweep) as f:
         g = f["plugins/lbd-fit"]
-        assert np.array_equal(g["S21"][...], np.arange(31.0)) and "elsewhere" in g
-        assert g.attrs["version"] == "0.0.1" and g["other"].attrs["label"].startswith("Fit of other")
+        assert np.array_equal(g["S21_along_freq"][...], np.arange(31.0)) and "elsewhere" in g
+        assert g.attrs["version"] == "0.0.1" and g["other_along_freq"].attrs["label"].startswith("Fit of other")
 
 
 def test_a_refusal_for_the_metadata_writes_nothing_at_all(viewer, sweep):
@@ -466,5 +468,111 @@ def test_several_values_and_swapped_axes_name_the_right_place(viewer, sweep):
     assert got["apart"] is None and got["curves"]                         # (it said "made with other operations")
     p = Panel(client, sweep, CURVES)
     p.run("all", model="lorentzian")
-    swapped = Panel(client, sweep, {"kind": "curve", "x": "power", "series": "freq", "values": ["S21"]}).ask("shown", {"freq": 5})
-    assert [w["name"] for w in swapped["where"]] == ["power"]
+    swapped = Panel(client, sweep, TURNED).ask("shown", {"freq": 5})
+    # the plot as it is now: 201 curves, one per frequency, whatever the fit along the other axis has
+    assert [w["name"] for w in swapped["where"]] == ["freq"] and swapped["total"] == 201 and swapped["at"] == {"freq": 5}
+
+
+# ---- plan 37: always the curve shown, and a direction (F-3301, F-3302, F-3310, F-3311) ------------------
+
+
+def select(client, p, **chosen):
+    client.post(f"/api/explore/{p.id}/render", json={"settings": {"select": chosen}}).raise_for_status()
+
+
+def test_this_curve_is_one_the_panel_shows(viewer, sweep):
+    """Without a cursor it was curve 0, shown or not: its start was drawn over another curve."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    select(client, p, power=[12, 20])
+    for asked in ({}, {"power": 0}):                                      # no cursor; a cursor of before
+        assert p.ask("shown", asked)["at"] == {"power": 12}
+        first = p.ask("start", asked, {"model": "lorentzian"})
+        assert [c["index"] for c in first["curves"]] == [12]
+        assert first["numbers"]["centre"] == pytest.approx(CENTRE[12], abs=3e5)
+    assert p.ask("shown", {"power": 20})["at"] == {"power": 20}
+    p.run("one", model="lorentzian")
+    got = p.ask("shown")
+    assert got["row"]["numbers"]["centre"][0] == pytest.approx(CENTRE[12], abs=1e5)
+    assert [(c["index"], c["here"]) for c in got["curves"]] == [(12, True)]
+    p.run("all", model="lorentzian")
+    assert [(c["index"], c["here"]) for c in p.ask("shown", {"power": 20})["curves"]] == [(12, False), (20, True)]
+
+
+def test_no_curve_shown_is_said_and_nothing_is_fitted(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    select(client, p, power=[])
+    got = p.ask("shown")
+    assert "tick one" in got["no_curve"] and got["row"] is None and got["curves"] == []
+    for what in ("start", "run"):
+        assert "No curve is shown" in p.ask(what, ok=False)["detail"]
+
+
+def test_the_question_is_answered_for_the_curves_chosen_now(viewer, sweep):
+    """The page's next picture, with the new choice, may still be on its way."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    r = client.post(f"/api/explore/{p.id}/analysis-tab/shown", json={**p.of, "settings": {"select": {"power": [9]}}})
+    assert r.json()["at"] == {"power": 9}
+
+
+def test_a_fit_along_each_axis_is_kept_side_by_side(viewer, sweep):
+    """The second took the place of the first, also in the file."""
+    from lbd_viewer import analysis_tab
+
+    client, _ = viewer
+    p, t = Panel(client, sweep, CURVES), Panel(client, sweep, TURNED)
+    p.run("all", model="lorentzian")
+    mine = p.ask("shown", {"power": 7})
+    t.run("all", model="line")
+    assert p.ask("shown", {"power": 7})["row"] == mine["row"] and t.ask("shown", {"freq": 5})["from"]["params"]["model"] == "line"
+    names = {v["name"]: v for v in client.get("/api/file", params={"path": str(sweep), "explore": True}).json()["values"]}
+    assert names["lbd-fit/S21_along_freq/centre"]["shape"] == [31] and names["lbd-fit/S21_along_power/slope"]["shape"] == [201]
+    assert names["lbd-fit/S21_along_freq/centre"]["group"]["title"] == "Fit of S21 along Frequency: Lorentzian"
+    first, second = saved(client, p), saved(client, t)
+    assert "along Frequency" in first["text"] and "along Power" in second["text"] and second["replaced"] == ""
+    part = lbd.plugin_data(sweep, "lbd-fit")
+    assert part["S21_along_freq"]["centre"].shape == (31,) and part["S21_along_power"]["slope"].shape == (201,)
+    analysis_tab.store().forget_all()                                     # another day: both are there
+    again = Panel(client, sweep, CURVES).ask("shown", {"power": 7})
+    assert again["row"]["numbers"] == mine["row"]["numbers"] and again["elsewhere"] == [
+        {"along": "power", "across": None, "label": "Power", "kept": True}]
+    # an unsaved one along power doesn't hide the saved one along frequency
+    t.run("all", model="polynomial")
+    assert Panel(client, sweep, CURVES).ask("shown", {"power": 7})["all"]["kept"] is True
+
+
+def test_a_fit_kept_under_an_earlier_name_is_found_and_keeps_its_place(viewer, sweep):
+    """What a group is of is read from its `from`: plan 36's test build named it by the value only."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    saved(client, p)
+    with h5py.File(sweep, "a") as f:
+        f["plugins/lbd-fit"].move("S21_along_freq", "S21")
+    p = Panel(client, sweep, CURVES)
+    assert p.ask("shown", {"power": 7})["all"]["kept"] is True
+    p.run("all", model="gaussian")
+    assert "Lorentzian" in saved(client, p)["replaced"]
+    assert [k for k, v in lbd.plugin_data(sweep, "lbd-fit").items() if isinstance(v, dict) and "state" in v] == ["S21"]
+
+
+def test_one_saved_fit_is_removed_and_the_other_stays(viewer, sweep):
+    client, _ = viewer
+    p, t = Panel(client, sweep, CURVES), Panel(client, sweep, TURNED)
+    p.run("all", model="lorentzian")
+    t.run("all", model="line")
+    saved(client, p), saved(client, t)
+    got = client.get("/api/file/plugin-parts", params={"path": str(sweep)}).json()
+    (part,) = got["parts"]
+    assert [(x["group"], x["label"], x["curves"]) for x in part["sets"]] == [
+        ("S21_along_freq", "Fit of S21 along Frequency: Lorentzian", 31), ("S21_along_power", "Fit of S21 along Power: Line", 201)]
+    body = {"path": str(sweep), "plugin": "lbd-fit", "version": got["version"]}
+    assert client.post("/api/file/plugin-parts/remove", json={**body, "group": "nothing"}).status_code != 200
+    body["version"] = client.get("/api/file/plugin-parts", params={"path": str(sweep)}).json()["version"]
+    left = client.post("/api/file/plugin-parts/remove", json={**body, "group": "S21_along_freq"}).json()
+    assert [x["group"] for x in left["parts"][0]["sets"]] == ["S21_along_power"]
+    client.post("/api/file/plugin-parts/remove", json={**body, "version": left["version"], "group": "S21_along_power"}).raise_for_status()
+    with h5py.File(sweep) as f:
+        assert "plugins" not in f                                         # nothing empty stays behind

@@ -1,5 +1,6 @@
 // The plugins' results kept in a data file (plan 30e, 3d; server: plugin_results.parts): each
-// plugin's part /plugins/<plugin-id>/, with what wrote it, when, what it holds, and Remove. Shown
+// plugin's part /plugins/<plugin-id>/, with what wrote it, when, what it holds, and Remove. A part that is
+// sets of results of their own (a fit of one value in one direction) lists each by its name, with its own Remove. Shown
 // in the file's details (FileDetails' About, FileFacts) only when the file has such a part, so a
 // file without one looks as before. Read again when the file changes on disk.
 
@@ -43,22 +44,49 @@ export function FilePluginResults({ path }: { path: string }) {
         toast(`The results of ${part.plugin_name ?? part.plugin} were removed from ${baseName(path)}.`);
       },
     });
+  const removeSet = (part: FilePluginPart, set: FilePluginPart["sets"][number]) =>
+    setConfirm({
+      title: `Remove “${set.label}”?`,
+      text: `LBD deletes this result of ${part.plugin_name ?? part.plugin} from ${baseName(path)}. Its other results, its data, metadata, labels and saved views stay as they are. This can't be undone.`,
+      action: "Remove",
+      danger: true,
+      onConfirm: async () => {
+        const r = await api.removeFilePluginPart(path, part.plugin, got.version ?? "", set.group);
+        setGot(r);
+        toast(`“${set.label}” was removed from ${baseName(path)}.`);
+      },
+    });
+  const when = (written: string) => (written ? ` · ${shortMoment(Date.parse(written) / 1000, true)}` : "");
   return (
     <>
       <dt title="Results a plugin keeps in this file (its part /plugins/<plugin-id>/), written after you confirmed">Plugins' results</dt>
       <dd className="plugin-parts">
         {got.error && <span className="muted">{`They couldn't be read: ${got.error}`}</span>}
-        {got.parts.map((part) => (
-          <div key={part.plugin} className="plugin-part">
-            <span title={fromText(part)}>
-              {`${part.plugin_name ?? part.plugin} ${part.version}`}
-              <span className="muted small">{` · ${part.contents}${part.written ? ` · ${shortMoment(Date.parse(part.written) / 1000, true)}` : ""}`}</span>
-            </span>
-            <button className="link" onClick={() => remove(part)}>
-              Remove
-            </button>
-          </div>
-        ))}
+        {got.parts.flatMap((part) =>
+          part.sets.length ? (
+            part.sets.map((set) => (
+              <div key={`${part.plugin}/${set.group}`} className="plugin-part">
+                <span title={`Made by ${part.plugin_name ?? part.plugin} ${part.version}; in the file: /plugins/${part.plugin}/${set.group}`}>
+                  {set.label}
+                  <span className="muted small">{`${set.curves !== null && set.curves > 1 ? ` · ${set.curves} curves` : ""}${when(set.written)}`}</span>
+                </span>
+                <button className="link" aria-label={`Remove ${set.label}`} onClick={() => removeSet(part, set)}>
+                  Remove
+                </button>
+              </div>
+            ))
+          ) : (
+            <div key={part.plugin} className="plugin-part">
+              <span title={fromText(part)}>
+                {`${part.plugin_name ?? part.plugin} ${part.version}`}
+                <span className="muted small">{` · ${part.contents}${when(part.written)}`}</span>
+              </span>
+              <button className="link" onClick={() => remove(part)}>
+                Remove
+              </button>
+            </div>
+          ),
+        )}
         {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
       </dd>
     </>

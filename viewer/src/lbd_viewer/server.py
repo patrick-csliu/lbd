@@ -894,6 +894,7 @@ class AnalysisTabBody(_Body):
     params: Dict[str, Any] = Field(default_factory=dict)
     scope: str = "one"                    # "one": the curve at `at`; "all": every curve of the value
     at: Dict[str, int] = Field(default_factory=dict)      # the panel's curve: its place on each axis
+    settings: Optional[Dict[str, Any]] = None             # the panel's curves chosen and operations now (analysis_tab.follow)
 
 
 class AnalysisSaveBody(_Body):
@@ -2186,6 +2187,7 @@ class ProposalAnswerBody(_Body):
 class PluginPartBody(_Body):
     path: str
     plugin: str = Field(max_length=80)
+    group: Optional[str] = None                 # only this set of results in it (None: the whole part)
     version: Optional[str] = None               # the file's version the page showed: a changed file is refused
 
 
@@ -2226,7 +2228,7 @@ def add_plugin_results_routes(app: FastAPI, state: AppState) -> None:
     def file_plugin_parts(path: str = Query(...)):
         """The plugins' parts of a data file (`/plugins/<plugin-id>/`), without their data, and the
         file's version (Remove sends it back): {"parts": [{plugin, version, written, from,
-        contents}], "version"}."""
+        contents, sets}], "version"}."""
         p = state.check_allowed(path)
         if not p.is_file():
             raise HTTPException(404, f"file not found: {p}")
@@ -2239,11 +2241,12 @@ def add_plugin_results_routes(app: FastAPI, state: AppState) -> None:
 
     @app.post("/api/file/plugin-parts/remove")
     def file_plugin_parts_remove(body: PluginPartBody):
-        """Delete one plugin's part of a file (the file's details: Remove); nothing else changes."""
+        """Delete one plugin's part of a file, or one set of results in it (the file's details: Remove);
+        nothing else changes."""
         p = state.check_allowed(body.path)
         refuse_writing(p, "change")
         try:
-            plugin_results.remove(state, p, body.plugin, body.version)
+            plugin_results.remove(state, p, body.plugin, body.version, body.group)
         except (plugin_results.Refused, PageError, files.DataEditError, lbd.LBDError, OSError) as e:
             raise _writing_refused(e) from None
         return {"parts": plugin_results.parts_named(state, p), "version": file_version(p)}
@@ -3789,10 +3792,11 @@ def create_app(state: AppState) -> FastAPI:
         s.last_used = time.monotonic()
         plugins = _plugins_if_any()
         of = (body.plugin, body.name, body.value)
+        analysis_tab.follow(s, body.settings)
         if what == "shown":
             return jsonable(analysis_tab.shown(s, plugins, *of, body.at))
         if what == "copy":
-            return {"text": analysis_tab.copy_text(s, *of, body.at)}
+            return {"text": analysis_tab.copy_text(s, plugins, *of, body.at)}
         if plugins is None:
             raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
         if what == "run":

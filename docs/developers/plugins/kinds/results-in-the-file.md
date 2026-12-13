@@ -98,7 +98,7 @@ analysis's **Keep in file…** in Explore proposes its values and results this w
 ([Analyses](analyses.md)).
 
 `examples/plugins/lbd-fit` in LBD's repository keeps its fits this way, through **Save in file…** of
-its tab: one group per value fitted, with each parameter and its error over the swept axes and never
+its tab: one group per value and direction fitted (`S21_along_freq`; what it is of is in its `from`: `value`, `along`, `across`), with each parameter and its error over the swept axes and never
 the curves, which the plugin gives back from the parameters
 ([an analysis in a tab of its own](analyses.md#an-analysis-in-a-tab-of-its-own)). Every language reads
 the parameters without the plugin. The same question offers the fit as metadata; its file action **Propose

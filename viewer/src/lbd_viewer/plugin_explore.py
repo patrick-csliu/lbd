@@ -690,7 +690,8 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
                   "fixed": {n: len(a.data) for n, a in s.header.axes.items()
                             if a.group is None and getattr(a, "point_of", None) is None},
                   "axes_data": {n: np.asarray(a.data) for n, a in s.header.axes.items() if a.group is None},
-                  "axis_units": {n: a.unit for n, a in s.header.axes.items()}}
+                  "axis_units": {n: a.unit for n, a in s.header.axes.items()},
+                  "axis_labels": {n: a.label or n for n, a in s.header.axes.items()}}
         sliders = [a for a in source["index"] if a in source["value_axes"]]
         positions = 1
         for a in sliders:

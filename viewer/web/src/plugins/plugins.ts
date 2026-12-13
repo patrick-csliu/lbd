@@ -83,6 +83,8 @@ export interface AnalysisPart extends Contribution {
   /** a tab of its own in Explore's Inspector (AnalysisTab.tsx); null: a card under Processing */
   tab?: string | null;
   start?: string | null;
+  /** one call per curve (false: the whole map together) */
+  per_trace?: boolean;
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {

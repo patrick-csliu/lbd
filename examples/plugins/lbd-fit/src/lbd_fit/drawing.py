@@ -63,17 +63,18 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
     for name, grid in data.values.items():
         mine = lines[k:k + len(data.places[name])] if len(lines) == n_traces else []
         k += len(data.places[name])
-        fit = data.kept.get(name.replace(".", "_"))
-        made = fit.get("from") if isinstance(fit, dict) else None
-        if not isinstance(made, dict) or made.get("value") != name:
+        key = saved_of(data, name)
+        if key is None:
             without.append(name)
             continue
         said = True
+        fit = data.kept[key]
+        made = fit["from"]
         why = cant_draw(data, name, grid, made)
         if why:
             say(f"the saved fit of {name} isn't drawn: {why}")
             continue
-        if data.changed(name):
+        if data.changed(key):
             say(f"the data of {name} changed since its fit was saved: the fit drawn is the old one. Fit it again in Explore.")
         params = {**made["parameters"]}
         low, high = params.pop("fit_range", None) or (np.nanmin(grid.x), np.nanmax(grid.x))
@@ -105,6 +106,15 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
             say(f"the saved fit of {name} has no result for {new} of the curves shown, added since: fit it again in Explore")
     if without and not said:
         say(f"this file has no saved fit of {', '.join(without)}: fit it in Explore (the Fit tab) and choose Save in file")
+
+
+def saved_of(data, name):
+    """Which of the fits saved in the file is of the value `name`: of those in several directions, the one
+    the figure can show (along its x; a map: over both its axes), else any. None: none."""
+    mine = [k for k, g in data.kept.items() if isinstance(g, dict) and isinstance(g.get("from"), dict) and g["from"].get("value") == name]
+    is_map = data.kind == "heatmap"
+    return next((k for k in mine if data.kept[k]["from"].get("along") == data.along and bool(data.kept[k]["from"].get("across")) == is_map),
+                mine[0] if mine else None)
 
 
 def cant_draw(data, name, grid, made):

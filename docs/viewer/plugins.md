@@ -330,28 +330,34 @@ A plugin can add to an Explore panel's Processing and Data sections, on curves a
 Some analyses have a tab of their own beside the plot, in the Inspector. With the example plugin
 lbd-fit it is **Fit**:
 
-1. Choose the model. Its start is drawn on the plot at once, with its numbers in the table.
-2. On a sweep, choose **This curve** (the one at cursor 1) or **All N curves**.
-3. Press **Fit**. One line says whether the fit is good or what to check; the form folds to a line.
+1. Choose the direction: **Fit along** an axis, the plot's horizontal one. The line below says what comes
+   out: along x of a map over x and y, *one fit per y*; along D of data over A, B, C and D, one per point of
+   A, B and C.
+2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table.
+3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown) or **All N curves**.
+4. Press **Fit**. One line says whether the fit is good or what to check; the form folds to a line.
 
+- *Each direction is a fit of its own.* A fit along x and one along y are kept side by side, also in the
+  file; turn the plot to see the other one (**Also: along y**).
 - *The table* has each parameter with its error. The lock holds a parameter at its value; **⋯** sets
   what it starts from, its lowest and its highest. Values can be typed with their unit ("2 MHz"). After
   a change the old result is greyed until you fit again.
 - **More settings** holds what is seldom needed: the range (what is in view, or a range you set)
   and, for the fit, refits for the errors.
-- **Show fit**, above the plots, draws or hides the fits. On a map, the fitted positions are drawn
+- **Show fit**, above the plots, draws or hides the fits: that of the tab's curve strong, the others thin.
+  On a map, the fitted positions are drawn
   over it, and a map fitted as an image is drawn as contour lines.
 - *Every curve of a sweep:* below the table, the parameter you choose over the swept axis. A point
-  that is not filled is a fit to check; click a point to go to that curve. **Open as a panel** plots it.
+  that is not filled is a fit to check; click a point to go to that curve (it is shown on the plot if it wasn't). **Open as a panel** plots it.
 - **Copy numbers** puts one curve's numbers on the clipboard. A single curve of a sweep can't be saved.
 - **Save in file…** asks once, and can write the same numbers as metadata, so the Library can search them. The
   file gets the parameters, never the curves; its data isn't changed. Open the file again and the fit is
-  there. If the data changed since, the tab says so.
+  there. If the data changed since, the tab says so. Each saved fit is listed under **About**, with its own **Remove**.
 
 On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data. Without the
 plugin, the figure shows the data with a note.
 
-Results are one folded line in the lists of values (*Fit of S21: Lorentzian*), apart from the file's own
+Results are one folded line in the lists of values (*Fit of S21 along Frequency: Lorentzian*), apart from the file's own
 values.
 
 Which operations, form and analysis a panel used is remembered with the panel, not in the file.

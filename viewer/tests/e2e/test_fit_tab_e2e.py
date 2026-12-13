@@ -156,7 +156,7 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
         sizes = []
         part.visititems(lambda _, o: sizes.append(o.size) if isinstance(o, h5py.Dataset) else None)
         assert sizes and max(sizes) <= 4                                                 # never an array along t
-        np.testing.assert_allclose(f["plugins/lbd-fit/v/centre"][[0, 1, 3]], CENTRES[[0, 1, 3]], atol=0.02)
+        np.testing.assert_allclose(f["plugins/lbd-fit/v_along_t/centre"][[0, 1, 3]], CENTRES[[0, 1, 3]], atol=0.02)
     assert lbd.load(viewer.data / "peaks.lbd").meta["fit"]["curves"] == 4
 
     analysis_tab.store().forget_all()                                                    # as a viewer started anew
@@ -190,3 +190,51 @@ def test_noise_is_not_called_a_good_fit(fit, viewer):
     expect(tab.locator(".tab-verdict.look")).to_be_visible(timeout=CALL_MS)
     wide = tab.evaluate("e => [e.querySelector('.tab-numbers').offsetWidth, e.offsetWidth]")
     assert wide[0] <= wide[1], "the table stays inside the tab, whatever the numbers"
+
+
+# ---- plan 37: the curve you see, and a direction --------------------------------------------------------
+
+
+def test_this_curve_is_the_one_shown(fit):
+    """With one curve ticked, the tab worked on the first of the file and drew its start over the other."""
+    page, tab = fit("peaks")
+    page.get_by_label("Plot type").select_option(label="Curves")
+    where = tab.locator(".tab-where")
+    expect(where).to_contain_text("B = 0 T")
+    page.get_by_role("button", name=re.compile("Curves shown")).click()
+    page.get_by_role("button", name="None", exact=True).click()
+    expect(tab).to_contain_text("No curve is shown")
+    expect(tab.locator(".tab-run .primary")).to_be_disabled()
+    page.get_by_role("checkbox", name="B 3", exact=True).check()
+    expect(where).to_contain_text("B = 3 T")
+    tab.locator(".tab-run .primary").click()
+    expect(tab.get_by_role("row", name=re.compile("^centre"))).to_contain_text("6.0", timeout=CALL_MS)
+    expect(page.get_by_label("Show fit")).to_be_enabled()
+    # a point of the small plot chooses a curve that isn't shown: it is shown then
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    chart = tab.get_by_role("slider")
+    expect(chart).to_be_visible(timeout=CALL_MS)
+    chart.press("ArrowLeft")
+    expect(where).to_contain_text("B = 2 T")
+    expect(page.get_by_role("checkbox", name="B 2", exact=True)).to_be_checked()
+
+
+def test_a_fit_has_a_direction_and_each_is_kept(fit, viewer):
+    page, tab = fit("peaks")
+    along = tab.get_by_label("Fit along")
+    expect(along).to_have_value("t")
+    expect(tab.locator(".tab-direction")).to_contain_text("One fit per B: 4")
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    over = tab.get_by_role("region", name="Every curve")
+    expect(over).to_contain_text("All 4 curves", timeout=CALL_MS)
+    along.select_option("B")                                             # the plot turns with it
+    expect(page.get_by_label("Horizontal axis")).to_have_value("B")
+    expect(tab.locator(".tab-direction")).to_contain_text("One fit per t: 201")
+    expect(tab.locator(".tab-run .primary")).to_have_text(re.compile("201 curves|this curve"))
+    expect(over).to_have_count(0)                                        # nothing of the other direction
+    expect(tab.locator(".tab-elsewhere")).to_contain_text("along t (not saved)")
+    tab.get_by_role("button", name="along t").click()
+    expect(over).to_contain_text("All 4 curves")
+    expect(along).to_have_value("t")

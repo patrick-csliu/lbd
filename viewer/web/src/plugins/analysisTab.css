@@ -61,3 +61,6 @@
 .tab-chart .here circle { stroke: var(--text); stroke-width: 1.5; }
 .tab-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .draw-results { white-space: nowrap; }
+.draw-results.cant { opacity: 0.55; }
+.tab-direction { display: flex; flex-direction: column; gap: 2px; }
+.tab-elsewhere { margin-top: -4px; }
