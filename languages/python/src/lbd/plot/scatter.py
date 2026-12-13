@@ -21,7 +21,7 @@ from . import kinds
 from .histogram import BLOCK, _parts, auto_bins, count_bins
 from .points import Points, _fixed
 from .points import points_of as read_points
-from .render import own_choices, readable_dots, view_scale
+from .render import own_choices, readable_dots, units_text, view_scale
 from .render import (SCATTER_RASTER_ABOVE, RenderError, RenderWarning, _auto_prefix, _axis_quantity, _check_log,
                      _colorbar, _fits_curve, _is_point, _legend, _legend_label, _map_norm, _mark_axes, _prefixed, _slices,
                      _swept, apply_complex, find_quantity, flat, whole_numbers, whole_range)

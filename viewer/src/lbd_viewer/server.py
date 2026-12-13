@@ -3511,6 +3511,13 @@ def create_app(state: AppState) -> FastAPI:
                                      f"{foreign.found.name}. To save from it, convert it to .lbd first (a plugin's "
                                      f"Convert to .lbd…), then save from the new .lbd file.")
 
+    def with_results(p: Path) -> Any:
+        """The file's header with the results plugins keep in it or made in Explore. A file a plugin's reader
+        opened (no .lbd) keeps none: its copy's header as it is."""
+        copy = _readable(p)
+        header = lbd.info(copy)
+        return plugin_values.header(p, header) if Path(copy) == p else header
+
     @app.post("/api/kinds")
     def plot_kinds(body: KindsBody):
         """The plot types for a file, from its header (no data is read; with the results plugins keep in it or
@@ -3522,7 +3529,7 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"not a file: {body.path}")
         plugin_draw.declare()                           # the plot types of plugins that are on (plan 30, 3c)
         with collect_warnings() as warns:               # the header's notes, as /api/file says them
-            d = rnd.flat(plugin_values.header(p, lbd.info(_readable(p))))      # the plugins' results are offered too (F-3305)
+            d = rnd.flat(with_results(p))             # the plugins' results are offered too (F-3305)
         names = list(d.values)
         asked = (body.spec or {}).get("values") or []
         first = next((n for n in asked if n in d.values), None) or next(
@@ -3630,7 +3637,7 @@ def create_app(state: AppState) -> FastAPI:
             return {"state": None, "note": f"The Explore view remembered for {p.name} was made by an older LBD, "
                                             "so it starts afresh."}
         with quiet_writing():                       # a file being measured: its status says so
-            now = structure(plugin_values.header(p, lbd.info(_readable(p))))      # with the plugins' results (F-3306)
+            now = structure(with_results(p))          # with the plugins' results (F-3306)
         kept, reason = fitting(rec["structure"], now, rec["state"])
         if kept is None:
             return {"state": None, "note": f"The Explore view remembered for {p.name} no longer fits the file "
@@ -3647,7 +3654,7 @@ def create_app(state: AppState) -> FastAPI:
     def explore_remember(body: RememberBody):
         p = state.check_allowed(body.path)
         with quiet_writing():
-            now = structure(plugin_values.header(p, lbd.info(_readable(p))))
+            now = structure(with_results(p))
         state.catalog.remember(str(p), now, body.state)
         return {"ok": True}
 
