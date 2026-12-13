@@ -163,6 +163,8 @@
 .fit-item.fit-out { position: absolute; visibility: hidden; pointer-events: none; }
 
 /* A set of results in a list of values (ValueGroups.tsx) */
+/* never broken over two lines */
+.badge.not-saved { white-space: nowrap; display: inline-block; }
 .result-set { margin-top: 4px; border-top: 1px solid var(--line-soft); padding-top: 4px; }
 .result-set > summary { cursor: pointer; list-style: none; overflow-wrap: anywhere; }
 .result-set > summary::-webkit-details-marker { display: none; }

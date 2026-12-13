@@ -12,6 +12,7 @@
 
 import { shortMoment } from "../libraryColumns";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { api, ApiError } from "../api";
 import type { JsonObject, ResultsOf, TabColumn, TabOver, TabRow, TabShown } from "../api";
@@ -143,11 +144,11 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
 
 /** Show or hide the results on the plots (in the bar above them), while there are any. Where there are some but
  *  none can be drawn, it stays, grey, with the reason. */
-export function DrawResults({ path, kind, panels }: { path: string; kind: string | undefined; panels: string[] }) {
+export function DrawResults({ path, kind, panels, children }: { path: string; kind: string | undefined; panels: string[]; /** what stays at the end of the bar, on the same line */ children: ReactNode }) {
   const tabs = useAnalysisTabs(kind);
   const r = useResults(path);
   const mine = Object.entries(r.shown).filter(([k]) => panels.some((id) => k.startsWith(`${id}|`))).map(([, s]) => s);
-  if (!tabs.length || !(mine.some((s) => s.from) || r.start)) return null;
+  if (!tabs.length || !(mine.some((s) => s.from) || r.start)) return <>{children}</>;
   const can = !!r.start || mine.some((s) => s.curves.length || s.lines.length || s.points.length);
   const why = mine.map((s) => s.from && (s.no_curve ?? s.apart ?? s.problem ?? (s.row?.failure ? "There is no result for this curve." : null))).find(Boolean);
   const word = tabs.map((t) => t.tab.toLowerCase()).join(", ");
@@ -168,6 +169,12 @@ export function DrawResults({ path, kind, panels }: { path: string; kind: string
         {check && <span><i className="dot hollow" /> {found ? "to check" : `${names.join(", ")} of each row (${word}), to check`}</span>}
       </span>
     )}
+    {offers && !r.data && without > 0 && (
+      <span className="small muted" role="status">
+        {without} {without === 1 ? "curve has" : "curves have"} no {word}
+      </span>
+    )}
+    <span className="bar-end">
     <label className={`check small draw-results${can ? "" : " cant"}`} title={can ? `Draw the ${word} over the data` : `Nothing to draw here: ${why ?? `the curves shown have no ${word}`}`}>
       <input type="checkbox" checked={r.draw} disabled={!can} onChange={(e) => changeResults(path, () => ({ draw: e.target.checked }))} /> Show {word}
     </label>
@@ -176,11 +183,8 @@ export function DrawResults({ path, kind, panels }: { path: string; kind: string
         <input type="checkbox" checked={r.data || !drawn.length} disabled={!drawn.length} onChange={(e) => changeResults(path, () => ({ data: e.target.checked }))} /> Show data
       </label>
     )}
-    {offers && !r.data && without > 0 && (
-      <span className="small muted" role="status">
-        {without} {without === 1 ? "curve has" : "curves have"} no {word}
-      </span>
-    )}
+    {children}
+    </span>
     </>
   );
 }

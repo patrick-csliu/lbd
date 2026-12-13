@@ -45,7 +45,7 @@ def model_curve(ax, data, *, model="line", parameters="slope = 1, intercept = 0"
 
 
 # --8<-- [start:saved_fit]
-def saved_fit(ax, data, *, label="Fit", colour="axes", show_data=True):
+def saved_fit(ax, data, *, label="Fit", colour="auto", show_data=True):
     """A drawing addition: the fit that Explore's **Save in file** put in the file (`data.kept`), over each
     curve shown, whatever the sliders say (`data.places`); a map fitted as an image as contour lines. The
     curves come from the saved parameters. What can't be drawn is said, and the data stays; without
@@ -54,6 +54,8 @@ def saved_fit(ax, data, *, label="Fit", colour="axes", show_data=True):
 
     from . import explore                     # (the model's curves, as Explore draws them)
 
+    if colour == "auto":
+        colour = "axes" if show_data else "curve"
     lines = [line for line in ax.get_lines() if len(line.get_xdata()) > 1]
     maps = [*ax.collections, *ax.images] if data.kind == "heatmap" else []
     n_traces = sum(len(p) for name, p in data.places.items() if name not in data.right)       # (those on `ax`)
@@ -108,7 +110,7 @@ def saved_fit(ax, data, *, label="Fit", colour="axes", show_data=True):
                 break
             y = explore.curve(xs, numbers, **params)[0]
             color = mine[i].get_color() if own else rcParams["axes.edgecolor"]     # seen on every curve
-            ax.plot(xs, y, linestyle="--", color=color, label=text, zorder=3, gid="lbd-fit-saved-fit")
+            ax.plot(xs, y, linestyle="--" if show_data else "-", color=color, label=text, zorder=3, gid="lbd-fit-saved-fit")
             drawn += 1
         if not show_data and drawn > before:
             for artist in mine or maps:

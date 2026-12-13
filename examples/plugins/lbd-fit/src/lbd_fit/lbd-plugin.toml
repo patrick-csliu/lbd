@@ -174,8 +174,9 @@ offered_on = ["curve", "heatmap"]
   [contributions.drawing_additions.options.colour]
   type = "string"
   title = "Colour"
-  oneOf = [{ const = "axes", title = "The axes' colour" }, { const = "curve", title = "Each curve's own" }]
-  default = "axes"
+  description = "Automatic: the axes' colour, seen over every curve; without the data each curve's own"
+  oneOf = [{ const = "auto", title = "Automatic" }, { const = "axes", title = "The axes' colour" }, { const = "curve", title = "Each curve's own" }]
+  default = "auto"
 
   [contributions.drawing_additions.options.show_data]
   type = "boolean"

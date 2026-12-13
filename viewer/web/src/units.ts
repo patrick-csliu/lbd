@@ -130,8 +130,13 @@ export function withError(v: number | null | undefined, e: number | null | undef
 /** The lowest and the highest of several numbers in one unit, with digits enough to tell them apart:
  *  "−0.2 … 0.3"; one number where they are the same. */
 export function lowToHigh(low: number, high: number, unit: string): { value: string; unit: string } {
-  const col = columnSi([low, high], unit, apartDigits(low, high, unit, 4));
-  const [a, b] = [col.show(low), col.show(high)];
+  // (apart by less than anyone reads, as fits of data without noise are: one number)
+  if (high - low < 1e-9 * Math.max(Math.abs(low), Math.abs(high))) high = low;
+  const col = columnSi([low, high], unit, low === high ? 6 : apartDigits(low, high, unit, 3));
+  // (as many decimals in both: 4.99 … 5.00)
+  const ends = [col.show(low), col.show(high)];
+  const most = ends.some((s) => s.includes("e")) ? 0 : Math.max(...ends.map((s) => s.split(".")[1]?.length ?? 0));
+  const [a, b] = low === high || !most ? ends : ends.map((s) => `${s}${s.includes(".") ? "" : "."}`.padEnd(s.split(".")[0].length + 1 + most, "0"));
   return { value: a === b ? a : `${a} … ${b}`, unit: col.unit };
 }
 

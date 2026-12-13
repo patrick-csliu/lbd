@@ -48,6 +48,7 @@ export interface PlotKind {
   ownData?: boolean; // its controls choose the values, axes and complex mode
   scales?: ("x" | "y")[]; // the log scales it offers (missing: both)
   shapeOps?: boolean; // only operations that keep the shape; no equations
+  equalAxes?: false; // its shape is its own: Equal axes is left when it is chosen
   noAxes?: boolean; // no Horizontal axis to choose: its controls say what is shown
   starting?: (info: FileInfo, first: ValueInfo | undefined) => PlotSpec; // the settings a new plot starts with
 }

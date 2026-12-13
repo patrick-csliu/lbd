@@ -5,11 +5,13 @@ any other change of the plot. After every step the shared oracles hold, and:
 - F1 a choice the page offers is never refused (an answer 400 to a change of the plot or of the tab);
 - F2 a plot that can't be shown says why, and so does every line of the tab;
 - F3 what the tab says is of the plot now: as many curves as it says come out, along the plot's axis;
-- F4 nothing that is in the list of values is said to be gone.
+- F4 nothing that is in the list of values is said to be gone;
+- F5 the data is hidden only while **Show data** can be pressed and is off, so with fits drawn (plan 38).
 
 Replay a failing seed with the command its message prints; LBD_RANDOM_SEEDS tries others.
 """
 
+import json
 import re
 from pathlib import Path
 
@@ -127,6 +129,15 @@ def change_the_plot(walk):
     return change_a_control(walk, f"{EXPLORE} .explore-controls", skip_labels=["Follow"])
 
 
+def show_or_hide(walk):
+    """Show fit, Show data: above the plots."""
+    box = visible_one(walk, walk.page.locator(f"{EXPLORE} .draw-results input:enabled"))
+    if box is None:
+        return None
+    box.click()
+    return f"{box.evaluate('e => e.parentElement.innerText')} {box.is_checked()}"
+
+
 def choose_curves(walk):
     button = visible_one(walk, walk.page.locator(f"{EXPLORE} .axis-select").get_by_role("button"))
     if button is None or not button.is_enabled():
@@ -153,6 +164,7 @@ def answer_a_question(walk):
 def open_again(walk):
     walk.page.wait_for_timeout(900)                                     # (the view is remembered a moment later)
     walk.page.reload()
+    walk.hidden.clear()
     return open_a_file(walk)
 
 
@@ -169,6 +181,11 @@ def right_about_the_fit(walk):
     for t in page.locator(".toast").all():
         if t.is_visible() and re.search(r"is gone|no longer fit", t.inner_text()):
             out.append(f"F4 {t.inner_text()!r}")
+    boxes = page.locator(EXPLORE).get_by_label("Show data", exact=True).all()      # one per file open
+    if any(not b.is_enabled() and not b.is_checked() for b in boxes):
+        out.append("F5 Show data is grey and off")
+    if all(b.is_checked() for b in boxes) and any(hidden for hidden in walk.hidden.values()):
+        out.append("F5 a picture without its data, and Show data isn't off")
     tab = page.locator(TAB)
     if tab.count() and tab.first.is_visible():
         said = tab.locator(".tab-direction .muted")
@@ -181,10 +198,10 @@ def right_about_the_fit(walk):
 
 
 ACTIONS = [(1, open_a_file), (2, look_at_the_fit_tab), (5, fit), (4, change_the_tab), (5, press_in_the_tab), (2, type_in_the_tab),
-           (3, click_the_small_plot), (3, click_a_plot), (4, change_the_plot), (2, choose_curves), (1, open_again), (1, answer_a_question)]
+           (3, click_the_small_plot), (3, click_a_plot), (4, change_the_plot), (2, choose_curves), (3, show_or_hide), (1, open_again), (1, answer_a_question)]
 
 
-@pytest.mark.parametrize("seed", seeds([1, 2, 3, 4, 5, 6]))
+@pytest.mark.parametrize("seed", seeds([1, 2, 3, 4, 5, 6, 9]))
 def test_fit(seed, viewer, new_page, request):
     viewer.state.plugins.use_options(dev_folders=[FIT])
     names = write(viewer.data)
@@ -196,7 +213,15 @@ def test_fit(seed, viewer, new_page, request):
         if r.status in range(400, 500) and re.search(r"/api/explore/[^/]+/(spec|analysis-tab/\w+|render)$", r.url) and r.status != 404:
             walk.refused.append(f"{r.status} {r.url.split('/api/')[1]}: {r.text()[:300]} (sent {(r.request.post_data or '')[:300]})")
 
+    walk.hidden = {}                                                    # each plot's last picture: without its data?
+
+    def seen(r):
+        if r.url.endswith("/render") and "/api/explore/" in r.url and r.ok:
+            walk.hidden[r.url.split("/")[-2]] = json.loads(r.headers["x-lbd-frame"]).get("data") is False
+
     page.on("response", said_no)
+    page.on("response", seen)
+    page.on("request", lambda r: walk.hidden.pop(r.url.split("/")[-1], None) if r.method == "DELETE" else None)      # (a plot closed)
     open_a_file(walk)
     walk.settle()
     look_at_the_fit_tab(walk)

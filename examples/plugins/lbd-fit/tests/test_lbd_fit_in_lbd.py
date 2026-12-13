@@ -684,11 +684,11 @@ def test_a_figure_shows_the_fits_without_the_data(viewer):
     lines, fits, _ = drawn()
     assert all(line.get_visible() for line in lines) and len(fits) == 2
     with pytest.warns(PluginWarning, match="1 of the curves of signal shown have no result"):
-        lines, fits, names = drawn(show_data=False, colour="curve")
+        lines, fits, names = drawn(show_data=False)                     # (each in its curve's colour, as in Explore)
     assert [line.get_visible() for line in lines] == [False] * 3 + [True] * 3             # `other` has no fit: it stays
     assert [f.get_color() for f in fits] == ["C0", "C2"] and names == ["curve 3", "curve 4", "curve 5", "curve 0", "curve 2"]
     with pytest.warns(PluginWarning):
-        assert drawn(show_data=False)[2] == ["curve 3", "curve 4", "curve 5", "Fit"]
+        assert drawn(show_data=False, colour="axes")[2] == ["curve 3", "curve 4", "curve 5", "Fit"]
 
     # the whole figure: fewer lines, the same ticks and labels
     def svg(**options):

@@ -73,7 +73,7 @@ function Bars3dDisplay({ resolved: r, update, page, angle, setAngle, look }: Kin
 }
 
 export const kindRow: PlotKind = {
-  kind: "bars3d",
+  kind: "bars3d", equalAxes: false,
   explore: true,
   controls: Bars3dControls,
   display: Bars3dDisplay,

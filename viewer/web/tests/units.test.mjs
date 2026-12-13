@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { apartDigits, columnSi, differenceUnit, setAutoUnits, si, typedQuantity, withError } from "../src/units.ts";
+import { apartDigits, columnSi, differenceUnit, lowToHigh, setAutoUnits, si, typedQuantity, withError } from "../src/units.ts";
 
 // The plots' list (lbd.plot.units.AUTO_UNITS); the page gets it from /api/state, and
 // viewer/tests/test_endpoints.py checks that the server sends exactly that list.
@@ -110,4 +110,15 @@ test("a quantity is typed with or without its unit", () => {
   assert.deepEqual(typedQuantity("−0.5", ""), { value: -0.5 });
   assert.deepEqual(typedQuantity("5 µs", "s"), { value: 5e-6 });
   assert.ok("problem" in typedQuantity("abc", "Hz") && "problem" in typedQuantity("2 V", "Hz") && "problem" in typedQuantity("2 V", ""));
+});
+
+test("the lowest and highest of several fits: one unit, as many decimals, never more digits than are read", () => {
+  assert.deepEqual(lowToHigh(4.99e9, 5.0e9, "Hz"), { value: "4.99 … 5.00", unit: "GHz" });
+  assert.deepEqual(lowToHigh(-0.2, 0.3, ""), { value: "−0.2 … 0.3", unit: "" });
+  assert.deepEqual(lowToHigh(300, 300, "K"), { value: "300", unit: "K" });
+  assert.deepEqual(lowToHigh(1.58113883008392, 1.58113883008431, "K"), { value: "1.58114", unit: "K" });   // noiseless data
+  const near = lowToHigh(5.12031e9, 5.120311e9, "Hz").value.split(" … ");                               // a real difference is seen
+  assert.equal(near.length, 2);
+  assert.notEqual(near[0], near[1]);
+  assert.match(lowToHigh(-2.129e-13, 1.804e-13, "mm").value, /^−2.13e−13 … 1.8e−13$/);
 });

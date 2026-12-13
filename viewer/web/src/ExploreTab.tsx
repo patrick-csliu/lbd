@@ -18,7 +18,7 @@ import { needsRepair, RepairButton } from "./repair";
 import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, JsonObject, OpsInfo, PlotSpec, ReduceStat, ResultsOf, SyncKeys } from "./api";
 import type { Json } from "./api";
 import { viewAt, viewWith } from "./figureState";
-import { equalOf, ownChoices } from "./plotOwn";
+import { equalOf, equalPatch, ownChoices } from "./plotOwn";
 import type { StyleLook } from "./plotOwn";
 import { columnSi } from "./units";
 import { PlotKindSelect } from "./PlotKindSelect";
@@ -681,6 +681,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       const updateSpec = (patch: PlotSpec) => {
         updatePanel(id, (s) => {
           const reset = RESETS_SELECTION.some((k) => k in patch);
+          // (a plot type with a shape of its own refuses Equal axes, and the change to it with them)
+          if (patch.kind && kindOf(patch.kind).equalAxes === false && s.spec.axes) patch = { ...patch, axes: { ...patch.axes, ...equalPatch(false).axes } };
           const spec = viewWith<PlotSpec>(s.spec, patch); // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
           if (JSON.stringify(spec) !== JSON.stringify(s.spec)) shownBefore.current[id] ??= s;
           return {
@@ -1341,10 +1343,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               )}
               {tooNarrow && <span className="muted small stack-note" title="Stacked for now: side by side each panel would be too narrow. Hide the Inspector or the files, or widen the window">too narrow</span>}
               <span className="spacer" />
-              <DrawResults path={path} kind={resolved?.kind} panels={rec.panels.map((p) => p.id)} />
-              <button className="ib" aria-label="Mouse and keys" title="Mouse and keys (?)" onClick={() => actActions.current?.help()}>
-                <Icon name="help" />
-              </button>
+              <DrawResults path={path} kind={resolved?.kind} panels={rec.panels.map((p) => p.id)}>
+                <button className="ib" aria-label="Mouse and keys" title="Mouse and keys (?)" onClick={() => actActions.current?.help()}>
+                  <Icon name="help" />
+                </button>
+              </DrawResults>
             </div>
             <div
               ref={gridRef}

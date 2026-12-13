@@ -16,7 +16,7 @@ export function valueGroups<T extends Pick<ValueInfo, "group">>(values: T[]): { 
 /** Beside the name of results that aren't in the file: they look the same otherwise. */
 export function NotSaved({ values }: { values: Pick<ValueInfo, "kept">[] }) {
   return values.some((v) => v.kept === false) ? (
-    <span className="badge" title="Not in the file: it goes when LBD Viewer stops">
+    <span className="badge not-saved" title="Not in the file: it goes when LBD Viewer stops">
       not saved
     </span>
   ) : null;

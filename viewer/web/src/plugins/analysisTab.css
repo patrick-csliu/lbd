@@ -62,6 +62,7 @@
 .tab-chart .here circle { stroke: var(--text); stroke-width: 1.5; }
 .tab-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .draw-results { white-space: nowrap; }
+.bar-end { display: inline-flex; align-items: center; gap: 8px; }
 /* with this switch the bar may be wider than two narrow panels: a second line, never a ? out of the window */
 .panels .panel-bar:has(.draw-results) { flex-wrap: wrap; row-gap: 4px; }
 .draw-results.cant { opacity: 0.55; }

@@ -148,7 +148,7 @@ const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
 const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
-function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, plain = false) {
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, plain = false, solid = false) {
   ctx.beginPath();
   let pen = false;
   c.x.forEach((x, i) => {
@@ -162,9 +162,9 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow[
   ctx.lineJoin = "round";
   ctx.setLineDash([]);
   if (plain) {
-    // one of many: thin and without an edge, in its full colour; the data shows between the dashes
+    // one of many: thin and without an edge, in its full colour; the data shows between the dashes (without the data: solid)
     ctx.strokeStyle = color;
-    ctx.setLineDash([5, 4]);
+    ctx.setLineDash(solid ? [] : [5, 4]);
     ctx.lineWidth = 1.25;
     ctx.stroke();
     ctx.setLineDash([]);
@@ -173,7 +173,7 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow[
   ctx.strokeStyle = ANALYSIS_EDGE;
   ctx.lineWidth = 4;
   ctx.stroke();
-  ctx.setLineDash(thin ? [2, 3] : [6, 3]);
+  ctx.setLineDash(solid ? [] : thin ? [2, 3] : [6, 3]);
   ctx.strokeStyle = color;
   ctx.lineWidth = thin ? 1.25 : 1.75;
   ctx.stroke();
@@ -244,7 +244,7 @@ function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: PanelDrawn |
   if (kind === "heatmap") for (const c of d.lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start);
   else
     for (const here of [false, true])
-      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, (d.alone && c.color) || RESULT_COLOR, at, d.start, !here);
+      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, (d.alone && c.color) || RESULT_COLOR, at, d.start, !here, d.alone);
   if (kind === "heatmap")
     for (const p of d.points) {
       const [px, py] = toPx(m, p.x, p.y);

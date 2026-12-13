@@ -102,7 +102,7 @@ function MatrixDisplay({ info, resolved: r, update, page }: KindControlsProps) {
 }
 
 export const kindRow: PlotKind = {
-  kind: "matrix",
+  kind: "matrix", equalAxes: false,
   explore: true,
   controls: MatrixControls,
   display: MatrixDisplay,
