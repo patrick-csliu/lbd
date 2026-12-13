@@ -89,6 +89,11 @@ class Made:
                 out.update(vs)
             return out
 
+    def drop(self, path: Any, plugin: str, analysis: str) -> None:
+        """A run's values are in the file now: the file's are listed, not these as well ("not saved")."""
+        with self._lock:
+            self._by_file.get(_key(path), {}).pop((plugin, analysis), None)
+
     def forget_all(self) -> None:
         with self._lock:
             self._by_file.clear()

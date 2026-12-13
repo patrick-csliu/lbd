@@ -53,7 +53,7 @@ import { PlotMessages, PlotProblem, ReportIt, withoutFileName } from "./ui/messa
 import type { PlotMessage } from "./ui/messages";
 import { useToast } from "./toast";
 import type { AnalysisDrawn, AnalysisLink } from "./plugins/AnalysisPanel";
-import type { TabDrawn } from "./api";
+import type { PanelDrawn } from "./api";
 
 /** The timing line under the plot (server and drawing times) is for developers: ?debug in the address. */
 const DEBUG = (() => {
@@ -236,7 +236,7 @@ const RESULT_COLOR = "#d9480f";
 
 /** An analysis tab's results (plan 36): its curves over the data (the one curve the tab is about thicker and on
  *  top; all of them alike where it is about all), a map model's contour lines, and its places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
-function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & { start: boolean }) | null, kind: string) {
+function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: PanelDrawn | null, kind: string) {
   if (!d) return;
   ctx.save();
   if (d.start) ctx.globalAlpha = 0.65;
@@ -244,7 +244,7 @@ function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & 
   if (kind === "heatmap") for (const c of d.lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start);
   else
     for (const here of [false, true])
-      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, !here);
+      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, (d.alone && c.color) || RESULT_COLOR, at, d.start, !here);
   if (kind === "heatmap")
     for (const p of d.points) {
       const [px, py] = toPx(m, p.x, p.y);
@@ -669,7 +669,7 @@ export default function ExploreView({
   const turning = useRef<{ x: number; y: number; angle: Angle; moved: boolean } | null>(null); // a 3D plot: left drag
   const picked = useRef<[number, number] | null>(null); // a 3D plot: where the bar read is, CSS pixels
   const analysisDrawn = useRef<AnalysisDrawn | null>(null); // a plugin's analysis: its curves and marks (plan 30, 3a)
-  const resultsDrawn = useRef<(TabDrawn & { start: boolean }) | null>(null); // an analysis tab's results (plan 36)
+  const resultsDrawn = useRef<PanelDrawn | null>(null); // an analysis tab's results (plan 36)
   const down = useRef<{ x: number; y: number } | null>(null);
 
   // The mapping of what is on screen: the last picture, whose axes and data always belong
@@ -902,6 +902,7 @@ export default function ExploreView({
         format: formatRef.current,
         settings: sentSettings(),
         draft: moving.current,
+        data: !resultsDrawn.current?.alone,
         ...sizeNow,
       })
       .then(async (f) => {
@@ -2069,8 +2070,13 @@ export default function ExploreView({
         paintOverlay();
       },
       showResults: (d) => {
+        const other = !!resultsDrawn.current?.alone !== !!d?.alone;
         resultsDrawn.current = d;
         paintOverlay();
+        if (other) {
+          dirty.current = true; // the picture again, with or without the data
+          request();
+        }
       },
     },
   };
@@ -2350,6 +2356,7 @@ export default function ExploreView({
           ) : (
             <span className="muted small">No cursor type chosen: a click does nothing (choose one in the Cursors tab, or press K).</span>
           )}
+          {meta?.data === false && c1 && <span className="muted small">of the data (hidden)</span>}
           {cutHover && <span className="small">{cutHover}</span>}
           {noRoomForStrips && stripsAsked && (
             <span className="muted small" role="status" title="Make the panel taller (a larger window, or fewer panels) to see them">
@@ -2711,7 +2718,7 @@ function paintSides(top: HTMLCanvasElement | null, right: HTMLCanvasElement | nu
   draw(right, sides.y, "y");
 }
 
-function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null, analysis: AnalysisDrawn | null = null, results: (TabDrawn & { start: boolean }) | null = null) {
+function paintCuts(top: HTMLCanvasElement | null, right: HTMLCanvasElement | null, m: Mapping, r: CursorsAnswer | null, analysis: AnalysisDrawn | null = null, results: PanelDrawn | null = null) {
   const dpr = window.devicePixelRatio || 1;
   const draw = (c: HTMLCanvasElement | null, cut: Cut | undefined, cut2: Cut | undefined, along: "x" | "y") => {
     if (!c) return;

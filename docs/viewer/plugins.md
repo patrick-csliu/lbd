@@ -350,6 +350,8 @@ lbd-fit it is **Fit**:
   **This curve** that one thicker.
   On a map, the fitted positions are drawn
   over it as dots, and a line beside **Show fit** says which number they are, and a map fitted as an image is drawn as contour lines.
+- **Show data**, beside it, takes the data away while fits are drawn, so you see the fits alone, each in its curve's colour, on
+  the same axes. Curves without a fit are counted. Cursors still read the data. It is grey, with the reason, when no fit is drawn: then the data stays.
 - *Every curve of a sweep:* below the table, the parameter you choose over the swept axis. A point
   that is not filled is a fit to check; click a point, or a curve or a row on the plot, and the tab is about **This curve**, with its own numbers
   (it is shown on the plot if it wasn't; nothing is fitted again). **With parameters**

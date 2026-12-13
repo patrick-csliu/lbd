@@ -85,6 +85,8 @@ export interface AnalysisPart extends Contribution {
   start?: string | null;
   /** one call per curve (false: the whole map together) */
   per_trace?: boolean;
+  /** **Show data** beside the box that draws its results */
+  hide_data?: boolean;
   parameters: Record<string, JsonObject>;
 }
 export interface PagePart extends Contribution {

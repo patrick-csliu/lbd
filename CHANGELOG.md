@@ -13,6 +13,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **All N curves is about all of them**: the Fit tab no longer names one curve ("x = −5 mm") there. It says how all the fits ended and each parameter from its lowest to its highest; a click on a curve, a row or a point shows that curve's numbers.
 - **The dots of a fit on a map are explained** beside **Show fit**: "● centre of each row (fit)", and "○ to check" when there are such.
 - **A fit that isn't in the file says so**: **not saved** beside its name in the lists of values, where saved and unsaved ones looked the same. The fit along the other axis has its own **Save…** in the Fit tab, the question names the fit it saves and those not saved yet, and the log names what was written.
+- **Show data**, beside **Show fit**: off, only the fits are drawn, on the same axes, each in its curve's colour. It comes from the plugin (`hide_data` in its manifest); LBD without one has no such box. With no fit to look at the data stays.
 
 **The Fit tab again, and one axis at a time** (plan 37)
 

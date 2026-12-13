@@ -65,6 +65,10 @@ export interface FileResults {
   at: Record<string, number> | null;
   /** draw the results on the plots */
   draw: boolean;
+  /** draw the data under them (where a plugin offers to hide it, and there are results to look at) */
+  data: boolean;
+  /** the panels whose plot draws results (not only where a run would start), with the curves that have none */
+  drawn: Record<string, number>;
   running: Running | null;
   problem: { text: string; error: unknown } | null;
   /** each panel's answer, by "<panel>|<analysis>|<value>" */
@@ -74,7 +78,7 @@ export interface FileResults {
   version: number;
 }
 
-const FRESH: FileResults = { chosen: {}, forms: {}, scope: {}, value: null, at: null, draw: true, running: null, problem: null, shown: {}, start: null, version: 0 };
+const FRESH: FileResults = { chosen: {}, forms: {}, scope: {}, value: null, at: null, draw: true, data: true, drawn: {}, running: null, problem: null, shown: {}, start: null, version: 0 };
 const files = new Map<string, FileResults>();
 const listeners = new Set<() => void>();
 

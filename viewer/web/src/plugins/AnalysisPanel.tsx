@@ -15,7 +15,7 @@ import { useEffect, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 
 import { api, ApiError } from "../api";
-import type { AnalysisPage, AnalysisRow, JsonObject, TabDrawn } from "../api";
+import type { AnalysisPage, AnalysisRow, JsonObject, PanelDrawn } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
@@ -39,8 +39,8 @@ export interface AnalysisLink {
   show: (drawn: AnalysisDrawn | null) => void;
   /** Open a value as a panel of its own in this file's Explore tab (plan 35 §9). */
   openPanel?: (values: string[], kind?: string) => void;
-  /** Draw an analysis tab's curves, contour lines and places (null: none); `start`: where a run would start. */
-  showResults?: (drawn: (TabDrawn & { start: boolean }) | null) => void;
+  /** Draw an analysis tab's curves, contour lines and places (null: none). */
+  showResults?: (drawn: PanelDrawn | null) => void;
   /** A run made values for the file: the tab reads the file's value list again. */
   valuesMade?: () => Promise<void>;
 }

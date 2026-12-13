@@ -4,7 +4,9 @@ curve of a sweep gives its numbers over the swept axis, follows the curve chosen
 as numbers (never the curves); opened again, the saved results are there. Results are one folded line in
 the list of values, and their errors are never listed."""
 
+import json
 import re
+import shutil
 from pathlib import Path
 
 import h5py
@@ -531,6 +533,7 @@ def test_what_isnt_saved_says_so_and_is_saved_from_there(fit, viewer):
     expect(every(tab)).to_contain_text("All 4 curves", timeout=CALL_MS)
     tab.get_by_label("Fit along").select_option("B")
     tab.get_by_role("button", name="All 201 curves", exact=True).click()
+    tab.locator(".tab-form > summary").click()
     tab.get_by_label("Model").select_option(label="Line")
     run.click()
     expect(every(tab)).to_contain_text("All 201 curves", timeout=CALL_MS)
@@ -576,3 +579,88 @@ def test_the_dots_on_a_map_are_explained_while_they_are_there(fit):
     expect(note).to_have_text(re.compile(r"^\s*centre of each row \(fit\)$"))
     page.get_by_label("Plot type").select_option(label="Curves")
     expect(note).to_have_count(0)                                        # curves have lines, no dots
+
+
+def drawn_with_data(page, change):
+    """Whether the picture that comes after `change` has the data in it."""
+    return frames(page, change)["data"]
+
+
+def test_the_fits_are_looked_at_without_the_data(fit):
+    page, tab = fit("peaks")
+    data, shown = page.get_by_label("Show data"), page.get_by_label("Show fit")
+    expect(data).to_be_checked()
+    expect(data).to_be_disabled()                                        # only where it would start is drawn
+    expect(page.locator("label", has=data)).to_have_attribute("title", re.compile("only where the fit would start"))
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(data).to_be_enabled(timeout=CALL_MS)
+    page.wait_for_timeout(500)
+    assert drawn_with_data(page, data.uncheck) is False                  # a map: its dots alone
+    expect(page.locator(".results-dots")).to_be_visible()
+    # the fits gone, the data is there again: a plot is never empty because of this box
+    assert drawn_with_data(page, shown.uncheck) is True
+    expect(data).to_be_disabled()
+    expect(data).to_be_checked()
+    expect(page.locator("label", has=data)).to_have_attribute("title", re.compile("Show fit is off"))
+    assert drawn_with_data(page, shown.check) is False
+    # as curves, and a cursor still reads the data
+    page.get_by_label("Plot type").select_option(label="Curves")
+    expect(data).to_be_enabled()
+    expect(data).not_to_be_checked()
+    page.wait_for_timeout(800)
+    plot = page.locator(".explore-overlay").first
+    box = plot.bounding_box()
+    plot.click(position={"x": box["width"] * 0.4, "y": box["height"] * 0.5})
+    expect(page.locator(".explore-readout")).to_contain_text("of the data (hidden)")
+    # another model: what is drawn is only where it starts, so the data is back until it is fitted
+    tab.locator(".tab-form > summary").click()
+    tab.get_by_label("Model").select_option(label="Line")
+    expect(data).to_be_disabled(timeout=CALL_MS)
+    expect(page.locator(".explore-readout")).not_to_contain_text("hidden")
+    page.get_by_label("Model").select_option(label="Gaussian")
+    expect(data).to_be_enabled(timeout=CALL_MS)
+    assert drawn_with_data(page, data.check) is True
+
+
+def test_a_curve_without_a_fit_is_counted_while_the_data_is_hidden(fit, viewer):
+    d = lbd.Dataset(title="Holes")
+    d.add_axis("B", np.arange(3.0), unit="T")
+    d.add_axis("t", X, unit="s")
+    v = np.stack([peak(c) for c in (3.0, 4.0, 5.0)]) + noise((3, 201))
+    v[0, 4:] = np.nan
+    d.add_value("v", v, axes=["B", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "B"}
+    d.save(viewer.data / "holes3.lbd")
+    page, tab = fit("holes3")
+    tab.get_by_role("button", name="All 3 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(page.get_by_label("Show data")).to_be_enabled(timeout=CALL_MS)
+    expect(page.get_by_text("1 curve has no fit")).to_have_count(0)
+    page.get_by_label("Show data").uncheck()
+    expect(page.get_by_text("1 curve has no fit")).to_be_visible()
+
+
+def test_only_the_panel_with_fits_loses_its_data(four):
+    page, tab, _ = four
+    tab.get_by_role("button", name="With parameters").click()
+    expect(page.locator(".panel")).to_have_count(2)
+    page.wait_for_timeout(2500)                                          # (the new panel's last picture has come)
+    seen = []
+    page.on("response", lambda r: seen.append((r.url, json.loads(r.headers["x-lbd-frame"])["data"], r.request.post_data)) if r.url.endswith("/render") and r.status == 200 else None)
+    page.get_by_label("Show data").uncheck()
+    page.wait_for_timeout(1000)
+    assert [data for _, data, _ in seen] == [False]                      # one picture: the curves'
+
+
+def test_a_plugin_that_doesnt_ask_for_it_has_no_show_data(fit, viewer, tmp_path):
+    other = tmp_path / "lbd-fit"
+    shutil.copytree(FIT, other, ignore=shutil.ignore_patterns("__pycache__", "*.egg-info", ".venv"))
+    manifest = next(other.rglob("lbd-plugin.toml"))
+    text = manifest.read_text(encoding="utf-8")
+    assert text.count("hide_data = true") == 2
+    manifest.write_text(re.sub(r"(?m)^hide_data = true.*$", "", text), encoding="utf-8")
+    viewer.state.plugins.use_options(dev_folders=[other])
+    page, _ = fit("peak")
+    expect(page.get_by_label("Show fit")).to_be_visible()
+    expect(page.get_by_label("Show data")).to_have_count(0)

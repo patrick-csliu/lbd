@@ -1983,6 +1983,7 @@ export interface ExploreFrameMeta {
   xscale: string; // "linear" or "log"
   yscale: string;
   full: [[number, number], [number, number]];
+  data?: boolean; // false: the data itself isn't drawn
   note: string; // how the data was reduced, e.g. "highest of 6×6 cells per pixel"
   reduced: boolean;
   stat: ReduceStat;
@@ -2214,11 +2215,13 @@ export interface TabOver {
 /** What is drawn on the plot: curves over the data, a map model's contour lines, places over a map. */
 export interface TabDrawn {
   /** `here`: the tab's curve, drawn thicker while the tab is about one */
-  curves: { index: number; here?: boolean; t: number | null; x: number[]; y: (number | null)[] }[];
+  curves: { index: number; here?: boolean; /** its data's colour */ color?: string | null; t: number | null; x: number[]; y: (number | null)[] }[];
   lines: { x: number[]; y: number[] }[];
   points: { x: number; y: number; state: number; index: number }[];
 }
 export interface TabShown extends TabDrawn {
+  /** curves (a map: rows) shown that have no result to draw */
+  without: number;
   /** how many curves the value has */
   total: number;
   /** the curve shown: its place on each swept axis */
@@ -2239,6 +2242,11 @@ export interface TabShown extends TabDrawn {
   /** why its curves aren't drawn on this panel, or couldn't be */
   apart: string | null;
   problem: string | null;
+}
+/** What a panel's plot draws of the tabs: `start`: where a run would start; `alone`: without the data. */
+export interface PanelDrawn extends TabDrawn {
+  start: boolean;
+  alone: boolean;
 }
 export interface TabStart extends TabDrawn {
   /** why it can't start here (no point in the range, …), or null */
@@ -2399,6 +2407,7 @@ async function exploreRender(
     height?: number;
     dpr?: number;
     angle?: unknown; // a 3D plot: {elev, azim, zoom}
+    data?: boolean; // false: without the data itself (a plugin's results looked at alone)
   },
   signal?: AbortSignal,
 ): Promise<ExploreFrame> {

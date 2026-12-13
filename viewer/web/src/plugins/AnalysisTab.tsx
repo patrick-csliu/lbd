@@ -127,9 +127,16 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
       }
     }
     return out;
-  }, [r, tabs, panel.id, panel.values.join("|"), starting]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [r, tabs, panel.id, panel.values.join("|"), starting]);
+  // without the data, while there are results to look at: a plot is never empty because of it
+  const real = !drawn.start && (panel.kind === "heatmap" ? drawn.lines.length + drawn.points.length : drawn.curves.length) > 0;
+  const offers = tabs.some((t) => t.offered.some((o) => o.part.hide_data));
+  const alone = real && offers && !r.data;
+  const without = real ? tabs.reduce((n, { tab, offered }) => n + panel.values.slice(0, MANY_VALUES).reduce((m, v) => m + (r.shown[answerKey(panel.id, chosenOf(path, tab, offered), v)]?.without ?? 0), 0), 0) : -1;
+  useEffect(() => changeResults(path, (now) => ({ drawn: { ...now.drawn, [panel.id]: without } })), [path, panel.id, without]);
+  useEffect(() => () => changeResults(path, (now) => ({ drawn: Object.fromEntries(Object.entries(now.drawn).filter(([k]) => k !== panel.id)) })), [path, panel.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const show = panel.link.showResults;
-  useEffect(() => show?.(drawn.curves.length || drawn.lines.length || drawn.points.length ? drawn : null), [drawn, panel.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => show?.(drawn.curves.length || drawn.lines.length || drawn.points.length ? { ...drawn, alone } : null), [drawn, alone, panel.key]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => show?.(null), []); // eslint-disable-line react-hooks/exhaustive-deps
   return null;
 }
@@ -144,6 +151,11 @@ export function DrawResults({ path, kind, panels }: { path: string; kind: string
   const can = !!r.start || mine.some((s) => s.curves.length || s.lines.length || s.points.length);
   const why = mine.map((s) => s.from && (s.no_curve ?? s.apart ?? s.problem ?? (s.row?.failure ? "There is no result for this curve." : null))).find(Boolean);
   const word = tabs.map((t) => t.tab.toLowerCase()).join(", ");
+  // the data can be taken away while results are drawn on some plot (not only where a run would start)
+  const offers = tabs.some((t) => t.offered.some((o) => o.part.hide_data));
+  const drawn = panels.map((id) => r.drawn[id] ?? -1).filter((n) => n >= 0);
+  const without = drawn.reduce((n, k) => n + k, 0);
+  const whyData = !r.draw ? `Show ${word} is off` : r.start ? `only where the ${word} would start is drawn: press it first` : (why ?? `no ${word} is drawn here`);
   // the dots on a map, in words
   const dots = r.draw ? mine.filter((s) => s.points.length) : [];
   const names = [...new Set(dots.flatMap((s) => (s.all?.columns ?? []).filter((c) => c.on === "x").map((c) => c.title)))];
@@ -159,6 +171,16 @@ export function DrawResults({ path, kind, panels }: { path: string; kind: string
     <label className={`check small draw-results${can ? "" : " cant"}`} title={can ? `Draw the ${word} over the data` : `Nothing to draw here: ${why ?? `the curves shown have no ${word}`}`}>
       <input type="checkbox" checked={r.draw} disabled={!can} onChange={(e) => changeResults(path, () => ({ draw: e.target.checked }))} /> Show {word}
     </label>
+    {offers && (
+      <label className={`check small draw-results${drawn.length ? "" : " cant"}`} title={drawn.length ? `The data under the ${word}. Off: only the ${word}, on the same axes` : `The data stays: ${whyData}`}>
+        <input type="checkbox" checked={r.data || !drawn.length} disabled={!drawn.length} onChange={(e) => changeResults(path, () => ({ data: e.target.checked }))} /> Show data
+      </label>
+    )}
+    {offers && !r.data && without > 0 && (
+      <span className="small muted" role="status">
+        {without} {without === 1 ? "curve has" : "curves have"} no {word}
+      </span>
+    )}
     </>
   );
 }

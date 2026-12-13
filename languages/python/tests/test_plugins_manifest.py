@@ -645,6 +645,7 @@ def test_a_form_shows_a_parameter_only_for_the_choice_it_belongs_to():
 @pytest.mark.parametrize("old, new, says", [
     ('curve = "lbd_x.fit:curve"\n', "", "an analysis with a tab needs 'curve'"),
     ('tab = "Fit"\n', "", "'curve', 'start' and 'metadata' are for an analysis with a tab"),
+    ('start = "lbd_x.fit:start"\ncurve = "lbd_x.fit:curve"\ntab = "Fit"\n', 'hide_data = true\n', "'hide_data' is for an analysis with a tab"),
     ('tab = "Fit"\n', 'tab = "Fit"\nvalues = [{ name = "fitted", title = "Fitted" }]\n', "an analysis with a tab has no 'values'"),
     ("{ model = \"polynomial\" }", "{ kind = \"polynomial\" }", "x-lbd-show-when names 'kind', which isn't another parameter"),
 ])

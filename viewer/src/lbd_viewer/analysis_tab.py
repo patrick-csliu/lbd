@@ -96,6 +96,7 @@ class Results:
     made: float = field(default_factory=time.monotonic)
     drawn: Dict[Any, Any] = field(default_factory=dict)           # curves the plugin gave, by place
     group: str = ""                                   # its group in the plugin's part (`group_name`, or the file's)
+    made_as: str = ""                                 # what its values are kept by until it is saved (show_as_values)
     run_id: int = field(default_factory=lambda: next(_IDS))       # which run this is: what Save in file was pressed for
     stopped: bool = False                             # the run was stopped: not every curve was worked out
     basis: str = ""                                   # a value that is itself a result: the numbers worked on (`basis_now`)
@@ -274,10 +275,13 @@ class Store:
 
     def saved(self, path: Any, r: "Results") -> None:
         """LBD wrote `r` into the file: the file's is now the one shown."""
+        from . import plugin_values
+
         with self._lock:
             entry = self._of(path)
             if entry["all"].get(r.key) is r:                 # (not a run made while the question was open)
                 entry["all"].pop(r.key)
+                plugin_values.made().drop(path, r.plugin, r.made_as)
 
     def forget_all(self) -> None:
         with self._lock:
@@ -527,7 +531,8 @@ def show_as_values(path: Any, version: str, r: Results) -> None:
     from . import plugin_values
 
     if r.at is None and r.axes:
-        plugin_values.made().put(path, r.plugin, f"{r.name}:{r.group}", values_of(r), version)
+        r.made_as = f"{r.name}:{r.group}"
+        plugin_values.made().put(path, r.plugin, r.made_as, values_of(r), version)
 
 
 # ---- kept in the file ---------------------------------------------------------------------------------
@@ -924,7 +929,7 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     g = s.grid_shown(None)
     t_name = s.axis_names()[1]
     heat = s.view.name == "heatmap"
-    out: Dict[str, Any] = {"curves": [], "lines": [], "points": []}
+    out: Dict[str, Any] = {"curves": [], "lines": [], "points": [], "without": 0}
     log = (s.spec.get("axes") or {}).get("xscale") == "log"
     index = {**(s.spec.get("index") or {}), **at}
     if g.ragged:                                      # (curves against a value: the fit is of one, with its own x)
@@ -946,6 +951,8 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
         i = r.place({**index, **({t_name: k} if t_name else {})})
         if (heat or chosen is None or k in chosen) and i is not None and all(np.isfinite(a[i]) for a in r.numbers.values()):
             places.append((k, i))
+    if not heat:                                      # the curves shown that have no result to draw
+        out["without"] = sum(chosen is None or k in chosen for k in range(g.a.shape[0])) - len(places)
     if places:
         key = (tuple(i for _, i in places), log)
         if key not in r.drawn:
@@ -968,6 +975,8 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
                 v = _num(r.numbers[col["name"]][i])
                 if v is not None and np.isfinite(t[k]):
                     out["points"].append({"x": v, "y": float(t[k]), "state": int(r.state[i]), "index": k})
+        if out["points"]:
+            out["without"] = sum(chosen is None or k in chosen for k in range(len(t))) - len({p["index"] for p in out["points"]})
     return out
 
 
@@ -1046,7 +1055,7 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
                                "elsewhere": _elsewhere(path, key, words),
                                "cant_every": CANT_EVERY if key[3] not in fixed or (equation and (s.settings or {}).get("ops_on") is not False) else None,
                                "from": None, "row": None, "all": None, "apart": None, "problem": None,
-                               "curves": [], "lines": [], "points": []}
+                               "curves": [], "lines": [], "points": [], "without": 0}
         if whole is not None:
             out["all"] = _over(s, whole)
             out["all"]["stale"] = bool(whole.kept and whole.checksum and _checksum_now(path, value) != whole.checksum)
@@ -1064,6 +1073,10 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
         elif out["apart"] is None:
             try:
                 out.update(_draw(panel, plugins, c, r, index, str(s.user_file()), s.chosen_traces()))
+                colours, per = s.trace_colors(), s._per_value()
+                first = list(s.spec["values"]).index(value) * per
+                for line in out["curves"]:           # its data's colour, for when the data is hidden
+                    line["color"] = colours[first + line["index"]] if first + line["index"] < len(colours) else None
             except Exception as e:                   # noqa: BLE001 - a plugin's failure: said beside the numbers
                 out["problem"] = f"Its curve can't be drawn: {e}"
     return out

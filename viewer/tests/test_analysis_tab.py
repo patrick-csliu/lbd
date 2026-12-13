@@ -719,3 +719,51 @@ def test_a_fit_of_another_direction_is_saved_without_turning_the_plot(viewer, sw
     assert [e["kept"] for e in p.ask("shown")["elsewhere"]] == [True]
     part = lbd.plugin_data(sweep, "lbd-fit")
     assert part["S21_along_freq"]["model"] == "Gaussian" and part["S21_along_power"]["model"] == "Line"
+
+
+# ---- plan 38: the fits without the data under them --------------------------------------------------------
+
+
+def picture(client, p, **body):
+    r = client.post(f"/api/explore/{p.id}/render", json=body)
+    r.raise_for_status()
+    meta = json.loads(r.headers["X-LBD-Frame"])
+    return np.frombuffer(r.content, np.uint8).reshape(meta["height"], meta["width"], 4), meta
+
+
+@pytest.mark.parametrize("spec, settings", [
+    (CURVES, {}), ({**CURVES, "series": "none"}, {}), (CURVES, {"rcparams": {"lines.marker": "."}}),
+    ({"kind": "heatmap", "x": "freq", "y": "power", "values": ["S21"]}, {}), ({**CURVES, "values": ["S21", "other"]}, {})])
+def test_a_picture_without_the_data_is_the_same_but_for_the_data(viewer, sweep, spec, settings):
+    client, _ = viewer
+    p = Panel(client, sweep, spec)
+    before, meta = picture(client, p, settings=settings)
+    alone, less = picture(client, p, settings=settings, data=False)
+    left, top, w, h = meta["plot"]
+    inside = np.zeros(before.shape[:2], bool)
+    inside[top:top + h, left:left + w] = True
+    assert (before[~inside] == alone[~inside]).all()                               # axes, ticks, labels, colour bar, legend
+    middle = alone[top + 12:top + h - 12, left + 12:left + w - 12].reshape(-1, 4)
+    if len(spec["values"]) == 1:                                                    # (two values: a legend inside)
+        assert len(np.unique(middle, axis=0)) == 1                                 # nothing of the data left
+    assert (middle == middle[-1]).all(axis=1).mean() > 0.9 and not (before == alone).all()
+    assert (meta["data"], less["data"]) == (True, False)
+    for k in ("xlim", "ylim", "full", "plot", "note", "labels"):
+        assert meta[k] == less[k]
+    again, _ = picture(client, p, settings=settings)                               # and all of it is there again
+    assert (again == before).all()
+
+
+def test_a_fit_is_the_same_with_the_data_hidden_and_has_its_colour(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    seen = p.ask("shown", {"power": 3})
+    picture(client, p, data=False)
+    assert p.ask("shown", {"power": 3}) == seen
+    assert len({c["color"] for c in seen["curves"]}) > 10 and all(c["color"].startswith("#") for c in seen["curves"])
+    assert seen["without"] == 31 - len(seen["curves"])
+    two = Panel(client, sweep, {**CURVES, "values": ["other", "S21"]})              # the second value: its own colours
+    two.run("all", model="lorentzian")
+    both = two.ask("shown", {"power": 3})
+    assert both["curves"] and {c["color"] for c in both["curves"]} != {c["color"] for c in Panel(client, sweep, {**CURVES, "values": ["S21", "other"]}).ask("shown")["curves"]}

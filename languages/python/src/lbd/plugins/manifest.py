@@ -317,6 +317,7 @@ class Analysis(WithParameters):
     curve: Optional[Function] = Field(None, description="With `tab`: `\"module:function\"` that gives its curves from its numbers (`curve(x, numbers, *, t, <parameters>)`), so they are drawn, also for results kept in a file, without being stored.")
     start: Optional[Function] = Field(None, description="With `curve`: `\"module:function\"` that gives the numbers it would start from (`start(grid, <parameters>)`, an `Analysis` of numbers): the table and the curve before the first run.")
 
+    hide_data: bool = Field(False, description="With `tab`: True puts **Show data** beside the box that draws its results on the plots, so they can be looked at without the data under them.")
     metadata: Optional[Name] = Field(None, description='With `tab`: the metadata group **Save in file** offers to write with the results (e.g. `"fit"`: `fit/model`, `fit/curves`, each number), so the Library can search them.')
 
     @model_validator(mode="after")
@@ -325,6 +326,8 @@ class Analysis(WithParameters):
             raise ValueError("an analysis with a tab needs 'curve': the function that gives its curves from its numbers")
         if self.tab is None and (self.curve is not None or self.start is not None or self.metadata is not None):
             raise ValueError("'curve', 'start' and 'metadata' are for an analysis with a tab (tab = \"…\")")
+        if self.tab is None and self.hide_data:
+            raise ValueError("'hide_data' is for an analysis with a tab (tab = \"…\"): only its results are drawn on the data")
         if self.tab is not None and self.values:
             raise ValueError("an analysis with a tab has no 'values': its curves come from its numbers (curve), nothing "
                              "on the data's points is kept")

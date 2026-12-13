@@ -765,6 +765,7 @@ class ExploreRenderBody(_Body):
     height: Optional[int] = None
     dpr: Optional[float] = None
     angle: Optional[Dict[str, Any]] = None      # a 3D plot: {elev, azim, zoom} of this picture
+    data: bool = True                     # False: without the data itself (a plugin's results are looked at alone)
 
 
 class RememberBody(_Body):
@@ -3619,7 +3620,7 @@ def create_app(state: AppState) -> FastAPI:
             notes = s.apply(body.settings) if body.settings is not None else []
             if body.angle is not None and hasattr(s.view, "turn"):
                 s.view.turn(body.angle)
-            data, meta = s.render(body.xlim, body.ylim, body.stat, body.format, body.draft)
+            data, meta = s.render(body.xlim, body.ylim, body.stat, body.format, body.draft, show_data=body.data)
         meta["notes"] = notes
         meta["ms"]["total"] = round((time.perf_counter() - started) * 1000, 1)   # all of it, on the server
         media = "image/png" if meta["format"] == "png" else "application/octet-stream"

@@ -2056,11 +2056,12 @@ class ExploreSession:
     @_locked
     def render(self, xlim: Optional[Tuple[float, float]], ylim: Optional[Tuple[float, float]],
                stat: str = "max", fmt: str = "raw", draft: bool = False,
-               _again: bool = False) -> Tuple[bytes, Dict[str, Any]]:
+               _again: bool = False, show_data: bool = True) -> Tuple[bytes, Dict[str, Any]]:
         """A picture of a view. `draft` (while the user zooms or pans): the data is reduced to half
         the pixels each way, which is about four times less work; the axes and text are drawn as
         always, so the picture is complete and its axes match its data. The sharp picture follows
-        when the user stops."""
+        when the user stops. `show_data` False: everything but the data itself (curves, points, error bars, a
+        map's colours); all else, what cursors read and later pictures included, is as with it."""
         if stat not in STATS:
             raise ExploreError(f"unknown reduction {stat!r}; use one of {', '.join(STATS)}")
         if fmt not in FORMATS:
@@ -2095,7 +2096,14 @@ class ExploreSession:
             lbd_ticks.use_lbd_ticks(self.fig.axes)
             lbd_ticks.use_prefixes(self.fig.axes)     # the unit prefix on the tick labels (28a D1), after them
             self._plain_tick_numbers()                # (the formatters they put on, too)
-            self.fig.canvas.draw()                    # (the layout never changes here: 16.37)
+            left_out = [] if show_data else [a for a in self._data_artists() if a.get_visible()]
+            for artist in left_out:
+                artist.set_visible(False)
+            try:
+                self.fig.canvas.draw()                # (the layout never changes here: 16.37)
+            finally:
+                for artist in left_out:
+                    artist.set_visible(True)
             rgba = np.asarray(self.fig.canvas.buffer_rgba())
             t3 = time.perf_counter()
         height, width = rgba.shape[:2]
@@ -2114,7 +2122,7 @@ class ExploreSession:
             "plot": [left, top, w, h], "xlim": list(xlim), "ylim": list(ylim), "asked": asked,
             "xscale": self.ax.get_xscale(), "yscale": self.ax.get_yscale(),
             "full": [list(self._drawable(self.full[0], "x")), list(self._drawable(self.full[1], "y"))],
-            "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
+            "data": show_data, "note": note, "reduced": reduced, "stat": stat, "draft": draft, "ops": self.ops_info(),
             "hidden": hidden, "empty": empty, "sync": self.sync_keys(), "shown": self.shown_units(),
             # the axes' labels as drawn (the unit with its prefix): what the page names an axis by
             "labels": {"x": full_text(self.ax.xaxis.label), "y": full_text(self.ax.yaxis.label)},
@@ -2124,6 +2132,15 @@ class ExploreSession:
                    "draw": round((t3 - t2) * 1000, 1), "encode": round((t4 - t3) * 1000, 1)},
         }
         return body, meta
+
+    def _data_artists(self) -> List[Any]:
+        """What draws the data of curves or a map (nothing for the other plot types: no results are drawn over them)."""
+        if self.kind == "heatmap":
+            return [self.image]
+        if self.kind != "curve":
+            return []
+        bars = [part for b in getattr(self, "error_artists", []) if b is not None for part in b.get_children()]
+        return [*self.lines, *self.dot_artists, *bars, self.line_image]
 
     def data_labels(self) -> List[str]:
         """Each value drawn, named as its axis or colour bar names it: the complex mode's label
