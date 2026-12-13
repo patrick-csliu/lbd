@@ -349,7 +349,7 @@ lbd-fit it is **Fit**:
 - **Show fit**, above the plots, draws or hides the fits, as dashed lines over the data: with **All N curves** all alike, with
   **This curve** that one thicker.
   On a map, the fitted positions are drawn
-  over it, and a map fitted as an image is drawn as contour lines.
+  over it as dots, and a line beside **Show fit** says which number they are, and a map fitted as an image is drawn as contour lines.
 - *Every curve of a sweep:* below the table, the parameter you choose over the swept axis. A point
   that is not filled is a fit to check; click a point, or a curve or a row on the plot, and the tab is about **This curve**, with its own numbers
   (it is shown on the plot if it wasn't; nothing is fitted again). **With parameters**

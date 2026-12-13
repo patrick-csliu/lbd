@@ -521,3 +521,26 @@ def test_the_fit_of_every_curve_is_seen_however_many(fit, viewer):
     page.wait_for_timeout(300)
     assert len(lines_drawn(page)) == 20
     assert white(page) > 300                                                   # only the curve the tab is about has an edge
+
+
+def test_the_dots_on_a_map_are_explained_while_they_are_there(fit):
+    page, tab = fit("peaks")
+    note = page.locator(".results-dots")
+    expect(note).to_have_count(0)                                        # before a fit there are none
+    tab.get_by_role("button", name="This curve", exact=True).click()
+    tab.locator(".tab-run .primary").click()
+    expect(tab.locator(".tab-verdict.found")).to_be_visible(timeout=CALL_MS)
+    expect(note).to_have_count(0)                                        # nor after one curve's
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(note).to_have_text(re.compile(r"^\s*centre of each row \(fit\)\s*to check$"), timeout=CALL_MS)
+    show = page.get_by_label("Show fit")
+    show.uncheck()
+    expect(note).to_have_count(0)
+    show.check()
+    expect(note).to_have_count(1)
+    page.get_by_role("button", name=re.compile("Rows in the map")).click()
+    page.get_by_role("checkbox", name="B 2", exact=True).uncheck()       # the noise, the only one to check
+    expect(note).to_have_text(re.compile(r"^\s*centre of each row \(fit\)$"))
+    page.get_by_label("Plot type").select_option(label="Curves")
+    expect(note).to_have_count(0)                                        # curves have lines, no dots

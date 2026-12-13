@@ -11,6 +11,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **The fits can be seen over many curves**: above 12 curves each was a pale line lying on its data, so its colour was lost. Every fit has its full colour now, however many there are.
 - **All N curves is about all of them**: the Fit tab no longer names one curve ("x = −5 mm") there. It says how all the fits ended and each parameter from its lowest to its highest; a click on a curve, a row or a point shows that curve's numbers.
+- **The dots of a fit on a map are explained** beside **Show fit**: "● centre of each row (fit)", and "○ to check" when there are such.
 
 **The Fit tab again, and one axis at a time** (plan 37)
 

@@ -67,3 +67,6 @@
 .draw-results.cant { opacity: 0.55; }
 .tab-direction { display: flex; flex-direction: column; gap: 2px; }
 .tab-elsewhere { margin-top: -4px; }
+.results-dots { display: inline-flex; flex-wrap: wrap; gap: 2px 10px; margin-right: 10px; }
+.results-dots .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; border: 1.5px solid #d9480f; background: #d9480f; vertical-align: 0; }
+.results-dots .dot.hollow { background: none; }

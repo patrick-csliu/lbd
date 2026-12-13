@@ -144,10 +144,22 @@ export function DrawResults({ path, kind, panels }: { path: string; kind: string
   const can = !!r.start || mine.some((s) => s.curves.length || s.lines.length || s.points.length);
   const why = mine.map((s) => s.from && (s.no_curve ?? s.apart ?? s.problem ?? (s.row?.failure ? "There is no result for this curve." : null))).find(Boolean);
   const word = tabs.map((t) => t.tab.toLowerCase()).join(", ");
+  // the dots on a map, in words
+  const dots = r.draw ? mine.filter((s) => s.points.length) : [];
+  const names = [...new Set(dots.flatMap((s) => (s.all?.columns ?? []).filter((c) => c.on === "x").map((c) => c.title)))];
+  const [found, check] = [0, 1].map((state) => dots.some((s) => s.points.some((p) => p.state === state)));
   return (
+    <>
+    {names.length > 0 && (
+      <span className="small muted results-dots" role="note">
+        {found && <span><i className="dot" /> {names.join(", ")} of each row ({word})</span>}
+        {check && <span><i className="dot hollow" /> {found ? "to check" : `${names.join(", ")} of each row (${word}), to check`}</span>}
+      </span>
+    )}
     <label className={`check small draw-results${can ? "" : " cant"}`} title={can ? `Draw the ${word} over the data` : `Nothing to draw here: ${why ?? `the curves shown have no ${word}`}`}>
       <input type="checkbox" checked={r.draw} disabled={!can} onChange={(e) => changeResults(path, () => ({ draw: e.target.checked }))} /> Show {word}
     </label>
+    </>
   );
 }
 
