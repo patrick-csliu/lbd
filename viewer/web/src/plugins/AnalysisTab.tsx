@@ -14,7 +14,7 @@ import { shortMoment } from "../libraryColumns";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { api, ApiError } from "../api";
-import type { JsonObject, TabColumn, TabOver, TabRow, TabShown } from "../api";
+import type { JsonObject, ResultsOf, TabColumn, TabOver, TabRow, TabShown } from "../api";
 import type { SchemaNode } from "../jsonTools";
 import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
@@ -155,7 +155,7 @@ function valueOf(path: string, panel: PanelView): string {
 
 // ---- the tab ------------------------------------------------------------------------------------------
 
-export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, onAlong, onAt, onPanel, onValues }: {
+export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, onAlong, onAt, beside, onBeside, resultsOf: of, onSource, onValues }: {
   path: string;
   tab: string;
   offered: Offered[];
@@ -170,8 +170,14 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   onAlong: (axis: string) => void;
   /** go to a curve: the plot shows it */
   onAt: (at: Record<string, number>) => void;
-  /** a result as a panel of its own */
-  onPanel: (value: string, map: boolean) => void;
+  /** the result shown in a panel of its own beside the curves, or null */
+  beside: string | null;
+  /** show a result beside the curves (the same panel again), or take that panel away (null) */
+  onBeside: (value: string | null, map: boolean) => void;
+  /** the plot shows results of curves no panel shows: what they are of */
+  resultsOf: ResultsOf | null;
+  /** show the curves the results are of */
+  onSource: (of: ResultsOf) => void;
   /** results were made or saved: the file's value list is read again */
   onValues: () => void;
 }) {
@@ -295,7 +301,17 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   const formula = about.formula;
   const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], units.x, rangeDigits)} to ${si(form.range[1], units.x, rangeDigits)}` : null].filter(Boolean).join(" · ");
 
-  if (!panel.values.length) return <p className="muted small">Choose a value to plot first.</p>;
+  if (!panel.values.length)
+    return of ? (
+      <div className="analysis-tab">
+        <p className="small">
+          This plot shows a result of the {word} of {labels(of.value)} {of.across ? `over ${labels(of.along)} and ${labels(of.across)}` : `along ${labels(of.along)}`}.
+        </p>
+        <button onClick={() => onSource(of)}>Show its {of.across ? "map" : "curves"}</button>
+      </div>
+    ) : (
+      <p className="muted small">Choose a value to plot first.</p>
+    );
   return (
     <div className="analysis-tab-room">
     <div className="analysis-tab">
@@ -426,7 +442,8 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           at={at}
           total={total}
           onAt={onAt}
-          onPanel={onPanel}
+          beside={beside}
+          onBeside={onBeside}
           onSave={() => void save()}
           cantSave={cantSave}
           onCopy={total === 1 ? () => void copy() : null}
@@ -711,13 +728,14 @@ const W = 300, H = 130, LEFT = 52, BOTTOM = 22, TOP = 8, RIGHT = 8;
 
 /** The results of every curve: how they ended, one of the numbers over a swept axis (a click goes to that
  *  curve), and saving them in the file. */
-function Over({ over, word, at, total, onAt, onPanel, onSave, cantSave, onCopy, cantCopy }: {
+function Over({ over, word, at, total, onAt, beside, onBeside, onSave, cantSave, onCopy, cantCopy }: {
   over: TabOver;
   word: string;
   at: Record<string, number>;
   total: number;
   onAt: (at: Record<string, number>) => void;
-  onPanel: (value: string, map: boolean) => void;
+  beside: string | null;
+  onBeside: (value: string | null, map: boolean) => void;
   onSave: () => void;
   /** why it can't be saved now, or null */
   cantSave: string | null;
@@ -726,7 +744,9 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, cantSave, onCopy, 
 }) {
   const [name, setName] = useState<string | null>(null);
   const [along, setAlong] = useState<string | null>(null);
-  const column = over.columns.find((c) => c.name === name) ?? over.columns.find((c) => c.on === "x") ?? over.columns[0];
+  const valueName = (c: { name: string }) => `${over.prefix}/${c.name}`;
+  const map = over.axes.length > 1;
+  const column = over.columns.find((c) => valueName(c) === beside) ?? over.columns.find((c) => c.name === name) ?? over.columns.find((c) => c.on === "x") ?? over.columns[0];
   const axis = over.axes.find((a) => a.name === along) ?? over.axes[0];
   const counts = [`${over.good} found`, ...(over.look ? [`${over.look} to check`] : []), ...(over.none ? [`${over.none} without a result`] : []), ...(over.not_done ? [`${over.not_done} not done`] : [])].join(", ");
   const first = (wanted: number) => {
@@ -758,10 +778,24 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, cantSave, onCopy, 
           The data changed since this {word} was saved: {word} again.
         </p>
       )}
+      {axis && column && (
+        <Choice
+          label="Show"
+          value={beside ? "both" : "curve"}
+          options={[
+            ["curve", `Curve and ${word}`, `The data with its ${word}`],
+            ["both", "With parameters", `Also ${column.title} over ${over.axes.map((a) => a.label).join(", ")}, in a panel: click a point to see its curve`],
+          ]}
+          onChange={(v) => onBeside(v === "both" ? valueName(column) : null, map)}
+        />
+      )}
       {axis && column?.values && (
         <>
           <div className="tab-over-head">
-            <select aria-label="Number shown over the curves" value={column.name} onChange={(e) => setName(e.target.value)}>
+            <select aria-label="Number shown over the curves" value={column.name} onChange={(e) => {
+              setName(e.target.value);
+              if (beside) onBeside(`${over.prefix}/${e.target.value}`, map);
+            }}>
               {over.columns.map((c) => (
                 <option key={c.name} value={c.name}>
                   {c.title}
@@ -777,10 +811,6 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, cantSave, onCopy, 
                 ))}
               </select>
             )}
-            <span className="spacer" />
-            <button className="link small" onClick={() => onPanel(`${over.prefix}/${column.name}`, over.axes.length > 1)} title={over.axes.length > 1 ? "As a map over the swept axes, in a panel of its own" : "In a panel of its own"}>
-              Open as a panel
-            </button>
           </div>
           <Chart over={over} column={column} axis={axis} at={at} onAt={onAt} />
         </>

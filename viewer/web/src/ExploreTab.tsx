@@ -1,7 +1,9 @@
 import { AnalysisPanel } from "./plugins/AnalysisPanel";
 import { AnalysisTab, DrawResults, PanelResults, useAnalysisTabs } from "./plugins/AnalysisTab";
 import type { PanelView } from "./plugins/AnalysisTab";
-import { changeResults } from "./plugins/analysisStore";
+import { changeResults, resultsOf } from "./plugins/analysisStore";
+import { FollowResults } from "./plugins/FollowResults";
+import type { Leading } from "./plugins/FollowResults";
 import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
 import { askConvert } from "./plugins/ConvertDialog";
 import { drawnAxes, drawnAxesOf } from "./api";
@@ -13,7 +15,7 @@ import { LabelsEditor } from "./LabelsEditor";
 import { onLabelsChanged } from "./labelEvents";
 import type { LabelChanges, LibraryFacets, LibraryRow } from "./api";
 import { needsRepair, RepairButton } from "./repair";
-import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, JsonObject, OpsInfo, PlotSpec, ReduceStat, SyncKeys } from "./api";
+import { api, CursorRead, isLive, CursorsAnswer, ExploreFrameMeta, ExploreOpen, FileInfo, JsonObject, OpsInfo, PlotSpec, ReduceStat, ResultsOf, SyncKeys } from "./api";
 import type { Json } from "./api";
 import { viewAt, viewWith } from "./figureState";
 import { equalOf, ownChoices } from "./plotOwn";
@@ -748,8 +750,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
 
   const setActive = useCallback((i: number) => setRec((r) => (r && r.active !== i && i < r.panels.length ? { ...r, active: i } : r)), []);
   const addPanel = useCallback(
-    (spec: PlotSpec) =>
-      setRec((r) => (r && r.panels.length < MAX_PANELS ? { ...r, panels: [...r.panels, freshPanel(spec)], active: r.panels.length } : r)),
+    (spec: PlotSpec, beside = false) =>                 // beside: the active panel stays the active one
+      setRec((r) => (r && r.panels.length < MAX_PANELS ? { ...r, panels: [...r.panels, freshPanel(spec)], active: beside ? r.active : r.panels.length } : r)),
     [],
   );
   // An analysis made values for the file (plan 35 §9): its value list read again, so panels of them
@@ -816,7 +818,9 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   useFocusReturn(ctlRef, ctlOpen);
   // the analyses with a tab of their own (plan 36: a fitting plugin's Fit), for the active panel's plot
   const activePanel = rec?.panels[rec.active];
-  const analysisTabs = useAnalysisTabs(activePanel ? live[activePanel.id]?.resolved?.kind : undefined);
+  // (a panel of results, a parameter over the swept axes: the tab is about the panel of the curves they are of)
+  const aboutPanel = rec && info && activePanel ? (sourceOf(info, rec.panels, live, activePanel.id) ?? activePanel) : activePanel;
+  const analysisTabs = useAnalysisTabs(aboutPanel ? live[aboutPanel.id]?.resolved?.kind : undefined);
   // the Inspector (ui/SidePanel, plan 29 items 10c and 8): open at first, on Cursors the very first
   // time; then as left, its tab and size remembered in this browser (Explore's own, apart from Figure's)
   const insp = useSidePanel(INSPECTOR_KEY, { openFirst: true, firstTab: "cursors", tabs: [...INSPECTOR_TABS.map(([t]) => t), ...analysisTabs.map((t) => `analysis:${t.tab}`)], page: "explore" });
@@ -1107,15 +1111,42 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     const spec = live[id]?.resolved?.spec, p = rec.panels.find((q) => q.id === id);
     if (!spec || !p) return;
     const sliders = new Set((spec.slices ?? []).map((s) => s.axis));
-    const moved = Object.fromEntries(Object.entries(to).filter(([a]) => sliders.has(a)));
+    const moved = Object.fromEntries(Object.entries(to).filter(([a, i]) => sliders.has(a) && spec.index?.[a] !== i));
     const rest = Object.fromEntries(Object.entries(to).filter(([a]) => !sliders.has(a)));
-    changeResults(path, () => ({ at: Object.keys(rest).length ? rest : null }));
+    if (live[id]?.resolved?.kind === "heatmap" && spec.y && rest[spec.y] !== undefined) {
+      // a map shows its row at cursor 1 (on the fitted place along x, where there is one)
+      const known = Object.entries(resultsOf(path).shown).find(([k, s]) => k.startsWith(`${id}|`) && s.all)?.[1];
+      const y = known?.all?.axes.find((a) => a.name === spec.y)?.data[rest[spec.y]];
+      if (y !== undefined && y !== null) {
+        const xlim = p.view?.xlim;
+        const x = known!.points.find((q) => q.index === rest[spec.y!])?.x ?? p.cursors.at[0]?.x ?? (xlim ? (xlim[0] + xlim[1]) / 2 : 0);
+        updatePanel(id, (s) => ({ ...s, cursors: { ...s.cursors, type: "cross", at: [{ x, y }, ...s.cursors.at.slice(1)] } }));
+        delete rest[spec.y];
+      }
+    }
+    if (JSON.stringify(resultsOf(path).at) !== JSON.stringify(rest)) changeResults(path, () => ({ at: Object.keys(rest).length ? rest : null }));
     const api = panelApi(id);
     if (Object.keys(moved).length) api.updateSpec({ index: { ...(spec.index ?? {}), ...moved } });
     for (const [axis, i] of Object.entries(rest)) {
       const chosen = p.settings.select?.[axis];
       if (chosen && !chosen.includes(i)) api.updateSettings({ select: { ...p.settings.select, [axis]: [...chosen, i].sort((a, b) => a - b) } });
     }
+  };
+  // Panels of results (a fitted parameter over the swept axes) and the panel of the curves they are of follow each
+  // other: the active one leads, so they can't chase each other.
+  const source = sourceOf(info, rec.panels, live, act.id);
+  const about = source ?? act;
+  const aboutLive = live[about.id] ?? NO_LIVE;
+  const besides = resultPanels(info, rec.panels, live, about.id);
+  const leading: Leading = source
+    ? { lead: "point", to: source.id, at: pointOf(live[act.id], info) }
+    : { lead: "curve", from: act.id, panels: besides.map((q) => q.id) };
+  const addBeside = (value: string, map: boolean) => {
+    const here = besides[0];
+    const spec: PlotSpec = { values: [value], kind: map ? "heatmap" : "curve" };
+    if (here) panelApi(here.id).updateSpec({ values: [value] });
+    else if (full) toast(`At most ${MAX_PANELS} panels: remove one first.`, "info");
+    else addPanel(spec, true);
   };
   const nameOf = (name: string) => info.axes.find((a) => a.name === name)?.label || info.values.find((v) => v.name === name)?.label || name;
   const unitOf = (name: string | null | undefined) => info.axes.find((a) => a.name === name)?.unit ?? "";
@@ -1326,7 +1357,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                     onDragOver={allowDrop}
                     onDrop={(e) => dropOn(e, i)}
                   >
-                    {live[p.id]?.resolved && <PanelResults path={path} panel={viewOf(p.id, live[p.id])} starting={i === rec.active && insp.open && insp.tab.startsWith("analysis:")} />}
+                    {live[p.id]?.resolved && <PanelResults path={path} panel={viewOf(p.id, live[p.id])} starting={p.id === about.id && insp.open && insp.tab.startsWith("analysis:")} />}
                     <ExploreView
                       key={`${viewKey}-${panelKeys[p.id] ?? 0}`}
                       active={!several || i === rec.active}
@@ -1406,7 +1437,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             area={bodyEl}
             width={300}
             height={190}
-            keep={several ? PANEL_BAR_PX + rows * (leastHeight + PANEL_GAP_PX) : 0}
+            // (an analysis's tab stays: it is what the parameters beside the curve were asked from)
+            keep={several && !insp.tab.startsWith("analysis:") ? PANEL_BAR_PX + rows * (leastHeight + PANEL_GAP_PX) : 0}
             className="explore-inspector"
             tabs={[
               { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
@@ -1424,16 +1456,20 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                         path={path}
                         tab={tab}
                         offered={offered}
-                        panel={viewOf(act.id, actLive)}
+                        panel={aboutLive.resolved ? viewOf(about.id, aboutLive) : viewOf(act.id, actLive)}
                         labels={nameOf}
-                        units={{ x: unitOf(resolved.spec.x) }}
+                        units={{ x: unitOf((aboutLive.resolved ?? resolved).spec.x) }}
                         axesOf={(value) => axesOfValue(info, value)}
                         onAlong={(x) => {
-                          const { x: was, y } = resolved.spec;
-                          actApi.updateSpec(resolved.kind === "heatmap" && x === y ? { x, y: was } : { x, y: undefined, series: undefined, select: undefined });
+                          const shown = aboutLive.resolved ?? resolved;
+                          const { x: was, y } = shown.spec;
+                          panelApi(about.id).updateSpec(shown.kind === "heatmap" && x === y ? { x, y: was } : { x, y: undefined, series: undefined, select: undefined });
                         }}
-                        onAt={(to) => goToCurve(act.id, to)}
-                        onPanel={(value, map) => addPanel(map ? { values: [value], kind: "heatmap" } : { values: [value] })}
+                        onAt={(to) => goToCurve(about.id, to)}
+                        beside={besides[0]?.spec.values?.[0] ?? null}
+                        onBeside={(value, map) => (value ? addBeside(value, map) : besides.forEach((q) => removePanel(rec.panels.indexOf(q))))}
+                        resultsOf={source ? null : (valueOf(info, act.spec.values?.[0])?.group?.of ?? null)}
+                        onSource={(of) => addPanel({ values: [of.value], kind: of.across ? "heatmap" : "curve", x: of.along, ...(of.across ? { y: of.across } : {}) }, true)}
                         onValues={() => void valuesMade()}
                       />
                     ),
@@ -1445,6 +1481,14 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           />
         </div>
       )}
+      <FollowResults path={path} follow={leading} goTo={goToCurve} mark={(id, spec, cursor) => {
+        const q = rec.panels.find((p) => p.id === id);
+        if (!q) return;
+        const r = live[id]?.resolved?.spec;
+        const index = Object.fromEntries(Object.entries(spec).filter(([a, i]) => r?.slices?.some((s) => s.axis === a) && r.index?.[a] !== i));
+        if (Object.keys(index).length) panelApi(id).updateSpec({ index: { ...(r?.index ?? {}), ...index } });
+        if (cursor) updatePanel(id, (s) => ({ ...s, cursors: { ...s.cursors, type: "cross", at: [cursor], active: 0 } }));
+      }} live={live} />
       {menu && <ContextMenu menu={menu} onClose={() => setMenu(null)} />}
       {exporting && (
         <ExportDialog
@@ -1526,6 +1570,35 @@ interface ControlsProps {
   colourFactor?: number;
   /** Processing → Analysis for the plot type shown (plan 30, 3a): nothing without a plugin's. */
   analysis?: (kind: string) => ReactNode;
+}
+
+const valueOf = (info: FileInfo, name: string | undefined) => info.values.find((v) => v.name === name);
+
+/** The panel showing the curves that the results drawn in panel `id` are of, or null: `id` draws none, or no panel
+ *  shows them (in that direction). */
+function sourceOf(info: FileInfo, panels: PanelState[], live: Record<string, Live>, id: string): PanelState | null {
+  const of = valueOf(info, live[id]?.resolved?.spec.values?.[0])?.group?.of;
+  if (!of) return null;
+  return panels.find((q) => showsCurvesOf(live[q.id]?.resolved?.spec, of)) ?? null;
+}
+const showsCurvesOf = (spec: PlotSpec | undefined, of: ResultsOf) => !!spec?.values?.includes(of.value) && spec.x === of.along && (!of.across || spec.y === of.across);
+
+/** The panels of results of the curves panel `id` shows. */
+function resultPanels(info: FileInfo, panels: PanelState[], live: Record<string, Live>, id: string): PanelState[] {
+  const spec = live[id]?.resolved?.spec;
+  return panels.filter((q) => {
+    // (as asked: a panel just added isn't open yet)
+    const of = q.id === id ? null : valueOf(info, (q.spec.values ?? live[q.id]?.resolved?.spec.values)?.[0])?.group?.of;
+    return !!of && showsCurvesOf(spec, of);
+  });
+}
+
+/** The point chosen in a panel of results: its sliders' places and cursor 1's, by axis. */
+function pointOf(l: Live | undefined, info: FileInfo): Record<string, number> {
+  const spec = l?.resolved?.spec, axes = new Set(valueOf(info, spec?.values?.[0])?.axes ?? []);
+  const at = { ...(spec?.index ?? {}), ...(l?.reading?.cursors[0]?.index ?? {}) };
+  const sliders = new Set((spec?.slices ?? []).map((s) => s.axis));
+  return Object.fromEntries(Object.entries(at).filter(([a, i]) => typeof i === "number" && axes.has(a) && (sliders.has(a) || l?.reading?.cursors[0]?.index[a] !== undefined)));
 }
 
 /** The axes of a value that have more than one point, with their words: the directions it can be analysed

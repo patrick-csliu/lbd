@@ -156,7 +156,7 @@ def listed(path: Any, summary_values: List[Dict[str, Any]], explore: bool) -> Li
         of = getattr(v, "_kept", None) or {}
         if of.get("role") in ("error", "state"):        # drawn as error bars, shown in the analysis's tab: no values to plot
             continue
-        out.append({**({"group": {"id": name.rsplit("/", 1)[0], "title": of["title"]}} if "group" in of else {}),
+        out.append({**({"group": {"id": name.rsplit("/", 1)[0], "title": of["title"], "of": of.get("of")}} if "group" in of else {}),
                     "name": name, "unit": v.unit, "label": v.label, "axes": list(v.axes), "shape": list(v.shape),
                     "point": None, "dtype": v.dtype, "complex": v.dtype.startswith("complex"), "categories": None,
                     "plugin": name.split("/", 1)[0], "kept": name not in mine})

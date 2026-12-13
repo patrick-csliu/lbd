@@ -349,7 +349,13 @@ lbd-fit it is **Fit**:
   On a map, the fitted positions are drawn
   over it, and a map fitted as an image is drawn as contour lines.
 - *Every curve of a sweep:* below the table, the parameter you choose over the swept axis. A point
-  that is not filled is a fit to check; click a point to go to that curve (it is shown on the plot if it wasn't). **Open as a panel** plots it.
+  that is not filled is a fit to check; click a point to go to that curve (it is shown on the plot if it wasn't). **With parameters**
+  shows that parameter in a panel beside the curves, with its errors: over one swept axis as a curve, over more as a
+  map, with sliders for the rest. The two panels are joined: click a point and its curve is shown with its fit;
+  move a slider or choose another curve and its point is marked.
+- *A parameter is data over the other axes.* The centre of a fit along D of data over A, B, C and D is a value
+  over A, B and C: choose it in any plot, with sliders, cursors and operations. On a plot of it, the Fit tab shows
+  the fit it comes from.
 - **Copy numbers** puts one curve's numbers on the clipboard. A single curve of a sweep can't be saved.
 - **Save in file…** asks once, and can write the same numbers as metadata, so the Library can search them. The
   file gets the parameters, never the curves; its data isn't changed. Open the file again and the fit is

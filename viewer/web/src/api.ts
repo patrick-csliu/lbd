@@ -1001,6 +1001,13 @@ export interface AxisInfo {
   variable?: { label: string; total: number; min: number | null; max: number | null; steps?: number; per_step?: [number, number]; depends_on?: string };
 }
 
+/** What a set of results is of: a value, worked on along an axis (a map's model: and across another). */
+export interface ResultsOf {
+  value: string;
+  along: string;
+  across: string | null;
+}
+
 export interface ValueInfo {
   name: string;
   unit: string;
@@ -1019,7 +1026,7 @@ export interface ValueInfo {
   plugin?: string;
   kept?: boolean;
   /** the set of results it belongs to (plan 36: "Fit of S21: Lorentzian"): listed together, folded */
-  group?: { id: string; title: string };
+  group?: { id: string; title: string; of?: ResultsOf | null };
   /** a single number (no axes), as text with a unit prefix: "21 µs" */
   text?: string;
   /** a value on a variable sweep (16.42): its real axes, and its shape in steps */

@@ -2453,7 +2453,7 @@ def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
 
     What its group says of a value is on it as `_kept`: {"group": the group's name, "title": its
     label, "role": "result", "error", "summary" or "state", "error_of": the name of the value whose
-    error it is}."""
+    error it is, "of": {"value", "along", "across"}: what the set is the results of, where its `from` says}."""
     path = Path(path)
     out: Dict[str, Value] = {}
     with _open(path, "r") as f:
@@ -2496,8 +2496,20 @@ def _plugin_values(path: PathLike, data: Any = True) -> Dict[str, "Value"]:
             take(g, pid, {})
             for name in sorted(g):
                 if isinstance(g[name], h5py.Group):
-                    take(g[name], f"{pid}/{name}", {"group": name, "title": _attr_str(g[name], "label", name, path)})
+                    take(g[name], f"{pid}/{name}", {"group": name, "title": _attr_str(g[name], "label", name, path),
+                                                    **_made_of(_attr_str(g[name], "from", "", path))})
     return out
+
+
+def _made_of(origin: str) -> Dict[str, Any]:
+    """{"of": {"value", "along", "across"}} of a set of results, from its `from` (spec §1.10), or {}."""
+    try:
+        made = json.loads(origin) if origin else None
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(made, dict) or not made.get("value") or not made.get("along"):
+        return {}
+    return {"of": {"value": str(made["value"]), "along": str(made["along"]), "across": made.get("across")}}
 
 
 def with_plugin_values(d: "Dataset", path: Optional[PathLike] = None, data: Any = True) -> "Dataset":

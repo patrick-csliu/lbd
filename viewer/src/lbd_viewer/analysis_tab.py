@@ -438,7 +438,7 @@ def values_of(r: Results) -> Dict[str, Any]:
     def add(name: str, a: Any, unit: str, label: str, role: str, of: Optional[str] = None) -> None:
         a = np.asarray(a)
         v = lbd.Value(f"{prefix}/{name}", a, list(r.axes), unit=unit, label=label, shape=a.shape, dtype=str(a.dtype))
-        v._kept = {"group": r.group, "title": r.label, "role": role, **({"error_of": f"{prefix}/{of}"} if of else {})}
+        v._kept = {"group": r.group, "title": r.label, "role": role, "of": {"value": r.value, "along": r.along, "across": r.across}, **({"error_of": f"{prefix}/{of}"} if of else {})}
         out[v.name] = v
 
     for c in r.columns:

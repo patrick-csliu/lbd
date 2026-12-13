@@ -174,7 +174,7 @@ def test_a_number_opens_over_the_swept_axis_as_a_panel(fit):
     tab.locator(".tab-run .primary").click()
     over = tab.get_by_role("region", name="Every curve")
     expect(over.get_by_label("Number shown over the curves")).to_have_value("centre", timeout=CALL_MS)
-    frames(page, lambda: over.get_by_role("button", name="Open as a panel").click())
+    frames(page, lambda: over.get_by_role("button", name="With parameters").click())
     expect(page.locator(".panel-title .panel-name").nth(1)).to_contain_text("centre")
 
 
@@ -348,3 +348,87 @@ def test_save_and_copy_are_of_the_result_shown(fit):
     tab.get_by_label("Model").select_option(label="Line")
     expect(save).to_be_disabled()
     expect(save).to_have_attribute("title", re.compile("The settings changed since"))
+
+
+# ---- plan 37: the parameters over the other axes, joined with their curves (F-3307 to F-3309) ---------------
+
+
+@pytest.fixture
+def four(fit, viewer):
+    """A (2) × B (3) × C (4) × t, fitted along t: the centre says where a curve is."""
+    a, b, c = np.arange(2.0), np.arange(3.0), np.arange(4.0)
+    centre = 3.0 + a[:, None, None] * 1.5 + b[None, :, None] * 0.5 + c[None, None, :] * 0.1
+    d = lbd.Dataset(title="Four")
+    for name, data, unit in (("A", a, "V"), ("B", b, "T"), ("C", c, "K")):
+        d.add_axis(name, data, unit=unit)
+    d.add_axis("t", X, unit="s")
+    d.add_value("v", 0.3 + 2.0 * np.exp(-0.5 * ((X - centre[..., None]) / 0.7) ** 2) + noise((2, 3, 4, 201), size=0.01),
+                axes=["A", "B", "C", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "C", "values": ["v"]}
+    d.save(viewer.data / "four.lbd")
+    page, tab = fit("four")
+    expect(tab.locator(".tab-direction")).to_contain_text("One fit per A, B, C: 2 × 3 × 4 = 24")
+    tab.get_by_role("button", name="All 24 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(tab.get_by_role("region", name="Every curve")).to_contain_text("24 found", timeout=CALL_MS)
+    return page, tab, centre
+
+
+def test_a_point_of_the_parameters_shows_its_curve_and_a_curve_marks_its_point(four):
+    page, tab, centre = four
+    tab.get_by_role("button", name="With parameters").click()
+    panels = page.locator(".panel")
+    expect(panels).to_have_count(2)
+    expect(panels.nth(0)).to_have_class(re.compile("active"))            # still about the curves
+    where, beside = tab.locator(".tab-where"), panels.nth(1)
+    expect(beside.locator(".panel-title")).to_contain_text("centre")
+    page.wait_for_timeout(800)
+    # a point of the map of centres: its curve, by the sliders and the curve's own axis, and the tab's numbers
+    plot = beside.locator(".explore-overlay")
+    box = plot.bounding_box()
+    plot.click(position={"x": box["width"] * 0.45, "y": box["height"] * 0.3})
+    expect(beside).to_have_class(re.compile("active"))
+    expect(where).not_to_contain_text("B = 0 T")
+    text = where.inner_text()
+    at = {n: float(re.search(rf"{n} = ([\d.]+)", text)[1]) for n in "ABC"}
+    i = tuple(int(at[n]) for n in "ABC")
+    assert i != (0, 0, 0)
+    expect(numbers(tab, "centre")).to_contain_text(f"{centre[i]:.1f}"[:3])
+    assert abs(value(tab, "centre") - centre[i]) < 0.02
+    # the other way: another curve, by the tab's small plot, marks its point
+    panels.nth(0).locator(".panel-title").click()
+    expect(panels.nth(0)).to_have_class(re.compile("active"))
+    tab.get_by_label("Over", exact=True).select_option("A")
+    tab.get_by_role("slider").press("ArrowRight" if i[0] == 0 else "ArrowLeft")
+    other = (1 - i[0], *i[1:])
+    expect(where).to_contain_text(f"A = {other[0]} V")
+    panels.nth(1).locator(".panel-title").click()
+    page.get_by_role("tab", name="Cursors", exact=True).click()
+    read = page.get_by_role("tabpanel", name="Cursors").get_by_text(re.compile(r"^[\d.]+ s$")).first
+    expect(read).to_be_visible()
+    assert abs(float(read.inner_text().split()[0]) - centre[other]) < 0.02
+
+
+def test_the_number_shown_beside_is_changed_in_its_panel_and_taken_away(four):
+    page, tab, _ = four
+    tab.get_by_role("button", name="With parameters").click()
+    panels = page.locator(".panel")
+    expect(panels).to_have_count(2)
+    tab.get_by_label("Number shown over the curves").select_option(label="sigma")
+    expect(panels.nth(1).locator(".panel-title")).to_contain_text("sigma")
+    expect(panels).to_have_count(2)                                      # the same panel, not another
+    tab.get_by_role("button", name="Curve and fit").click()
+    expect(panels).to_have_count(1)
+
+
+def test_a_panel_of_parameters_alone_offers_its_curves(four):
+    page, tab, _ = four
+    tab.get_by_role("button", name="With parameters").click()
+    panels = page.locator(".panel")
+    expect(panels).to_have_count(2)
+    panels.nth(0).get_by_role("button", name=re.compile("Remove|Close")).first.click()
+    expect(panels).to_have_count(1)
+    expect(tab).to_contain_text("This plot shows a result of the fit of v along t")
+    tab.get_by_role("button", name="Show its curves").click()
+    expect(panels).to_have_count(2)
+    expect(tab.get_by_label("Fit along")).to_have_value("t")

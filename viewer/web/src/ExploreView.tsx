@@ -148,7 +148,7 @@ const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
 const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
-function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, faint = false) {
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, faint = 0) {
   ctx.beginPath();
   let pen = false;
   c.x.forEach((x, i) => {
@@ -164,8 +164,9 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow[
   if (faint) {
     // one of many beside the curve looked at: a thin line, so the data stays visible
     ctx.save();
-    ctx.globalAlpha *= 0.5;
+    ctx.globalAlpha *= faint;
     ctx.strokeStyle = color;
+    ctx.setLineDash([4, 3]);
     ctx.lineWidth = 1;
     ctx.stroke();
     ctx.restore();
@@ -245,7 +246,7 @@ function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & 
   if (kind === "heatmap") for (const c of d.lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start);
   else
     for (const here of [false, true])
-      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, !here);
+      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, here ? 0 : d.curves.length > 12 ? 0.3 : 0.8);      // (paler where there are many)
   if (kind === "heatmap")
     for (const p of d.points) {
       const [px, py] = toPx(m, p.x, p.y);
