@@ -23,7 +23,10 @@ def test_the_cards_on_off_and_a_setting_read_back_by_the_plugin(demo_viewer, new
     page = new_page("Explore")
     demo = card(page, "LBD Demo")
     expect(demo).to_contain_text("lbd-demo development")                # --plugin-dev: "development"
-    expect(demo).to_contain_text("☰ → Tools → LBD Demo")          # what it adds, from its manifest
+    adds = demo.get_by_text("☰ → Tools → LBD Demo").first               # what it adds, from its manifest
+    expect(adds).to_be_hidden()                                        # folded, so many cards stay a short list
+    demo.get_by_text(re.compile(r"^What it adds · \d+ parts · ")).click()
+    expect(adds).to_be_visible()
     on = demo.get_by_role("switch", name="On")
     expect(on).to_be_checked()
     on.click()                                                          # it follows the viewer's answer

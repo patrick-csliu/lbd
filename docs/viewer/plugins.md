@@ -95,7 +95,8 @@ says what the plugin is; what you set for it is on its own page.
   browser tab, and its process ends. A plugin you add is off until you turn it on.
 - Its name, id and version (*development* for a plugin given with `lbd-view --plugin-dev`), and
   where it comes from: a project folder, LBD's plugin folder or LBD's Python.
-- **What it adds**: every part and where it shows, in the words of the place (☰ → **Tools**, a side bar,
+- **What it adds**, folded to one line (how many parts, and whether it uses the internet); a press on
+  it lists every part and where it shows, in the words of the place (☰ → **Tools**, a side bar,
   the Library, a file's right-click menu, the Inspector, Explore's Processing, Figure's Plot type…).
 - **What it declares**: whether it uses the internet (and the hosts it says it connects to),
   reads files besides those LBD gives it, and asks LBD to save results into data files. These are

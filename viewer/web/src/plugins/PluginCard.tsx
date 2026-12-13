@@ -42,10 +42,12 @@ export function declaresOf(plugin: Plugin): string[] {
   ];
 }
 
-/** What it adds and declares, as the card and the Add dialog show them. */
-export function PluginFacts({ plugin, addsOpen = false, declaresFirst = false }: { plugin: Plugin; addsOpen?: boolean; /** before adding it: what it declares, open, above what it adds */ declaresFirst?: boolean }) {
+/** What it adds and declares, as the card, the plugin's page and the Add dialog show them: folded
+ * to a line each, so many plugins stay a short list. */
+export function PluginFacts({ plugin, declaresFirst = false }: { plugin: Plugin; /** before adding it: what it declares, open, above what it adds */ declaresFirst?: boolean }) {
   const adds = addsOf(plugin);
   const parts = Object.values(plugin.parts).reduce((n, p) => n + p.length, 0);
+  const internet = Boolean((plugin.info.manifest?.declares as Record<string, Record<string, Json> | undefined> | undefined)?.network?.uses);
   const declares = plugin.info.manifest && (
     <details key="declares" open={declaresFirst}>
       <summary>What it declares</summary>
@@ -61,9 +63,9 @@ export function PluginFacts({ plugin, addsOpen = false, declaresFirst = false }:
     <>
       {declaresFirst && declares}
       {adds.length > 0 && (
-        <details key="adds" open={addsOpen}>
+        <details key="adds">
           <summary>
-            What it adds <span className="muted small">· {parts} part{parts === 1 ? "" : "s"}</span>
+            What it adds <span className="muted small">· {parts} part{parts === 1 ? "" : "s"} · {internet ? "uses the internet" : "no internet"}</span>
           </summary>
           <ul className="small">
             {adds.map((a) => (
@@ -312,7 +314,7 @@ function PluginAbout({ plugin, version, platform, card, children }: { plugin: Pl
           Turned off because its files changed since you turned it on ({info.changed.join(", ")}). Turn it on again to use it as it is now.
         </Note>
       )}
-      <PluginFacts plugin={plugin} addsOpen={card} />
+      <PluginFacts plugin={plugin} />
       {(info.crashes > 0 || info.muted) && (
         <div className="small plugin-crashes">
           Stopped working {info.crashes} time{info.crashes === 1 ? "" : "s"}.
