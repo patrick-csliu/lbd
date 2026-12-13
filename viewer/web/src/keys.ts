@@ -26,6 +26,7 @@ export const EXPLORE_PLOT_KEYS: [string, string][] = [
   ["Drag elsewhere", "zoom to a box (a flat box: one axis)"],
   ["Right or middle drag", "pan"],
   ["Wheel", "zoom (Shift: horizontal only, Alt: vertical only)"],
+  ["On an axis (its numbers)", "wheel: zoom that axis only; drag: move it; double-click: show all of it"],
   ["Double-click ⟲ Reset view", "show everything and follow the data again"],
   ["Right-click, Shift + F10 or the Menu key", "menu: cursors, max, min, peak, cuts, Save row / column / trace as .lbd"],
   ["← →", "move the active cursor one stored point (Shift: 10)"],

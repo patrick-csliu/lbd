@@ -263,6 +263,17 @@ function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & 
   ctx.restore();
 }
 
+/** The axis a place of the picture (CSS pixels) is on: the strip of its numbers and label, as long as the plot's
+ *  side (left of it y, under it x; `right`: a right-hand axis is there, which moves with the left one), or
+ *  null. The wheel, a drag, a double-click and the pointer all ask this. */
+function axisAt(m: Mapping, x: number, y: number, right: boolean): "x" | "y" | null {
+  const [l, t, w, h] = m.plot;
+  if (x >= l && x <= l + w && y > t + h) return "x";
+  if (y >= t && y <= t + h && (x < l || (right && x > l + w))) return "y";
+  return null;
+}
+const AXIS_TIP = "Wheel: zoom this axis · drag: move it · double-click: show all of it";
+
 function toData(m: Mapping, px: number, py: number): [number, number] {
   const [l, t, w, h] = m.plot;
   const x0 = fwd(m.xscale, m.view.xlim[0]), x1 = fwd(m.xscale, m.view.xlim[1]);
@@ -652,7 +663,7 @@ export default function ExploreView({
   const topCut = useRef<HTMLCanvasElement>(null);
   const rightCut = useRef<HTMLCanvasElement>(null);
   const box = useRef<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
-  const pan = useRef<{ x: number; y: number; view: View } | null>(null);
+  const pan = useRef<{ x: number; y: number; view: View; axis?: "x" | "y" } | null>(null);
   const turning = useRef<{ x: number; y: number; angle: Angle; moved: boolean } | null>(null); // a 3D plot: left drag
   const picked = useRef<[number, number] | null>(null); // a 3D plot: where the bar read is, CSS pixels
   const analysisDrawn = useRef<AnalysisDrawn | null>(null); // a plugin's analysis: its curves and marks (plan 30, 3a)
@@ -1117,7 +1128,8 @@ export default function ExploreView({
   }, [paintOverlay]);
   clearCursorsRef.current = clearCursors;
 
-  // Pointing at a dot on a cursor line names its trace and the number read there.
+  // Pointing at a dot on a cursor line names its trace and the number read there; at an axis, what the
+  // mouse does there.
   useEffect(() => {
     const c = overlay.current;
     if (!c) return;
@@ -1134,7 +1146,9 @@ export default function ExploreView({
           text = row ? `${p.label}: ${si(row.value, row.unit ?? cur!.table!.unit)}` : `${p.label}: ${si(p.x, cur!.crossings?.x_unit ?? "")}`;
         }
       }
-      c.title = text;
+      const s = shownScale.current;
+      if (!text && m && kindOf(kindRef.current).axes !== "3d" && axisAt(m, (e.clientX - box.left) / s, (e.clientY - box.top) / s, !!frame.current?.meta.right)) text = AXIS_TIP;
+      if (c.title !== text) c.title = text;
     };
     c.addEventListener("mousemove", move);
     return () => c.removeEventListener("mousemove", move);
@@ -1598,6 +1612,9 @@ export default function ExploreView({
     return [(e.clientX - r.left) / s, (e.clientY - r.top) / s];
   };
 
+  /** The axis under a place of the picture (the 3D plots have none: the mouse turns them). */
+  const axisUnder = (m: Mapping, x: number, y: number) => (kindOf(kindRef.current).axes === "3d" ? null : axisAt(m, x, y, !!frame.current?.meta.right));
+
   useEffect(() => {
     const c = overlay.current;
     if (!c) return;
@@ -1614,11 +1631,11 @@ export default function ExploreView({
       const [px, py] = cssPoint(e);
       const [x, y] = toData(m, px, py);
       const f = Math.exp(e.deltaY * 0.0015);
-      const v = wanted.current;
+      const v = wanted.current, axis = axisUnder(m, px, py); // over an axis: only that one
       markMoving();
       setView({
-        xlim: e.altKey ? v.xlim : zoomRange(v.xlim, x, f, m.xscale),
-        ylim: e.shiftKey ? v.ylim : zoomRange(v.ylim, y, f, m.yscale),
+        xlim: axis === "y" || (!axis && e.altKey) ? v.xlim : zoomRange(v.xlim, x, f, m.xscale),
+        ylim: axis === "x" || (!axis && e.shiftKey) ? v.ylim : zoomRange(v.ylim, y, f, m.yscale),
       });
     };
     c.addEventListener("wheel", onWheel, { passive: false });
@@ -1764,7 +1781,9 @@ export default function ExploreView({
         return;
       }
       down.current = { x, y };
-      box.current = { x0: x, y0: y, x1: x, y1: y };
+      const m = current(), axis = m && axisUnder(m, x, y);
+      if (axis && wanted.current) pan.current = { x, y, view: wanted.current, axis }; // an axis is moved, never a box or a cursor
+      else box.current = { x0: x, y0: y, x1: x, y1: y };
     } else if ((e.button === 1 || e.button === 2) && wanted.current) {
       e.preventDefault();
       down.current = { x, y };
@@ -1793,7 +1812,9 @@ export default function ExploreView({
       placeCursor(drag.current, x, y, e.altKey, !e.altKey);
       return;
     }
-    if (!box.current && !pan.current) {
+    const axis = m && !box.current && !pan.current && cursorAt(x, y) === null ? axisUnder(m, x, y) : null;
+    if (axis) (e.target as HTMLCanvasElement).style.cursor = axis === "x" ? "ew-resize" : "ns-resize";
+    else if (!box.current && !pan.current) {
       (e.target as HTMLCanvasElement).style.cursor = cursorAt(x, y) !== null ? (readingRef.current?.type === "vertical" ? "ew-resize" : readingRef.current?.type === "horizontal" ? "ns-resize" : "move") : "crosshair";
     }
     if (box.current) {
@@ -1806,8 +1827,8 @@ export default function ExploreView({
       if (Math.abs(x - p.x) < 3 && Math.abs(y - p.y) < 3) return; // not a pan yet (a right-click?)
       markMoving();
       setView({
-        xlim: shiftRange(p.view.xlim, (-(x - p.x) / w) * vx, m.xscale),
-        ylim: shiftRange(p.view.ylim, ((y - p.y) / h) * vy, m.yscale),
+        xlim: p.axis === "y" ? p.view.xlim : shiftRange(p.view.xlim, (-(x - p.x) / w) * vx, m.xscale),
+        ylim: p.axis === "x" ? p.view.ylim : shiftRange(p.view.ylim, ((y - p.y) / h) * vy, m.yscale),
       });
     }
   };
@@ -1847,6 +1868,18 @@ export default function ExploreView({
       setView({ xlim: wx >= 4 ? [ax, bx] : v.xlim, ylim: wy >= 4 ? [ay, by] : v.ylim });
     }
     paintOverlay();
+  };
+
+  /** A double-click on an axis: all of that axis, the other keeps its zoom. Follow the data stays as it is (as
+   *  for Reset view). */
+  const onAxisDoubleClick = (e: { clientX: number; clientY: number }) => {
+    const m = current(), v = wanted.current, full = frame.current?.meta.full;
+    const axis = m && axisUnder(m, ...cssPoint(e));
+    if (!axis || !v || !full) return;
+    const next = axis === "x" ? { ...v, xlim: full[0] } : { ...v, ylim: full[1] };
+    resetAxes.current = { ...resetAxes.current, [axis]: true }; // the server says where all of it is
+    showView(next);
+    onUserViewRef.current?.(next);
   };
 
   /** A 3D plot: the bar at this place, from the server (no cursor lines: its numbers are in the Cursors tab). */
@@ -2427,6 +2460,7 @@ export default function ExploreView({
           onPointerDown={onPointerDown}
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
+          onDoubleClick={onAxisDoubleClick}
           onPointerLeave={() => setMouse(null)}
           onContextMenu={(e) => e.preventDefault()}
           onKeyDown={onKeyDown}

@@ -39,6 +39,9 @@ key.
 | Do | What happens |
 |---|---|
 | Turn the mouse wheel | Zooms around the mouse. Shift: only horizontally; Alt: only vertically. |
+| Wheel over an axis' numbers | Zooms only that axis. With a right-hand axis, left and right zoom together. |
+| Drag an axis' numbers | Moves only that axis. |
+| Double-click an axis' numbers | Shows all of that axis; the other keeps its zoom. |
 | Drag with the left button | Zooms to the box drawn. A flat box zooms one axis. |
 | Drag with the right or middle button | Moves the view. |
 | **Reset view** (⟲), 0 or Home | Shows all the data. **Follow the data** stays as it was. |

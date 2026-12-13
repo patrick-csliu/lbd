@@ -29,6 +29,7 @@ import re
 import secrets
 import threading
 import time
+import warnings
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -1043,8 +1044,10 @@ class ExploreSession:
                                                  color=artist.get_color(), antialiased=False, transform=self.ax.transAxes,
                                                  zorder=artist.get_zorder(), label="_dots")
         # Many curves are drawn as one picture over the plot area (see render).
-        self.line_image = self.ax.imshow(np.zeros((1, 1, 4), np.uint8), extent=(0, 1, 0, 1), transform=self.ax.transAxes,
-                                         interpolation="nearest", aspect="auto", zorder=2, visible=False)
+        with warnings.catch_warnings():              # (its 0 … 1 is of the axes' area, no limit of a log axis)
+            warnings.filterwarnings("ignore", "Attempt to set non-positive", UserWarning)
+            self.line_image = self.ax.imshow(np.zeros((1, 1, 4), np.uint8), extent=(0, 1, 0, 1), transform=self.ax.transAxes,
+                                             interpolation="nearest", aspect="auto", zorder=2, visible=False)
         self.line_colors = np.array([[*mcolors.to_rgba_array(a.get_color())[0][:3] * 255, 255] for a in self.lines],
                                     dtype=np.uint8).reshape(-1, 4)
         apart = getattr(m, "units_apart", None)
