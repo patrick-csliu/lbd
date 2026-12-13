@@ -305,13 +305,13 @@ def test_a_fit_that_doesnt_converge_is_said_and_in_a_sweep_with_its_position(mon
         raise RuntimeError("Optimal parameters not found: The maximum number of function evaluations is exceeded.")
 
     monkeypatch.setattr(engine, "curve_fit", gives_up)
-    with pytest.raises(lbd_fit.FitError, match="The fit didn't converge .*Try other starting values or bounds"):
+    with pytest.raises(lbd_fit.FitError, match="The fit didn't settle on a result.*other starting values or limits"):
         lbd_fit.fit_curve("line", X, X)
     a, b, values = sweep_data()
     s = lbd_fit.fit_sweep("gaussian", X, values, axis=1, swept=[("a", a), ("b", b)])
     assert s.failed.all() and len(s.problems) == 12
     assert s.problems[0]["at"] == "a = 0, b = -1 (index (0, 0))"
-    assert "didn't converge" in s.problems[0]["message"]
+    assert "didn't settle" in s.problems[0]["message"]
 
 
 def test_stop_during_a_sweep():
@@ -379,7 +379,7 @@ def test_a_bound_limits_a_parameter_and_a_start_replaces_the_guess():
 
 @pytest.mark.parametrize("keywords, message", [
     ({"fixed": {"width": 1}}, "Held fixed names 'width', which the model 'Gaussian' doesn't have"),
-    ({"bounds": {"sigma": (2, 1)}}, "The bounds of 'sigma' are \\(2.0, 1.0\\): the lowest must be below the highest"),
+    ({"bounds": {"sigma": (2, 1)}}, "The limits of sigma are 2 and 1: the lowest must be below the highest"),
     ({"start": {"centre": "middle"}}, "The starting value of 'centre' is 'middle', not a number"),
     ({"fixed": {"amplitude": 1, "centre": 4, "sigma": 1, "offset": 0}}, "Every parameter is held fixed"),
 ])

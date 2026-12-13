@@ -450,7 +450,7 @@ def points_problem(contribution: Any, grid: Any) -> Tuple[int, Optional[str]]:
     points = int(np.isfinite(grid.a[0]).sum()) if per_trace else int(np.isfinite(grid.a).sum())
     title = contribution.title
     if contribution.min_points is not None and points < contribution.min_points:
-        return points, (f"{points} point{'s' if points != 1 else ''} to work on; {title} needs at least "
+        return points, (f"{points or 'no'} point{'s' if points != 1 else ''} to work on; {title} needs at least "
                         f"{contribution.min_points}")
     if contribution.max_points is not None and grid.a.shape[1] > contribution.max_points:
         return points, f"{grid.a.shape[1]} points; {title} takes at most {contribution.max_points}: crop the range"

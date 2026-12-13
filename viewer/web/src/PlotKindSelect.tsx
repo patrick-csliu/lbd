@@ -10,7 +10,7 @@ import type { Plugin } from "./plugins/plugins";
  * The list follows the plugins as they are turned on and off; a type that isn't there any more
  * stays the one shown, saying what is missing, so another (Curves too) can be chosen.
  */
-export function PlotKindSelect({ path, value, first, page, onChoose }: { path: string; value: string; first?: string; page: "explore" | "figure"; onChoose: (kind: string, values: string[] | null) => void }) {
+export function PlotKindSelect({ path, value, first, offered = "", page, onChoose }: { path: string; value: string; first?: string; /** the values listed now: asked again when they change */ offered?: string; page: "explore" | "figure"; onChoose: (kind: string, values: string[] | null) => void }) {
   const [kinds, setKinds] = useState<KindInfo[] | null>(null);
   const { revision, all } = usePlugins();
   useEffect(() => {
@@ -25,7 +25,7 @@ export function PlotKindSelect({ path, value, first, page, onChoose }: { path: s
     return () => {
       current = false;
     };
-  }, [path, first, revision]);
+  }, [path, first, revision, offered]);
   const order = page === "figure" ? ["curve", "scatter", "heatmap"] : ["curve", "heatmap"];
   // every type the server knows that this page shows: a computed one (Histogram, it counts the
   // values) is Explore only (20.18)

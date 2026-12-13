@@ -49,6 +49,8 @@ export interface Start {
   about: Record<string, string>;
   curves: TabShown["curves"];
   lines: TabShown["lines"];
+  /** why it can't start here, or null */
+  problem?: string | null;
 }
 
 export interface FileResults {

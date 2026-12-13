@@ -320,12 +320,26 @@ def start(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict
     over = "all" if scope == "all" else "one" if c.per_trace else "shown"
     try:
         run = pe.start_analysis(w, plugins, plugin, name, params, trace=_trace_at(w, at) if over == "one" else None,
-                                over=over, on_end=lambda r: _ended(w, r, here, before))
+                                over=over, on_end=lambda r: _ended(w, r, here, before), check=_every if scope == "all" else None)
     except BaseException:
         w.close()
         raise
     pe._keep(s, run)                                  # polled and stopped through the panel's session
     return run
+
+
+def _every(source: Dict[str, Any]) -> None:
+    """Refuse a run over every curve whose results have no place, before it runs."""
+    from .plugin_explore import _placeable
+
+    why = _placeable(source)
+    if why:
+        raise ExploreError(CANT_EVERY)
+
+
+# (an equation for x, an operation that makes another axis, a value on the horizontal axis)
+CANT_EVERY = ("The results of every curve are kept over the file's axes, and this plot's horizontal axis isn't one of them "
+              "as stored (an equation, an operation or a value is there): turn that off, or work on one curve.")
 
 
 def file_parameters(params: Dict[str, Any]) -> Dict[str, str]:
@@ -365,9 +379,9 @@ def results_of(run: Any, at: Optional[Dict[str, int]]) -> Optional[Results]:
     if at is not None and all(src["fixed"].get(a, 2) == 1 for a in others):
         at = None                                     # the only curve there is: the whole value's
     if at is None:
-        why = _placeable(run)
-        if why:
-            run.made_note = f"The results of every curve can't be placed on the file's axes: {why}."
+        why = _placeable(src)
+        if why:                                       # (refused before a run over every curve: `_every`)
+            run.made_note = f"The results can't be placed on the file's axes: {why}."
             return None
     axes = others if at is None else []
     shape = tuple(src["fixed"][a] for a in axes)
@@ -383,11 +397,12 @@ def results_of(run: Any, at: Optional[Dict[str, int]]) -> Optional[Results]:
                   labels=dict(src.get("axis_labels") or {}))
     notes: Dict[str, int] = {}
     done = 0
+    who = f"{run.plugin_name} {run.version} ({run.title}): "     # whose words they are is clear in its own tab
     for r in run.rows:
         i = () if at is not None else tuple(r.index if a == t else (r.slab or {}).get(a, src["index"].get(a, 0)) for a in axes)
         if r.error:
             if r.error != "no value here":            # (nothing measured there: nothing to work out)
-                out.state[i], out.failures[i] = NONE, r.error
+                out.state[i], out.failures[i] = NONE, r.error.removeprefix(who)
             continue
         done += 1
         out.state[i] = LOOK if r.doubts else GOOD
@@ -728,11 +743,14 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
                   at: Dict[str, int]) -> Dict[str, Any]:
     """Where the analysis would start on the panel's curve: its numbers and its curve, before any run
     (`numbers` None: the analysis has no `start`)."""
+    from lbd.plugins.calling import points_problem
+
     from . import plugin_explore as pe
 
     found, c = analysis_of(plugins, plugin, name)
+    nothing = {"numbers": None, "columns": [], "about": {}, "curves": [], "lines": [], "points": [], "problem": None}
     if c.start is None:
-        return {"numbers": None, "columns": [], "about": {}, "curves": [], "lines": [], "points": []}
+        return nothing
     params = plugins.parameters(found, c, params)
     with s.lock:
         here = curve_at(s, at) if c.per_trace else {**(s.spec.get("index") or {}), **at}
@@ -748,8 +766,20 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
                 k = _trace_at(w, at)
                 g = replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1], labels=None)
             form = w.spec.get("complex") if np.dtype(w.data.values[value.rsplit(".", 1)[0]].dtype).kind == "c" else None
-            grid = pe.to_plugin_grid(pe._crop(g, c, params), "x", form=form)
-            answer = plugins.host.call(found.id, f"analyses/{c.name}", {"grid": grid, **params}, {}, run="start", where=where).value
+            part = pe._crop(g, c, params)
+            points, few = points_problem(c, part)
+            if few or not points:                     # said before any run, in the range's words when it is the range
+                if np.isfinite(g.a).sum() > points:
+                    return {**nothing, "problem": f"The range leaves {few or 'no point to work on'}."}
+                return {**nothing, "problem": f"This curve has {few or 'no point with a value'}."}
+            grid = pe.to_plugin_grid(part, "x", form=form)
+            try:
+                answer = plugins.host.call(found.id, f"analyses/{c.name}", {"grid": grid, **params}, {}, run="start", where=where).value
+            except pe._plugin_failure().PluginFailure as e:
+                if e.kind != "error":
+                    raise
+                # the plugin's own words on why it can't start here: shown as them, not as a fault
+                return {**nothing, "problem": str(e).removeprefix(f"{found.name} {found.version} ({c.title}): ")}
             x, t = w.axis_names()
             r = Results(plugin=found.id, version=found.version, name=c.name, tab=c.tab, value=value, form=form, along=x or "",
                         across=None if c.per_trace else t, axes=[], params=params, steps=w.steps_shown(),
@@ -759,7 +789,7 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
             drawn = _draw(w, plugins, c, r, at, where)
     finally:
         w.close()
-    return {"numbers": {n.name: _num(n.value) for n in answer.numbers}, "columns": r.columns, "about": r.about, **drawn}
+    return {"numbers": {n.name: _num(n.value) for n in answer.numbers}, "columns": r.columns, "about": r.about, "problem": None, **drawn}
 
 
 def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: str,
@@ -784,6 +814,8 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
         return out
     here = int(index.get(t_name, 0)) if t_name else 0
     places = []
+    if not r.numbers:                                 # nothing was worked out anywhere
+        return out
     for k in [here] if heat else range(g.a.shape[0]):
         i = r.place({**index, **({t_name: k} if t_name else {})})
         if (heat or chosen is None or k in chosen) and i is not None and all(np.isfinite(a[i]) for a in r.numbers.values()):
@@ -872,6 +904,8 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
         r = one if one is not None and (whole is None or one.made > whole.made) else whole
         swept = [a for a in s.header.values[value.rsplit(".", 1)[0]].axes if a not in (key[3], key[4])]
         words = _axis_words(s.header)
+        fixed = {n for n, a in s.header.axes.items() if a.group is None and getattr(a, "point_of", None) is None}
+        equation = any((v or "").strip() for k, v in ((s.settings or {}).get("equations") or {}).items() if k == "x")
         where = []
         for a in swept:
             ax, i = s.header.axes[a], int(index.get(a, 0))
@@ -883,6 +917,7 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
                                "at": {a: int(index.get(a, 0)) for a in swept}, "no_curve": NO_CURVE if no_curve else None,
                                "along": {"name": key[3], "label": words.get(key[3], key[3])} if key[3] else None,
                                "elsewhere": _elsewhere(path, key, words),
+                               "cant_every": CANT_EVERY if key[3] not in fixed or (equation and (s.settings or {}).get("ops_on") is not False) else None,
                                "from": None, "row": None, "all": None, "apart": None, "problem": None,
                                "curves": [], "lines": [], "points": []}
         if whole is not None:
@@ -940,7 +975,7 @@ def _over(s: Any, r: Results) -> Dict[str, Any]:
     def flat(a: np.ndarray) -> Optional[List[Optional[float]]]:
         return [_num(v) for v in a.ravel()] if few else None
 
-    return {"kept": r.kept, "written": r.written, "axes": axes, "label": r.label, "prefix": f"{r.plugin}/{r.group}",
+    return {"kept": r.kept, "params": r.params, "written": r.written, "axes": axes, "label": r.label, "prefix": f"{r.plugin}/{r.group}",
             "good": int((r.state == GOOD).sum()), "look": int((r.state == LOOK).sum()),
             "none": int((r.state == NONE).sum()), "not_done": int((r.state == NOT_DONE).sum()),
             "state": r.state.ravel().tolist() if few else None,

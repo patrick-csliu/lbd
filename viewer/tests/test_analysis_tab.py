@@ -601,3 +601,62 @@ def test_very_many_reasons_are_kept_as_far_as_they_fit(viewer, sweep):
     kept = analysis_tab.why_to_keep(r)
     assert 100 < len(kept["doubts"]) < 10_000 and len(json.dumps(kept)) < 64_000          # an attribute's size in HDF5
     assert analysis_tab._why_kept(kept, "doubts", (100, 100))[(0, 5)] == ["a reason of some length"]
+
+
+# ---- plan 37: nothing refused afterwards, no reason left out (F-3305, F-3306, F-3313, F-3315 to F-3317) ----
+
+
+def test_a_range_without_points_is_said_before_any_run(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    got = p.ask("start", {"power": 3}, {"model": "lorentzian", "fit_range": [1.0, 2.0]})
+    assert got["numbers"] is None and got["problem"] == "The range leaves no points to work on; Curve needs at least 3."
+
+
+def test_every_curve_over_an_axis_the_file_hasnt_is_refused_at_once(viewer, sweep):
+    """All 31 curves were fitted, then it was said that the results have no place."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    assert p.ask("shown")["cant_every"] is None
+    client.post(f"/api/explore/{p.id}/render", json={"settings": {"equations": {"x": "x * 1e-9"}}}).raise_for_status()
+    assert "turn that off" in p.ask("shown")["cant_every"]
+    assert "turn that off" in p.ask("run", scope="all", ok=False)["detail"]
+    p.run("one", {"power": 3}, model="line")                              # one curve's numbers need no place
+
+
+def test_a_fit_that_fails_says_why_in_plain_words(viewer):
+    """"Its curve can't be drawn:" with nothing after it, scipy's words, and the plugin's name and version first."""
+    client, data = viewer
+    d = lbd.Dataset(title="few")
+    d.add_axis("t", np.arange(4.0), unit="s")
+    d.add_value("S21", [1.0, 2.0, 1.0, np.nan], axes="t", unit="V")
+    p = Panel(client, d.save(data / "few.lbd"), {"kind": "curve", "x": "t", "values": ["S21"]})
+    p.run("one", model="gaussian")
+    got = p.ask("shown")
+    assert got["problem"] is None and got["curves"] == [] and got["row"]["failure"].startswith("Too few points: 3 usable")
+
+
+def test_the_results_are_known_to_the_plot_types_and_to_a_remembered_view(viewer, sweep):
+    """A fitted number was offered in a heat map, which can't draw it, and a panel of one was thrown away when the
+    file was opened again: "is gone", though it was in the list, even saved in the file."""
+    from lbd_viewer import analysis_tab, plugin_values
+
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    name = "lbd-fit/S21_along_freq/centre"
+    kinds = {k["name"]: k for k in client.post("/api/kinds", json={"path": str(sweep)}).json()["kinds"]}
+    assert kinds["heatmap"]["refused"][name] == f"'{name}' has one axis (Power); a heat map needs two" and name in kinds["curve"]["values"]
+    view = {"version": 2, "active": 1, "panels": [{"spec": {"kind": "curve", "values": ["S21"], "x": "freq"}}, {"spec": {"kind": "curve", "values": [name], "x": "power"}}]}
+    client.put("/api/explore/remembered", json={"path": str(sweep), "state": view}).raise_for_status()
+
+    def again():
+        return client.get("/api/explore/remembered", params={"path": str(sweep)}).json()
+
+    assert again()["note"] is None and len(again()["state"]["panels"]) == 2
+    saved(client, p)
+    analysis_tab.store().forget_all(), plugin_values.made().forget_all()  # LBD Viewer was stopped
+    assert again()["note"] is None and len(again()["state"]["panels"]) == 2
+    with h5py.File(sweep, "a") as f:
+        del f["plugins"]
+    assert len(again()["state"]["panels"]) == 1 and "a result that isn't saved goes" in again()["note"]

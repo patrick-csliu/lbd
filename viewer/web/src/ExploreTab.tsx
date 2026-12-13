@@ -598,6 +598,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   );
 
   /** Change one panel (by id); the same object back means no change (nothing to remember). */
+  /** Each panel as it was before the changes its plot hasn't answered yet: what a refused change goes back to. */
+  const shownBefore = useRef<Record<string, PanelState>>({});
   const updatePanel = useCallback(
     (id: string, f: (p: PanelState) => PanelState) =>
       setRec((r) => {
@@ -677,9 +679,11 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
       const updateSpec = (patch: PlotSpec) => {
         updatePanel(id, (s) => {
           const reset = RESETS_SELECTION.some((k) => k in patch);
+          const spec = viewWith<PlotSpec>(s.spec, patch); // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
+          if (JSON.stringify(spec) !== JSON.stringify(s.spec)) shownBefore.current[id] ??= s;
           return {
             ...s,
-            spec: viewWith<PlotSpec>(s.spec, patch), // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
+            spec,
             settings: reset ? { ...s.settings, select: undefined } : s.settings,
             cursors: reset ? { ...s.cursors, at: [], active: 0 } : s.cursors,
             back: reset ? undefined : s.back,
@@ -1242,6 +1246,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
               updateSpec={actApi.updateSpec}
               updateSettings={actApi.updateSettings}
               onValueMenu={valueMenu}
+              onAsCurves={(name) => (full ? toast(`At most ${MAX_PANELS} panels: remove one first.`, "info") : addPanel({ values: [name], kind: "curve" }))}
               crange={actLive.crange ?? null}
               sidesOn={act.cursors.cuts}
               contrast={
@@ -1329,7 +1334,18 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                       spec={p.spec}
                       version={info.version}
                       gone={gone}
-                      onOpened={(o) => setLive(p.id, { resolved: o, failed: null })}
+                      onOpened={(o) => {
+                        delete shownBefore.current[p.id];
+                        setLive(p.id, { resolved: o, failed: null });
+                      }}
+                      onRefused={(why) => {
+                        const was = shownBefore.current[p.id];
+                        delete shownBefore.current[p.id];
+                        if (!was) return false;
+                        updatePanel(p.id, () => was);
+                        toast(`${why.charAt(0).toUpperCase() + why.slice(1)}. The plot stays as it was.`, "error");
+                        return true;
+                      }}
                       onFailed={(m) => setLive(p.id, { failed: m })}
                       onShown={onShown}
                       onError={(m) => (several ? onError(`Panel ${i + 1}: ${m}`) : onError(m))}
@@ -1494,6 +1510,8 @@ interface ControlsProps {
   calculate: (what: "delay" | "rotation", index: number) => Promise<number>;
   /** A value's right-click menu (new panel, only this value). */
   onValueMenu: (e: MouseEvent, name: string) => void;
+  /** A value this plot type can't draw, as curves in a panel of its own. */
+  onAsCurves: (name: string) => void;
   /** How a pixel shows several map cells (Display). */
   stat: ReduceStat;
   onStat: (s: ReduceStat) => void;
@@ -1600,7 +1618,7 @@ const SECTIONS_KEY = "lbd-explore-sections";
 /** Ask the panel's controls to open a section, e.g. "processing". */
 export const OPEN_SECTION_EVENT = "lbd-explore-open-section";
 
-function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor, analysis }: ControlsProps) {
+function ExploreControls({ heading, info, resolved, asked, settings, updateSpec, updateSettings, children, contrast, listOpen, onListOpen, opsInfo, calculate, onValueMenu, onAsCurves, stat, onStat, failed, onOpenInFigure, crange, angle, setAngle, sidesOn, colourFactor, analysis }: ControlsProps) {
   // the sections: Data open at first; another part of the panel can open one (the note line's
   // "N operations not applied", 20.15)
   const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
@@ -1616,7 +1634,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         </Problem>
         <label className="field">
           <span>Plot type</span>
-          <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
+          <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} offered={info.values.map((v) => v.name).join("|")} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
         </label>
         <fieldset className="field">
           <legend>Values</legend>
@@ -1678,6 +1696,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         spec={r}
         update={updateSpec}
         kindProps={{ settings, updateSettings, angle, setAngle, look }}
+        asCurves={onAsCurves}
         valueProps={(v, why) => ({
           draggable: true,
           onDragStart: (e) => e.dataTransfer.setData(DRAG_VALUE, v.name),

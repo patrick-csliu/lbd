@@ -15,7 +15,9 @@ The built-in models are listed by `MODELS`; `model(name, **options)` gives one, 
 """
 
 import dataclasses
+import functools
 import math
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
@@ -106,6 +108,19 @@ def coordinate_names(dimensions: int) -> Tuple[str, ...]:
     if dimensions == 2:
         return ("x", "y")
     return tuple(f"x{i}" for i in range(1, dimensions + 1))
+
+
+# ---- starting values ------------------------------------------------------------------------------
+
+def _quiet_peaks(guess):
+    """A guess without scipy's warnings about peaks of no height: a guess is a starting point, and whoever
+    fits can do nothing about them."""
+    @functools.wraps(guess)
+    def quiet(x, y):
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "some peaks have a (prominence|width) of 0", RuntimeWarning)
+            return guess(x, y)
+    return quiet
 
 
 # ---- units --------------------------------------------------------------------------------------
@@ -337,11 +352,13 @@ def _one_peak_guess(x, y):
     return sign * float(s[i]), float(x[i]), _half_width(x, np.clip(s, 0, None), i), offset
 
 
+@_quiet_peaks
 def _gaussian_guess(x, y):
     amplitude, centre, width, offset = _one_peak_guess(x, y)
     return [amplitude, centre, width / FWHM_PER_SIGMA, offset]
 
 
+@_quiet_peaks
 def _lorentzian_guess(x, y):
     amplitude, centre, width, offset = _one_peak_guess(x, y)
     return [amplitude, centre, width, offset]
@@ -407,6 +424,7 @@ def _damped_sine_guess(x, y, x0):
 def _peaks_guess(shape: str, count: int):
     """Starting values of a sum of `count` peaks: the most prominent peaks (or dips) the data have;
     when fewer are found, the rest spread evenly over the data with half the largest height."""
+    @_quiet_peaks
     def guess(x, y):
         x, y = _sorted(x, y)
         offset = _baseline(y)

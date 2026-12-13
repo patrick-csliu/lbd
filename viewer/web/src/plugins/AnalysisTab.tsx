@@ -283,7 +283,11 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
     }
   };
 
-  const cantRun = (noCurve && scope === "one" ? noCurve : null) ?? formProblem(form);
+  const cantRun = (scope === "one" || total === 1 ? (noCurve ?? r.start?.problem ?? null) : (answer?.cant_every ?? null)) ?? formProblem(form);
+  // what is saved or copied is the result shown: not an earlier one while another is made or asked for
+  const busy = r.running ? `A ${word} is being made.` : null;
+  const cantSave = busy ?? (answer?.all && !sameSettings(o, form, answer.all.params) ? `The settings changed since this ${word}: ${word} again first.` : answer?.all && answer.all.good + answer.all.look === 0 ? "There is no result to save." : null);
+  const cantCopy = busy ?? (!row || row.state === 2 ? "There is no result to copy." : null);
   const rangeDigits = form.range ? apartDigits(form.range[0], form.range[1], units.x, 4) : 4;
   const set = (f: Partial<Form>) => setForm(path, o, { ...form, ...f });
   const columns = showRow ? answer!.from!.columns : (r.start?.columns ?? []);
@@ -376,7 +380,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           {answer.problem}
         </p>
       )}
-      {!noCurve && cantRun && (
+      {!(noCurve && scope === "one") && cantRun && (
         <p className="field-error" role="status">
           {cantRun}
         </p>
@@ -407,10 +411,10 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           onHeld={(constraints) => set({ constraints })}
         />
       )}
-      {showRow && (row!.summary.length > 0 || answer!.from!.notes.length > 0) && <Details row={row!} notes={answer!.from!.notes} />}
+      {showRow && row!.state !== 2 && (row!.summary.length > 0 || answer!.from!.notes.length > 0) && <Details row={row!} notes={answer!.from!.notes} />}
       {showRow && answer!.from!.scope === "one" && (
         <div className="tab-actions">
-          <button className="small" onClick={() => void copy()} title="This curve's numbers as text (stored units)">
+          <button className="small" disabled={!!cantCopy} onClick={() => void copy()} title={cantCopy ?? "This curve's numbers as text (stored units)"}>
             Copy numbers
           </button>
         </div>
@@ -424,7 +428,9 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           onAt={onAt}
           onPanel={onPanel}
           onSave={() => void save()}
+          cantSave={cantSave}
           onCopy={total === 1 ? () => void copy() : null}
+          cantCopy={cantCopy}
         />
       )}
       </div>
@@ -705,7 +711,7 @@ const W = 300, H = 130, LEFT = 52, BOTTOM = 22, TOP = 8, RIGHT = 8;
 
 /** The results of every curve: how they ended, one of the numbers over a swept axis (a click goes to that
  *  curve), and saving them in the file. */
-function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
+function Over({ over, word, at, total, onAt, onPanel, onSave, cantSave, onCopy, cantCopy }: {
   over: TabOver;
   word: string;
   at: Record<string, number>;
@@ -713,7 +719,10 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
   onAt: (at: Record<string, number>) => void;
   onPanel: (value: string, map: boolean) => void;
   onSave: () => void;
+  /** why it can't be saved now, or null */
+  cantSave: string | null;
   onCopy: (() => void) | null;
+  cantCopy: string | null;
 }) {
   const [name, setName] = useState<string | null>(null);
   const [along, setAlong] = useState<string | null>(null);
@@ -778,14 +787,14 @@ function Over({ over, word, at, total, onAt, onPanel, onSave, onCopy }: {
       )}
       <div className="tab-actions">
         {onCopy && (
-          <button className="small" onClick={onCopy} title="The numbers as text (stored units)">
+          <button className="small" disabled={!!cantCopy} onClick={onCopy} title={cantCopy ?? "The numbers as text (stored units)"}>
             Copy numbers
           </button>
         )}
         {over.kept ? (
           <span className="muted small">Saved in the file{over.written ? ` ${shortMoment(Date.parse(over.written) / 1000, true)}` : ""}</span>
         ) : (
-          <button className="small" onClick={onSave} title="The numbers of every curve in this file (asked first; never the curves, never the data)">
+          <button className="small" disabled={!!cantSave} onClick={onSave} title={cantSave ?? "The numbers of every curve in this file (asked first; never the curves, never the data)"}>
             Save in file…
           </button>
         )}

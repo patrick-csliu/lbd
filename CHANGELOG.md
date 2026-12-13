@@ -15,6 +15,9 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A fit is never called good**: the line says "Fit found · R² 0.993", or what to check. Every model is checked now, not only peaks: a damped sine fitted to a decay, with an amplitude of 0 ± 250000, was "Good fit". The reasons are saved with the fit.
 - **The lock never holds a parameter at 0 by itself**: without a number it asks for one. A lowest above the highest is said at its box, limits belong to the model they were typed for, and the ends of a range no longer swap.
 - **Numbers smaller than their error keep their digits** (−13.7 ± 2300, not 0 ± 2300), the small plot's scale is readable for very small numbers, and a map model names the file's axes ("centre along Across", not x0).
+- **No error without its reason**: a fitted number a plot type can't draw is grey in the list, with the reason and **as curves** beside it (it was offered in a heat map, and choosing it broke the plot until the plot type was changed). A refused change leaves the plot and its controls as they were. "This plot can't be shown" has its reason in view.
+- **Panels of fitted numbers are there when the file is opened again**: LBD said such a number "is gone" and dropped the panel, or the whole view, even when it was saved in the file.
+- **What can't work is said before the fit, not after it**: a range without points, limits that can't be, an equation on the horizontal axis. **Save in file…** and **Copy numbers** are of the fit shown: grey while another is made, after the settings changed and when there is no result. A fit that fails says why in plain words.
 - **About lists each saved fit by its name**, with its own **Remove**.
 
 **After the project check** (plan 36)

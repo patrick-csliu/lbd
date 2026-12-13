@@ -633,14 +633,16 @@ def _crop(grid: Any, c: Any, params: Dict[str, Any]) -> Any:
 
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
                    along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None,
-                   over: str = "shown", on_end: Optional[Callable[[Run], None]] = None) -> Run:
+                   over: str = "shown", on_end: Optional[Callable[[Run], None]] = None,
+                   check: Optional[Callable[[Dict[str, Any]], None]] = None) -> Run:
     """Start analysis `name` of `plugin_id` on what session `s` shows, in a thread of its own; its
     rows come as they are done (`Run.page`). `trace`: cursor 1's trace (for `traces = "cursor1"`).
     `seed`: for an analysis that makes random numbers (`random = true`), the seed to make them with
     (None: LBD chooses one); every row's call gets it, and the run keeps it (its page, Save as .lbd).
     `over`: "shown" (the panel's slider positions) or "all" (every slider position, plan 35 §9:
     the same traces at each, so its results are over every swept axis), or "one": `trace` alone (an
-    analysis in a tab, analysis_tab.py). `on_end(run)` is called when its rows are done."""
+    analysis in a tab, analysis_tab.py). `on_end(run)` is called when its rows are done; `check(source)`
+    before anything runs, to refuse what could only be refused afterwards."""
     from lbd.plugins import api
 
     from .plugin_host import check_seed, new_seed
@@ -735,6 +737,8 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
         positions = 1
     source.update(grid=g, shown=shown, units=units, input=c.input, per_trace=c.per_trace, kind_label=kind,
                   sliders=sliders if over == "all" else [], contribution=c)
+    if check is not None:
+        check(source)
     declared = [{"name": v.name, "title": v.title, "unit": v.unit if v.unit is not None else _unit_from(v.unit_from, units),
                  "over_data": v.over_data} for v in c.values]
     run = Run(id=next(_RUN_IDS), plugin=found.id, plugin_name=found.name, version=found.version, name=name,
@@ -1084,10 +1088,10 @@ def _number(v: Any) -> Any:
 # ---- its results on the file's axes (plan 35 §9) ---------------------------------------------------
 
 
-def _placeable(run: Run) -> Optional[str]:
-    """Why a run's results can't be placed on the file's axes, or None when they can: the panel
-    shows one value, on the file's own fixed axes, the analysed grid on them as stored."""
-    src, g = run.source, run.source["grid"]
+def _placeable(src: Dict[str, Any]) -> Optional[str]:
+    """Why a run's results (`src`: its source) can't be placed on the file's axes, or None when they can: the
+    panel shows one value, on the file's own fixed axes, the analysed grid on them as stored."""
+    g = src["grid"]
     x, t, fixed = src["x_name"], src["t_name"], src["fixed"]
     if len(src["values_shown"]) != 1:
         return "the panel shows several values"
@@ -1113,7 +1117,7 @@ def _place(run: Run, s: Any) -> None:
     rows = [r for r in run.rows if not r.error]
     if not run.values and not run.columns:
         return
-    why = _placeable(run)
+    why = _placeable(src)
     if why:
         run.made_note = f"Its results stay in the table: {why}."
         return

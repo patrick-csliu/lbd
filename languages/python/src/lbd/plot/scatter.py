@@ -199,7 +199,7 @@ def prepare_scatter(d: Any, spec: Dict[str, Any], style: Style, big: Optional[Sp
             units.append(unit)
         ylab = labels[0] if len(set(labels)) == 1 else "Value"
         if len(set(units)) > 1:
-            _warn(f"the values have different units {sorted(set(units))}; the vertical axis shows no unit", RenderWarning)
+            _warn(f"the values have different units ({units_text(units)}); the vertical axis shows no unit", RenderWarning)
         yunit = units[0] if len(set(units)) == 1 else ""
         xq = _axis_quantity(style, d, x)
         yq = find_quantity(style, first.name, first.label, mode if first.dtype.startswith("complex") else None)

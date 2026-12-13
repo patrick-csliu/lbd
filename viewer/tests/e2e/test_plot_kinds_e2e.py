@@ -20,8 +20,8 @@ def test_the_plot_menu_greys_what_cant_be_drawn(viewer, new_page):
     frames(page, lambda: row(page, "line.lbd").dblclick())
     option = explore(page).get_by_label("Plot type").locator("option[value=heatmap]")
     expect(option).to_have_attribute("disabled", "")
-    expect(option).to_contain_text("2 dimensions")
-    expect(option).to_have_attribute("title", "'line' is 1-D; a heat map needs 2 dimensions")
+    expect(option).to_contain_text("a heat map needs two")
+    expect(option).to_have_attribute("title", "'line' has one axis (a); a heat map needs two")
 
 
 def test_curves_and_maps_work_as_before(viewer, new_page):

@@ -2211,7 +2211,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     if on_right:
         yall = np.concatenate([np.ravel(y) for k, (y, _) in enumerate(lines) if k not in on_right])
     if two_axes and len(set(units)) > 2:
-        _warn(f"the curves have different units {sorted(set(units))}; the vertical axis shows no unit", RenderWarning)
+        _warn(f"the curves have different units ({units_text(units)}); the vertical axis shows no unit", RenderWarning)
     common_unit = left_units[0] if len(set(left_units)) == 1 else ""
     whole = None
     if whole_span and big is None:
@@ -2771,6 +2771,11 @@ def safe_filename(s: str) -> str:
 
 # ---- the plot types of this module (the others have a file of their own: kinds.load_types) -------
 
+def units_text(units) -> str:
+    """Several units in a message: "V, dBm, no unit"."""
+    return ", ".join(sorted({u for u in units if u})) + (", no unit" if "" in set(units) else "")
+
+
 def _fits_curve(d, name: str) -> Optional[str]:
     return None if len(d.values[name].shape) > 0 else f"'{name}' is a single number"
 
@@ -2783,7 +2788,8 @@ def _fits_map(d, name: str) -> Optional[str]:
         return groupmap.fits(d, name)
     swept = _swept(v)
     if len(v.shape) < 2:
-        return f"'{name}' is {len(v.shape)}-D; a heat map needs 2 dimensions"
+        return (f"'{name}' is a single number; a heat map needs two axes" if not v.axes else
+                f"'{name}' has one axis ({d.axes[v.axes[0]].label if v.axes[0] in d.axes else v.axes[0]}); a heat map needs two")
     if len(swept) < 2:
         fixed = [a for a in v.axes if a not in swept]
         return (f"a heat map needs 2 axes with more than one point; '{name}' has "

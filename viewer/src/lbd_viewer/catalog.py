@@ -188,6 +188,8 @@ def misfit(remembered: Dict[str, Any], now: Dict[str, Any], state: Dict[str, Any
         used_values.append(spec["x"])
     for name in used_values:
         if name not in now["values"]:
+            if "/" in name:                          # a plugin's result: kept in the file only when it is saved
+                return f"“{name.rsplit('/', 1)[1]}”, a result of a plugin, isn't in the file (a result that isn't saved goes when LBD Viewer stops)"
             return f"the value '{name}' is gone"
         old = remembered.get("values", {}).get(name)
         if old and old["axes"] != now["values"][name]["axes"]:

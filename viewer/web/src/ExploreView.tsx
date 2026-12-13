@@ -312,6 +312,8 @@ interface Props {
   gone?: boolean;
   /** The plot settings as the server resolved them (defaults filled in, slices described). */
   onOpened: (o: ExploreOpen) => void;
+  /** A change of the plot was refused (what is shown stays): why. True: the panel takes the change back. */
+  onRefused?: (why: string) => boolean;
   onError: (msg: string) => void;
   /** How the data is shown: chosen traces, colour map, scales, colour range. */
   settings: ViewSettings;
@@ -438,6 +440,7 @@ export default function ExploreView({
   version,
   gone = false,
   onOpened,
+  onRefused,
   onError,
   settings,
   stat,
@@ -518,6 +521,8 @@ export default function ExploreView({
   onErrorRef.current = onError;
   const onOpenedRef = useRef(onOpened);
   onOpenedRef.current = onOpened;
+  const onRefusedRef = useRef(onRefused);
+  onRefusedRef.current = onRefused;
   const specRef = useRef(spec);
   // the last drawn plot's resolved spec and kind (another kind or swapped axes always show all, 20.14)
   const resolvedRef = useRef<(PlotSpec & { kind?: string }) | null>(null);
@@ -1520,6 +1525,16 @@ export default function ExploreView({
           openedSpecKey.current = JSON.stringify(before); // sent again (the effect below)
           setOpens((k) => k + 1);
         });
+        // refused: what is shown stays, and so do the controls that made it (F-3305: the old value looked
+        // chosen over "This plot can't be shown", until the plot type was changed)
+        if (!q && e instanceof ApiError && e.status === 400 && session.current === sid && frame.current && specKeyRef.current === specKey) {
+          openedSpecKey.current = JSON.stringify(before);
+          if (onRefusedRef.current?.(e.message)) {
+            setStatus("");
+            return;
+          }
+          openedSpecKey.current = specKey;
+        }
         if (!q) dropFind(CANT_DRAW);
         if (q) setAsk(q);
         else setError(e);
@@ -2376,10 +2391,7 @@ export default function ExploreView({
         {error && !ask && (
           <PlotProblem className="explore-error">
             <strong>This plot can't be shown{offPlugin ? `: its plot type is of the plugin ${offPlugin.name}, which is off` : ""}.</strong>
-            <details>
-              <summary>Details</summary>
-              <span className="small">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
-            </details>
+            <span className="small plot-problem-why">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
             {errorCause === "your file" && <ReportIt path={info.path} message={error} />}
             {errorPlugin && <ShowInOutput error={{ plugin: errorPlugin }} />}
             {onOpenInFigure && (

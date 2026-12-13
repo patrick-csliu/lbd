@@ -17,6 +17,7 @@ export function useRefused(info: FileInfo, kind: string): Record<string, string>
     return () => {
       current = false;
     };
-  }, [info.path, info.version]);
+    // (a plugin's results come and go without the file changing: asked again with other values, F-3305)
+  }, [info.path, info.version, info.values.map((v) => v.name).join("|")]); // eslint-disable-line react-hooks/exhaustive-deps
   return kinds?.find((k) => k.name === kind)?.refused ?? {};
 }

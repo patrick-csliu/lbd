@@ -205,6 +205,5 @@ def test_a_refused_picture_is_asked_for_once(viewer, new_page):
     expect(explore(page).locator(".explore-error")).to_be_visible()
     page.wait_for_timeout(1500)
     assert len(asked) <= 2
-    explore(page).locator(".explore-error summary").click()
     expect(explore(page).locator(".explore-error")).to_contain_text("too large to draw")
     expect(explore(page).locator(".explore-error")).not_to_contain_text("type limits")

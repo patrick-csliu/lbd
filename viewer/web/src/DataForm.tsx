@@ -38,6 +38,8 @@ interface Props {
   kindProps?: Partial<KindControlsProps>;
   /** Explore: drag a value onto a panel, right-click it. */
   valueProps?: (v: ValueInfo, why: string) => HTMLAttributes<HTMLLabelElement>;
+  /** Explore: a value this plot type can't draw, as curves in a panel of its own. */
+  asCurves?: (name: string) => void;
   /** Shown after the plot type's controls (Explore: "Counting…"). */
   afterControls?: ReactNode;
   /** Shown after the sliders (Explore: the curves or map rows shown). */
@@ -51,7 +53,7 @@ type Side = "left" | "right";
 /** Bars in one chart, as lbd.plot's bars.MOST (plan 23, F-207); BarsControls holds the same. */
 const BARS_MOST = 2000;
 
-export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, afterControls, afterSlices, scales }: Props) {
+export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, asCurves, afterControls, afterSlices, scales }: Props) {
   const row = useKindOf(kind);
   const complexModes = useComplexModes(kind, page); // LBD's own and any registered later (value forms; a plugin's: Explore only)
   const Controls = row.controls;
@@ -191,7 +193,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
     <>
       <label className="field">
         <span>Plot</span>
-        <PlotKindSelect path={info.path} value={kind} first={first?.name} page={page} onChoose={chooseKind} />
+        <PlotKindSelect path={info.path} value={kind} first={first?.name} offered={info.values.map((v) => v.name).join("|")} page={page} onChoose={chooseKind} />
       </label>
 
       {!row.ownData && (
@@ -222,11 +224,16 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             const cant = on ? undefined : refusedBy[v.name] ? `Not in this plot type: ${refusedBy[v.name]}` : offX ? `Not with this horizontal axis: ${offX}` : undefined;
             return (
               <div key={v.name} className="value-row">
-                <label className={"check" + (cant ? " cant" : "")} title={cant} {...valueProps?.(v, why)}>
+                <label className={"check" + (cant ? " cant" : "")} {...valueProps?.(v, why)} {...(cant ? { title: cant } : {})}>
                   <input type={kind === "heatmap" ? "radio" : "checkbox"} name={`${page}-values`} checked={on} disabled={!!cant} onChange={() => pick(v, on, fits, third)} />
                   {v.label || v.name}
                   {v.unit && <span className="muted small"> ({v.unit})</span>}
                 </label>
+                {cant && refusedBy[v.name] && asCurves && v.shape.length > 0 && (
+                  <button className="link small" title={`${cant}. Shown as curves in a panel of its own`} onClick={() => asCurves(v.name)}>
+                    as curves
+                  </button>
+                )}
                 {twoSides && on && (
                   <select
                     className="side"

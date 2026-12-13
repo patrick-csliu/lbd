@@ -2184,6 +2184,8 @@ export interface TabRow {
 /** Every curve's results, over the swept axes (row-major, the last axis the fastest). */
 export interface TabOver {
   kept: boolean;
+  /** the settings it was made with */
+  params: JsonObject;
   written: string;
   stale: boolean;
   label: string;
@@ -2213,6 +2215,8 @@ export interface TabShown extends TabDrawn {
   at: Record<string, number>;
   /** why there is no curve to work on, or null */
   no_curve: string | null;
+  /** why a run over every curve has no place to keep its results, or null */
+  cant_every: string | null;
   /** the axis the curves run along: the direction of the results */
   along: { name: string; label: string } | null;
   /** the other directions with results of every curve */
@@ -2225,6 +2229,8 @@ export interface TabShown extends TabDrawn {
   problem: string | null;
 }
 export interface TabStart extends TabDrawn {
+  /** why it can't start here (no point in the range, …), or null */
+  problem: string | null;
   numbers: Record<string, number | null> | null;
   columns: TabColumn[];
   about: Record<string, string>;

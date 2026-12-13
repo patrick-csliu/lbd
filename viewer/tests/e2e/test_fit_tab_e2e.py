@@ -299,3 +299,52 @@ def test_the_ends_of_a_range_never_swap(fit):
     end.fill("14 s")
     end.press("Enter")
     expect(tab.locator(".tab-run .primary")).to_be_enabled()
+
+
+# ---- plan 37: no error without a reason (F-3305, F-3306, F-3313) ------------------------------------------
+
+
+def test_a_fitted_number_a_plot_cant_draw_is_grey_and_shown_as_curves(fit):
+    """It was offered in the heat map: "This plot can't be shown", until the plot type was changed."""
+    page, tab = fit("peaks")
+    tab.get_by_role("button", name="All 4 curves").click()
+    tab.locator(".tab-run .primary").click()
+    results = page.get_by_role("group", name="Value").locator(".result-set")
+    results.locator("summary").click(timeout=CALL_MS)
+    centre = results.locator(".value-row", has_text="centre")
+    expect(centre.locator("input")).to_be_disabled()
+    expect(centre.locator("label")).to_have_attribute("title", re.compile("has one axis \\(B\\); a heat map needs two"))
+    with page.expect_response(lambda r: r.url.endswith("/api/explore/remembered") and r.request.method == "PUT"
+                              and "/centre" in (r.request.post_data or "")):
+        centre.get_by_role("button", name="as curves").click()
+    expect(page.locator(".panel")).to_have_count(2)
+    expect(page.locator(".explore-error")).to_have_count(0)
+    # opened again: both panels are there
+    page.reload()
+    frames(page, lambda: row(page, "peaks.lbd").dblclick())
+    expect(page.locator(".panel")).to_have_count(2)
+    expect(page.locator(".toast")).to_have_count(0)
+
+
+def test_a_refused_change_leaves_the_plot_and_its_controls_as_they_were(fit):
+    page, _ = fit("peaks")
+    page.route("**/spec", lambda r: r.fulfill(status=400, json={"detail": "this can't be drawn", "cause": "your action"}))
+    kind = page.get_by_label("Plot type")
+    kind.select_option(label="Curves")
+    expect(page.locator(".toast.error")).to_contain_text("This can't be drawn. The plot stays as it was.")
+    expect(kind).to_have_value("heatmap")
+    expect(page.locator(".explore-error")).to_have_count(0)
+    page.unroute("**/spec")
+    kind.select_option(label="Curves")                                   # and nothing is stuck
+    expect(page.get_by_label("One curve per")).to_have_value("B")
+
+
+def test_save_and_copy_are_of_the_result_shown(fit):
+    _, tab = fit("peak")
+    tab.locator(".tab-run .primary").click()
+    save = tab.get_by_role("button", name="Save in file…")
+    expect(save).to_be_enabled(timeout=CALL_MS)
+    tab.locator(".tab-form > summary").click()
+    tab.get_by_label("Model").select_option(label="Line")
+    expect(save).to_be_disabled()
+    expect(save).to_have_attribute("title", re.compile("The settings changed since"))

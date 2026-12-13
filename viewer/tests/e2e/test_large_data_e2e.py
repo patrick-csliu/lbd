@@ -27,7 +27,6 @@ def test_more_than_the_free_memory_asks_first(viewer, new_page, monkeypatch):
     question.get_by_role("button", name="Cancel").click()
     expect(question).to_have_count(0)
     expect(explore(page).locator(".explore-error")).to_contain_text("This plot can't be shown")
-    explore(page).locator(".explore-error summary").click()
     expect(explore(page).locator(".explore-error")).to_contain_text("Not done, as asked (Cancel)")
 
     row(page, "long_axis_2.lbd").dblclick()

@@ -173,7 +173,7 @@ def _bounds(model: Model, bounds) -> Dict[str, Tuple[float, float]]:
         lo = -np.inf if lo is None else float(lo)
         hi = np.inf if hi is None else float(hi)
         if not lo < hi:
-            raise FitError(f"The bounds of {name!r} are ({lo}, {hi}): the lowest must be below the highest "
+            raise FitError(f"The limits of {name} are {lo:.6g} and {hi:.6g}: the lowest must be below the highest "
                            "(to hold a parameter at a value, hold it fixed).")
         out[name] = (lo, hi)
     return out
@@ -342,8 +342,8 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
                 popt, pcov = curve_fit(f, np.zeros(n), y, p0=p0, sigma=s, absolute_sigma=s is not None,
                                        bounds=(lo, hi), method="trf", x_scale="jac")
             except RuntimeError as e:
-                raise FitError(f"The fit didn't converge ({e}). Try other starting values or bounds, "
-                               "hold a parameter fixed, or choose a simpler model.") from None
+                raise FitError("The fit didn't settle on a result: this may not be a model of these data. Try another "
+                               "model or a simpler one, other starting values or limits, or hold a parameter.") from e
             except ValueError as e:
                 raise FitError(f"The fit couldn't start: {e}.") from None
     except _ModelFailed as failed:
