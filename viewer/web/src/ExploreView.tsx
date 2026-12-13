@@ -148,7 +148,7 @@ const FIND_NAMES = { max: "Max", min: "Min", peak: "Peak" } as const;
 const CANT_DRAW = "the picture of this plot couldn't be drawn.";
 
 /** An analysis's curve: dashed in its row's colour on a light edge, through `toPx`'s points. */
-function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, faint = 0) {
+function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow["curves"][number], "x" | "y" | "label">, color: string, toPx: (x: number, y: number) => [number, number], thin = false, plain = false) {
   ctx.beginPath();
   let pen = false;
   c.x.forEach((x, i) => {
@@ -161,15 +161,13 @@ function strokeAnalysisCurve(ctx: CanvasRenderingContext2D, c: Pick<AnalysisRow[
   });
   ctx.lineJoin = "round";
   ctx.setLineDash([]);
-  if (faint) {
-    // one of many beside the curve looked at: a thin line, so the data stays visible
-    ctx.save();
-    ctx.globalAlpha *= faint;
+  if (plain) {
+    // one of many: thin and without an edge, in its full colour; the data shows between the dashes
     ctx.strokeStyle = color;
-    ctx.setLineDash([4, 3]);
-    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 1.25;
     ctx.stroke();
-    ctx.restore();
+    ctx.setLineDash([]);
     return;
   }
   ctx.strokeStyle = ANALYSIS_EDGE;
@@ -236,8 +234,8 @@ function paintAnalysis(ctx: CanvasRenderingContext2D, m: Mapping, d: AnalysisDra
 /** The colour of an analysis tab's results (a fit): its own, apart from the data's. */
 const RESULT_COLOR = "#d9480f";
 
-/** An analysis tab's results (plan 36): its curves over the data (the tab's curve strong and on top, the
- *  others thin), a map model's contour lines, and its places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
+/** An analysis tab's results (plan 36): its curves over the data (the one curve the tab is about thicker and on
+ *  top; all of them alike where it is about all), a map model's contour lines, and its places over a map (a hollow one: to look at). Where a run would start: thinner and paler. */
 function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & { start: boolean }) | null, kind: string) {
   if (!d) return;
   ctx.save();
@@ -246,7 +244,7 @@ function paintResults(ctx: CanvasRenderingContext2D, m: Mapping, d: (TabDrawn & 
   if (kind === "heatmap") for (const c of d.lines) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start);
   else
     for (const here of [false, true])
-      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, here ? 0 : d.curves.length > 12 ? 0.3 : 0.8);      // (paler where there are many)
+      for (const c of d.curves) if ((c.here !== false) === here) strokeAnalysisCurve(ctx, { ...c, label: "" }, RESULT_COLOR, at, d.start, !here);
   if (kind === "heatmap")
     for (const p of d.points) {
       const [px, py] = toPx(m, p.x, p.y);

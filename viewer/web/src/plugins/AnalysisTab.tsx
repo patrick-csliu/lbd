@@ -21,9 +21,9 @@ import { SchemaForm } from "../SchemaForm";
 import { useToast } from "../toast";
 import { FoldMark } from "../ui/Fold";
 import { Icon } from "../icons";
-import { apartDigits, shownUnit, si, typedQuantity, withError } from "../units";
+import { apartDigits, lowToHigh, shownUnit, si, typedQuantity, withError } from "../units";
 import type { AnalysisLink } from "./AnalysisPanel";
-import { changeResults, formFrom, formOf, formProblem, offeredKey, paramOfKind, parametersOf, rememberForm, resultsOf, sameSettings, setForm, useResults, withParams } from "./analysisStore";
+import { aboutOneCurve, changeResults, formFrom, formOf, formProblem, offeredKey, paramOfKind, parametersOf, rememberForm, resultsOf, sameSettings, scopeOf, setForm, useResults, withParams } from "./analysisStore";
 import type { Constraint, Form, Offered } from "./analysisStore";
 import { contributions, usePlugins } from "./plugins";
 import { askProposals } from "./proposals";
@@ -35,6 +35,8 @@ export interface PanelView {
   kind: string;
   /** cursor 1 is on it (it chooses the curve) */
   cursor: boolean;
+  /** the curve cursor 1 is on, along the curves' own axis (not the sliders'); null without a cursor */
+  picked: string | null;
   link: AnalysisLink;
   /** the values drawn */
   values: string[];
@@ -116,7 +118,9 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
           out.lines.push(...r.start.lines);
           out.start = true;
         } else if (s) {
-          out.curves.push(...s.curves);
+          // all alike while the tab is about all of them; one curve's own is thicker
+          const one = s.curves.length === 1 || scopeOf(r, o, s) === "one";
+          out.curves.push(...s.curves.map((c) => ({ ...c, here: one && c.here !== false })));
           out.lines.push(...s.lines);
         }
         if (s) out.points.push(...s.points);
@@ -191,7 +195,9 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   const noCurve = answer?.no_curve ?? null;
   const ofPanel = { plugin: o.plugin.id, name: o.part.name, value, at: r.at ? { ...panel.at, ...r.at } : panel.at, settings: panel.settings };
   const total = answer?.total ?? 1;
-  const scope = total === 1 ? "all" : (r.scope[offeredKey(o)] ?? (answer?.all ? "all" : "one"));
+  const scope = scopeOf(r, o, answer);
+  const every = scope === "all" && total > 1;      // the tab is about all the curves: no single one is named
+  const sameAll = !!answer?.all && sameSettings(o, form, answer.all.params);
   const word = tab.toLowerCase();
   const view = () => {
     const x = panel.link.context().xlim;
@@ -215,8 +221,19 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   const sameColumns = !!r.start && !!answer?.from && r.start.columns.map((c) => c.name).join() === answer.from.columns.map((c) => c.name).join();
   const showRow = row !== null && (same || sameColumns || !r.start);
 
+  const sameAllColumns = !!r.start && !!answer?.all && r.start.columns.map((c) => c.name).join() === answer.all.columns.map((c) => c.name).join();
+  const showAll = every && !!answer?.all && (sameAll || sameAllColumns || !r.start);
+
+  // a curve chosen with the cursor: the tab is about that one
+  const picked = useRef<[string, string | null]>([panel.id, panel.picked]);
+  useEffect(() => {
+    const [id, was] = picked.current;
+    picked.current = [panel.id, panel.picked];
+    if (id === panel.id && panel.picked !== null && panel.picked !== was) aboutOneCurve(path);
+  }, [panel.id, panel.picked]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // where it would start, asked when the curve or a setting changes and there is no result of them
-  const wantStart = !!o.part.start && panel.values.length > 0 && answer !== undefined && !r.running && (!row || !same) && answer.apart === null && !noCurve;
+  const wantStart = !!o.part.start && panel.values.length > 0 && answer !== undefined && !r.running && (every ? !sameAll : !row || !same) && answer.apart === null && !noCurve;
   const startKey = JSON.stringify([offeredKey(o), value, at, form, panel.key, panel.settings]);
   useEffect(() => {
     if (!wantStart) {
@@ -294,9 +311,13 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   const busy = r.running ? `A ${word} is being made.` : null;
   const cantSave = busy ?? (answer?.all && !sameSettings(o, form, answer.all.params) ? `The settings changed since this ${word}: ${word} again first.` : answer?.all && answer.all.good + answer.all.look === 0 ? "There is no result to save." : null);
   const cantCopy = busy ?? (!row || row.state === 2 ? "There is no result to copy." : null);
+  const showOne = (to: Record<string, number>) => {
+    if (total > 1) aboutOneCurve(path);
+    onAt(to);
+  };
   const rangeDigits = form.range ? apartDigits(form.range[0], form.range[1], units.x, 4) : 4;
   const set = (f: Partial<Form>) => setForm(path, o, { ...form, ...f });
-  const columns = showRow ? answer!.from!.columns : (r.start?.columns ?? []);
+  const columns = every ? (showAll ? answer!.all!.columns : (r.start?.columns ?? answer?.from?.columns ?? [])) : showRow ? answer!.from!.columns : (r.start?.columns ?? []);
   const about = showRow ? answer!.from!.about : (r.start?.about ?? {});
   const formula = about.formula;
   const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], units.x, rangeDigits)} to ${si(form.range[1], units.x, rangeDigits)}` : null].filter(Boolean).join(" · ");
@@ -391,44 +412,50 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           {r.problem.text} {r.problem.error ? <ShowInOutput error={r.problem.error} /> : null}
         </div>
       )}
-      {!row && answer?.problem && (
+      {!row && !showAll && answer?.problem && (
         <p className="tab-verdict look" role="status">
           {answer.problem}
         </p>
       )}
-      {!(noCurve && scope === "one") && cantRun && (
+      {!(noCurve && !every) && cantRun && (
         <p className="field-error" role="status">
           {cantRun}
         </p>
       )}
-      {noCurve && (
+      {noCurve && !every && (
         <p className="tab-verdict look" role="status">
           {noCurve}
         </p>
       )}
-      {total > 1 && !noCurve && columns.length > 0 && (
+      {total > 1 && !every && !noCurve && columns.length > 0 && (
         <p className="small tab-where">
           {answer!.where.map((w) => `${w.label} = ${w.value === null ? (w.text ?? `point ${w.index + 1}`) : si(w.value, w.unit, 5)}`).join(" · ")}
           {panel.kind === "heatmap" && !panel.cursor && !r.at && <span className="muted"> (click the map to choose another row)</span>}
         </p>
       )}
-      {showRow && <Verdict row={row!} word={word} stale={!same} apart={answer?.apart ?? null} problem={answer?.problem ?? null} />}
-      {!showRow && columns.length > 0 && <p className="small muted tab-start">Where it starts (drawn on the plot). Press {tab} for the result.</p>}
+      {showAll && <Counts main over={answer!.all!} word={word} stale={!sameAll} apart={answer!.apart ?? answer!.problem} onAt={showOne} />}
+      {!every && showRow && <Verdict row={row!} word={word} stale={!same} apart={answer?.apart ?? null} problem={answer?.problem ?? null} />}
+      {!(every ? showAll : showRow) && columns.length > 0 && (
+        <p className="small muted tab-start">
+          {every ? `Where it starts is drawn on the plot for one curve. Press ${tab} for the results of all.` : `Where it starts (drawn on the plot). Press ${tab} for the result.`}
+        </p>
+      )}
       </div>
       <div className="tab-part">
       {columns.length > 0 && (
         <Numbers
           columns={columns}
-          row={showRow ? row : null}
-          start={r.start?.numbers ?? {}}
-          stale={showRow && !same}
+          row={!every && showRow ? row : null}
+          start={every ? {} : (r.start?.numbers ?? {})}
+          all={every ? (showAll ? answer!.all! : "none") : null}
+          stale={every ? showAll && !sameAll : showRow && !same}
           held={form.constraints}
           canHold={!!paramOfKind(o.part, "constraints")}
           onHeld={(constraints) => set({ constraints })}
         />
       )}
-      {showRow && row!.state !== 2 && (row!.summary.length > 0 || answer!.from!.notes.length > 0) && <Details row={row!} notes={answer!.from!.notes} />}
-      {showRow && answer!.from!.scope === "one" && (
+      {!every && showRow && row!.state !== 2 && (row!.summary.length > 0 || answer!.from!.notes.length > 0) && <Details row={row!} notes={answer!.from!.notes} />}
+      {!every && showRow && answer!.from!.scope === "one" && (
         <div className="tab-actions">
           <button className="small" disabled={!!cantCopy} onClick={() => void copy()} title={cantCopy ?? "This curve's numbers as text (stored units)"}>
             Copy numbers
@@ -440,8 +467,8 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           over={answer.all}
           word={word}
           at={at}
-          total={total}
-          onAt={onAt}
+          one={total > 1 && !every}
+          onAt={showOne}
           beside={beside}
           onBeside={onBeside}
           onSave={() => void save()}
@@ -596,10 +623,12 @@ function Verdict({ row, word, stale, apart, problem }: { row: TabRow; word: stri
 }
 
 /** The table: each number with its error and unit; a row opens to hold it, start from it or limit it. */
-function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
+function Numbers({ columns, row, start, all, stale, held, canHold, onHeld }: {
   columns: TabColumn[];
   row: TabRow | null;
   start: Record<string, number | null>;
+  /** about every curve: each number's lowest and highest over them ("none": no results yet); null: one curve */
+  all: TabOver | "none" | null;
   stale: boolean;
   held: Record<string, Constraint>;
   canHold: boolean;
@@ -619,17 +648,20 @@ function Numbers({ columns, row, start, stale, held, canHold, onHeld }: {
       <tbody>
         {columns.map((c) => {
           const [v, e] = row ? (row.numbers[c.name] ?? [null, null]) : [start[c.name] ?? null, null];
-          const w = withError(v, e, c.unit);
           const mine = held[c.name] ?? {};
+          const ends = all && all !== "none" ? all.columns.find((q) => q.name === c.name) : undefined;
+          const w = all
+            ? { error: "", ...(ends && ends.low !== null && ends.high !== null ? lowToHigh(ends.low, ends.high, c.unit) : mine.fixed !== undefined ? withError(mine.fixed, null, c.unit) : { value: "", unit: "" }) }
+            : withError(v, e, c.unit);
           const isHeld = mine.fixed !== undefined;
           const asks = !isHeld && holding === c.name;
           const box = { unit: c.unit, shown: w.unit.startsWith("×") ? c.unit : w.unit || shownUnit([mine.fixed ?? mine.start ?? mine.low ?? mine.high], c.unit).unit };
           const limited = mine.low !== undefined || mine.high !== undefined;
-          const given = !!row?.fixed.includes(c.name);
+          const given = all ? isHeld && (all === "none" || !ends || ends.low === ends.high) : !!row?.fixed.includes(c.name);
           return [
             <tr key={c.name} className={open === c.name ? "open" : undefined}>
               <th scope="row">{c.title}</th>
-              <td className="num" title={v === null ? undefined : `${v} ${c.unit}${e === null ? "" : ` ± ${e}`}`}>
+              <td className="num" title={ends && all !== "none" && ends.low !== null ? `Lowest to highest of the ${all!.good || all!.look} curves ${all!.good ? "with a result found" : "to check"}` : v === null ? undefined : `${v} ${c.unit}${e === null ? "" : ` ± ${e}`}`}>
                 {w.value}
                 {w.error && <span className="muted"> ± {w.error}</span>}
                 {given && <span className="muted small"> held</span>}
@@ -726,13 +758,50 @@ function Details({ row, notes }: { row: TabRow; notes: string[] }) {
 
 const W = 300, H = 130, LEFT = 52, BOTTOM = 22, TOP = 8, RIGHT = 8;
 
-/** The results of every curve: how they ended, one of the numbers over a swept axis (a click goes to that
+/** How the results of every curve ended. */
+function Counts({ over, word, main = false, stale = false, apart = null, onAt }: { over: TabOver; word: string; /** what the tab is about (else a line beside one curve's) */ main?: boolean; stale?: boolean; apart?: string | null; onAt: (at: Record<string, number>) => void }) {
+  const counts = [`${over.good} found`, ...(over.look ? [`${over.look} to check`] : []), ...(over.none ? [`${over.none} without a result`] : []), ...(over.not_done ? [`${over.not_done} not done`] : [])].join(", ");
+  const first = (wanted: number) => {
+    const i = over.state?.findIndex((s) => s === wanted) ?? -1;
+    if (i < 0) return;
+    let left = i;
+    const to: Record<string, number> = {};
+    for (const a of [...over.axes].reverse()) {
+      to[a.name] = left % a.data.length;
+      left = Math.floor(left / a.data.length);
+    }
+    onAt(to);
+  };
+  const size = over.axes.reduce((n, a) => n * a.data.length, 1);
+  return (
+    <>
+      {stale && (
+        <p className="tab-verdict stale" role="status">
+          From the earlier settings: {word} again.
+        </p>
+      )}
+      <p className={stale || !main ? "small" : `tab-verdict ${over.good === size ? "found" : over.good + over.look === 0 ? "failed" : "look"}`} role="status" aria-label="All curves">
+        {main && !stale && over.good === size && <Icon name="check" />} <strong>All {size} curves:</strong> {counts}
+        {over.look > 0 && " "}
+        {over.look > 0 && (
+          <button className="link small" onClick={() => first(1)}>
+            Go to the first to check
+          </button>
+        )}
+      </p>
+      {apart && <p className="muted small">{apart}</p>}
+    </>
+  );
+}
+
+/** The results of every curve: one of the numbers over a swept axis (a click goes to that
  *  curve), and saving them in the file. */
-function Over({ over, word, at, total, onAt, beside, onBeside, onSave, cantSave, onCopy, cantCopy }: {
+function Over({ over, word, at, one, onAt, beside, onBeside, onSave, cantSave, onCopy, cantCopy }: {
   over: TabOver;
   word: string;
   at: Record<string, number>;
-  total: number;
+  /** the tab is about one of them: marked in the small plot, and how all ended is said here (else above) */
+  one: boolean;
   onAt: (at: Record<string, number>) => void;
   beside: string | null;
   onBeside: (value: string | null, map: boolean) => void;
@@ -748,31 +817,9 @@ function Over({ over, word, at, total, onAt, beside, onBeside, onSave, cantSave,
   const map = over.axes.length > 1;
   const column = over.columns.find((c) => valueName(c) === beside) ?? over.columns.find((c) => c.name === name) ?? over.columns.find((c) => c.on === "x") ?? over.columns[0];
   const axis = over.axes.find((a) => a.name === along) ?? over.axes[0];
-  const counts = [`${over.good} found`, ...(over.look ? [`${over.look} to check`] : []), ...(over.none ? [`${over.none} without a result`] : []), ...(over.not_done ? [`${over.not_done} not done`] : [])].join(", ");
-  const first = (wanted: number) => {
-    const i = over.state?.findIndex((s) => s === wanted) ?? -1;
-    if (i < 0) return;
-    let left = i;
-    const to: Record<string, number> = {};
-    for (const a of [...over.axes].reverse()) {
-      to[a.name] = left % a.data.length;
-      left = Math.floor(left / a.data.length);
-    }
-    onAt(to);
-  };
   return (
     <section className="tab-over" aria-label="Every curve">
-      {total > 1 && (
-        <p className="small" role="status">
-          <strong>All {over.state?.length ?? total} curves:</strong> {counts}
-          {over.look > 0 && " "}
-          {over.look > 0 && (
-            <button className="link small" onClick={() => first(1)}>
-              Go to the first to check
-            </button>
-          )}
-        </p>
-      )}
+      {one && <Counts over={over} word={word} onAt={onAt} />}
       {over.stale && (
         <p className="tab-verdict look" role="status">
           The data changed since this {word} was saved: {word} again.
@@ -812,7 +859,7 @@ function Over({ over, word, at, total, onAt, beside, onBeside, onSave, cantSave,
               </select>
             )}
           </div>
-          <Chart over={over} column={column} axis={axis} at={at} onAt={onAt} />
+          <Chart over={over} column={column} axis={axis} at={at} marked={one} onAt={onAt} />
         </>
       )}
       <div className="tab-actions">
@@ -833,7 +880,7 @@ function Over({ over, word, at, total, onAt, beside, onBeside, onSave, cantSave,
   );
 }
 
-function Chart({ over, column, axis, at, onAt }: { over: TabOver; column: TabOver["columns"][number]; axis: TabOver["axes"][number]; at: Record<string, number>; onAt: (at: Record<string, number>) => void }) {
+function Chart({ over, column, axis, at, marked, onAt }: { over: TabOver; column: TabOver["columns"][number]; axis: TabOver["axes"][number]; at: Record<string, number>; marked: boolean; onAt: (at: Record<string, number>) => void }) {
   // the line through the other axes' places shown now
   const points = useMemo(() => {
     const strides: Record<string, number> = {};
@@ -910,9 +957,9 @@ function Chart({ over, column, axis, at, onAt }: { over: TabOver; column: TabOve
         {ux.unit ? ` (${ux.unit})` : ""}
       </text>
       {real.map((p) => (
-        <g key={p.i} className={`${p.state === 1 ? "look" : "good"}${p.i === here ? " here" : ""}`}>
+        <g key={p.i} className={`${p.state === 1 ? "look" : "good"}${marked && p.i === here ? " here" : ""}`}>
           {p.e !== null && <line x1={px(p.x)} x2={px(p.x)} y1={py(p.y - p.e)} y2={py(p.y + p.e)} />}
-          <circle cx={px(p.x)} cy={py(p.y)} r={p.i === here ? 4.5 : 2.5} />
+          <circle cx={px(p.x)} cy={py(p.y)} r={marked && p.i === here ? 4.5 : 2.5} />
         </g>
       ))}
       <text x={LEFT + 4} y={TOP + 10} className="unit">

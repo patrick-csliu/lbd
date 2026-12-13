@@ -2205,11 +2205,12 @@ export interface TabOver {
   none: number;
   not_done: number;
   state: number[] | null;
-  columns: (TabColumn & { values: (number | null)[] | null; errors: (number | null)[] | null })[];
+  /** `low`, `high`: over the curves with a result found (none: those to check) */
+  columns: (TabColumn & { values: (number | null)[] | null; errors: (number | null)[] | null; low: number | null; high: number | null })[];
 }
 /** What is drawn on the plot: curves over the data, a map model's contour lines, places over a map. */
 export interface TabDrawn {
-  /** `here`: the tab's curve (the others are drawn thin) */
+  /** `here`: the tab's curve, drawn thicker while the tab is about one */
   curves: { index: number; here?: boolean; t: number | null; x: number[]; y: (number | null)[] }[];
   lines: { x: number[]; y: number[] }[];
   points: { x: number; y: number; state: number; index: number }[];

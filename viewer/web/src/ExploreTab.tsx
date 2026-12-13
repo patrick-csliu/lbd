@@ -1,7 +1,7 @@
 import { AnalysisPanel } from "./plugins/AnalysisPanel";
 import { AnalysisTab, DrawResults, PanelResults, useAnalysisTabs } from "./plugins/AnalysisTab";
 import type { PanelView } from "./plugins/AnalysisTab";
-import { changeResults, resultsOf } from "./plugins/analysisStore";
+import { aboutOneCurve, changeResults, resultsOf } from "./plugins/analysisStore";
 import { FollowResults } from "./plugins/FollowResults";
 import type { Leading } from "./plugins/FollowResults";
 import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
@@ -1095,11 +1095,13 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     const spec = l.resolved!.spec, c1 = l.reading?.cursors[0];
     const at = { ...(spec.index ?? {}), ...(c1?.index ?? {}) };
     delete at[spec.x ?? ""];
+    const picked = Object.fromEntries(Object.entries(c1?.index ?? {}).filter(([a]) => a !== spec.x && !spec.slices?.some((s) => s.axis === a)));
     const p = rec.panels.find((q) => q.id === id);
     return {
       id,
       kind: l.resolved!.kind,
       cursor: !!c1,
+      picked: c1 ? JSON.stringify(picked) : null,
       link: analysisLink(actionsOf(id), addPanel, valuesMade),
       values: (spec.values ?? []).filter((v) => !v.includes("/")),
       at: Object.fromEntries(Object.entries(at).filter((e): e is [string, number] => typeof e[1] === "number")),
@@ -1113,6 +1115,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const goToCurve = (id: string, to: Record<string, number>) => {
     const spec = live[id]?.resolved?.spec, p = rec.panels.find((q) => q.id === id);
     if (!spec || !p) return;
+    const now = Object.entries(resultsOf(path).shown).find(([k, s]) => k.startsWith(`${id}|`) && s.all)?.[1].at;
+    if (now && Object.entries(to).some(([a, i]) => now[a] !== undefined && now[a] !== i)) aboutOneCurve(path);
     const sliders = new Set((spec.slices ?? []).map((s) => s.axis));
     const moved = Object.fromEntries(Object.entries(to).filter(([a, i]) => sliders.has(a) && spec.index?.[a] !== i));
     const rest = Object.fromEntries(Object.entries(to).filter(([a]) => !sliders.has(a)));

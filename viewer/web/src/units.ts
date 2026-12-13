@@ -127,6 +127,14 @@ export function withError(v: number | null | undefined, e: number | null | undef
   return { value: within ? plain(a, 3) : at(a), error: at(b), unit: shown };
 }
 
+/** The lowest and the highest of several numbers in one unit, with digits enough to tell them apart:
+ *  "−0.2 … 0.3"; one number where they are the same. */
+export function lowToHigh(low: number, high: number, unit: string): { value: string; unit: string } {
+  const col = columnSi([low, high], unit, apartDigits(low, high, unit, 4));
+  const [a, b] = [col.show(low), col.show(high)];
+  return { value: a === b ? a : `${a} … ${b}`, unit: col.unit };
+}
+
 const TYPED_PREFIXES: Record<string, number> = { f: 1e-15, p: 1e-12, n: 1e-9, µ: 1e-6, "μ": 1e-6, u: 1e-6, m: 1e-3, k: 1e3, M: 1e6, G: 1e9, T: 1e12 };
 
 /** A number typed for a quantity in `unit` (stored): "2 MHz", "2e6 Hz" or a plain number, which is in

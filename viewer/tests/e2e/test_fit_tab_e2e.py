@@ -67,6 +67,11 @@ def numbers(tab, name):
     return tab.get_by_role("table", name="Numbers").locator("tr", has=tab.page.get_by_role("rowheader", name=name, exact=True))
 
 
+def every(tab):
+    """The line that says how the fits of all curves ended."""
+    return tab.get_by_role("status", name="All curves")
+
+
 def value(tab, name):
     text = numbers(tab, name).locator("td.num").inner_text()
     return float(re.match(r"[−\-\d.]+", text)[0].replace("−", "-"))
@@ -132,8 +137,8 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
     tab.get_by_role("button", name="All 4 curves").click()
     tab.locator(".tab-run .primary").click()
     over = tab.get_by_role("region", name="Every curve")
-    expect(over).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
-    over.get_by_role("button", name="Go to the first to check").click()                  # the curve of noise
+    expect(every(tab)).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
+    every(tab).get_by_role("button", name="Go to the first to check").click()            # the curve of noise
     expect(tab.locator(".tab-where")).to_contain_text("B = 2 T")
     expect(tab.locator(".tab-verdict.look")).to_be_visible()
 
@@ -163,7 +168,7 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
     page.reload()
     page, tab = fit("peaks", page)
     over = tab.get_by_role("region", name="Every curve")
-    expect(over).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
+    expect(every(tab)).to_contain_text("3 found, 1 to check", timeout=CALL_MS)
     expect(over).to_contain_text("Saved in the file")
     expect(page.get_by_label("Show fit")).to_be_checked()
 
@@ -228,7 +233,7 @@ def test_a_fit_has_a_direction_and_each_is_kept(fit, viewer):
     tab.get_by_role("button", name="All 4 curves").click()
     tab.locator(".tab-run .primary").click()
     over = tab.get_by_role("region", name="Every curve")
-    expect(over).to_contain_text("All 4 curves", timeout=CALL_MS)
+    expect(every(tab)).to_contain_text("All 4 curves", timeout=CALL_MS)
     along.select_option("B")                                             # the plot turns with it
     expect(page.get_by_label("Horizontal axis")).to_have_value("B")
     expect(tab.locator(".tab-direction")).to_contain_text("One fit per t: 201")
@@ -236,7 +241,7 @@ def test_a_fit_has_a_direction_and_each_is_kept(fit, viewer):
     expect(over).to_have_count(0)                                        # nothing of the other direction
     expect(tab.locator(".tab-elsewhere")).to_contain_text("along t (not saved)")
     tab.get_by_role("button", name="along t").click()
-    expect(over).to_contain_text("All 4 curves")
+    expect(every(tab)).to_contain_text("All 4 curves")
     expect(along).to_have_value("t")
 
 
@@ -255,7 +260,9 @@ def test_a_number_without_a_value_is_never_held_at_zero(fit, viewer):
     _, tab = fit("holes")
     tab.get_by_role("button", name="All 2 curves").click()
     tab.locator(".tab-run .primary").click()
-    expect(tab.locator(".tab-verdict.failed")).to_be_visible(timeout=CALL_MS)
+    expect(every(tab)).to_contain_text("1 without a result", timeout=CALL_MS)
+    tab.get_by_role("button", name="This curve", exact=True).click()
+    expect(tab.locator(".tab-verdict.failed")).to_be_visible()
     tab.get_by_role("button", name="Hold centre at this value").click()
     box = tab.get_by_label("centre: held at")                            # asked for, not held at 0
     expect(box).to_have_value("")
@@ -370,7 +377,7 @@ def four(fit, viewer):
     expect(tab.locator(".tab-direction")).to_contain_text("One fit per A, B, C: 2 × 3 × 4 = 24")
     tab.get_by_role("button", name="All 24 curves").click()
     tab.locator(".tab-run .primary").click()
-    expect(tab.get_by_role("region", name="Every curve")).to_contain_text("24 found", timeout=CALL_MS)
+    expect(every(tab)).to_contain_text("24 found", timeout=CALL_MS)
     return page, tab, centre
 
 
@@ -432,3 +439,85 @@ def test_a_panel_of_parameters_alone_offers_its_curves(four):
     tab.get_by_role("button", name="Show its curves").click()
     expect(panels).to_have_count(2)
     expect(tab.get_by_label("Fit along")).to_have_value("t")
+
+
+# ---- plan 38: one curve or all of them, and fits that are seen ---------------------------------------------
+
+
+def test_all_curves_names_no_single_one(fit):
+    """"x = −5 mm" and one curve's numbers stayed there with every curve chosen."""
+    page, tab = fit("peaks")
+    tab.get_by_role("button", name="All 4 curves").click()
+    expect(tab.locator(".tab-where")).to_have_count(0)                   # … also before any fit
+    expect(tab.locator(".tab-start")).to_contain_text("Press Fit for the results of all")
+    expect(numbers(tab, "centre").locator("td.num")).to_have_text("")
+    tab.get_by_role("button", name="Hold offset at this value").click()  # nothing to hold it at: asked for
+    held = tab.get_by_label("offset: held at")
+    expect(held).to_have_value("")
+    held.fill("0.3 V")
+    held.press("Enter")
+    expect(numbers(tab, "offset").locator("td.num")).to_contain_text("held")
+    tab.get_by_role("button", name="Let offset change").click()
+    tab.locator(".tab-run .primary").click()
+    expect(every(tab)).to_contain_text("All 4 curves: 3 found, 1 to check", timeout=CALL_MS)
+    expect(tab.locator(".tab-where")).to_have_count(0)
+    low, high = (float(n) for n in re.findall(r"[\d.]+", numbers(tab, "centre").locator("td.num").inner_text()))
+    assert abs(low - 3) < 0.02 and abs(high - 6) < 0.02                  # of the three found, not the one of noise
+    expect(tab.locator(".tab-chart .here")).to_have_count(0)
+    # a place on the map chooses its row: the tab is about that curve, and nothing is fitted
+    plot = page.locator(".explore-overlay").first
+    box = plot.bounding_box()
+    plot.click(position={"x": box["width"] * 0.4, "y": box["height"] * 0.2})
+    expect(tab.locator(".tab-where")).to_have_text("B = 3 T")
+    assert abs(value(tab, "centre") - 6) < 0.02
+    expect(tab.locator(".tab-chart .here")).to_have_count(1)
+    expect(every(tab)).to_contain_text("3 found, 1 to check")            # (still there, below)
+    tab.get_by_role("button", name="All 4 curves").click()               # and back, with the cursor where it is
+    expect(tab.locator(".tab-where")).to_have_count(0)
+    expect(tab.locator(".tab-run .primary")).to_have_text("Fit all 4 curves")
+
+
+ROWS = """c => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, rows = [];
+  for (let y = 0; y < c.height; y++) { let n = 0; for (let x = 0; x < c.width; x++) { const i = 4 * (y * c.width + x);
+    if (d[i + 3] > 150 && Math.abs(d[i] - 217) < 12 && Math.abs(d[i + 1] - 72) < 12 && d[i + 2] < 40) n++; } rows.push(n); } return rows; }"""
+
+
+def lines_drawn(page):
+    """How thick (in rows of the screen's pixels) each flat line in the fit's full colour is."""
+    out, thick = [], 0
+    for n in [*page.locator(".explore-overlay").first.evaluate(ROWS), 0]:
+        if n > 100:
+            thick += 1
+        elif thick:
+            out.append(thick)
+            thick = 0
+    return out
+
+
+def white(page):
+    """How many pixels of the fits' drawing are white: the edge of the one curve the tab is about."""
+    return page.locator(".explore-overlay").first.evaluate("""c => { const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 150 && d[i] > 230 && d[i + 1] > 230 && d[i + 2] > 230) n++; return n; }""")
+
+
+def test_the_fit_of_every_curve_is_seen_however_many(fit, viewer):
+    """Above 12 curves each was a line at 30 % strength, lying on its data: its colour couldn't be seen."""
+    d = lbd.Dataset(title="Steps")
+    d.add_axis("B", np.arange(20.0), unit="T")
+    d.add_axis("t", X, unit="s")
+    d.add_value("v", np.arange(20.0)[:, None] + noise((20, 201), size=1e-3), axes=["B", "t"], unit="V")
+    d.plot = {"kind": "curve", "x": "t", "series": "B"}
+    d.save(viewer.data / "steps.lbd")
+    page, tab = fit("steps")
+    tab.get_by_label("Model").select_option(label="Line")
+    tab.get_by_role("button", name="All 20 curves").click()
+    tab.locator(".tab-run .primary").click()
+    expect(every(tab)).to_contain_text("All 20 curves", timeout=CALL_MS)
+    page.wait_for_timeout(500)
+    drawn = lines_drawn(page)
+    assert len(drawn) == 20 and max(drawn) - min(drawn) <= 1             # all alike
+    assert white(page) == 0                                              # none with an edge, as one curve's has
+    tab.get_by_role("button", name="This curve", exact=True).click()
+    page.wait_for_timeout(300)
+    assert len(lines_drawn(page)) == 20
+    assert white(page) > 300                                                   # only the curve the tab is about has an edge

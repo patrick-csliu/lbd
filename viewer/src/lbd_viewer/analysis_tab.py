@@ -1113,11 +1113,18 @@ def _over(s: Any, r: Results) -> Dict[str, Any]:
     def flat(a: np.ndarray) -> Optional[List[Optional[float]]]:
         return [_num(v) for v in a.ravel()] if few else None
 
+    counted = r.state == (GOOD if (r.state == GOOD).any() else LOOK)
+
+    def ends(a: np.ndarray) -> Dict[str, Optional[float]]:
+        """Lowest and highest of the curves that count: the results found (without any: those to look at)."""
+        a = a[counted & np.isfinite(a)]
+        return {"low": float(a.min()) if a.size else None, "high": float(a.max()) if a.size else None}
+
     return {"run": r.run_id, "kept": r.kept, "params": r.params, "written": r.written, "axes": axes, "label": r.label, "prefix": f"{r.plugin}/{r.group}",
             "good": int((r.state == GOOD).sum()), "look": int((r.state == LOOK).sum()),
             "none": int((r.state == NONE).sum()), "not_done": int((r.state == NOT_DONE).sum()),
             "state": r.state.ravel().tolist() if few else None,
-            "columns": [{**c, "values": flat(r.numbers[c["name"]]),
+            "columns": [{**c, "values": flat(r.numbers[c["name"]]), **ends(r.numbers[c["name"]]),
                          "errors": flat(r.errors[c["name"]]) if c["name"] in r.errors else None} for c in r.columns]}
 
 

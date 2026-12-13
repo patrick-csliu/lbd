@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Seeing the fit** (plan 38)
+
+- **The fits can be seen over many curves**: above 12 curves each was a pale line lying on its data, so its colour was lost. Every fit has its full colour now, however many there are.
+- **All N curves is about all of them**: the Fit tab no longer names one curve ("x = −5 mm") there. It says how all the fits ended and each parameter from its lowest to its highest; a click on a curve, a row or a point shows that curve's numbers.
+
 **The Fit tab again, and one axis at a time** (plan 37)
 
 - **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which (of complex data also the form: "as Magnitude (dB)"). Before, the second took the place of the first, also in the file. What was fitted before is still read.

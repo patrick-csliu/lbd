@@ -334,7 +334,8 @@ lbd-fit it is **Fit**:
    out: along x of a map over x and y, *one fit per y*; along D of data over A, B, C and D, one per point of
    A, B and C.
 2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table.
-3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown) or **All N curves**.
+3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown; its place is named above its numbers)
+   or **All N curves** (no single curve is named: each number is shown from its lowest to its highest over them).
 4. Press **Fit**. One line says that a fit was found and how well it fits (R²), or what to check; the
    form folds to a line. Whether the model is the right one is for you to judge.
 
@@ -345,11 +346,13 @@ lbd-fit it is **Fit**:
   a change the old result is greyed until you fit again.
 - **More settings** holds what is seldom needed: the range (what is in view, or a range you set)
   and, for the fit, refits for the errors.
-- **Show fit**, above the plots, draws or hides the fits: that of the tab's curve strong, the others thin.
+- **Show fit**, above the plots, draws or hides the fits, as dashed lines over the data: with **All N curves** all alike, with
+  **This curve** that one thicker.
   On a map, the fitted positions are drawn
   over it, and a map fitted as an image is drawn as contour lines.
 - *Every curve of a sweep:* below the table, the parameter you choose over the swept axis. A point
-  that is not filled is a fit to check; click a point to go to that curve (it is shown on the plot if it wasn't). **With parameters**
+  that is not filled is a fit to check; click a point, or a curve or a row on the plot, and the tab is about **This curve**, with its own numbers
+  (it is shown on the plot if it wasn't; nothing is fitted again). **With parameters**
   shows that parameter in a panel beside the curves, with its errors: over one swept axis as a curve, over more as a
   map, with sliders for the rest. The two panels are joined: click a point and its curve is shown with its fit;
   move a slider or choose another curve and its point is marked.

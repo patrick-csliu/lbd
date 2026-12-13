@@ -94,6 +94,18 @@ export function useResults(path: string): FileResults {
   );
 }
 
+/** Whether the tab is about one curve or about all of them: what was chosen, else all where there are results of all. */
+export const scopeOf = (r: FileResults, o: Offered, answer: TabShown | undefined): "one" | "all" =>
+  answer && answer.total === 1 ? "all" : (r.scope[offeredKey(o)] ?? (answer?.all ? "all" : "one"));
+
+/** One curve was chosen on a plot: where there are results of all, the tab is about that one from now on (only
+ *  what it shows changes: nothing is run). */
+export function aboutOneCurve(path: string): void {
+  const r = resultsOf(path);
+  const keys = Object.entries(r.shown).filter(([, s]) => s.all && s.total > 1).map(([k]) => k.split("|")[1]);
+  if (keys.some((k) => r.scope[k] !== "one")) changeResults(path, (now) => ({ scope: { ...now.scope, ...Object.fromEntries(keys.map((k) => [k, "one" as const])) } }));
+}
+
 // ---- the form ----------------------------------------------------------------------------------
 
 const lastKey = (key: string) => `lbd-analysis-last:${key}`;
