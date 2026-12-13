@@ -371,7 +371,8 @@ lbd-fit it is **Fit**:
   there. If the data changed since, the tab says so. Each saved fit is listed under **About**, with its own **Remove**
   (the metadata written with it go too).
 
-On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data. Without the
+On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data; its option
+**Show data**, off, leaves only the fit, on the same axes (data whose fit can't be drawn stays). Without the
 plugin, the figure shows the data with a note.
 
 Results are one folded line in the lists of values (*Fit of S21 along Frequency: Lorentzian*), apart from the file's own

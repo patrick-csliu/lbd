@@ -45,24 +45,27 @@ def model_curve(ax, data, *, model="line", parameters="slope = 1, intercept = 0"
 
 
 # --8<-- [start:saved_fit]
-def saved_fit(ax, data, *, label="Fit", colour="axes"):
+def saved_fit(ax, data, *, label="Fit", colour="axes", show_data=True):
     """A drawing addition: the fit that Explore's **Save in file** put in the file (`data.kept`), over each
     curve shown, whatever the sliders say (`data.places`); a map fitted as an image as contour lines. The
-    curves come from the saved parameters. What can't be drawn is said, and the data stays."""
+    curves come from the saved parameters. What can't be drawn is said, and the data stays; without
+    `show_data` the data of each value whose fit is drawn is hidden (the axes and their limits stay)."""
     from matplotlib import rcParams
 
     from . import explore                     # (the model's curves, as Explore draws them)
 
     lines = [line for line in ax.get_lines() if len(line.get_xdata()) > 1]
-    n_traces = sum(len(p) for p in data.places.values())
+    maps = [*ax.collections, *ax.images] if data.kind == "heatmap" else []
+    n_traces = sum(len(p) for name, p in data.places.items() if name not in data.right)       # (those on `ax`)
     drawn, k, without, said = 0, 0, [], False
 
     def say(text):
         warnings.warn(text, PluginWarning, stacklevel=3)
 
     for name, grid in data.values.items():
-        mine = lines[k:k + len(data.places[name])] if len(lines) == n_traces else []
-        k += len(data.places[name])
+        left = name not in data.right
+        mine = lines[k:k + len(data.places[name])] if left and len(lines) == n_traces else []
+        k += len(data.places[name]) if left else 0
         key = saved_of(data, name)
         if key is None:
             without.append(name)
@@ -80,7 +83,8 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
         low, high = params.pop("fit_range", None) or (np.nanmin(grid.x), np.nanmax(grid.x))
         xs = np.linspace(max(low, np.nanmin(grid.x)), min(high, np.nanmax(grid.x)), 500)
         names = [c["name"] for c in made["columns"]]
-        new = 0                               # curves the fit doesn't hold (points added to a swept axis since)
+        new = failed = 0                      # curves the fit doesn't hold (points added to a swept axis since), or has no result for
+        before = drawn
         for i, place in enumerate(data.places[name]):
             if made.get("across"):            # one fit of the whole map
                 place = {a: j for a, j in place.items() if a != made["across"]}
@@ -90,18 +94,30 @@ def saved_fit(ax, data, *, label="Fit", colour="axes"):
                 continue
             numbers = {n: np.atleast_1d(np.asarray(fit[n], dtype=float)[at]) for n in names}
             if not all(np.isfinite(v).all() for v in numbers.values()):
-                continue                      # no result for this curve
+                failed += 1                   # no result for this curve
+                continue
+            own = colour == "curve" and len(mine) == len(data.places[name])
             text = label if label and not drawn else None
+            if label and own and not show_data and not mine[i].get_label().startswith("_"):
+                text = mine[i].get_label()    # (the legend tells the curves apart, as the data's did)
             if made.get("across"):
                 z = explore.map_of(grid.x, numbers, t=grid.t, **params)
-                ax.contour(grid.x, grid.t, z, levels=5, colors="white", linestyles="--", linewidths=1)
+                how = {"colors": "white"} if show_data or not maps else {"cmap": maps[0].get_cmap(), "norm": maps[0].norm}
+                ax.contour(grid.x, grid.t, z, levels=5, linestyles="--", linewidths=1, **how)
                 drawn += 1
                 break
             y = explore.curve(xs, numbers, **params)[0]
-            own = colour == "curve" and len(mine) == len(data.places[name])
             color = mine[i].get_color() if own else rcParams["axes.edgecolor"]     # seen on every curve
             ax.plot(xs, y, linestyle="--", color=color, label=text, zorder=3, gid="lbd-fit-saved-fit")
             drawn += 1
+        if not show_data and drawn > before:
+            for artist in mine or maps:
+                artist.set_visible(False)
+                artist.set_label("_hidden")   # (nor in the legend)
+            if not (mine or maps):
+                say(f"the data of {name} stays: which of the curves drawn are its own isn't known here")
+            if failed:
+                say(f"{failed} of the curves of {name} shown have no result, so nothing of them is drawn")
         if new:
             say(f"the saved fit of {name} has no result for {new} of the curves shown, added since: fit it again in Explore")
     if without and not said:

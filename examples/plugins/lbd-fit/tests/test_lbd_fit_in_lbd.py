@@ -647,6 +647,67 @@ def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
     plt.close(fig)
 
 
+def test_a_figure_shows_the_fits_without_the_data(viewer):
+    """Plan 38: `show_data` off hides the data of each value whose fit is drawn, on the same axes."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from lbd.plot import plugin_parts
+    from lbd.plugins import PluginWarning
+    from lbd_fit.drawing import saved_fit
+
+    client, data = viewer
+    d = lbd.Dataset(title="Two values")
+    d.add_axis("power", [0.0, 1.0, 2.0], unit="dBm")
+    d.add_axis("time", X, unit="s")
+    y = 0.3 + 2 * np.exp(-0.5 * ((X - np.array([3.0, 4.0, 5.0])[:, None]) / 0.7) ** 2) + 0.01 * np.random.default_rng(4).standard_normal((3, len(X)))
+    y[1, 4:] = np.nan                                                    # a curve without a result
+    d.add_value("signal", y, axes=["power", "time"], unit="V")
+    d.add_value("other", 2 * y, axes=["power", "time"], unit="V")
+    path = d.save(data / "alone.lbd")
+    save_fit(client, path, {"kind": "curve", "x": "time", "series": "power"}, "fit_curve", {"model": "gaussian"})
+    view = {"kind": "curve", "x": "time", "series": "power", "values": ["signal", "other"]}
+
+    def drawn(**options):
+        fig, ax = plt.subplots()
+        for k in range(6):
+            ax.plot(X, np.r_[y, 2 * y][k], color=f"C{k}", label=f"curve {k}")
+        ax.autoscale_view()
+        was = ax.get_xlim(), ax.get_ylim()
+        saved_fit(ax, plugin_parts.data_for("lbd-fit", lbd.load(path), view, None), **options)
+        fig.canvas.draw()
+        assert (ax.get_xlim(), ax.get_ylim()) == was
+        plt.close(fig)
+        return list(ax.lines[:6]), list(ax.lines[6:]), ax.get_legend_handles_labels()[1]
+
+    lines, fits, _ = drawn()
+    assert all(line.get_visible() for line in lines) and len(fits) == 2
+    with pytest.warns(PluginWarning, match="1 of the curves of signal shown have no result"):
+        lines, fits, names = drawn(show_data=False, colour="curve")
+    assert [line.get_visible() for line in lines] == [False] * 3 + [True] * 3             # `other` has no fit: it stays
+    assert [f.get_color() for f in fits] == ["C0", "C2"] and names == ["curve 3", "curve 4", "curve 5", "curve 0", "curve 2"]
+    with pytest.warns(PluginWarning):
+        assert drawn(show_data=False)[2] == ["curve 3", "curve 4", "curve 5", "Fit"]
+
+    # the whole figure: fewer lines, the same ticks and labels
+    def svg(**options):
+        r = client.post("/api/render", json={"path": str(path), "spec": {**view, "values": ["signal"], "plugins": {"lbd-fit": "0.1.0"},
+                                                                         "drawings": [{"type": "lbd-fit:saved_fit", "options": options}]}})
+        assert r.status_code == 200, r.text
+        return r.json()["svg"], " ".join(r.json()["warnings"])
+
+    (with_data, _), (alone, said) = svg(), svg(show_data=False)
+    assert alone.count('<g id="lbd-fit-saved-fit') == with_data.count('<g id="lbd-fit-saved-fit') == 2
+    assert alone.count('<g id="line2d_') < with_data.count('<g id="line2d_') and "have no result" in said
+    ticks = [re.findall(r'<g id="[xy]tick_\d+">', text) for text in (alone, with_data)]
+    assert ticks[0] == ticks[1]
+    # a map shows no fit of curves: its data stays, and it is said
+    r = client.post("/api/render", json={"path": str(path), "spec": {"kind": "heatmap", "values": ["signal"], "x": "time", "y": "power",
+                    "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {"show_data": False}}]}}).json()
+    assert "isn't drawn" in " ".join(r["warnings"]) and ("<image" in r["svg"] or "QuadMesh" in r["svg"])
+
+
 def test_a_figure_draws_the_fit_of_its_own_direction(viewer):
     """A file may have a fit along each axis (plan 37): the figure draws the one it can show."""
     client, data = viewer
@@ -683,6 +744,11 @@ def test_a_figure_draws_a_map_fitted_as_an_image_as_contour_lines(viewer):
         **view, "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
     assert r.status_code == 200 and not [w for w in r.json()["warnings"] if "fit" in w], r.text[:500]
     assert r.json()["svg"].count("stroke-dasharray") > plain.count("stroke-dasharray")
+    alone = client.post("/api/render", json={"path": str(path), "spec": {
+        **view, "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {"show_data": False}}]}}).json()["svg"]
+    assert alone.count("stroke-dasharray") >= r.json()["svg"].count("stroke-dasharray")
+    images = [text.count("<image") + text.count('id="QuadMesh') for text in (plain, alone)]
+    assert images[1] < images[0]                                         # the map's colours are gone, its colour bar stays
 
 
 def test_a_figure_draws_a_map_model_only_over_its_own_axes(viewer):

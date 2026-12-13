@@ -176,6 +176,12 @@ offered_on = ["curve", "heatmap"]
   title = "Colour"
   oneOf = [{ const = "axes", title = "The axes' colour" }, { const = "curve", title = "Each curve's own" }]
   default = "axes"
+
+  [contributions.drawing_additions.options.show_data]
+  type = "boolean"
+  title = "Show data"
+  description = "Off: only the fit, on the same axes. Data whose fit can't be drawn stays"
+  default = true
 # --8<-- [end:saved_fit]
 
 # ---- Figure: a drawing addition (a model drawn from given parameters; it fits nothing) ----
