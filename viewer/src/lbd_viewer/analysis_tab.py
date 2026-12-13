@@ -793,8 +793,9 @@ def _key(s: Any, c: Any, plugin: str, name: str, value: str) -> Tuple[Any, ...]:
     return next((k for k in known if k[3:] == (x, t)), (plugin, name, value, x or "", None))
 
 
-def propose(state: Any, s: Any, plugin: str, name: str, value: str, run_id: Optional[int] = None) -> Dict[str, Any]:
-    """Ask to save the results of every curve, in the panel's direction, in the file: one question, with the
+def propose(state: Any, s: Any, plugin: str, name: str, value: str, run_id: Optional[int] = None,
+            direction: Optional[Tuple[str, Optional[str]]] = None) -> Dict[str, Any]:
+    """Ask to save the results of every curve, in the panel's direction (or in `direction`: along, across), in the file: one question, with the
     metadata for the Library's search in it. `run_id`: the run the page shows; another one made meanwhile
     (in another browser tab) isn't saved in its place."""
     from . import plugin_results
@@ -806,7 +807,7 @@ def propose(state: Any, s: Any, plugin: str, name: str, value: str, run_id: Opti
                            "saved in it (Copy numbers takes them along)")
     if getattr(s, "read_only", None) is not None:
         raise ExploreError("this file is read by a plugin's reader: convert it to .lbd to keep results in it")
-    r = store().all(s.path, _key(s, c, plugin, name, value))
+    r = store().all(s.path, _key(s, c, plugin, name, value) if direction is None else (plugin, name, value, *direction))
     if r is None:
         raise ExploreError("there are no new results of every curve to save: run it on all curves first")
     if run_id is not None and run_id != r.run_id:
@@ -827,10 +828,11 @@ def propose(state: Any, s: Any, plugin: str, name: str, value: str, run_id: Opti
     missing = int((r.state == NOT_DONE).sum())
     text = (r.label + (f"; one per {', '.join(r.labels.get(a) or a for a in r.axes)}, {r.state.size} in all" if r.axes else "")
             + (f"; {missing} of {r.state.size} curves weren't worked out" if missing else ""))
+    waiting = [o.label for o in store().every(s.path, plugin, name, value) if o.key != r.key and o.state.size and not (o.state >= NONE).all()]
     return plugin_results.for_state(state).propose(
         state, plugin, path, {r.group: group}, {"kind": "analyses", "contribution": name}, text, groups=True,
         replaced=_described(there) if there is not None else "", meta=meta,
-        meta_gone=_left_metadata(path, found, meta) if meta else [], after=lambda: store().saved(path, r))
+        meta_gone=_left_metadata(path, found, meta) if meta else [], after=lambda: store().saved(path, r), title=r.label, waiting=waiting)
 
 
 # ---- what a panel shows -------------------------------------------------------------------------------
@@ -1082,7 +1084,8 @@ def _of_now(r: Optional[Results], basis: str) -> Optional[Results]:
 
 def _elsewhere(path: Any, key: Tuple[Any, ...], words: Dict[str, str]) -> List[Dict[str, Any]]:
     """The other directions this value has results of every curve in, saved or not: the tab says so."""
-    out = {r.key: {"along": r.along, "across": r.across, "label": " and ".join(words.get(a, a) for a in (r.along, r.across) if a), "kept": r.kept}
+    out = {r.key: {"along": r.along, "across": r.across, "label": " and ".join(words.get(a, a) for a in (r.along, r.across) if a), "kept": r.kept,
+                   "run": r.run_id, "some": bool((r.state < NONE).any())}
            for r in (*_all_kept(path, key[0], key[1]), *store().every(path, *key[:3])) if r.value == key[2] and r.key != key}
     return list(out.values())
 

@@ -154,7 +154,7 @@ def test_every_curve_is_fitted_looked_through_saved_and_there_again(fit, viewer)
     over.get_by_role("button", name="Save in file…").click()
     ask = page.get_by_role("dialog")
     expect(ask.get_by_label(re.compile("Also as metadata"))).to_be_checked()
-    ask.get_by_role("button", name="Keep").click()
+    ask.get_by_role("button", name="Save", exact=True).click()
     expect(over).to_contain_text("Saved in the file", timeout=CALL_MS)
     with h5py.File(viewer.data / "peaks.lbd") as f:
         part = f["plugins/lbd-fit"]
@@ -240,7 +240,7 @@ def test_a_fit_has_a_direction_and_each_is_kept(fit, viewer):
     expect(tab.locator(".tab-run .primary")).to_have_text(re.compile("201 curves|this curve"))
     expect(over).to_have_count(0)                                        # nothing of the other direction
     expect(tab.locator(".tab-elsewhere")).to_contain_text("along t (not saved)")
-    tab.get_by_role("button", name="along t").click()
+    tab.get_by_role("button", name="along t", exact=True).click()
     expect(every(tab)).to_contain_text("All 4 curves")
     expect(along).to_have_value("t")
 
@@ -521,6 +521,38 @@ def test_the_fit_of_every_curve_is_seen_however_many(fit, viewer):
     page.wait_for_timeout(300)
     assert len(lines_drawn(page)) == 20
     assert white(page) > 300                                                   # only the curve the tab is about has an edge
+
+
+def test_what_isnt_saved_says_so_and_is_saved_from_there(fit, viewer):
+    page, tab = fit("peaks")
+    run = tab.locator(".tab-run .primary")
+    tab.get_by_role("button", name="All 4 curves").click()
+    run.click()
+    expect(every(tab)).to_contain_text("All 4 curves", timeout=CALL_MS)
+    tab.get_by_label("Fit along").select_option("B")
+    tab.get_by_role("button", name="All 201 curves", exact=True).click()
+    tab.get_by_label("Model").select_option(label="Line")
+    run.click()
+    expect(every(tab)).to_contain_text("All 201 curves", timeout=CALL_MS)
+    sets = page.get_by_role("group", name="Value").locator(".result-set > summary")
+    expect(sets).to_have_count(2)
+    expect(sets.locator(".badge")).to_have_text(["not saved", "not saved"])
+    tab.get_by_role("region", name="Every curve").get_by_role("button", name="Save in file…").click()
+    ask = page.get_by_role("dialog", name="Save “Fit of v along B: Line” in peaks.lbd?")
+    expect(ask).to_contain_text("Not saved yet: “Fit of v along t: Gaussian”")
+    ask.get_by_role("button", name="Save", exact=True).click()
+    expect(sets.locator(".badge")).to_have_count(1)
+    expect(sets.filter(has_text="along t")).to_contain_text("not saved")
+    also = tab.locator(".tab-elsewhere")
+    expect(also).to_contain_text("along t (not saved)")
+    also.get_by_role("button", name=re.compile("^Save the fit along t")).click()
+    ask = page.get_by_role("dialog", name="Save “Fit of v along t: Gaussian” in peaks.lbd?")
+    expect(ask).not_to_contain_text("Not saved yet")
+    ask.get_by_role("button", name="Save", exact=True).click()
+    expect(also).to_contain_text("along t (saved)")
+    expect(sets.locator(".badge")).to_have_count(0)
+    expect(tab.get_by_label("Fit along")).to_have_value("B")             # the plot wasn't turned
+    assert {"v_along_t", "v_along_B"} <= set(lbd.plugin_data(viewer.data / "peaks.lbd", "lbd-fit"))
 
 
 def test_the_dots_on_a_map_are_explained_while_they_are_there(fit):

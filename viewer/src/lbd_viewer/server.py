@@ -895,6 +895,8 @@ class AnalysisTabBody(_Body):
     scope: str = "one"                    # "one": the curve at `at`; "all": every curve of the value
     at: Dict[str, int] = Field(default_factory=dict)      # the panel's curve: its place on each axis
     run: Optional[int] = None                             # save: the run the page shows (`all.run`)
+    along: Optional[str] = None                           # save: results in another direction than the panel's
+    across: Optional[str] = None
     settings: Optional[Dict[str, Any]] = None             # the panel's curves chosen and operations now (analysis_tab.follow)
 
 
@@ -3814,7 +3816,7 @@ def create_app(state: AppState) -> FastAPI:
             return jsonable(analysis_tab.start_numbers(s, plugins, *of, body.params, body.at))
         if what == "save":
             try:
-                return {"proposals": [analysis_tab.propose(state, s, *of, body.run)]}
+                return {"proposals": [analysis_tab.propose(state, s, *of, body.run, None if body.along is None else (body.along, body.across))]}
             except plugin_results.Refused as e:
                 raise HTTPException(409, str(e)) from None
         raise HTTPException(404, f"nothing called {what!r}")

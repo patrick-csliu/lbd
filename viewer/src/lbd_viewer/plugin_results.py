@@ -37,7 +37,7 @@ import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple, Sequence
 
 import numpy as np
 
@@ -79,6 +79,8 @@ class Proposal:
     meta: Dict[str, Any] = field(default_factory=dict)         # results: metadata offered in the same question
     after: Optional[Callable[[], None]] = None                 # called once it is written
     meta_gone: List[str] = field(default_factory=list)         # entries of earlier results taken out with it
+    title: str = ""                 # results: what they are, by name ("Fit of S21 along Frequency: Lorentzian")
+    waiting: List[str] = field(default_factory=list)           # others like it that aren't in the file yet, by name
 
     def page(self) -> Dict[str, Any]:
         out = {"id": self.id, "kind": self.kind, "plugin": self.plugin, "plugin_name": self.plugin_name,
@@ -87,7 +89,7 @@ class Proposal:
         if self.kind == "results":
             return {**out, "text": self.text, "contents": contents_text(self.payload),
                     "replaces": bool(self.olds.get("replaces")), "replaced": self.olds.get("replaced", ""),
-                    "groups": self.groups, "gone": list(self.meta_gone),
+                    "title": self.title, "waiting": list(self.waiting), "groups": self.groups, "gone": list(self.meta_gone),
                     **({"changes": self._changes(self.meta, self.olds["meta"])} if self.meta else {})}
         return {**out, "why": self.text, "changes": self._changes(self.payload, self.olds)}
 
@@ -482,14 +484,15 @@ class Proposals:
     def propose(self, state: Any, plugin_id: str, path: Path, results: Dict[str, Any], origin: Dict[str, Any],
                 text: str, groups: bool = False, meta: Optional[Dict[str, Any]] = None,
                 after: Optional[Callable[[], None]] = None, replaced: str = "",
-                meta_gone: Optional[List[str]] = None) -> Dict[str, Any]:
+                meta_gone: Optional[List[str]] = None, title: str = "", waiting: Sequence[str] = ()) -> Dict[str, Any]:
         """A proposal LBD makes itself from what a plugin worked out in Explore (Keep in file, plan
         35 §9): results to keep in the file's part for the plugin, checked as a plugin's would
         be, asked as every proposal; its page entry. `groups`: `results` are groups, each replacing
         the one of its name; the part's others stay. `meta`: metadata offered with it, each key a tick
         of the same question, written in the same change of the file. `after`: called once written.
         `replaced`: the results it takes the place of, in words. `meta_gone`: entries LBD wrote with
-        earlier results, taken out when the new ones are written."""
+        earlier results, taken out when the new ones are written. `title`: what they are, by name (the question and
+        the log say it); `waiting`: others like it not in the file yet, by name."""
         from . import versions
 
         found = state.plugins.get_on(plugin_id)
@@ -507,7 +510,7 @@ class Proposals:
         _read(path, lambda q: check_data_values(q, results))
         p = Proposal(id=0, kind="results", plugin=found.id, plugin_name=found.name, version=found.version, call_id=None,
                      path=path, file_version=_read(path, versions.content), made=time.monotonic(), payload=results,
-                     text=text, origin=origin, groups=groups, after=after, meta_gone=list(meta_gone or []),
+                     text=text, origin=origin, groups=groups, after=after, meta_gone=list(meta_gone or []), title=title, waiting=list(waiting),
                      olds={"replaced": replaced, "replaces": bool(set(results) & set(_read(path, lambda q: _groups(q, found.id)))) if groups
                            else found.id in {q["plugin"] for q in _read(path, parts)}})
         if meta:
@@ -523,7 +526,8 @@ class Proposals:
                     p.olds["meta"][key] = old
                 p.meta[key] = v
         self._keep(p)
-        _log(state, found, None, "Info", f"LBD proposed keeping the results of {origin.get('contribution')} in {path}: "
+        what = f"“{title}”" if title else f"the results of {origin.get('contribution')}"
+        _log(state, found, None, "Info", f"LBD proposed keeping {what} in {path}: "
                                          f"shown to the user (proposal {p.id})")
         return p.page()
 
@@ -579,7 +583,7 @@ class Proposals:
         files.edit_data_file(p.path, change, state.config.settings()["library"]["data_file_edits"],
                              expect=p.file_version)
         if p.kind == "results":
-            _log_by_id(state, p, "Info", f"LBD wrote its results into {p.path} (/plugins/{p.plugin}: "
+            _log_by_id(state, p, "Info", f"LBD wrote {f'“{p.title}”' if p.title else 'its results'} into {p.path} (/plugins/{p.plugin}: "
                                          f"{contents_text(p.payload)}), as the user confirmed", record=True)
             written = [f"/plugins/{p.plugin}"] + [f"/meta/{k}" for k in keys]
         else:

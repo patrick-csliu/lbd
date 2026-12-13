@@ -12,12 +12,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **The fits can be seen over many curves**: above 12 curves each was a pale line lying on its data, so its colour was lost. Every fit has its full colour now, however many there are.
 - **All N curves is about all of them**: the Fit tab no longer names one curve ("x = −5 mm") there. It says how all the fits ended and each parameter from its lowest to its highest; a click on a curve, a row or a point shows that curve's numbers.
 - **The dots of a fit on a map are explained** beside **Show fit**: "● centre of each row (fit)", and "○ to check" when there are such.
+- **A fit that isn't in the file says so**: **not saved** beside its name in the lists of values, where saved and unsaved ones looked the same. The fit along the other axis has its own **Save…** in the Fit tab, the question names the fit it saves and those not saved yet, and the log names what was written.
 
 **The Fit tab again, and one axis at a time** (plan 37)
 
 - **A fit has a direction**: the Fit tab starts with **Fit along**, the plot's horizontal axis, and says what comes out ("one fit per y: 81"; over A, B and C: 3 × 4 × 5 = 60). A fit along x and one along y are kept side by side, in Explore and in the file, and their names say which is which (of complex data also the form: "as Magnitude (dB)"). Before, the second took the place of the first, also in the file. What was fitted before is still read.
 - **The fit is always of a curve you see**: without a cursor the tab worked on the file's first curve, shown or not, and drew its fit over another. It takes the first curve shown now, names it, and says so when none is shown. A point clicked in the tab's small plot shows its curve.
-- **With many curves, the fit of the tab's curve is strong and the others thin**, so the data stays visible. **Show fit** stays while there are fits, grey with the reason when none can be drawn here.
+- **Show fit** stays while there are fits, grey with the reason when none can be drawn here.
 - **The parameters of a fit are data over the other axes, joined with their curves**: **With parameters** in the Fit tab shows the parameter you choose beside the curves (over one swept axis with its errors, over more as a map with sliders). Click a point and its curve is shown with its fit; move a slider or choose another curve and its point is marked. On a panel of a parameter, the Fit tab shows the fit it comes from, not "Choose a value to plot first".
 - **One axis at a time with the mouse**: in Explore the wheel over an axis' numbers zooms only that axis, a drag moves it and a double-click shows all of it; the pointer and a tip say so. The wheel there zoomed both axes before, around a place outside the plot. Inside the plot nothing changed.
 - **Data outside the view is said**, with **Show all**: after a zoom, an operation that changes the numbers left a blank plot without a word.

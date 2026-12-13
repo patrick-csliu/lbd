@@ -13,6 +13,15 @@ export function valueGroups<T extends Pick<ValueInfo, "group">>(values: T[]): { 
   return { own: values.filter((v) => !v.group), groups: [...groups.values()] };
 }
 
+/** Beside the name of results that aren't in the file: they look the same otherwise. */
+export function NotSaved({ values }: { values: Pick<ValueInfo, "kept">[] }) {
+  return values.some((v) => v.kept === false) ? (
+    <span className="badge" title="Not in the file: it goes when LBD Viewer stops">
+      not saved
+    </span>
+  ) : null;
+}
+
 /** The list: `render` draws one value; a set with a value `on` starts open. */
 export function ValueGroups({ values, on, render }: { values: ValueInfo[]; on: (name: string) => boolean; render: (v: ValueInfo) => ReactNode }) {
   const { own, groups } = valueGroups(values);
@@ -20,7 +29,7 @@ export function ValueGroups({ values, on, render }: { values: ValueInfo[]; on: (
     <>
       {own.map(render)}
       {groups.map((g) => (
-        <ResultSet key={g.id} title={g.title} start={g.values.some((v) => on(v.name))}>
+        <ResultSet key={g.id} title={g.title} values={g.values} start={g.values.some((v) => on(v.name))}>
           {g.values.map(render)}
         </ResultSet>
       ))}
@@ -28,12 +37,12 @@ export function ValueGroups({ values, on, render }: { values: ValueInfo[]; on: (
   );
 }
 
-function ResultSet({ title, start, children }: { title: string; start: boolean; children: ReactNode[] }) {
+function ResultSet({ title, values, start, children }: { title: string; values: ValueInfo[]; start: boolean; children: ReactNode[] }) {
   const [open, setOpen] = useState(start);
   return (
     <details className="result-set" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary title="Results a plugin worked out from this file">
-        <FoldMark open={open} /> {title} <span className="muted small">({children.length})</span>
+        <FoldMark open={open} /> {title} <span className="muted small">({children.length})</span> <NotSaved values={values} />
       </summary>
       {children}
     </details>

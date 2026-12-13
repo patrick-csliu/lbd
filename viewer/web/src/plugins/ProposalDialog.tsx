@@ -23,11 +23,14 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
     const fromScreen = p.screen ? (
       <p className="muted small">{`Asked by ${p.plugin_name}'s own screen, not by an action you chose in LBD's menus.`}</p>
     ) : null;
+    // (the title has the name of results already: what follows it is left)
+    const left = p.kind === "results" && p.title && p.text.startsWith(p.title) ? p.text.slice(p.title.length).replace(/^; /, "") : p.kind === "results" ? p.text : "";
+    const rest = left.charAt(0).toUpperCase() + left.slice(1);
     return p.kind === "results"
         ? {
-            title: `${p.plugin_name}: keep its results in ${p.name}?`,
-            text: p.text || undefined,
-            action: "Keep",
+            title: p.title ? `Save “${p.title}” in ${p.name}?` : `${p.plugin_name}: keep its results in ${p.name}?`,
+            text: rest || undefined,
+            action: p.title ? "Save" : "Keep",
             body: (
               <>
                 {fromScreen}
@@ -38,6 +41,11 @@ function Asking({ proposal: p, toast }: { proposal: Asked; toast: Parameters<typ
                   {p.changes ? ". Its data, labels and saved views stay as they are" : ". Its data, metadata, labels and saved views stay as they are"}
                   {". Remove takes them out again (the file's details)."}
                 </p>
+                {!!p.waiting?.length && (
+                  <p className="small">
+                    <strong>Not saved yet:</strong> {p.waiting.map((w) => `“${w}”`).join(", ")}. Each is saved on its own.
+                  </p>
+                )}
                 {p.changes && <AlsoMetadata proposal={p} onChange={(keys) => (ticked.current = keys)} />}
               </>
             ),

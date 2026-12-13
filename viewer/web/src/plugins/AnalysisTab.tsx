@@ -306,9 +306,10 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
       toast(e instanceof ApiError ? e.message : "Couldn't use the clipboard here.", "error");
     }
   };
-  const save = async () => {
+  /** Ask to save the results shown, or those of another direction. */
+  const save = async (other?: TabShown["elsewhere"][number]) => {
     try {
-      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, { ...ofPanel, run: answer?.all?.run }));
+      const { proposals } = await panel.link.call((s) => api.analysisTab.save(s, { ...ofPanel, ...(other ? { run: other.run, along: other.along, across: other.across } : { run: answer?.all?.run }) }));
       askProposals(toast, proposals, () => {
         changeResults(path, (now) => ({ version: now.version + 1 }));
         onValues();
@@ -379,6 +380,14 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
                 </button>
               )}
               {e.kept ? " (saved)" : " (not saved)"}
+              {!e.kept && e.some && (
+                <>
+                  {" "}
+                  <button className="link small" disabled={!!busy} aria-label={`Save the ${word} along ${e.label} in the file…`} title={busy ?? `Save it in the file (asked first). Until then it is only here, and goes when LBD Viewer stops`} onClick={() => void save(e)}>
+                    Save…
+                  </button>
+                </>
+              )}
             </span>
           ))}
         </p>

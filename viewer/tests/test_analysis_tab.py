@@ -539,7 +539,8 @@ def test_a_fit_along_each_axis_is_kept_side_by_side(viewer, sweep):
     assert part["S21_along_freq"]["centre"].shape == (31,) and part["S21_along_power"]["slope"].shape == (201,)
     analysis_tab.store().forget_all()                                     # another day: both are there
     again = Panel(client, sweep, CURVES).ask("shown", {"power": 7})
-    assert again["row"]["numbers"] == mine["row"]["numbers"] and again["elsewhere"] == [
+    assert again["row"]["numbers"] == mine["row"]["numbers"] and [
+        {k: e[k] for k in ("along", "across", "label", "kept")} for e in again["elsewhere"]] == [
         {"along": "power", "across": None, "label": "Power", "kept": True}]
     # an unsaved one along power doesn't hide the saved one along frequency
     t.run("all", model="polynomial")
@@ -683,3 +684,38 @@ def test_a_fit_of_complex_data_says_of_which_form(viewer):
     q.run("all", model="lorentzian")
     asked = saved(client, q)
     assert asked["text"].startswith("Fit of S21 as Magnitude (dB) along f") and asked["replaced"].startswith("Fit of S21 as Magnitude along f")
+
+
+def test_a_fit_of_another_direction_is_saved_without_turning_the_plot(viewer, sweep, caplog):
+    """Plan 38: x was saved three times, y never, and the page let one think that both were."""
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="gaussian")
+    turned = Panel(client, sweep, TURNED)
+    turned.run("all", model="line")
+    with caplog.at_level("INFO"):
+        for again in range(2):
+            (asked,) = p.ask("save")["proposals"]
+            assert asked["title"] == "Fit of S21 along Frequency: Gaussian"
+            assert asked["waiting"] == ["Fit of S21 along Power: Line"]            # the question says what isn't in the file
+            client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+            p.run("all", model="gaussian")
+    assert "LBD wrote “Fit of S21 along Frequency: Gaussian” into" in caplog.text
+    (other,) = p.ask("shown")["elsewhere"]
+    assert (other["along"], other["kept"], other["some"]) == ("power", False, True)
+    listed = {v["name"]: v["kept"] for v in client.get("/api/file", params={"path": str(sweep), "explore": True}).json()["values"] if "/" in v["name"]}
+    assert listed["lbd-fit/S21_along_power/slope"] is False
+
+    def save(run):
+        return client.post(f"/api/explore/{p.id}/analysis-tab/save", json={**p.of, "along": "power", "across": None, "run": run})
+
+    newer = turned.run("all", model="line")["run"]                                 # run again in another tab meanwhile
+    assert newer != other["run"]
+    assert save(other["run"]).status_code == 400 and "another run" in save(other["run"]).json()["detail"]
+    (other,) = p.ask("shown")["elsewhere"]
+    (asked,) = save(other["run"]).json()["proposals"]
+    assert asked["title"] == "Fit of S21 along Power: Line"
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    assert [e["kept"] for e in p.ask("shown")["elsewhere"]] == [True]
+    part = lbd.plugin_data(sweep, "lbd-fit")
+    assert part["S21_along_freq"]["model"] == "Gaussian" and part["S21_along_power"]["model"] == "Line"

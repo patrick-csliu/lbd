@@ -29,7 +29,7 @@ import { openCalibration, printLabel, usePrintScale } from "./printScale";
 import { useSteps } from "./SliceSteps";
 import { FileHead } from "./ui/FileHead";
 import { FilterBox } from "./ui/FilterBox";
-import { valueGroups } from "./ui/ValueGroups";
+import { NotSaved, valueGroups } from "./ui/ValueGroups";
 import { FoldMark } from "./ui/Fold";
 import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { FileLabels } from "./ExploreTab";
@@ -1485,7 +1485,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
                 <button className="link" aria-expanded={resultsOpen.includes(g.id)} onClick={() => setResultsOpen((o) => (o.includes(g.id) ? o.filter((x) => x !== g.id) : [...o, g.id]))}>
                   <FoldMark open={resultsOpen.includes(g.id)} /> {g.title}
                 </button>{" "}
-                <span className="muted small">{g.values.length} numbers{g.values[0].axes.length ? ` over ${g.values[0].axes.join(", ")}` : ""}</span>
+                <span className="muted small">{g.values.length} numbers{g.values[0].axes.length ? ` over ${g.values[0].axes.join(", ")}` : ""}</span> <NotSaved values={g.values} />
               </td>
             </tr>
             {resultsOpen.includes(g.id) && g.values.map(valueRow)}

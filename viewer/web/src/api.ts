@@ -388,6 +388,9 @@ export interface ResultsProposal extends ProposalBase {
   replaces: boolean;
   /** the results it takes the place of, in words ("Fit of S21: Lorentzian (31 curves, 30 good)"), or "" */
   replaced?: string;
+  /** what they are, by name ("Fit of S21 along Frequency: Lorentzian"), or ""; and others like it not in the file yet */
+  title?: string;
+  waiting?: string[];
   /** it writes one set of results of the plugin's part: the others stay */
   groups?: boolean;
   /** metadata of earlier results, taken out when the new metadata is written */
@@ -2229,7 +2232,7 @@ export interface TabShown extends TabDrawn {
   /** the axis the curves run along: the direction of the results */
   along: { name: string; label: string } | null;
   /** the other directions with results of every curve */
-  elsewhere: { along: string; across: string | null; label: string; kept: boolean }[];
+  elsewhere: { along: string; across: string | null; label: string; kept: boolean; run: number; /** there is a result to save */ some: boolean }[];
   from: { scope: "one" | "all"; about: Record<string, string>; params: JsonObject; columns: TabColumn[]; notes: string[]; version: string } | null;
   row: TabRow | null;
   all: TabOver | null;
@@ -2255,6 +2258,9 @@ interface TabOf {
   settings?: JsonObject;
   /** save: the run shown (`TabOver.run`), so that another tab's isn't saved in its place */
   run?: number;
+  /** save: results in another direction than the panel's (`TabShown.elsewhere`) */
+  along?: string;
+  across?: string | null;
 }
 const tabCall = <T>(session: string, what: string, body: TabOf) => call<T>("POST", `/api/explore/${encodeURIComponent(session)}/analysis-tab/${what}`, body);
 

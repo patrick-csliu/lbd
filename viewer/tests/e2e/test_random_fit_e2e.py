@@ -140,7 +140,7 @@ def answer_a_question(walk):
     dialog = visible_one(walk, walk.page.locator("dialog[open], [aria-modal=true]"))
     if dialog is None:
         return None
-    buttons = [b for b in dialog.get_by_role("button").all() if b.is_visible() and b.is_enabled() and b.inner_text() in ("Keep", "Cancel", "Remove")]
+    buttons = [b for b in dialog.get_by_role("button").all() if b.is_visible() and b.is_enabled() and b.inner_text() in ("Save", "Keep", "Cancel", "Remove")]
     button = walk.pick(buttons)
     if button is None:
         walk.page.keyboard.press("Escape")
