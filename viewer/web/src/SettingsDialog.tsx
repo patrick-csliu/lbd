@@ -82,7 +82,7 @@ export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; 
       { id: "theme", name: "Theme", words: "dark light system colours colors appearance mode" },
       { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window" },
       { id: "open_data_in", name: "Data files go to", words: "explore figure double-click open" },
-      { id: "general.settings_file", name: "Settings and presets for another computer", words: "export import copy move backup save file take other computer transfer" },
+      { id: "general.settings_file", name: "Settings and presets", words: "export import copy move backup save file take other computer transfer" },
     ],
   },
   {

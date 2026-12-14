@@ -1688,6 +1688,26 @@ tc.verifyEqual(lbd.info(g).LbdVersion, "2.1");
 end
 
 
+function testARelativePathIsFromTheCurrentFolder(tc)
+% Java writes a relative path out from the folder MATLAB started in: after a CD the labels went to another file, or failed.
+folder = tempname();
+mkdir(folder);
+before = cd(folder);
+back = onCleanup(@() cd(before));
+d = lbd.Dataset("t");
+d.addAxis("x", 1:3);
+d.addValue("y", 1:3, "x");
+d.save("here.lbd");
+lbd.setLabels("here.lbd", Tags="new");
+L = lbd.labels("here.lbd");
+verifyEqual(tc, L.Tags, "new");
+d = lbd.load("here.lbd");
+d.Title = "again";
+d.save(fullfile(folder, "here.lbd"));        % the same file: not a new measurement beside it
+verifyEqual(tc, lbd.info("here.lbd").Title, "again");
+clear back
+end
+
 function testWriterLabels(tc)
 p = fullfile(tc.TestData.dir, "live_labels.lbd");
 w = makeWriter(p);

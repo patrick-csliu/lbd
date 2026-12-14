@@ -1343,23 +1343,19 @@ function replace_file(tmp::AbstractString, path::AbstractString; changed=() -> f
     end
 end
 
-"""
-The name of a temporary copy of `path` beside it: `~<name>.<pid>.tmp`, which sync tools (Synology Drive, OneDrive) leave alone and LBD
-Viewer names when a stopped program left one.
-"""
+# The name of a temporary copy of `path` beside it: `~<name>.<pid>.tmp`, which sync tools (Synology Drive, OneDrive) leave alone and LBD
+# Viewer names when a stopped program left one.
 temporary_name(path) = joinpath(dirname(path), "~$(basename(path)).$(getpid()).tmp")
 
 const LARGEST_COPIED = 200 * 10^6        # bytes: a finished file up to this size is changed on a copy of it
 
-"""
-Change a finished file completely, or not at all (spec §7.1). `change(target)` opens the file `target` with HDF5, changes and
-closes it; what it returns is returned.
-
-HDF5 changes a file in many places; a full disk, a kill or a power cut between two of them can leave a file nothing opens. So
-`change` works on a copy, which then takes the file's place. A file over 200 MB, or one without room for a copy beside it,
-is changed itself, when the disk has some room left: a kill or a power cut at that moment can still damage it (LBD's
-Python module and LBD Viewer change files of any size safely).
-"""
+# Change a finished file completely, or not at all (spec §7.1). `change(target)` opens the file `target` with HDF5, changes and
+# closes it; what it returns is returned.
+#
+# HDF5 changes a file in many places; a full disk, a kill or a power cut between two of them can leave a file nothing opens. So
+# `change` works on a copy, which then takes the file's place. A file over 200 MB, or one without room for a copy beside it,
+# is changed itself, when the disk has some room left: a kill or a power cut at that moment can still damage it (LBD's
+# Python module and LBD Viewer change files of any size safely).
 function edit_file(change, path::AbstractString)
     path = realpath(path)                 # a link: the file it leads to
     refuse_half_changed(path)

@@ -1160,8 +1160,8 @@ classdef Dataset < handle
 
         function same = samePath(a, b)
             %SAMEPATH  Whether two paths name the same file (full paths; case-insensitive on Windows).
-            fa = string(java.io.File(char(a)).getCanonicalPath());
-            fb = string(java.io.File(char(b)).getCanonicalPath());
+            fa = lbd_full_path(a);
+            fb = lbd_full_path(b);
             if ispc
                 same = strcmpi(fa, fb);
             else

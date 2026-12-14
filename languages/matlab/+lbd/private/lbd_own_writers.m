@@ -4,7 +4,7 @@ function fid = lbd_own_writers(op, path, fid)
 % says "measuring". OP: "add" (with FID), "remove", "get" (FID or []).
 persistent open
 if isempty(open), open = containers.Map('KeyType', 'char', 'ValueType', 'any'); end
-key = char(java.io.File(char(path)).getAbsolutePath());
+key = char(lbd_full_path(path));
 if ispc, key = lower(key); end
 switch op
     case "add"

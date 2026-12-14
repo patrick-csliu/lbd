@@ -19,6 +19,8 @@
 
 [allow.env]
 "LBD_CRASH_AT" = "tests only: the file-safety tests tell a child process where to stop"
+"LBD_WAIT_AT" = "tests only: the file-safety tests tell a child process where to wait"
+"LBD_WAIT_DIR" = "tests only: the folder in which such a child process says it waits"
 "LBD_DOC_BLOCKS" = "tests only: check_doc_examples.py hands the blocks to each language's runner"
 "LBD_E2E_SHOTS" = "tests only: a browser test keeps its screenshots for a person to look at"
 "LBD_FOLDER" = "tests only: the one-computer race tests pass their folder to a child process"

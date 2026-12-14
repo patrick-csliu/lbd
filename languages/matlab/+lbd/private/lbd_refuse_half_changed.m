@@ -19,7 +19,7 @@ function yes = isNoted(folder, path)
 yes = false;
 found = dir(fullfile(folder, '*.undo'));
 if isempty(found), return; end
-wanted = plain(java.io.File(char(path)).getCanonicalPath());
+wanted = plain(lbd_full_path(path));
 for k = 1:numel(found)
     fid = fopen(fullfile(folder, found(k).name), 'r');
     if fid < 0, continue; end

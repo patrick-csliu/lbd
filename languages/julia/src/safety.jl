@@ -198,7 +198,7 @@ end
 
 # A change of a finished file that another program left half made
 
-"Where LBD's Python module and LBD Viewer keep the notes of the changes they make (`notes_folder` in _safe_edit.py)."
+# Where LBD's Python module and LBD Viewer keep the notes of the changes they make (`notes_folder` in _safe_edit.py)
 function notes_folder()
     given = get(ENV, "LBD_CONFIG_DIR", "")
     isempty(given) || return joinpath(given, "undo")
@@ -212,11 +212,9 @@ function notes_folder()
     return joinpath(base, "lbd", "undo")
 end
 
-"""
-Refuse a finished file that a stopped program left half changed: what would be read may be wrong. LBD Viewer and LBD's Python module
-write a note before they change a file, and put the file right with it (languages/python/src/lbd/_safe_edit.py says what a note
-is). A note that goes within a second was a change going on.
-"""
+# Refuse a finished file that a stopped program left half changed: what would be read may be wrong. LBD Viewer and LBD's Python module
+# write a note before they change a file, and put the file right with it (languages/python/src/lbd/_safe_edit.py says what a note
+# is). A note that goes within a second was a change going on.
 function refuse_half_changed(path::AbstractString)
     folder = notes_folder()
     isdir(folder) || return nothing

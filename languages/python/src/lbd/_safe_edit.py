@@ -79,6 +79,8 @@ class Replaced(Exception):
 class HalfChanged(LBDFileError):
     """A change stopped in the middle, and the file can't be put right now. It is put right the next time LBD opens it."""
 
+    cause = THE_COMPUTER
+
     def __init__(self, text: str) -> None:
         super().__init__(text, cause=THE_COMPUTER)
         self.errno = errno.EACCES                            # (as for a file another program holds: tried again later)

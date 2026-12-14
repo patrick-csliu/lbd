@@ -6,7 +6,7 @@ function lbd_edit_file(path, change)
 %   beside it, is changed itself, when the disk has some room left: a kill or a power cut at that moment can still
 %   damage it (LBD's Python module and LBD Viewer change files of any size safely).
 LARGEST = 200e6;
-path = string(java.io.File(char(path)).getCanonicalPath());      % a link: the file it leads to
+path = lbd_full_path(path);      % a link: the file it leads to
 [~, n, e] = fileparts(path);
 lbd_refuse_half_changed(path);
 for again = [true false]
