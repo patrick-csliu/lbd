@@ -825,7 +825,7 @@ classdef Dataset < handle
             path = target;
             why = lbd_cant_write(path, 0, []);       % a read-only file: refused before anything is written
             if ~isempty(why), throw(why); end
-            tmp = path + ".tmp-" + string(feature('getpid'));
+            tmp = lbd_temporary_name(path);
             noted = [];
             try
                 obj.writeFile(tmp, opts.Compression, id, parent);
@@ -841,30 +841,14 @@ classdef Dataset < handle
                 if isempty(why), rethrow(err); end
                 throw(why.addCause(err));
             end
-            try
-                % On Windows the file can't be replaced while another program has it open, even
-                % for a moment (LBD Viewer reading the new version, a sync client, an antivirus
-                % scan): try again for up to 3 s.
-                started = tic;
-                while true
-                    [ok, msg] = movefile(tmp, path, 'f');
-                    if ok, break; end
-                    if ~ispc || toc(started) > 3
-                        why = lbd_cant_write(path, 0, MException('lbd:write', '%s', msg), false);
-                        if isempty(why)
-                            [~, n, e] = fileparts(path);
-                            why = MException('lbd:write', '%s', sprintf('couldn''t write %s: %s. Nothing was replaced.', n + e, msg));
-                        end
-                        throw(why);
-                    end
-                    pause(0.05);
-                end
-                lbd_crash_point("save.renamed");
-                lbd_force_to_disk(path, "folder");
-            catch err
-                if isfile(tmp), delete(tmp); end
-                rethrow(err);
+            % Looked at once more: changed by another program while this was written, both are kept (spec 7.1)
+            if path == asked && ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path) && ...
+                    isfile(path) && lbd_file_version(path, obj.Version)
+                path = lbd_free_name(path);
             end
+            lbd_replace(tmp, path, true);
+            lbd_crash_point("save.renamed");
+            lbd_force_to_disk(path, "folder");
             if path ~= asked
                 [~, n, e] = fileparts(asked);
                 [~, tn, te] = fileparts(path);

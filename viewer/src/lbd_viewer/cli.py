@@ -535,6 +535,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
     state.plugins.use_options(no_plugins=getattr(args, "no_plugins", False), dev_folders=getattr(args, "plugin_dev", []))
     state.plugins.tidy_in_background()           # what an add or a removal left behind (plugin_state.Plugins.tidy)
+    state.undo_stopped_changes()                 # data files a stopped program left half changed (plan 39)
     for f in list(files):
         try:
             state.open_file(f)

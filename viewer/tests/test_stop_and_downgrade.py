@@ -194,15 +194,18 @@ def test_the_start_records_the_version_but_dev_doesnt(tmp_path, monkeypatch):
     assert real.state.on_stop == real.stop
 
 
-def test_a_catalog_of_a_newer_version_is_put_aside_and_said_so(tmp_path):
+def test_a_catalog_of_a_newer_version_is_left_alone_and_said_so(tmp_path):
     db = sqlite3.connect(tmp_path / "catalog.sqlite")
     db.execute("PRAGMA user_version = 99")
     db.commit()
     db.close()
+    before = (tmp_path / "catalog.sqlite").read_bytes()
     c = Catalog(tmp_path)
-    assert c.view("a.lbd") is None                        # works, with a new database
-    assert "newer LBD" in c.problem and "catalog.broken-" in c.problem
+    assert c.view("a.lbd") is None                        # works without it: what is remembered goes when it stops
+    c.remember("a.lbd", {"axes": {}}, {"version": 2})
+    assert c.view("a.lbd") and "newer LBD" in c.problem and "left as it is" in c.problem
     c.close()
+    assert (tmp_path / "catalog.sqlite").read_bytes() == before and not list(tmp_path.glob("*broken*"))
 
 
 def test_a_library_index_of_a_newer_version_is_built_again(tmp_path):

@@ -468,8 +468,8 @@ computer that measured, or delete it by hand once you know it stopped.
 ### A finished file that HDF5 still marks as open
 
 A finished file can get HDF5's "open for writing" mark too: when a program is killed while it
-changes the file in place (a label written by LBD Viewer or `set_labels`, a saved view, a file
-opened with `open(path, mode="r+")`). Every program then refuses it; LBD says *"… was being
+has the file open to change it (`open(path, mode="r+")`, another program than LBD, or an LBD before 3.2 writing a label
+or a saved view). Every program then refuses it; LBD says *"… was being
 changed when its program stopped, so HDF5 still marks it as open for writing. Its data is most
 likely intact: lbd.recover(…) (or Repair in LBD Viewer) repairs it."* Only files in HDF5 1.10's
 format (made by a Writer) can be marked; a file made by one `save` never is.

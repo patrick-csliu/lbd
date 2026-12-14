@@ -313,7 +313,7 @@ the Files sidebar or an open tab is checked on its own every 2 seconds.
 ## Files left after a program stopped
 
 A program stopped while saving can leave a temporary file
-beside the data (`name.lbd.tmp-…`, `name.lbd.finishing`, `.lbd-library.json.tmp-…`, or a
+beside the data (`~name.lbd.….tmp`, `name.lbd.finishing`, `~.lbd-library.json.….tmp`, or a
 heartbeat `name.lbd.live` without its `name.lbd.writing`). Once one is over an hour old, the
 status line says so: **Left after a program stopped: 2 files, 1.2 GB. Move them to the Recycle
 Bin?** Clicking it lists them and asks first; they are never removed by themselves.

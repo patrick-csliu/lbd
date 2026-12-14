@@ -48,10 +48,17 @@ Each row: what you see, why, and what to do.
 | Your program's save wrote "name (2).lbd" with a warning | The file changed after your program loaded it (LBD Viewer saved a view or wrote a label, another script saved it). Both are kept: compare them, then delete the one you don't need. |
 | An image shows "can't be read" | The file is damaged or not really an image of that type. Very large images (above about 180 megapixels) are refused for safety. |
 
+### "The change was undone"
+
+"… a program was stopped while it changed this file, so the change was undone. The file is as it was before": LBD or your script
+was stopped (a crash, a power cut) in the middle of a small change, such as a label. LBD had kept what it replaced, and put it back.
+Make the change again. If it says that LBD *left the file as it is*, another program changed the file after the stop: the
+message names where what was there before is kept.
+
 ### Repair a file still marked open for writing
 
 "… was being changed when its program stopped, so HDF5 still marks it as open for writing": a
-program (a script, LBD itself) was stopped while it changed the file in place, and every program
+program was stopped while it had the file open to change it, and every program
 now refuses it. Its data is most likely intact: click **Repair** (in the Library, Explore or
 Figure), or run `lbd.recover(path)`. If it says the file "is open in" a program, close it there
 first. See [Writing while measuring](writing-while-measuring.md).

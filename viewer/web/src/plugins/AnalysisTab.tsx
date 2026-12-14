@@ -19,6 +19,8 @@ import type { JsonObject, ResultsOf, TabColumn, TabOver, TabRow, TabShown } from
 import type { SchemaNode } from "../jsonTools";
 import { ShowInOutput } from "../OutputPanel";
 import { SchemaForm } from "../SchemaForm";
+import { ConfirmDialog } from "../menu";
+import type { ConfirmRequest } from "../menu";
 import { useToast } from "../toast";
 import { FoldMark } from "../ui/Fold";
 import { Icon } from "../icons";
@@ -294,6 +296,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   }, [wantStart, startKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [formOpen, setFormOpen] = useState(true);
+  const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const run = async () => {
     const params = parametersOf(o, form, view());
     changeResults(path, () => ({ problem: null }));
@@ -374,6 +377,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
     );
   return (
     <div className="analysis-tab-room">
+    {confirm && <ConfirmDialog request={confirm} onClose={() => setConfirm(null)} />}
     <div className="analysis-tab">
       <div className="tab-part">
       {offered.length > 1 && (
@@ -409,7 +413,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
               {!e.kept && e.some && (
                 <>
                   {" "}
-                  <button className="link small" disabled={!!busy} aria-label={`Save the ${word} along ${e.label} in the file…`} title={busy ?? `Save it in the file (asked first). Until then it is only here, and goes when LBD Viewer stops`} onClick={() => void save(e)}>
+                  <button className="link small" disabled={!!busy} aria-label={`Save the ${word} along ${e.label} in the file…`} title={busy ?? `Save it in the file (asked first). Until then it is only on this computer`} onClick={() => void save(e)}>
                     Save…
                   </button>
                 </>
@@ -519,6 +523,17 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           beside={beside}
           onBeside={onBeside}
           onSave={() => void save()}
+          onRemove={() => setConfirm({
+            title: `Remove “${answer.all!.label}”?`,
+            text: `It isn't saved in the file, so it can't be brought back. The data stays as it is.`,
+            action: "Remove",
+            onConfirm: async () => {
+              await panel.link.call((s) => api.analysisTab.remove(s, { ...ofPanel, run: answer.all!.run }));
+              changeResults(path, (now) => ({ version: now.version + 1 }));
+              onValues();
+            },
+          })}
+          busy={busy}
           cantSave={cantSave}
           onCopy={total === 1 ? () => void copy() : null}
           cantCopy={cantCopy}
@@ -843,7 +858,7 @@ function Counts({ over, word, main = false, stale = false, apart = null, onAt }:
 
 /** The results of every curve: one of the numbers over a swept axis (a click goes to that
  *  curve), and saving them in the file. */
-function Over({ over, word, at, one, onAt, beside, onBeside, onSave, cantSave, onCopy, cantCopy }: {
+function Over({ over, word, at, one, onAt, beside, onBeside, onSave, onRemove, busy, cantSave, onCopy, cantCopy }: {
   over: TabOver;
   word: string;
   at: Record<string, number>;
@@ -853,6 +868,10 @@ function Over({ over, word, at, one, onAt, beside, onBeside, onSave, cantSave, o
   beside: string | null;
   onBeside: (value: string | null, map: boolean) => void;
   onSave: () => void;
+  /** take out results that aren't saved (asks first) */
+  onRemove: () => void;
+  /** a run is being made: why nothing can be pressed now, or null */
+  busy: string | null;
   /** why it can't be saved now, or null */
   cantSave: string | null;
   onCopy: (() => void) | null;
@@ -920,6 +939,11 @@ function Over({ over, word, at, one, onAt, beside, onBeside, onSave, cantSave, o
         ) : (
           <button className="small" disabled={!!cantSave} onClick={onSave} title={cantSave ?? "The numbers of every curve in this file (asked first; never the curves, never the data)"}>
             Save in file…
+          </button>
+        )}
+        {!over.kept && (
+          <button className="link small" disabled={!!busy} onClick={onRemove} title={busy ?? "Take these results away (asked first). Not saved, they stay on this computer until then"}>
+            Remove
           </button>
         )}
       </div>

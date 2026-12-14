@@ -23,7 +23,7 @@ function path = recover(path, opts)
 %   A program stopped while it changed a finished file in place (a label, the saved view,
 %   lbd.open(..., Mode="r+")) leaves HDF5's "open for writing" mark in it, and every reader
 %   refuses it (lbd:marked); its data is most likely intact. recover copies it beside it
-%   ("name.lbd.tmp-<pid>"), clears the mark on the copy, checks that the copy reads, and puts it
+%   ("~name.lbd.<pid>.tmp"), clears the mark on the copy, checks that the copy reads, and puts it
 %   in the file's place, forced to the disk (spec 7.1). It refuses while a program has the file
 %   open (lbd:held), when the file changed during the repair (lbd:changed: nothing is replaced),
 %   and a file without the mark (nothing to repair). Keep=true: the repaired copy is
@@ -157,7 +157,7 @@ if ~lbd_superblock("marked", path)
     error('lbd:invalid', '%s has no HDF5 "open for writing" mark: HDF5 opens it as it is, so there is nothing to repair', name);
 end
 before = version(path);
-tmp = path + ".tmp-" + string(feature('getpid'));
+tmp = lbd_temporary_name(path);
 cleanup = onCleanup(@() deleteIfThere(tmp));
 copyfile(path, tmp, 'f');
 lbd_crash_point("repair.copied");

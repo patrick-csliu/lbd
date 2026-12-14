@@ -84,7 +84,13 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
     for folder in _folders(ix, rows):
         copies = labels.conflict_copies(Path(folder))
         if (Path(folder) / labels.SIDECAR).exists() or copies:
-            docs[folder] = _with_copies(ix, labels.read(Path(folder), notes), copies, notes)
+            doc = _read(ix, folder, notes)
+            docs[folder] = {**_with_copies(ix, doc, copies, notes), **({"unreadable": True} if doc.get("unreadable") else {})}
+            for who, minutes in labels.clocks_ahead(docs[folder]).items():
+                if who not in ix.told_clocks:
+                    ix.told_clocks.add(who)
+                    notes.append(f"The clock of {who} seems to be {_ahead(minutes)} ahead of this computer's: labels changed there "
+                                 "have times that haven't come yet. Set its clock; edits made now still count as the newer ones.")
     shown: Dict[str, Dict[str, Any]] = {}                  # path -> the labels shown for it
     accepted: Dict[str, List[str]] = {}                    # id -> versions the user said are the same
     missing: List[Dict[str, Any]] = []
@@ -159,7 +165,8 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
     held = {r["path"]: json.loads(r["file_labels"]) for r in rows if r.get("file_labels")}
     if not _again:
         notes += _label_files_gone(ix, rows, docs, held)
-    if not _again and _take_from_files(ix, rows, shown, held, notes):
+    unreadable = {folder for folder, doc in docs.items() if doc.get("unreadable")}
+    if not _again and _take_from_files(ix, rows, shown, held, notes, unreadable):
         return notes + apply(ix, renames, _again=True)        # the label files changed: once more
     _store(ix, rows, shown, accepted)
     ix.label_state = _label_state(rows, shown, held)
@@ -179,6 +186,24 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
     for hook in ix.after_apply:                                # the label writer looks what is out of date
         hook()
     return notes
+
+
+def _ahead(minutes: float) -> str:
+    return f"{minutes:.0f} minutes" if minutes < 120 else f"{minutes / 60:.0f} hours" if minutes < 2880 else f"{minutes / 1440:.0f} days"
+
+
+def _read(ix: "LibraryIndex", folder: str, notes: List[str]) -> Dict[str, Any]:
+    """A folder's labels; that they can't be read is said once for each version of the label file."""
+    said: List[str] = []
+    doc = labels.read(Path(folder), said)
+    if doc.get("unreadable"):
+        p = Path(folder) / labels.SIDECAR
+        told = (str(p), labels._version(p))
+        if told in ix.told_copies:
+            return doc
+        ix.told_copies.add(told)
+    notes += said
+    return doc
 
 
 def _label_files_gone(ix: "LibraryIndex", rows, docs: Dict[str, Any], held: Dict[str, Any]) -> List[str]:
@@ -229,11 +254,12 @@ def _with_copies(ix: "LibraryIndex", doc: Dict[str, Any], copies: List[Path], no
     return doc
 
 
-def _take_from_files(ix: "LibraryIndex", rows, shown, held, notes: List[str]) -> bool:
+def _take_from_files(ix: "LibraryIndex", rows, shown, held, notes: List[str], unreadable=frozenset()) -> bool:
     """Labels in data files that are newer than the label files' (a script's, or another viewer's
     whose label file this one hasn't seen) go into the file's folder's label file, label by label
     (labels.file_changes). Files being written are left until they are finished. A folder that
-    can't be written shows them only. Returns whether a label file was written."""
+    can't be written, or whose label file can't be read now (`unreadable`: looking never sets it aside), shows them
+    only. Returns whether a label file was written."""
     takes: Dict[str, List[Tuple[Dict[str, Any], Dict[str, Any]]]] = {}
     for r in rows:
         fl = held.get(r["path"])
@@ -251,6 +277,8 @@ def _take_from_files(ix: "LibraryIndex", rows, shown, held, notes: List[str]) ->
                     doc["files"].append(e)
                 labels.take_from_file(e, fl)
         try:
+            if folder in unreadable:
+                raise labels.LabelsError("not read now")
             notes += labels.update(Path(folder), change, ix.trash)
             wrote = True
         except labels.LabelsError:                          # e.g. a read-only folder: shown, not kept
@@ -555,13 +583,25 @@ def renamed(ix: "LibraryIndex", old: str, new: str) -> List[str]:
 
 
 def trashed(ix: "LibraryIndex", path: str, ident: Optional[str]) -> List[str]:
-    """A file moved to the Recycle Bin by LBD: its entry in its folder goes too."""
+    """A file moved to the Recycle Bin by LBD: its entry in its folder goes too. An entry it shares with a copy in the
+    same folder (the same id) stays, for the copy."""
     p = Path(path)
     if not (p.parent / labels.SIDECAR).exists():
         return []
-    return labels.update(p.parent, lambda doc: doc.__setitem__(
-        "files", [e for e in doc["files"] if not ((ident and e.get("id") == ident) or (not e.get("id") and e.get("name") == p.name))]),
-        ix.trash)
+    others = [r["name"] for r in _rows(ix) if ident and r["id"] == ident and Path(r["path"]).parent == p.parent
+              and r["name"] != p.name and Path(r["path"]).exists()]
+
+    def change(doc: Dict[str, Any]) -> None:
+        mine = [e for e in doc["files"] if (ident and e.get("id") == ident) or (not e.get("id") and e.get("name") == p.name)]
+        if others:                                           # (copies that differ have an entry each)
+            shared = not any(e.get("name") in others for e in mine)
+            mine = [e for e in mine if e.get("name") == p.name]
+            if shared:
+                for e in mine:
+                    e["name"] = others[0]
+                return
+        doc["files"] = [e for e in doc["files"] if not any(e is m for m in mine)]
+    return labels.update(p.parent, change, ix.trash)
 
 
 def resolve_missing(ix: "LibraryIndex", entry: Dict[str, Any], path: Optional[str]) -> List[str]:

@@ -1475,7 +1475,7 @@ class Dataset:
 
         Everything is checked again first, also axes, values and attributes changed by hand
         after `add_axis` / `add_value`. The file is written under a temporary name
-        (`<name>.lbd.tmp-<pid>`), forced to the disk and then renamed, so LBD Viewer or another
+        (`~<name>.lbd.<pid>.tmp`), forced to the disk and then renamed, so LBD Viewer or another
         program never sees a half-written file, and a crash or a power cut leaves the old file or
         the new one, never half of one. If writing fails, the temporary file is removed and an existing file
         at `path` is left untouched. Sets `writer` and `path`, and `created` if it wasn't set
@@ -1613,15 +1613,17 @@ class Dataset:
             ident = new_uuid7()
         elif self.path is not None and not _same_target(self.path, path):
             ident, parent = new_uuid7(), ident        # another file: a new measurement made from this one
-        if (self._source is None and self._seen is not None and self.path is not None
-                and _same_target(self.path, path) and path.is_file() and _durable.changed_since(path, self._seen)):
-            from .writer import _free_name           # changed by another program or LBD Viewer: both kept
 
+        def changed_meanwhile() -> bool:
+            return (self._source is None and self._seen is not None and self.path is not None
+                    and _same_target(self.path, path) and path.is_file() and _durable.changed_since(path, self._seen))
+        from .writer import _free_name
+        if changed_meanwhile():                        # by another program or LBD Viewer: both kept
             path = _free_name(path)
         why = _durable.cant_write(path)                # a read-only file: refused before anything is written
         if why is not None:
             raise why
-        tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+        tmp = _durable.temporary_name(path)
         try:
             with h5py.File(tmp, "w") as f:
                 self._write(f, compression, created, writer, plot_json, style_json, style_name, mpl,
@@ -1638,6 +1640,8 @@ class Dataset:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
             edited = _protect_existing(tmp, path, bool(overwrite), self._edited)   # plan 31: refused, or the note
             _crash.point("save.tmp_written")
+            if changed_meanwhile():                    # looked at once more: changed while the new file was written
+                path = _free_name(path)
             _replace(tmp, path)
             _crash.point("save.renamed")
         except OSError as e:
@@ -2287,12 +2291,11 @@ def set_plot(path: PathLike, *, spec: Any = _UNSET, style: Any = _UNSET, style_n
         raise TypeError("set_plot needs at least one of spec=, style=, style_name= or style_base=")
     path = _edit_path(path, "set_plot")
     changes = _plot_changes(spec, style, style_name, style_base)
-    with _open(path, "r+") as f:
-        _crash.point("edit.opened")
+
+    def change(f: h5py.File) -> None:
         _check_editable(f, path)
         _apply_plot(f, changes)
-        _crash.point("edit.changed", f)
-    _forced(path)
+    _edit(path, change)
 
 
 def _edit_path(path: PathLike, what: str) -> Path:
@@ -2597,20 +2600,20 @@ def set_labels(path: PathLike, *, star: Any = _UNSET, project: Any = _UNSET, use
         raise TypeError(f"replace must be True or False, not {replace!r}")
     Labels.of(given, "set_labels")                    # every argument checked before the file is opened
     path = _edit_path(path, "set_labels")
-    with _open(path, "r+") as f:
-        _crash.point("edit.opened")
+
+    def change(f: h5py.File) -> Labels:
         _check_editable(f, path)
         out = _file_labels(f, path)
+        was = out.written
         for key, value in given.items():
             if key in ("users", "tags") and not replace:
                 getattr(out, key).update(value)
             else:
                 setattr(out, key, value)
-        out.written = _labels.now()
+        out.written = _labels.later_than(was)
         _apply_labels(f, out, path)
-        _crash.point("edit.changed", f)
-    _forced(path)
-    return out
+        return out
+    return _edit(path, change)
 
 
 def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[str] = ()) -> Labels:
@@ -2624,19 +2627,19 @@ def remove_labels(path: PathLike, *, tags: Iterable[str] = (), users: Iterable[s
     """
     probe = Labels(tags=tags, users=users)           # checked before the file is opened
     path = _edit_path(path, "remove_labels")
-    with _open(path, "r+") as f:
-        _crash.point("edit.opened")
+
+    def change(f: h5py.File) -> Labels:
         _check_editable(f, path)
         out = _file_labels(f, path)
+        was = out.written
         for t in probe.tags:
             out.tags.discard(t)
         for u in probe.users:
             out.users.discard(u)
-        out.written = _labels.now()
+        out.written = _labels.later_than(was)
         _apply_labels(f, out, path)
-        _crash.point("edit.changed", f)
-    _forced(path)
-    return out
+        return out
+    return _edit(path, change)
 
 
 @contextlib.contextmanager
@@ -2657,11 +2660,40 @@ def _reading(path: Path, writing: bool, swmr: Optional[bool] = None) -> Iterator
         yield f
 
 
-def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
+def _edit(path: Path, change: Callable[[h5py.File], Any]) -> Any:
+    """`change(f)` made in the finished file completely, or not at all (`_safe_edit`, spec §7.1); returns what it
+    returned. An error means that the file is as it was."""
+    from . import _safe_edit
+
+    _put_right(path)
+    try:
+        return _safe_edit.edit(path, change)
+    except _safe_edit.NotOpened as e:
+        raise _why_not_opened(path, e.error) from e.error
+    except _safe_edit.Replaced:
+        raise LBDFileError(f"{path.name} was changed by another program at the same time; nothing was written. Try again.",
+                           cause=THE_COMPUTER) from None
+    except _safe_edit.TooLarge:
+        raise LBDError(f"{path.name}: this change is too large to make in the file (more than "
+                       f"{_safe_edit.MOST // 2**20} MB); load it, change it and save it. Nothing was written.", cause=YOUR_ACTION) from None
+
+
+def _put_right(path: Path) -> None:
+    """Said when there is no file at `path`; a change of it that a stopped program left half made is undone first."""
     if not path.exists():
         raise FileNotFoundError(f"no such file: {path}")
     if path.is_dir():
         raise LBDError(f"{path} is a folder, not an LBD file", cause=YOUR_ACTION)
+    if not path.name.lower().endswith(WRITING_SUFFIX):
+        from . import _safe_edit
+
+        said = _safe_edit.undo_for(path)
+        if said is not None:
+            _warn(said, cause=THE_COMPUTER)
+
+
+def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
+    _put_right(path)
     if mode != "r":                     # a change in place: a read-only file says so, before HDF5 is asked
         from . import _durable
         why = _durable.cant_write(path)
@@ -2676,9 +2708,14 @@ def _open(path: Path, mode: str, swmr: bool = False) -> h5py.File:
     except OSError as e:
         if isinstance(e, FileNotFoundError) or not path.exists() or getattr(e, "lbd_refused", False):
             raise                       # (lbd_refused: LBD Viewer's file watcher refused a plugin's change, said as it is)
-        if not h5py.is_hdf5(path):
-            raise LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})", cause=YOUR_FILE, rule="1") from None
-        raise _cant_open(path, e) from e
+        why = _why_not_opened(path, e)
+        raise why from (None if isinstance(why, LBDError) and not isinstance(why, OSError) else e)
+
+
+def _why_not_opened(path: Path, e: OSError) -> Exception:
+    if not h5py.is_hdf5(path):
+        return LBDError(f"{path.name} is not an LBD file ({'an empty file' if path.stat().st_size == 0 else 'not an HDF5 file'})", cause=YOUR_FILE, rule="1")
+    return _cant_open(path, e)
 
 
 def _held(path: Path, e: BaseException) -> Optional[OSError]:
@@ -2766,6 +2803,11 @@ def superblock_flags(path: PathLike) -> Optional[int]:
             head = fh.read(12)
     except OSError:
         return None
+    return flags_in(head)
+
+
+def flags_in(head: bytes) -> Optional[int]:
+    """`superblock_flags` of a file that starts with these bytes."""
     if len(head) < 12 or head[:8] != _HDF5_SIGNATURE or head[8] not in (2, 3):
         return None
     return head[11]

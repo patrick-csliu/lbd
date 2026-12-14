@@ -49,7 +49,7 @@ def test_save_on_a_full_disk(tmp_path, monkeypatch, full_disk):
         sweep(2000).save(p)
     assert str(e.value) == "couldn't write s.lbd: the disk is full (200 kB free; 1.0 MB needed). Nothing was replaced."
     caught_both_ways(e.value)
-    assert e.value.errno == errno.ENOSPC and p.read_bytes() == raw and not list(tmp_path.glob("*.tmp-*"))
+    assert e.value.errno == errno.ENOSPC and p.read_bytes() == raw and not list(tmp_path.glob("*.tmp"))
 
 
 def test_a_read_only_file_is_refused_before_anything_is_written(tmp_path, monkeypatch):
@@ -173,7 +173,7 @@ def test_a_repair_checks_the_room_too(tmp_path, monkeypatch):
     monkeypatch.setattr(_durable.shutil, "disk_usage", lambda f: Usage(10**9, 10**9 - 1000, 1000))
     with pytest.raises(LBDFileError, match=r"^recovering m\.lbd needs room for a whole copy"):
         lbd.recover(p)
-    assert not list(tmp_path.glob("*.tmp-*"))
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 @pytest.mark.parametrize("n, text", [(0, "0 bytes"), (999, "999 bytes"), (1000, "1.0 kB"), (200_000, "200 kB"),

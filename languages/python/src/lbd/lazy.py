@@ -205,6 +205,9 @@ class OnDisk:
                 mask = masks.get(name) if isinstance(masks, h5py.Group) else None
                 mask = np.asarray(mask[idx]) if isinstance(mask, h5py.Dataset) and mask.shape == ds.shape else None
                 changed = bool(_protect.changed_points(old, new, mask, None).any())
+            # HDF5 writes straight into the file here (an undo note of hours of writing would be as large as the data)
+            placed = ds.chunks is None and ds.id.get_storage_size() > 0
+            _durable.room_to_change(source.path, 0 if placed else new.nbytes)
             if changed:
                 if not source.overwrite:
                     raise LBDError(_protect.write_refusal(source.path.name, [f"values/{name}"]), cause=YOUR_ACTION)
@@ -414,6 +417,7 @@ def save_in_place(d: Dataset) -> Path:
         _crash.point("edit.changed", f)
         f.flush()                                   # held open: HDF5's part to the file, then to the disk
 
+    _durable.room_to_change(source.path, 0)
     source.run(rewrite)
     _durable.force(source.path)
     return source.path

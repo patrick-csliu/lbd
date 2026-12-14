@@ -23,7 +23,7 @@ import numpy as np
 import pytest
 
 from lbd_viewer import files
-from together_helpers import ALL, Y, need, output, ran, run, saved_file, stopped_file
+from together_helpers import ALL, TIMEOUT, Y, need, output, ran, run, saved_file, settle, stopped_file
 
 OTHERS = [lang for lang in ALL if lang != "python"]     # a Python child is the viewer tests' own case
 
@@ -49,8 +49,8 @@ def test_a_label_change_in_place_during_the_viewers_copy_and_swap_is_kept(tmp_pa
     p = big_file(tmp_path)
     ran_once = []
 
-    def progress(done):                       # the copy is being made: the other program changes the original now
-        if not ran_once:
+    def progress(done):                       # the copy is made: the other program changes the original now
+        if done == 1.0 and not ran_once:
             ran_once.append(done)
             tag_in_place(lang, tmp_path, f"from-{lang}")
 
@@ -197,3 +197,75 @@ def test_mode_w_refuses_a_file_measured_on_another_computer(tmp_path, lang):
     assert f"f.lbd.writing may be measured now on {OTHER}; it is never replaced from here." in said, output(r)
     assert writing.read_bytes() == before and writing.with_name("f.lbd.live").exists()
     assert not (tmp_path / "f.lbd").exists()
+
+
+# ---- plan 39: the moment just before the rename ----------------------------------------------------------
+
+
+def meanwhile(lang, kind, folder, point, act, env=None):
+    """Run a step that waits at `point`, `act()` then, and let it go on."""
+    wait = folder / "wait"
+    wait.mkdir()
+    child = run(lang, kind, folder, env={"LBD_WAIT_AT": point, "LBD_WAIT_DIR": str(wait), **(env or {})}, wait=False)
+    end = time.monotonic() + TIMEOUT
+    while not (wait / "waiting").exists():
+        assert child.poll() is None and time.monotonic() < end, child.communicate()
+        time.sleep(0.02)
+    act()
+    (wait / "go").write_text("")
+    out, err = child.communicate(timeout=TIMEOUT)
+    assert child.returncode == 0 and "done" in out, f"{out}\n{err}"
+    (wait / "go").unlink()
+    (wait / "waiting").unlink()
+    wait.rmdir()
+
+
+@pytest.mark.parametrize("lang", ALL)
+def test_a_change_made_while_a_script_saves_is_kept(tmp_path, lang):
+    """It was lost: a save looked whether the file changed only before it wrote the new one (G5)."""
+    need(lang)
+    saved_file(tmp_path / "f.lbd")
+    meanwhile(lang, "save", tmp_path, "save.tmp_written", lambda: lbd.set_labels(tmp_path / "f.lbd", tags=["theirs"]))
+    assert sorted(q.name for q in tmp_path.iterdir()) == ["f (2).lbd", "f.lbd"]
+    assert "theirs" in lbd.info(tmp_path / "f.lbd").labels.tags
+    assert lbd.info(tmp_path / "f (2).lbd").title == "saved again"
+
+
+@pytest.mark.parametrize("lang", [x for x in ALL if x != "python"])
+def test_a_change_made_while_a_script_labels_a_copy_is_kept(tmp_path, lang):
+    """MATLAB and Julia change a copy that then takes the file's place: both changes are in it."""
+    need(lang)
+    p = tmp_path / "f.lbd"
+    saved_file(p)
+    tries = []
+
+    def act():
+        tries.append(lbd.info(p).title)
+        files.edit_data_file(p, lambda f: f.attrs.__setitem__("title", "from-viewer"))
+    meanwhile(lang, "tag", tmp_path, "edit.changed", act, {"LBD_TEST_TAG": "from-script"})
+    info = lbd.info(p)
+    assert len(tries) == 1 and info.title == "from-viewer" and "from-script" in info.labels.tags
+    assert sorted(q.name for q in tmp_path.iterdir()) == ["f.lbd"]
+
+
+@pytest.mark.parametrize("lang", ALL)
+@pytest.mark.parametrize("point", ["edit.opened", "edit.changed"])
+def test_a_label_edit_killed_leaves_the_old_file_byte_for_byte(tmp_path, lang, point):
+    need(lang)
+    p = tmp_path / "f.lbd"
+    saved_file(p)
+    old = p.read_bytes()
+    assert not ran(run(lang, "edit", tmp_path, crash_at=point))
+    settle(tmp_path)
+    assert p.read_bytes() == old
+
+
+@pytest.mark.parametrize("lang", ALL)
+def test_labels_set_now_are_newer_than_those_from_a_clock_that_is_ahead(tmp_path, lang):
+    need(lang)
+    p = tmp_path / "f.lbd"
+    saved_file(p)
+    files.edit_data_file(p, lambda f: f["labels"].attrs.__setitem__("written", "2099-01-01T00:00:00.125Z"))
+    r = run(lang, "tag", tmp_path, env={"LBD_TEST_TAG": "now"})
+    assert ran(r), output(r)
+    assert lbd.info(p).labels.written == "2099-01-01T00:00:00.126Z" and "now" in lbd.info(p).labels.tags

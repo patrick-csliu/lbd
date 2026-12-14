@@ -24,7 +24,7 @@ from typing import Callable
 
 import lbd.io
 import send2trash
-from lbd import _durable
+from lbd import _durable, _safe_edit
 from lbd.plot.style import STYLE_SUFFIX
 
 from . import scan
@@ -180,6 +180,18 @@ def trash(path: Path) -> None:
     send_to_trash(path)
 
 
+def write_whole(path: Path, data: bytes) -> None:
+    """Write a file (a picture, a copy of the settings) under a temporary name and rename it: a stop never leaves half of it, and one
+    that is replaced stays until the new one is complete."""
+    tmp = _durable.temporary_name(path, secrets.token_hex(3))
+    try:
+        tmp.write_bytes(data)
+        _durable.replace(tmp, path)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+
+
 def send_to_trash(path: Path) -> None:
     """Move any file to the Recycle Bin (`trash`: those the panel shows; the Library: files left
     behind by a stopped program). Never deletes it permanently."""
@@ -201,6 +213,7 @@ def _same_file(a: Path, b: Path) -> bool:
 # ---- editing a finished data file (plan 16.19 / 17) -------------------------------------------
 
 EDIT_METHODS = ("in_place", "copy_and_swap")
+CHANGED_MEANWHILE = "{} was changed by another program while this was saved; nothing was written. Try again."
 COPY_MARGIN = 64 * 2**20     # room left free on the disk beyond the copy, in bytes
 
 
@@ -228,8 +241,8 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     """Change a finished data file: `change(f)` gets it open for writing (h5py).
 
     `method` is the Settings choice for every edit of a finished data file (ids, Save view,
-    labels): "in_place" writes into the file (about 10 ms at any size; a kill at that moment can
-    leave HDF5's mark, which Repair clears; a power cut at that moment can still damage it),
+    labels): "in_place" writes only what changes into the file (about 10 ms at any size; completely or not at
+    all: lbd._safe_edit; a change of more than 256 MB is made on a copy),
     "copy_and_swap" writes a complete copy and puts it in the file's place (a power cut leaves the
     old file or the new one, both whole; needs room for the copy; about 1 s per GB, reported to
     `progress` as 0 … 1; a file changed by another program meanwhile is edited once more, then
@@ -246,14 +259,13 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
 
 def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: str, expect: "str | None",
                     progress: "Callable[[float], None] | None") -> None:
-    import h5py
-
     from . import versions
 
     if method not in EDIT_METHODS:
         raise DataEditError(f"unknown way to edit data files {method!r}; use one of {', '.join(EDIT_METHODS)}")
     if not path.is_file():
         raise FileNotFoundError(f"file not found: {path}")
+    _safe_edit.undo_for(path)                  # (a change that a stopped program left half made)
     if expect is not None and versions.content(path) != expect:
         raise DataEditError(f"{path.name} changed since it was shown; nothing was written. Look at it again "
                             "and repeat if still wanted.")
@@ -264,22 +276,26 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
     if marked:                                 # HDF5's mark: lbd's words, naming Repair (plan 24)
         raise DataEditError(marked)
     if method == "in_place":
-        def write() -> None:
-            with h5py.File(path, "r+") as f:
-                change(f)
-            _durable.force(path)               # on the disk once closed (plan 24 decision 6)
+        def still_as_shown() -> None:          # once the file is ours alone
+            if expect is not None and versions.content(path) != expect:
+                raise DataEditError(f"{path.name} changed since it was shown; nothing was written. Look at it again "
+                                    "and repeat if still wanted.")
         before = versions.raw(path.stat())
         try:
-            try:
-                _while_in_use(write)
-            finally:                           # (also when it was refused half-way: what it changed isn't the data)
-                versions.data_kept(path, before, versions.raw(path.stat()))
+            _while_in_use(lambda: _safe_edit.edit(path, change, locked=still_as_shown))
+            versions.data_kept(path, before, versions.raw(path.stat()))
+            return
+        except _safe_edit.TooLarge:            # more than memory is for: a copy of the file, below
+            pass
+        except _safe_edit.Replaced:
+            raise DataEditError(CHANGED_MEANWHILE.format(path.name)) from None
+        except _safe_edit.NotOpened as e:
+            raise DataEditError(f"{lbd.io._why_not_opened(path, e.error)}. Nothing was written.") from None
         except OSError as e:
-            if disk_full(e):
-                raise DataEditError(disk_full_words(path, 0)) from None
+            if disk_full(e) or isinstance(e, lbd.LBDFileError):      # lbd's words say it
+                raise DataEditError(str(e) if isinstance(e, lbd.LBDFileError) else disk_full_words(path, 0)) from None
             raise DataEditError(f"{path.name} couldn't be changed ({e}); it may be open in another program. "
                                 "Close it there and try again. Nothing was written.") from None
-        return
 
     size = path.stat().st_size
     free = shutil.disk_usage(path.parent).free
@@ -297,8 +313,7 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
             versions.data_kept(path, before, versions.raw(path.stat()))
             return
         size = path.stat().st_size
-    raise DataEditError(f"{path.name} was changed by another program while this was saved; nothing was written. "
-                        "Try again.")
+    raise DataEditError(CHANGED_MEANWHILE.format(path.name))
 
 
 def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], size: int,
@@ -308,15 +323,17 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
     import h5py
     import lbd
 
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}-{secrets.token_hex(3)}")   # unique: never another's
+    tmp = _durable.temporary_name(path, secrets.token_hex(3))   # unique: never another's
     try:
         with open(path, "rb") as src, open(tmp, "xb") as out:
             done = 0
             while block := src.read(8 * 2**20):
                 out.write(block)
                 done += len(block)
-                if progress is not None:
+                if progress is not None and done < size:
                     progress(done / max(size, 1))
+        if progress is not None:
+            progress(1.0)                      # (the original is closed: another program may change it now)
         with h5py.File(tmp, "r+") as f:
             change(f)
         lbd.info(tmp)                          # the copy is a readable LBD file before it replaces the original

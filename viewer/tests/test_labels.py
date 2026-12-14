@@ -139,13 +139,14 @@ def test_sync_conflict_copies_are_merged_then_recycled(tmp_path):
     assert recycled == [copy.name] and any("merged" in n for n in notes)
 
 
-def test_a_newer_sidecar_is_read_only_and_a_damaged_one_set_aside(tmp_path):
+def test_a_newer_sidecar_is_read_only_and_a_damaged_one_set_aside(tmp_path, monkeypatch):
     (tmp_path / labels.SIDECAR).write_text(json.dumps({"format": "lbd-library", "version": 99, "files": []}))
     notes = []
     assert labels.read(tmp_path, notes)["read_only"] and "newer LBD" in notes[0]
     with pytest.raises(labels.LabelsError, match="newer LBD"):
         add(tmp_path, star=True)
     (tmp_path / labels.SIDECAR).write_text("{ not json")
+    monkeypatch.setattr(labels, "UNREADABLE_WAIT", 0.0)
     notes = add(tmp_path, star=True)
     assert entry(labels.read(tmp_path))["star"] and any("couldn't be read" in n for n in notes)
     assert list(tmp_path.glob(".lbd-library.broken-*.json"))
@@ -258,3 +259,86 @@ print(sorted(seen["new"]))
 """
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout.strip()
     assert out == "[]", f"imported while the lock was held: {out}"
+
+
+# ---- plan 39: a label file on its way, wrong clocks, copies by any name ------------------------------------
+
+
+def test_a_label_file_still_being_copied_is_waited_for_and_looking_never_changes_it(tmp_path, monkeypatch):
+    """It was renamed at once, also by a look, and never read again (G4)."""
+    add(tmp_path, star=True)
+    p = tmp_path / labels.SIDECAR
+    whole = p.read_bytes()
+    p.write_bytes(whole[:len(whole) // 2])
+    notes = []
+    for _ in range(3):
+        doc = labels.read(tmp_path, notes)
+        assert doc["unreadable"] and doc["files"] == []
+    assert "may still be writing it" in notes[0] and p.read_bytes() == whole[:len(whole) // 2]
+    with pytest.raises(labels.LabelsError, match="can't be read yet .* Try again in half a minute"):
+        add(tmp_path, add_tags=["new"])
+    assert not list(tmp_path.glob("*broken*"))
+    p.write_bytes(whole)                                                 # the copy is complete
+    assert entry(labels.read(tmp_path))["star"]
+    add(tmp_path, add_tags=["new"])
+    assert entry(labels.read(tmp_path))["tags"] == ["new"]
+
+
+def test_a_label_file_set_aside_is_merged_once_it_can_be_read(tmp_path, monkeypatch):
+    add(tmp_path, add_tags=["theirs"])
+    p = tmp_path / labels.SIDECAR
+    whole = p.read_bytes()
+    p.write_bytes(whole[:40])
+    monkeypatch.setattr(labels, "UNREADABLE_WAIT", 0.0)
+    add(tmp_path, add_tags=["mine"])
+    (aside,) = tmp_path.glob(".lbd-library.broken-*.json")
+    assert entry(labels.read(tmp_path))["tags"] == ["mine"]
+    aside.write_bytes(whole)                                             # (the sync tool went on writing into it)
+    add(tmp_path, star=True)
+    e = entry(labels.read(tmp_path))
+    assert e["tags"] == ["mine", "theirs"] and e["star"] and not aside.exists()
+
+
+def test_only_copies_that_were_merged_go_to_the_recycle_bin(tmp_path):
+    """The second of two copies, the first unreadable, went there unread, as "merged" (G2)."""
+    add(tmp_path, star=True)
+    good = (tmp_path / labels.SIDECAR).read_text(encoding="utf-8")
+    doc = json.loads(good)
+    labels.apply(doc["files"][0], {"add_tags": ["from-b"]})
+    bad, copy = tmp_path / ".lbd-library_A_Conflict.json", tmp_path / ".lbd-library_B_Conflict.json"
+    bad.write_text("{ half")
+    copy.write_text(json.dumps(doc), encoding="utf-8")
+    recycled = []
+    notes = labels.update(tmp_path, lambda d: None, trash=lambda q: (recycled.append(q.name), q.unlink()))
+    assert recycled == [copy.name] and bad.exists()
+    assert entry(labels.read(tmp_path))["tags"] == ["from-b"]
+    assert any(bad.name in n and "left as it is" in n for n in notes)
+
+
+@pytest.mark.parametrize("name", [".lbd-library_LAB-PC_2026-12-14_Conflict.json", ".lbd-library (Ana's conflicted copy 2026-12-14).json",
+                                  ".lbd-library.sync-conflict-20261214-101500-ABCDEF.json", ".lbd-library-LAB-PC.json",
+                                  ".lbd-library (1).json", "Copy of .lbd-library.json", "._conflict_.lbd-library.json"])
+def test_a_conflict_copy_is_found_whatever_the_sync_tool_calls_it(tmp_path, name):
+    add(tmp_path, star=True)
+    (tmp_path / name).write_bytes((tmp_path / labels.SIDECAR).read_bytes())
+    (tmp_path / "something lbd-library.json").write_text('{"my": "notes"}')      # no label file: never touched
+    assert tmp_path / name in labels.conflict_copies(tmp_path)
+    labels.update(tmp_path, lambda d: None, trash=lambda q: q.unlink())
+    assert not (tmp_path / name).exists() and (tmp_path / "something lbd-library.json").exists()
+
+
+def test_an_edit_made_now_wins_over_one_from_a_clock_that_is_ahead(tmp_path):
+    def ahead(doc):
+        e = labels.new_entry(None, "a.lbd", None)
+        doc["files"].append(e)
+        labels.apply(e, {"comment": "from the future", "add_tags": ["a"]}, when="2099-01-01T00:00:00.000Z", by="LAB-PC")
+    labels.update(tmp_path, ahead)
+    theirs = json.loads((tmp_path / labels.SIDECAR).read_text(encoding="utf-8"))
+    (minutes,) = labels.clocks_ahead(theirs).values()
+    assert minutes > 60 * 24 * 365 and list(labels.clocks_ahead(theirs)) == ["LAB-PC"]
+    add(tmp_path, comment="mine", remove_tags=["a"])
+    mine = json.loads((tmp_path / labels.SIDECAR).read_text(encoding="utf-8"))
+    for a, b in ((mine, theirs), (theirs, mine)):                        # whichever comes first, also after a sync
+        e = entry(labels.merge_docs(a, b))
+        assert e["comment"] == "mine" and e["tags"] == []
+

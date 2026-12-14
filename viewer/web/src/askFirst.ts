@@ -17,8 +17,8 @@ export const EDIT_TEXTS: Record<DataFileEdits, { name: string; text: string }> =
     name: "In place",
     text:
       "LBD changes only what changes, inside the file: about 10 ms at any size, and a sync tool sends only " +
-      "a little. If LBD is stopped in those 10 ms, Repair puts the file right; a power cut or a dropped " +
-      "network at that moment can still damage it.",
+      "a little. LBD first keeps what it will replace, so after a full disk, a crash or a power cut you " +
+      "have the old file or the new one.",
   },
   copy_and_swap: {
     name: "Copy and swap",

@@ -16,8 +16,18 @@ export function valueGroups<T extends Pick<ValueInfo, "group">>(values: T[]): { 
 /** Beside the name of results that aren't in the file: they look the same otherwise. */
 export function NotSaved({ values }: { values: Pick<ValueInfo, "kept">[] }) {
   return values.some((v) => v.kept === false) ? (
-    <span className="badge not-saved" title="Not in the file: it goes when LBD Viewer stops">
+    <span className="badge not-saved" title="Only on this computer, not in the file: a copy of the file doesn't have it">
       not saved
+    </span>
+  ) : null;
+}
+
+/** In a file's head: how many sets of results aren't in the file, with their names. */
+export function NotSavedCount({ values }: { values: ValueInfo[] }) {
+  const sets = valueGroups(values).groups.filter((g) => g.values.some((v) => v.kept === false));
+  return sets.length ? (
+    <span className="badge not-saved" role="status" title={`Only on this computer, not in the file: ${sets.map((g) => g.title).join("; ")}`}>
+      {sets.length === 1 ? "1 result not saved" : `${sets.length} results not saved`}
     </span>
   ) : null;
 }

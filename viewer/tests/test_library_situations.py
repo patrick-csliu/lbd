@@ -287,6 +287,9 @@ def test_the_http_calls(client, data_dir, tmp_path):
     lib.scan()
     assert lib.facets()["total"] == n
     lib.stop()                       # (its watch holds the folder open on Windows: scanned by hand here)
+    previews = client.app.state.lbd._previews
+    if previews is not None:         # (so does a preview being drawn)
+        previews.close()
     moved = tmp_path / "moved"
     data_dir.rename(moved)
     lib.scan()

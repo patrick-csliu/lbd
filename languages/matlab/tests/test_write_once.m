@@ -65,7 +65,7 @@ words = n + e + " already holds measured data, and this save would change it (" 
     "to replace the measured data: d.save(""" + p + """, Overwrite=true)";
 tc.verifyEqual(msg, words);
 tc.verifyEqual(fileBytes(p), before, "a refused save leaves the file as it was");
-tc.verifyEmpty(dir(fullfile(folder, n + e + ".tmp-*")));
+tc.verifyEmpty(dir(fullfile(folder, "~" + n + e + "*")));
 end
 
 function out = callPrivate(fn, varargin)

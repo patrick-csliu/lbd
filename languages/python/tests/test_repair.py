@@ -48,7 +48,9 @@ HOLD = """
 
 EDIT = """
     import sys, lbd
-    lbd.set_labels(sys.argv[1], tags=["new"])
+    d = lbd.open(sys.argv[1], mode="r+")
+    d.labels.tags.add("new")
+    d.save()
 """
 
 
@@ -81,7 +83,7 @@ def test_killed_while_holding_the_file_open_for_writing_then_repaired(tmp_path):
     try:
         with pytest.raises(LBDFileError, match=r"m\.lbd is open in .*; close it there, then repair it"):
             lbd.recover(path)                     # refused while held
-        assert not list(tmp_path.glob("*.tmp-*"))
+        assert not list(tmp_path.glob("*.tmp"))
     finally:
         child.kill()
         child.wait()
@@ -92,11 +94,23 @@ def test_killed_while_holding_the_file_open_for_writing_then_repaired(tmp_path):
     assert WORDS in str(e.value) and "lbd.recover(" in str(e.value) and "Repair in LBD Viewer" in str(e.value)
     assert str(e.value).startswith("m.lbd was being changed")
     assert lbd.recover(path) == path
-    assert not io_module.superblock_flags(path) and not list(tmp_path.glob("*.tmp-*"))
+    assert not io_module.superblock_flags(path) and not list(tmp_path.glob("*.tmp"))
     check_same(path, before)
 
 
-def test_ended_inside_set_labels_then_repaired(tmp_path):
+def test_ended_inside_set_labels_there_is_nothing_to_repair(tmp_path):
+    """Plan 39: a label, a view … is written completely, or not at all."""
+    path = writer_made(tmp_path / "m.lbd")
+    old = path.read_bytes()
+    for step in ("edit.opened", "edit.changed"):
+        code = "import sys, lbd; lbd.set_labels(sys.argv[1], tags=['new'])"
+        r = subprocess.run([sys.executable, "-c", code, str(path)], capture_output=True, text=True, env={**os.environ, "LBD_CRASH_AT": step})
+        assert r.returncode == 3, r.stderr
+        until_released(path)
+        assert path.read_bytes() == old and "new" not in lbd.load(path).labels.tags
+
+
+def test_ended_inside_a_save_of_an_opened_file_then_repaired(tmp_path):
     path = writer_made(tmp_path / "m.lbd")
     before = lbd.load(path)
     r = subprocess.run([sys.executable, "-c", textwrap.dedent(EDIT), str(path)], capture_output=True, text=True,
@@ -153,7 +167,7 @@ def test_a_file_changed_during_the_repair_is_not_replaced(tmp_path, monkeypatch)
     raw_before = path.read_bytes()
     with pytest.raises(LBDFileError, match=r"m\.lbd changed while it was repaired; nothing was replaced\. Try again\."):
         lbd.recover(path)
-    assert path.read_bytes() == raw_before + b"\0" * 16 and not list(tmp_path.glob("*.tmp-*"))
+    assert path.read_bytes() == raw_before + b"\0" * 16 and not list(tmp_path.glob("*.tmp"))
 
 
 def test_a_copy_that_doesnt_read_after_the_repair_is_refused_and_the_file_kept(tmp_path):
@@ -163,7 +177,7 @@ def test_a_copy_that_doesnt_read_after_the_repair_is_refused_and_the_file_kept(t
     raw = path.read_bytes()
     with pytest.raises(LBDError, match=r"can't be read back even without the mark.*kept as it is"):
         lbd.recover(path)
-    assert path.read_bytes() == raw and not list(tmp_path.glob("*.tmp-*"))
+    assert path.read_bytes() == raw and not list(tmp_path.glob("*.tmp"))
 
 
 def test_recover_keep_repairs_a_copy_beside_it(tmp_path):

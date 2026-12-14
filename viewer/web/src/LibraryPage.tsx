@@ -3138,6 +3138,7 @@ function SameIdBox({
                 Show it
               </button>
             </div>
+            {o.data_same !== null && <strong>{o.data_same ? "The measured data is the same." : "The measured data differs."}</strong>}
             <div className="conflict-differs">{copyDiffers(o, row)}</div>
           </li>
         ))}
@@ -3178,11 +3179,11 @@ function CopyPlace({ path }: { path: string }) {
   );
 }
 
-/** What differs between another copy and this file, in words: the header fields that differ, its
+/** What differs between another copy and this file beside the measured data, in words, its
  *  size where that differs, and when it was changed (and whether it is the newer one). */
 function copyDiffers(o: SameId["others"][number], me: LibraryRow): string {
   const parts = [];
-  if (o.differs.length) parts.push(`differs in ${o.differs.join(", ")}`);
+  if (o.differs.length) parts.push(`${o.data_same === false ? "Also different" : "Different"}: ${o.differs.join(", ")}`);
   if (o.size !== me.size) parts.push(`size ${formatBytes(o.size)}`);
   if (o.mtime !== me.mtime) parts.push(`changed ${localTime(o.mtime)}${o.newer ? " (newer)" : " (older)"}`);
   return parts.join(" · ");

@@ -25,7 +25,9 @@ result over the swept axes.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
+import io
 import itertools
 import json
 import os
@@ -96,6 +98,7 @@ class Results:
     made: float = field(default_factory=time.monotonic)
     drawn: Dict[Any, Any] = field(default_factory=dict)           # curves the plugin gave, by place
     group: str = ""                                   # its group in the plugin's part (`group_name`, or the file's)
+    data_sha: str = ""                                # a run over every curve: the checksum of the data it was made from
     made_as: str = ""                                 # what its values are kept by until it is saved (show_as_values)
     run_id: int = field(default_factory=lambda: next(_IDS))       # which run this is: what Save in file was pressed for
     stopped: bool = False                             # the run was stopped: not every curve was worked out
@@ -200,13 +203,60 @@ FILE_WRITTEN = "The file was written while this ran, so its results may be of th
 STAYS = "It was stopped, so the earlier results of every curve stay. Let it run to its end to replace them."
 
 
+_ARRAYS = ("state",)
+_BY_NAME = ("numbers", "errors", "summary")                   # dictionaries of arrays
+_BY_PLACE = ("doubts", "failures")                            # by a curve's place (a tuple)
+_ASIDE = ("drawn", "run_id", "made", "kept", "made_as")       # of this process
+
+
+def to_bytes(r: Results) -> bytes:
+    """Results as LBD's database keeps them (kept.py): numpy's own file, its texts and settings as JSON in it."""
+    arrays = {k: np.asarray(getattr(r, k)) for k in _ARRAYS}
+    plain: Dict[str, Any] = {}
+    for f in dataclasses.fields(r):
+        v = getattr(r, f.name)
+        if f.name in _BY_NAME:
+            arrays.update({f"{f.name}/{n}": np.asarray(a) for n, a in v.items()})
+        elif f.name in _BY_PLACE:
+            plain[f.name] = [[list(place), x] for place, x in v.items()]
+        elif f.name not in _ARRAYS and f.name not in _ASIDE:
+            plain[f.name] = v
+    out = io.BytesIO()
+    np.savez_compressed(out, **arrays, **{"as JSON": np.frombuffer(json.dumps(plain, ensure_ascii=False, default=str).encode(), np.uint8)})
+    return out.getvalue()
+
+
+def from_bytes(body: bytes) -> Results:
+    with np.load(io.BytesIO(body), allow_pickle=False) as f:
+        given = json.loads(f["as JSON"].tobytes().decode())
+        known = {x.name for x in dataclasses.fields(Results)}
+        given = {k: v for k, v in given.items() if k in known}
+        given.update({k: f[k] for k in _ARRAYS})
+        for k in _BY_NAME:
+            given[k] = {n.split("/", 1)[1]: f[n] for n in f.files if n.startswith(f"{k}/")}
+        for k in _BY_PLACE:
+            given[k] = {tuple(place): x for place, x in given.get(k, [])}
+    return Results(**given)
+
+
 class Store:
     """The results made here, per file and what they are of (`Results.key`: plugin, analysis, value and
-    direction): the last run over every curve, and the curves with a run of their own. Dropped when the file's data may have changed (its version)."""
+    direction): the last run over every curve, and the curves with a run of their own.
+
+    Those over every curve are also kept in LBD's database (`keep_in`, kept.py), so they are there again after LBD Viewer
+    stopped, until they are saved or removed. They belong to the data they were made from (`Results.data_sha`): when the file is another
+    version and LBD didn't make it, its data is looked at, and they go only if it changed. One curve's own run goes then."""
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._files: Dict[str, Dict[str, Any]] = {}
+        self._kept: Any = None
+
+    def keep_in(self, kept: Any) -> None:
+        """The database to keep results in (kept.Kept), or None: only while LBD Viewer runs."""
+        with self._lock:
+            self._kept = kept
+            self._files.clear()
 
     @staticmethod
     def key(path: Any) -> str:
@@ -223,9 +273,68 @@ class Store:
             entry["version"] = now                    # only LBD wrote into it (metadata, a view, another fit), never its data
             for x in [*entry["all"].values(), *entry["one"].values()]:
                 x.data_version = now
-        if entry is None or entry["version"] != now:
-            entry = self._files[key] = {"version": now, "all": {}, "one": {}}
+        if entry is not None and entry["version"] == now:
+            return entry
+        if now is None:                                   # not there now (a drive that is away): as it was, when it is back
+            return {"version": None, "all": {}, "one": {}}
+        entry = self._files[key] = {"version": now, "all": self._still_true(path, now, entry), "one": {}}
         return entry
+
+    def _still_true(self, path: Any, now: str, before: Optional[Dict[str, Any]]) -> Dict[Tuple[Any, ...], Results]:
+        """The runs over every curve that are still of the file's data, in its version `now`: those of the version `before`, or
+        those the database kept."""
+        if before is not None:
+            mine = list(before["all"].values())
+        else:
+            mine = []
+            for body in self._kept.results(path) if self._kept is not None else []:
+                try:
+                    mine.append(from_bytes(body))
+                except Exception:                         # noqa: BLE001 - kept by another LBD: as if it weren't there
+                    continue
+        out = {}
+        for r in mine:
+            if r.data_version != now:
+                try:
+                    if not r.data_sha or _checksum_now(path, r.value) != r.data_sha:
+                        raise ValueError("other data")
+                except Exception:                         # noqa: BLE001 - another file, the value is gone, it can't be read
+                    if self._kept is not None:
+                        self._kept.drop_result(path, _what(r))
+                    continue
+                r.data_version = now
+            out[r.key] = r
+            show_as_values(path, now, r)
+        return out
+
+    def look(self, path: Any) -> None:
+        """Have what is kept for the file at hand (plugin_values lists it)."""
+        with self._lock:
+            self._of(path)
+
+    def renamed(self, old: Any, new: Any) -> None:
+        """LBD renamed or moved the file: its results follow."""
+        with self._lock:
+            if self._kept is not None:
+                self._kept.renamed(old, new)
+            entry = self._files.pop(self.key(old), None)
+            if entry is not None:
+                self._files[self.key(new)] = entry
+
+    def remove(self, path: Any, key: Tuple[Any, ...], run_id: Optional[int]) -> bool:
+        """Remove a run that isn't saved. False: there is none, or another than the page shows."""
+        from . import plugin_values
+
+        with self._lock:
+            entry = self._of(path)
+            r = entry["all"].get(key)
+            if r is None or (run_id is not None and r.run_id != run_id):
+                return False
+            entry["all"].pop(key)
+            if self._kept is not None:
+                self._kept.drop_result(path, _what(r))
+            plugin_values.made().drop(path, r.plugin, r.made_as)
+            return True
 
     def put(self, path: Any, r: Results) -> Optional[str]:
         """Keep `r`; or why not: the file isn't the one analysed any more (it was written meanwhile), or the run
@@ -241,6 +350,8 @@ class Store:
                 if r.stopped and (k in entry["all"] or _kept_now(path, k) is not None):
                     return STAYS
                 entry["all"][k] = r
+                if self._kept is not None and r.data_sha:
+                    self._kept.put_result(path, _what(r), r.label, to_bytes(r))
                 # the curves' own runs made before it, where it has come: the new numbers are theirs too
                 entry["one"] = {o: x for o, x in entry["one"].items()
                                 if o[:5] != k or r.state[tuple(x.at.get(a, 0) for a in r.axes)] == NOT_DONE}
@@ -281,11 +392,17 @@ class Store:
             entry = self._of(path)
             if entry["all"].get(r.key) is r:                 # (not a run made while the question was open)
                 entry["all"].pop(r.key)
+                if self._kept is not None:
+                    self._kept.drop_result(path, _what(r))
                 plugin_values.made().drop(path, r.plugin, r.made_as)
 
     def forget_all(self) -> None:
         with self._lock:
             self._files.clear()
+
+
+def _what(r: Results) -> str:
+    return json.dumps(r.key)
 
 
 _STORE = Store()
@@ -435,6 +552,11 @@ def _ended(w: Any, run: Any, at: Optional[Dict[str, int]], before: str, basis: s
         if r is not None:
             r.data_version, r.basis, r.stopped = before, basis, run.state == "stopped"
             r.group = _free_group(w.path, r)
+            if r.at is None and "/" not in r.value:       # (a result of a result goes with the one it is of)
+                try:
+                    r.data_sha = _checksum_now(w.path, r.value)
+                except Exception:                         # noqa: BLE001 - the file is gone or changed: `put` says so
+                    pass
             why = store().put(w.path, r)
             if why is None:
                 show_as_values(w.path, before, r)
@@ -796,6 +918,11 @@ def _key(s: Any, c: Any, plugin: str, name: str, value: str) -> Tuple[Any, ...]:
         return (plugin, name, value, x or "", None if c.per_trace else t)
     known = [r.key for r in (*store().every(s.path, plugin, name, value), *_all_kept(s.path, plugin, name)) if r.value == value]
     return next((k for k in known if k[3:] == (x, t)), (plugin, name, value, x or "", None))
+
+
+def key_for(s: Any, plugins: Any, plugin: str, name: str, value: str, direction: Optional[Tuple[str, Optional[str]]]) -> Tuple[Any, ...]:
+    """What the results of `value` in the panel's direction, or in `direction`, are kept by."""
+    return _key(s, analysis_of(plugins, plugin, name)[1], plugin, name, value) if direction is None else (plugin, name, value, *direction)
 
 
 def propose(state: Any, s: Any, plugin: str, name: str, value: str, run_id: Optional[int] = None,

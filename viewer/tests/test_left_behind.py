@@ -1,5 +1,5 @@
 """Files left behind after a program stopped (plan 24 decision 14): the Library lists, per open
-folder, temporary files older than an hour (a save's or copy and swap's `name.lbd.tmp-…`, a
+folder, temporary files older than an hour (a save's or copy and swap's `~name.lbd.….tmp`, a
 finish's `name.lbd.finishing`, the label file's `.lbd-library.json.tmp-…`, a heartbeat
 `name.lbd.live` without its `name.lbd.writing`). They are only shown, and moved to the Recycle
 Bin when the user says so; never removed by themselves."""
@@ -25,7 +25,7 @@ def old(p, size=10, age=2 * HOUR):
 def left(data_dir):
     sub = data_dir / "sub"
     return {
-        "tmp": old(data_dir / "curve.lbd.tmp-123", 100),
+        "tmp": old(data_dir / "~curve.lbd.123.tmp", 100),
         "finishing": old(sub / "run.lbd.finishing", 1000),
         "labels_tmp": old(data_dir / ".lbd-library.json.tmp-77", 5),
         "live": old(sub / "gone.lbd.live", 20),
@@ -38,7 +38,7 @@ def left(data_dir):
 
 
 def test_the_names_that_count(tmp_path):
-    for name in ("a.lbd.tmp-1", "A.LBD.TMP-1-ab12", "a.lbd.finishing", ".lbd-library.json.tmp-3", "a.lbd.live"):
+    for name in ("a.lbd.tmp-1", "~a.lbd.4711.tmp", "~A.lbd.4711-ab12.TMP", "~.lbd-library.json.77.tmp", "A.LBD.TMP-1-ab12", "a.lbd.finishing", ".lbd-library.json.tmp-3", "a.lbd.live"):
         assert library.left_behind_name(name), name
     for name in ("a.lbd", "a.lbd.writing", "a.lbd.json", "a.lbd.bak", "tmp-1.lbd", ".lbd-library.json"):
         assert not library.left_behind_name(name), name

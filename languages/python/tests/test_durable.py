@@ -25,7 +25,7 @@ def spy(monkeypatch):
     force, force_folder = _durable.force, _durable.force_folder
 
     def forced(path):
-        log["forced"].append(Path(path).resolve())
+        log["forced"].append(Path(path if isinstance(path, (str, Path)) else path.name).resolve())        # (its path, or an open file)
         return force(path)
 
     def folder(path):

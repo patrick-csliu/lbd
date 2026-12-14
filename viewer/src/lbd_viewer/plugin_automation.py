@@ -196,7 +196,7 @@ class Automations:
         for e in entries:
             lower = e.name.lower()
             if e.name.startswith(".") or scan.is_writing(e.name) or not any(lower.endswith(s) for s in suffixes) \
-                    or ".tmp-" in lower:             # LBD's temporary files (a conversion's, a summary's): review #22
+                    or ".tmp-" in lower or e.name.startswith("~"):             # LBD's temporary files (a conversion's, a summary's): review #22
                 continue
             try:
                 if e.is_file():

@@ -119,8 +119,8 @@ By default an opened file is read only: `write` and `save` are refused. With `mo
     end
     ```
 
-A program killed while it changes a file in place can leave HDF5's "open for writing" mark in
-it: see [repairing it](writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open).
+A program killed while it changes an opened file can leave HDF5's "open for writing" mark in
+it, and a power cut then can damage it (there is no undo for a file opened this way): see [repairing it](writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open).
 
 ## Large files in LBD Viewer
 

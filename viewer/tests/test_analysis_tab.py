@@ -767,3 +767,89 @@ def test_a_fit_is_the_same_with_the_data_hidden_and_has_its_colour(viewer, sweep
     two.run("all", model="lorentzian")
     both = two.ask("shown", {"power": 3})
     assert both["curves"] and {c["color"] for c in both["curves"]} != {c["color"] for c in Panel(client, sweep, {**CURVES, "values": ["S21", "other"]}).ask("shown")["curves"]}
+
+
+# ---- plan 39: results that aren't saved are kept on this computer ------------------------------------------
+
+
+def started_again():
+    """As LBD Viewer stopped and started: only what is on the disk is left."""
+    from lbd_viewer import analysis_tab, plugin_values
+
+    analysis_tab.store().forget_all(), plugin_values.made().forget_all()
+
+
+def unsaved(client, path):
+    """The names of the results listed for the file that aren't in it."""
+    return {v["group"]["title"] for v in client.get("/api/file", params={"path": str(path), "explore": True}).json()["values"]
+            if v.get("group") and v["kept"] is False}
+
+
+def test_a_fit_that_isnt_saved_is_there_again_after_a_restart(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    p.run("all", model="lorentzian")
+    before = p.ask("shown", {"power": NOISE})
+    started_again()
+    assert unsaved(client, sweep) == {"Fit of S21 along Frequency: Lorentzian"}
+    q = Panel(client, sweep, CURVES)
+    got = q.ask("shown", {"power": NOISE})
+    assert got["all"]["kept"] is False and got["row"] == before["row"] and got["from"]["params"] == before["from"]["params"]
+    assert got["curves"][3]["y"] == pytest.approx(before["curves"][3]["y"])
+    (asked,) = q.ask("save")["proposals"]                                          # and it can be saved then
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    started_again()
+    assert unsaved(client, sweep) == set() and Panel(client, sweep, CURVES).ask("shown")["all"]["kept"] is True
+
+
+def test_a_fit_that_isnt_saved_stays_with_its_data(viewer, sweep):
+    """A script's label or view isn't another data, nor is a new name; other numbers are."""
+    client, _ = viewer
+    Panel(client, sweep, CURVES).run("all", model="lorentzian")
+    name = {"Fit of S21 along Frequency: Lorentzian"}
+    lbd.set_labels(sweep, tags=["by a script"])
+    assert unsaved(client, sweep) == name
+    lbd.set_plot(sweep, spec={"kind": "heatmap"})
+    started_again()
+    assert unsaved(client, sweep) == name
+    moved = client.post("/api/file/rename", json={"path": str(sweep), "name": f"moved {sweep.name}"})
+    moved.raise_for_status()
+    new = Path(moved.json()["path"])
+    assert unsaved(client, new) == name
+    started_again()
+    assert unsaved(client, new) == name
+    d = lbd.load(new)
+    d["S21"].data[0, 0] += 1
+    d.save(new, overwrite=True)
+    assert unsaved(client, new) == set()
+    started_again()
+    assert unsaved(client, new) == set()
+
+
+def test_a_fit_that_isnt_saved_is_removed_when_asked(viewer, sweep):
+    client, _ = viewer
+    p = Panel(client, sweep, CURVES)
+    run = p.run("all", model="lorentzian")["run"]
+    assert run
+    shown = p.ask("shown")["all"]["run"]
+    bad = client.post(f"/api/explore/{p.id}/analysis-tab/remove", json={**p.of, "run": shown + 1000})
+    assert bad.status_code == 409 and unsaved(client, sweep)
+    client.post(f"/api/explore/{p.id}/analysis-tab/remove", json={**p.of, "run": shown}).raise_for_status()
+    assert unsaved(client, sweep) == set() and p.ask("shown")["all"] is None
+    started_again()
+    assert unsaved(client, sweep) == set()
+
+
+def test_without_its_database_fitting_works_as_before_and_it_is_said_once(viewer, sweep, monkeypatch):
+    from lbd_viewer import analysis_tab, kept
+
+    client, _ = viewer
+    broken = kept.Kept(Path(sweep).parent / "no" / "such")
+    monkeypatch.setattr(broken, "_open", lambda: (_ for _ in ()).throw(OSError("no room")))
+    analysis_tab.store().keep_in(broken)
+    try:
+        p = Panel(client, sweep, CURVES)
+        p.run("all", model="lorentzian")
+        assert p.ask("shown")["all"] and "can't be used now (no room)" in broken.problem
+    finally:
+        analysis_tab.store().keep_in(client.app.state.lbd.kept)

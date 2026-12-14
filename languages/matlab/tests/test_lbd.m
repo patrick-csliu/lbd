@@ -1747,12 +1747,13 @@ d.save(p);
 d.Title = "again";
 d.save(p);                                         % over the old one
 forced = forcedLog();
-tc.verifyEqual(sum(forced == "file: " + p + ".tmp-" + string(feature('getpid'))), 2);
+tc.verifyEqual(sum(forced == "file: " + fullfile(tc.TestData.dir, "~durable.lbd." + string(feature('getpid')) + ".tmp")), 2);
 if ~ispc
     tc.verifyEqual(sum(startsWith(forced, "folder: ")), 2);
 end
 lbd.setLabels(p, Star=true);
-tc.verifyEqual(forcedLog(), "file: " + p);
+forced = forcedLog();                              % made on a copy, which then takes the file's place
+tc.verifyEqual(forced(1), "file: " + fullfile(tc.TestData.dir, "~durable.lbd." + string(feature('getpid')) + ".tmp"));
 o = lbd.open(p, Mode="r+");
 o.Title = "in place";
 o.save();
@@ -1913,7 +1914,7 @@ catch err
     tc.verifyEqual(string(err.message), "couldn't write ro.lbd: it is read-only. Nothing was replaced.");
 end
 tc.verifyEqual(fileBytes(p), before);
-tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "ro.lbd.tmp-*")));
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "~ro.lbd*")));
 clear cleanup
 full = callPrivate('lbd_cant_write', fullfile(tc.TestData.dir, "full.lbd"), 1e18, MException('x:y', 'HDF5 said no'));
 tc.verifyEqual(string(full.identifier), "lbd:diskFull");
@@ -1965,7 +1966,7 @@ if ispc                                              % held: Windows refuses to 
         tc.verifyTrue(startsWith(err.message, "couldn't write held.lbd: it is open in ") && ...
             endsWith(err.message, "; close it there and save again."), err.message);
     end
-    tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "held.lbd.tmp-*")));
+    tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "~held.lbd*")));
 end
 end
 
@@ -2059,7 +2060,7 @@ tc.verifyFalse(callPrivate('lbd_superblock', "marked", p));
 r = lbd.load(p);
 tc.verifyEqual(r.Values.y.Data, [1.5; 2.5; 3.5]);
 tc.verifyEqual(r.Id, id);
-tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "marked.lbd.tmp-*")));
+tc.verifyEmpty(dir(fullfile(tc.TestData.dir, "~marked.lbd*")));
 try
     lbd.recover(p);
     tc.verifyFail('a file without the mark has nothing to repair');

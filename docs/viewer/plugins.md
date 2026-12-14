@@ -363,8 +363,9 @@ lbd-fit it is **Fit**:
   the fit it comes from.
 - *What is in the file and what isn't:* a fit that isn't saved has **not saved** beside its name in the lists of values, and
   **Save…** beside its direction in the tab (**Also: along y (not saved) Save…**), so each direction can be saved without turning the plot.
-- *A fit not saved yet* stays while LBD Viewer runs, also when LBD writes metadata, a view or another fit into the
-  file. It goes when another program writes the file, since its data may have changed.
+- *A fit not saved yet* is kept on this computer, also when LBD Viewer stops or LBD renames the file, until you save it, fit
+  again or **Remove** it (90 days at most). It goes when the data it was made from changes, not when a label, a view or metadata
+  does. A copy of the file doesn't have it: **1 result not saved** beside the file's name says so.
 - **Copy numbers** puts one curve's numbers on the clipboard. A single curve of a sweep can't be saved.
 - **Save in file…** asks once, and can write the same numbers as metadata, so the Library can search them. The
   file gets the parameters, never the curves; its data isn't changed. Open the file again and the fit is

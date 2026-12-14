@@ -15,8 +15,12 @@ format is defined in docs/developers/library-sidecar.md.
   replaced it is read again, and a change made meanwhile (another computer, through sync) is
   merged first. Sync tools' conflict copies (`.lbd-library_<computer>_<date>_Conflict.json`,
   "… (conflicted copy) …", …) are merged in and then moved to the Recycle Bin.
-- A sidecar written by a newer LBD is read but not written; a damaged one is set aside
-  (`.lbd-library.broken-<time>.json`) and a new one started. Both say so.
+- A sidecar written by a newer LBD is read but not written. One that can't be read may still be on its way (a sync
+  tool writes it bit by bit): it is waited for (`UNREADABLE_WAIT`), and looking never changes it. Only a change of
+  labels after that sets it aside (`.lbd-library.broken-<time>.json`) and starts a new one. Both say so. One set
+  aside that can be read later is merged in as a conflict copy is.
+- A clock that is ahead (another computer's) never wins over a later edit made here: a change is always recorded later than
+  the one it replaces.
 """
 
 from __future__ import annotations
@@ -28,7 +32,7 @@ import socket
 import threading
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -45,7 +49,9 @@ FORMAT, VERSION = "lbd-library", 1
 SCALARS = ("star", "project", "comment")
 LISTS = ("users", "tags")
 KINDS = ("project", "users", "tags")   # the labels that can be kept without a file (`labels`)
-OWN_KEYS = ("format", "version", "files", "labels", "read_only")   # anything else a newer writer added is kept
+OWN_KEYS = ("format", "version", "files", "labels", "read_only", "unreadable")   # anything else a newer writer added is kept
+UNREADABLE_WAIT = 30.0                 # a sidecar that can't be read is taken as still being copied this long
+CLOCK_AHEAD = 5 * 60.0                 # a change time this much later than now is another computer's wrong clock
 LOCK_STALE = 10.0                      # a lock unchanged this long (watched here) was left behind (a crash)
 LOCK_WAIT = 15.0                       # how long a writer waits for another one
 LOCK_REFRESH = 2.0                     # how often a working writer touches its lock file
@@ -64,6 +70,37 @@ def computer() -> str:
 def now() -> str:
     """A change time: UTC, milliseconds, so texts sort as times."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def later(when: str, before: Optional[List[Any]]) -> str:
+    """`when`, or a moment after the change it replaces (`before`: [time, computer, …]) where that says a later
+    time: a clock that is ahead, here or on another computer, must not undo an edit made now."""
+    if not before or str(before[0]) < when:
+        return when
+    try:
+        t = datetime.fromisoformat(str(before[0]).replace("Z", "+00:00"))
+    except ValueError:
+        return when
+    return (t + timedelta(milliseconds=1)).astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def clocks_ahead(doc: Dict[str, Any]) -> Dict[str, float]:
+    """The computers whose changes in this sidecar have times well after now, with how many minutes: their clock
+    is ahead (or this one's is behind)."""
+    limit = (datetime.now(timezone.utc) + timedelta(seconds=CLOCK_AHEAD)).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    out: Dict[str, float] = {}
+    for e in doc.get("files", []):
+        changed = e.get("changed") or {}
+        marks = [changed.get(k) for k in SCALARS] + [m for k in LISTS for m in (changed.get(k) or {}).values()]
+        for m in marks:
+            if not m or str(m[0]) <= limit:
+                continue
+            try:
+                ahead = (datetime.fromisoformat(str(m[0]).replace("Z", "+00:00")) - datetime.now(timezone.utc)).total_seconds() / 60
+            except ValueError:
+                continue
+            out[str(m[1])] = max(out.get(str(m[1]), 0.0), ahead)
+    return out
 
 
 # ---- entries ---------------------------------------------------------------------------------
@@ -167,7 +204,10 @@ def _clean(label: str) -> str:
 def apply(e: Dict[str, Any], changes: Dict[str, Any], when: Optional[str] = None, by: Optional[str] = None) -> None:
     """Change an entry: star (bool), project (text or None), comment (text), add_/remove_tags,
     add_/remove_users (lists). Each change is recorded with its time and computer."""
-    when, by = when or now(), by or computer()
+    given, when, by = when, when or now(), by or computer()
+
+    def time_of(before: Optional[List[Any]]) -> str:         # (a given time is kept: the time of another record)
+        return when if given else later(when, before)
     changed = e.setdefault("changed", {"users": {}, "tags": {}})
     for key in SCALARS:
         if key in changes:
@@ -180,19 +220,19 @@ def apply(e: Dict[str, Any], changes: Dict[str, Any], when: Optional[str] = None
                 value = str(value or "")
             if e.get(key) != value:
                 e[key] = value
-                changed[key] = [when, by]
+                changed[key] = [time_of(changed.get(key)), by]
     for key in LISTS:
         marks = changed.setdefault(key, {})
         for label in changes.get(f"add_{key}", []) or []:
             label = _clean(label)
             if label not in e[key]:
                 e[key].append(label)
-            marks[label] = [when, by, True]
+            marks[label] = [time_of(marks.get(label)), by, True]
         for label in changes.get(f"remove_{key}", []) or []:
             label = _clean(label)
             if label in e[key]:
                 e[key].remove(label)
-            marks[label] = [when, by, False]
+            marks[label] = [time_of(marks.get(label)), by, False]
         e[key].sort(key=str.lower)
 
 
@@ -266,7 +306,8 @@ def keep(doc: Dict[str, Any], kind: str, label: str, on: bool = True,
     if kind not in KINDS:
         raise LabelsError(f"unknown kind of label {kind!r}; use one of {', '.join(KINDS)}")
     label = _clean(label)
-    doc.setdefault("labels", {}).setdefault(kind, {})[label] = [when or now(), by or computer(), bool(on)]
+    marks = doc.setdefault("labels", {}).setdefault(kind, {})
+    marks[label] = [when or later(now(), marks.get(label)), by or computer(), bool(on)]
     return label
 
 
@@ -297,7 +338,7 @@ def relabel(e: Dict[str, Any], kind: str, old: str, new: Optional[str],
             when: Optional[str] = None, by: Optional[str] = None) -> bool:
     """In one file's entry: `old` and every label under it become `new/…` (None: removed). Each
     change is recorded as an edit would be. Returns whether the entry changed."""
-    when, by = when or now(), by or computer()
+    by = by or computer()
     if kind == "project":
         p = e.get("project")
         if not p or not _under(p, old):
@@ -352,9 +393,14 @@ def _version(p: Path) -> Optional[str]:
     return f"{st.st_mtime_ns}-{st.st_size}"
 
 
-def read(folder: Path, notes: Optional[List[str]] = None) -> Dict[str, Any]:
-    """The folder's labels (an empty document when there is no sidecar). A damaged sidecar is set
-    aside and an empty one used, with a note; one of a newer version gets "read_only": True."""
+_unreadable: Dict[str, Tuple[Optional[str], float]] = {}       # a sidecar that can't be read: its version, since when
+
+
+def read(folder: Path, notes: Optional[List[str]] = None, to_change: bool = False) -> Dict[str, Any]:
+    """The folder's labels (an empty document when there is no sidecar). One of a newer version gets "read_only": True.
+    One that can't be read: an empty document with "unreadable": True, and a note; nothing is changed. `to_change` (under
+    the folder's lock): refused while it may still be on its way (`UNREADABLE_WAIT` since it was first seen so), then set
+    aside, with a note."""
     p = Path(folder) / SIDECAR
     try:
         text = p.read_text(encoding="utf-8")
@@ -365,6 +411,18 @@ def read(folder: Path, notes: Optional[List[str]] = None) -> Dict[str, Any]:
         if not isinstance(doc, dict) or doc.get("format") != FORMAT or not isinstance(doc.get("files"), list):
             raise ValueError("not an LBD label file")
     except ValueError as e:
+        version = _version(p)
+        seen = _unreadable.get(str(p))
+        if seen is None or seen[0] != version:               # new, or still changing
+            seen = _unreadable[str(p)] = (version, time.monotonic())
+        if not to_change:
+            if notes is not None:
+                notes.append(f"The labels file {p} can't be read ({e}); another program, e.g. a sync tool, may still be "
+                             "writing it. LBD looks again when it changes, and shows the labels the data files hold until then.")
+            return {"format": FORMAT, "version": VERSION, "files": [], "unreadable": True}
+        if time.monotonic() - seen[1] < UNREADABLE_WAIT:
+            raise LabelsError(f"The labels in {folder} were not changed: the labels file {p.name} can't be read yet ({e}); a sync "
+                              "tool may still be writing it. Try again in half a minute.") from None
         aside = p.with_name(f".lbd-library.broken-{time.strftime('%Y%m%d-%H%M%S')}.json")
         try:
             p.replace(aside)
@@ -374,7 +432,9 @@ def read(folder: Path, notes: Optional[List[str]] = None) -> Dict[str, Any]:
         if notes is not None:
             notes.append(f"The labels file {p} couldn't be read ({e}); it was kept as {aside.name} and "
                          "the labels of that folder start afresh.")
+        _unreadable.pop(str(p), None)
         return {"format": FORMAT, "version": VERSION, "files": []}
+    _unreadable.pop(str(p), None)
     if not isinstance(doc.get("version"), int) or doc["version"] > VERSION:
         doc["read_only"] = True
         if notes is not None:
@@ -383,18 +443,33 @@ def read(folder: Path, notes: Optional[List[str]] = None) -> Dict[str, Any]:
     return doc
 
 
+def maybe_copy(name: str) -> bool:
+    """Whether a file's name may be that of a copy of the sidecar: every sync tool names them its own way ("… (conflicted
+    copy) …", "…_PC_date_Conflict", "….sync-conflict-…", "… (1)"), so what is inside decides (`conflict_copies`)."""
+    low = name.lower()
+    return "lbd-library" in low and low.endswith(".json") and name != SIDECAR
+
+
 def conflict_copies(folder: Path) -> List[Path]:
-    """Sync tools' copies of the sidecar made when two computers changed it while apart."""
+    """Copies of the sidecar a sync tool made when two computers changed it while apart, whatever it called them, and
+    one set aside because it couldn't be read, once it can be."""
     out = []
     try:
         names = os.listdir(folder)
     except OSError:
         return out
     for n in names:
-        low = n.lower()
-        if low.startswith(".lbd-library") and low.endswith(".json") and n != SIDECAR and ".broken-" not in low:
+        if maybe_copy(n) and (".broken-" not in n.lower() or _is_sidecar(Path(folder) / n)):
             out.append(Path(folder) / n)
     return sorted(out)
+
+
+def _is_sidecar(p: Path) -> bool:
+    try:
+        doc = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return isinstance(doc, dict) and doc.get("format") == FORMAT and isinstance(doc.get("files"), list)
 
 
 class _Lock:
@@ -497,26 +572,26 @@ def update(folder: Path, change: Callable[[Dict[str, Any]], None],
     try:
         p = folder / SIDECAR
         before = _version(p)
-        doc = read(folder, notes)
+        doc = read(folder, notes, to_change=True)
         if doc.get("read_only"):
             raise LabelsError(notes[-1])
-        copies = conflict_copies(folder)
-        for c in copies:                               # two computers' changes while apart
-            try:
+        merged = []
+        for c in conflict_copies(folder):              # two computers' changes while apart
+            if _is_sidecar(c):
                 doc = merge_docs(doc, json.loads(c.read_text(encoding="utf-8")), notes)
-            except (OSError, ValueError):
+                merged.append(c)                       # (only what was merged goes to the Recycle Bin)
+            else:
                 notes.append(f"{c.name} looks like a copy of the labels made by a sync tool but can't be "
                              "read; it was left as it is.")
-                copies.remove(c)
         change(doc)
         if _version(p) != before:                      # changed while we worked: merge, don't overwrite
-            doc = merge_docs(read(folder, notes), doc, notes)
+            doc = merge_docs(read(folder, notes, to_change=True), doc, notes)
         doc["files"] = [e for e in doc["files"] if not is_empty(e)]
         # what this version doesn't know (written by a newer LBD of the same format version) is kept
         doc = {**{k: v for k, v in doc.items() if k not in OWN_KEYS}, "format": FORMAT, "version": VERSION,
                "files": doc["files"], **({"labels": doc["labels"]} if doc.get("labels") else {})}
         _write(p, doc)
-        for c in copies:
+        for c in merged:
             try:
                 (trash or (lambda q: q.unlink()))(c)
                 notes.append(f"Labels changed on two computers at once ({c.name}) were merged; the copy "
@@ -533,7 +608,7 @@ def _write(p: Path, doc: Dict[str, Any]) -> None:
         if p.exists():
             _while_in_use(lambda: p.unlink())
         return
-    tmp = p.with_name(f"{p.name}.tmp-{os.getpid()}")
+    tmp = _durable.temporary_name(p)
     text = json.dumps(doc, indent=1, ensure_ascii=False)
     try:
         tmp.write_text(text, encoding="utf-8")

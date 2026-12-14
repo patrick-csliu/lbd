@@ -55,6 +55,7 @@ from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 from . import VERSION, VERSION_SHOWN  # noqa: E402
 from . import files, images, log, scan, sdk  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
+from .kept import Kept  # noqa: E402
 from . import labels, library_labels  # noqa: E402
 from . import search as search_syntax  # noqa: E402  (the Library's search text; `search` is an endpoint here)
 from .label_writer import LabelWriter  # noqa: E402
@@ -172,9 +173,11 @@ class AppState:
         self.exports = csv_export.Exports(self.jobs)  # CSV files being written (export.py): jobs
         self.live = live.shared()           # files being measured: state and progress (live.py)
         self._catalog: Optional[Catalog] = None
+        self._kept: Optional[Kept] = None
         self._library: Optional[LibraryIndex] = None
         self._label_writer: Optional[LabelWriter] = None
         self._previews: Optional[Previewer] = None
+        self.undone: List[str] = []         # what undo_stopped_changes did, for the page to say once
         self.started = time.monotonic()
         self.last_heartbeat: Optional[float] = None
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
@@ -182,6 +185,15 @@ class AppState:
         self._plugins: Optional[plugin_state.Plugins] = None
         self._automations: Optional[plugin_automation.Automations] = None
         self._status_counts: Optional[plugin_counts.StatusCounts] = None
+
+    def undo_stopped_changes(self) -> None:
+        """Data files that a program was changing when it was stopped (a kill, a power cut) are put right: the old file again,
+        or the new one where the change was complete (lbd._safe_edit, plan 39). The page says which."""
+        from lbd import _safe_edit
+
+        self.undone = _safe_edit.undo_all()
+        for text in self.undone:
+            log.write("Warning", text)
 
     @property
     def plugins(self) -> "plugin_state.Plugins":
@@ -225,6 +237,13 @@ class AppState:
             self.library.on_change.append(self._status_counts.changed)
             self._status_counts.start()
         return self._status_counts
+
+    @property
+    def kept(self) -> Kept:
+        """Results that aren't in their file yet, and earlier versions of what LBD replaced (kept.py)."""
+        if self._kept is None:
+            self._kept = Kept(catalog_dir(self.config.dir))
+        return self._kept
 
     @property
     def catalog(self) -> Catalog:
@@ -321,6 +340,12 @@ class AppState:
             self._library = None
         if self._catalog is not None:
             self._catalog.close()
+        if self._kept is not None:
+            from . import analysis_tab
+
+            analysis_tab.store().keep_in(None)
+            self._kept.close()
+            self._kept = None
         if self._automations is not None:
             self._automations.close()       # background automation stops looking (plan 30e, 3e)
             self._automations = None
@@ -2404,6 +2429,10 @@ def create_app(state: AppState) -> FastAPI:
     # summaries of maps and curves bigger than memory (summaries.py): temporary files next to the
     # database while they are shown; leftovers deleted now (20.19)
     summaries.configure(catalog_dir(cfg.dir) / "summaries")
+    # results of plugins that aren't saved in their file: kept on this computer until they are (plan 39)
+    from . import analysis_tab
+
+    analysis_tab.store().keep_in(state.kept)
     # files being written that Recover made .lbd files (old path -> new): /api/changes says so as
     # for a finished measurement, so an open tab keeps its view as it is (F-1207)
     recovered: Dict[str, str] = {}
@@ -2749,9 +2778,14 @@ def create_app(state: AppState) -> FastAPI:
             plugin_draw.declare()                # the plugins' presets among the styles (plan 30, 3c)
             names = cfg.style_names()
             problems = cfg.problems()
+            problems += state.undone                        # told once
+            state.undone = []
             if state.catalog.problem:                       # told once
                 problems.append(state.catalog.problem)
                 state.catalog.problem = None
+            if state.kept.problem:
+                problems.append(state.kept.problem)
+                state.kept.problem = ""                     # (said; None would let the next failure say it again)
             # a plugin's colour theme (plan 30, 3c): its own setting; one not used is a note, never a refusal
             colours = plugin_theme.answer(cfg, getattr(state, "plugins", None), s["theme"])
             if colours["note"]:
@@ -2838,6 +2872,7 @@ def create_app(state: AppState) -> FastAPI:
         for old, new in moved:
             state.catalog.renamed(old, new)
             versions.renamed(old, new)
+            _results_follow(old, new)
             if state._previews is not None:
                 state._previews.renamed(old, new)
         opened = {os.path.normcase(f) for p in state.pages.live_pages() for f in p.files}
@@ -3000,6 +3035,13 @@ def create_app(state: AppState) -> FastAPI:
         return {**summary, **state.labels_note(str(p)), "row": state.library.row(str(p)),
                 "warnings": _merged(summary.get("warnings") or [], warns),
                 "causes": {**(summary.get("causes") or {}), **log.causes_of(warns)}}
+
+    def _results_follow(old: Any, new: Any) -> None:
+        """Results not saved yet follow a file LBD renamed or moved."""
+        from . import analysis_tab, plugin_values
+
+        analysis_tab.store().renamed(old, new)
+        plugin_values.made().renamed(old, new)
 
     def _labels_follow(action) -> None:
         """Labels follow a file LBD renamed or recycled (when the Library is in use)."""
@@ -3815,6 +3857,11 @@ def create_app(state: AppState) -> FastAPI:
             return analysis_tab.start(s, plugins, *of, body.params, body.scope, body.at).page()
         if what == "start":
             return jsonable(analysis_tab.start_numbers(s, plugins, *of, body.params, body.at))
+        if what == "remove":                           # a run that isn't in the file (asked first by the page)
+            key = analysis_tab.key_for(s, plugins, *of, None if body.along is None else (body.along, body.across))
+            if not analysis_tab.store().remove(s.path, key, body.run):
+                raise HTTPException(409, "these results were saved, removed or made again since: look at them again")
+            return {"ok": True}
         if what == "save":
             try:
                 return {"proposals": [analysis_tab.propose(state, s, *of, body.run, None if body.along is None else (body.along, body.across))]}
@@ -4036,7 +4083,7 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(403, "this file wasn't chosen in the Save dialog")
         data = await request.body()
         try:
-            target.write_bytes(data)
+            files.write_whole(target, data)
         except OSError as e:
             raise HTTPException(400, f"{target.name} couldn't be written ({e}); nothing was saved") from None
         return {"path": str(target)}
@@ -4081,7 +4128,7 @@ def create_app(state: AppState) -> FastAPI:
         if {"jpeg": "jpg", "tif": "tiff"}.get(suffix, suffix) != fmt:
             raise HTTPException(400, f"{target.name}: this is a {fmt.upper()} figure, so the name must end in .{fmt}; nothing was saved")
         try:
-            target.write_bytes(data)
+            files.write_whole(target, data)
         except OSError as e:
             raise HTTPException(400, f"couldn't save {target}: {e.strerror or e}")
         return {"path": str(target), "warnings": warns}
@@ -4862,6 +4909,7 @@ def create_app(state: AppState) -> FastAPI:
         labels; and every page's tabs (the "renamed" event)."""
         if _key(p) in state.opened:  # a file opened by double-click stays readable
             state.opened.add(_key(new))
+        _results_follow(p, new)
         versions.renamed(p, new)     # its content version too: open tabs keep their unsaved settings (F-2005)
         state.catalog.renamed(str(p), str(new))
         if state._previews is not None:

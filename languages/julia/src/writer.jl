@@ -1055,7 +1055,7 @@ copy when the file is kept), so the data in it is recovered too.
 
 A finished `name.lbd` left with HDF5's mark (a program stopped while it changed the file in
 place: a label, the saved view, `LBD.open(...; mode="r+")`) is refused by every reader; its data
-is most likely intact. `recover` of it copies it beside it (`name.lbd.tmp-<pid>`), clears the
+is most likely intact. `recover` of it copies it beside it (`~name.lbd.<pid>.tmp`), clears the
 mark on the copy, checks that the copy reads, and puts it in the file's place, forced to the disk
 (spec §7.1). It refuses while a program has the file open, when the file changed during the
 repair (nothing is replaced), and a file without the mark (nothing to repair). `keep=true`: the
@@ -1305,6 +1305,13 @@ the step's changes are in the file as a kill right after them would leave them. 
 killed, not exited (an exit lets HDF5 close its files cleanly, clearing the mark a kill leaves).
 """
 function crash_point(name::AbstractString, files...)
+    if get(ENV, "LBD_WAIT_AT", "") == name        # for the tests: wait here while another program acts
+        touch(joinpath(ENV["LBD_WAIT_DIR"], "waiting"))
+        deadline = time() + 300
+        while !isfile(joinpath(ENV["LBD_WAIT_DIR"], "go")) && time() < deadline
+            sleep(0.02)
+        end
+    end
     get(ENV, "LBD_CRASH_AT", "") == name || return
     foreach(flush, files)
     if Sys.iswindows()
@@ -1322,7 +1329,7 @@ function repair(path::AbstractString, keep::Bool)
     marked(path) || throw(LBDError("$name has no HDF5 \"open for writing\" mark: HDF5 opens it as it is, so there is " *
                                    "nothing to repair"))
     before = (filesize(path), mtime(path))
-    tmp = "$path.tmp-$(getpid())"
+    tmp = temporary_name(path)
     try
         cp(path, tmp; force=true)
         crash_point("repair.copied")

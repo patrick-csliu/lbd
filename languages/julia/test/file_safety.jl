@@ -77,12 +77,12 @@ end
             LBD.save(p, d)
             d.title = "again"
             LBD.save(p, d)                                  # over the old one
-            tmp = "file: $p.tmp-$(getpid())"                # forced while it existed: before its rename
+            tmp = "file: $(LBD.temporary_name(p))"                # forced while it existed: before its rename
             @test count(==(tmp), LBD.FORCED) == 2
             Sys.iswindows() || @test count(startswith("folder: "), LBD.FORCED) == 2
             empty!(LBD.FORCED)
             LBD.set_labels(p; star=true)
-            @test LBD.FORCED == ["file: $p"]
+            @test LBD.FORCED[1] == tmp                      # made on a copy, which then takes the file's place
             empty!(LBD.FORCED)
             LBD.open(p; mode="r+") do o
                 o.title = "in place"
@@ -205,7 +205,7 @@ end
                 d.title = "changed"
                 e = try LBD.save(p, d); nothing catch x; x end
                 @test e isa LBDError && e.msg == "couldn't write ro.lbd: it is read-only. Nothing was replaced."
-                @test read(p) == before && isempty(filter(startswith("ro.lbd.tmp-"), readdir(dir)))
+                @test read(p) == before && isempty(filter(startswith("~ro.lbd"), readdir(dir)))
             finally
                 chmod(p, 0o644)
             end
@@ -316,7 +316,7 @@ end
             @test recover(p) == p && !LBD.marked(p)
             r = LBD.load(p)
             @test r["y"].data == [1.5, 2.5, 3.5] && r.id == id
-            @test isempty(filter(startswith("marked.lbd.tmp-"), readdir(dir)))
+            @test isempty(filter(startswith("~marked.lbd"), readdir(dir)))
             e = try recover(p); nothing catch x; x end
             @test e isa LBDError && occursin("nothing to repair", e.msg)
             h = joinpath(dir, "held-marked.lbd")

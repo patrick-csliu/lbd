@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import MutableSet
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator, List, Mapping, Optional
 
@@ -26,6 +26,19 @@ def now() -> str:
     """A label time: UTC with milliseconds, e.g. '2026-11-11T09:30:00.125Z' (texts sort as times;
     the same text as LBD Viewer's label file uses)."""
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def later_than(written: Optional[str]) -> str:
+    """Now, or a moment after `written` where that is later (the clock of the computer that wrote it is ahead): a change
+    made now is the newer one, whatever the clocks say."""
+    t = now()
+    if not written or str(written) < t:
+        return t
+    try:
+        later = datetime.fromisoformat(str(written).replace("Z", "+00:00")) + timedelta(milliseconds=1)
+        return later.astimezone(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    except ValueError:
+        return t
 
 
 def clean(label: Any, what: str) -> str:

@@ -50,7 +50,7 @@ import { SidePanel, usePanelPlace, useSidePanel } from "./ui/SidePanel";
 import { Fold, useFolds } from "./ui/Fold";
 import { HelpLink } from "./help";
 import { RemoveButton } from "./ui/buttons";
-import { ValueGroups } from "./ui/ValueGroups";
+import { NotSavedCount, ValueGroups } from "./ui/ValueGroups";
 import { SidebarToggle } from "./SidebarToggle";
 
 /**
@@ -1191,6 +1191,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         status={
           isLive(info.path) ? (
             <MeasuringStatus path={info.path} />
+          ) : !info.read_only ? (
+            <NotSavedCount values={info.values} />
           ) : (
             info.read_only && (
               <span className="file-read-only small" title={info.read_only.note}>

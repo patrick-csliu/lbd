@@ -469,7 +469,7 @@ def _keep_newest(folder: Path, keep: Any = ()) -> None:
     removed after STALE_PART s."""
     now = time.time()
     kept = {os.path.normcase(str(p)) for p in keep}
-    for part in [*folder.glob(f"*{PART}"), *folder.glob("*.lbd.tmp-*")]:     # (.tmp-<pid>: an earlier LBD's)
+    for part in [*folder.glob(f"*{PART}"), *folder.glob("*.lbd.tmp-*"), *folder.glob("~*.tmp")]:     # (.tmp-<pid>: an earlier LBD's)
         try:
             if now - part.stat().st_mtime > STALE_PART:
                 part.unlink()

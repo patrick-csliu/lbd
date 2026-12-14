@@ -894,7 +894,8 @@ class LibraryIndex:
         self.missing: List[Dict[str, Any]] = []          # labels whose file can't be found
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
-        self.told_copies: set = set()                    # (path, version) of unreadable conflict copies said
+        self.told_copies: set = set()                    # (path, version) of unreadable label files and conflict copies said
+        self.told_clocks: set = set()                    # computers whose clock is ahead, said
         self.unreachable: List[str] = []                 # folders that can't be reached or listed now (F-513)
         # each of them: since when (stored: kept over a restart), why, its open folder (plan 29 item 4)
         self.away: Dict[str, Dict[str, Any]] = {}
@@ -1410,7 +1411,7 @@ class LibraryIndex:
     def _sidecars(self, files: List[Path], scope: "_Scope") -> Dict[str, Optional[str]]:
         """The version of the label file of every folder with data files (or labels before): looked
         at now in the folders checked (`scope`), as last seen in the others."""
-        from .labels import SIDECAR
+        from .labels import SIDECAR, maybe_copy
 
         folders = {str(p.parent) for p in files}
         with self._lock:
@@ -1424,7 +1425,7 @@ class LibraryIndex:
             except OSError:
                 out[f] = None
             for name in _listdir(f):                       # sync conflict copies count as changes
-                if name.lower().startswith(".lbd-library") and name != SIDECAR and ".broken-" not in name:
+                if maybe_copy(name) and ".broken-" not in name:
                     out[f] = (out[f] or "") + "+" + name
         return out
 
@@ -2291,9 +2292,11 @@ def _also_listed(name: str) -> bool:
 
 def left_behind_name(name: str) -> bool:
     """A temporary file of LBD's that a stopped program may leave: a save's or copy and swap's
-    `name.lbd.tmp-…`, a finish's `name.lbd.finishing`, the label file's `.lbd-library.json.tmp-…`,
+    `~name.lbd.….tmp` (before 3.2: `name.lbd.tmp-…`), a finish's `name.lbd.finishing`, the label file's `~.lbd-library.json.….tmp`,
     a heartbeat `name.lbd.live` (left behind only without its `name.lbd.writing`)."""
     low = name.lower()
+    if low.startswith("~") and low.endswith(".tmp"):
+        return ".lbd." in low[2:] or low.startswith("~.lbd-library.json.")
     return (low.find(".lbd.tmp-") > 0 or low.startswith(".lbd-library.json.tmp-")    # .tmp-convert-: plan 30e
             or (low.endswith((".lbd.finishing", ".lbd.live")) and not low.startswith(".lbd.")))
 

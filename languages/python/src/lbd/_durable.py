@@ -29,7 +29,7 @@ import tempfile
 import time
 import zlib
 from pathlib import Path
-from typing import List, Optional, Tuple, Union
+from typing import BinaryIO, List, Optional, Tuple, Union
 
 from .io import THE_COMPUTER, LBDFileError
 
@@ -68,12 +68,15 @@ def _sync(fd: int) -> None:
     os.fsync(fd)
 
 
-def force(path_or_fd: Union[PathLike, int]) -> None:
-    """Put a file's content on the disk now. `path_or_fd`: its path, or an open handle (a file
-    descriptor opened for writing). A file this user can't open for writing (read-only) has
+def force(path_or_fd: Union[PathLike, int, BinaryIO]) -> None:
+    """Put a file's content on the disk now. `path_or_fd`: its path, or an open handle (a file, or a file
+    descriptor, opened for writing without a buffer). A file this user can't open for writing (read-only) has
     nothing of ours waiting to be written, and is left as it is."""
     if isinstance(path_or_fd, int):
         _sync(path_or_fd)
+        return
+    if hasattr(path_or_fd, "fileno"):
+        _sync(path_or_fd.fileno())
         return
     try:
         fd = os.open(path_or_fd, os.O_RDWR | getattr(os, "O_BINARY", 0))
@@ -106,6 +109,13 @@ def force_folder(folder: PathLike) -> None:
             raise
     finally:
         os.close(fd)
+
+
+def temporary_name(path: PathLike, unique: str = "") -> Path:
+    """The name of a temporary copy of `path` beside it: `~<name>.<pid>[-<unique>].tmp`. Sync tools leave a name alone that starts
+    with `~` and ends in `.tmp` (Synology Drive and OneDrive say so), and LBD Viewer names one that a stopped program left."""
+    path = Path(path)
+    return path.with_name(f"~{path.name}.{os.getpid()}{'-' + unique if unique else ''}.tmp")
 
 
 def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None:
@@ -242,6 +252,17 @@ def room_for_copy(src: PathLike, what: str) -> None:
     if free < needed:
         raise _file_error(f"{what} {src.name} needs room for a whole copy ({bytes_text(needed)}); the disk has "
                           f"{bytes_text(free)} free.", errno.ENOSPC)
+
+
+def room_to_change(path: PathLike, needed: float) -> None:
+    """Refuse (LBDFileError) a change of `path` in place that needs `needed` bytes more than the disk has, with
+    some left over: a file HDF5 changes on a full disk can end half changed (spec §7.1)."""
+    path = Path(path)
+    need = float(needed) + MIN_FREE
+    free = shutil.disk_usage(path.absolute().parent).free
+    if free < need:
+        raise _file_error(f"couldn't write {path.name}: the disk is full ({bytes_text(free)} free; {bytes_text(need)} "
+                          "needed). Nothing was replaced.", errno.ENOSPC)
 
 
 def file_version(path: PathLike) -> Tuple[int, int, int]:

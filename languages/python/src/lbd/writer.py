@@ -250,7 +250,7 @@ def recover(path: PathLike, keep: bool = False) -> Any:
     **Repairing a finished file** (spec §7.1). A program stopped while it changed a finished
     `name.lbd` in place (a label, the saved view, `lbd.open(..., "r+")`) leaves the same mark,
     and every reader refuses the file, saying so; its data is most likely intact. `recover` of
-    such a file copies it (`name.lbd.tmp-<pid>` beside it), clears the mark on the copy, checks
+    such a file copies it (`~name.lbd.<pid>.tmp` beside it), clears the mark on the copy, checks
     that the copy reads, and puts it in the file's place, forced to the disk. It refuses while a
     program still has the file open, and when the file changed during the repair (nothing is
     replaced then). A file made by `Dataset.save` is never marked (HDF5's earliest format).
@@ -388,7 +388,7 @@ def _repair(path: Path, keep: bool) -> Path:
                        "nothing to repair", cause=YOUR_ACTION)
     _durable.room_for_copy(path, "recovering")
     before = _version(path)
-    tmp = path.with_name(f"{path.name}.tmp-{os.getpid()}")
+    tmp = _durable.temporary_name(path)
     try:
         shutil.copyfile(path, tmp)
         _crash.point("repair.copied")

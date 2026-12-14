@@ -516,6 +516,14 @@ when complete.
   `F_FULLFSYNC`), and on macOS and Linux forces the folder after the rename. A power cut then
   leaves the old file or the new one, both whole. A program that changes a file in place forces
   it to the disk after closing it.
+- **A change is made completely, or not at all.** HDF5 changes a file in many places, one after another; a full disk, a
+  stopped program or a power cut between two of them can leave a file that nothing opens. So a program that changes a
+  finished file (its labels, saved view, metadata, `id`, a plugin's results) makes the change on a copy that then takes the file's
+  place (as above), or keeps the old bytes of every place it will change outside the file, durably, before it touches the first,
+  and puts them back after a stop. Such a record is never put beside the data, and is used only on a file whose
+  bytes are those it was made for. A program that can't do either for a file (too large for a copy, and HDF5 writes into it
+  directly) first checks that the disk has room, and its documentation says that a stop at that moment can damage the
+  file. This is the case for a file opened to be changed over a longer time (`open` with `mode="r+"`).
 - **Nothing that changed meanwhile is replaced.** A program that replaces a file with a changed
   copy checks, just before the rename, that the file is still the version it copied; if not, it
   doesn't replace it. A program that saves a whole dataset back to the file it was read from,

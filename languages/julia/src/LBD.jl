@@ -1259,7 +1259,7 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
     end
     why = cant_write(target, 0, nothing)          # a read-only file: refused before anything is written
     why === nothing || throw(why)
-    tmp = "$target.tmp-$(getpid())"
+    tmp = temporary_name(target)
     edited = nothing                              # the new list, when this save changes measured data
     try
         h5open(tmp, "w") do f
@@ -1288,6 +1288,10 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
             end
         end
         crash_point("save.tmp_written")
+        # Looked at once more: changed by another program while this was written, both are kept (spec §7.1)
+        if target == path && d.version !== nothing && before[1] == d.id && isfile(path) && changed_since(path, d.version)
+            target = free_name(path)
+        end
         replace_file(tmp, target)
         crash_point("save.renamed")
     catch e
@@ -1334,6 +1338,60 @@ function replace_file(tmp::AbstractString, path::AbstractString)
             sleep(0.05)
         end
     end
+end
+
+"""
+The name of a temporary copy of `path` beside it: `~<name>.<pid>.tmp`, which sync tools (Synology Drive, OneDrive) leave alone and LBD
+Viewer names when a stopped program left one.
+"""
+temporary_name(path) = joinpath(dirname(path), "~$(basename(path)).$(getpid()).tmp")
+
+const LARGEST_COPIED = 200 * 10^6        # bytes: a finished file up to this size is changed on a copy of it
+
+"""
+Change a finished file completely, or not at all (spec §7.1). `change(target)` opens the file `target` with HDF5, changes and
+closes it; what it returns is returned.
+
+HDF5 changes a file in many places; a full disk, a kill or a power cut between two of them can leave a file nothing opens. So
+`change` works on a copy, which then takes the file's place. A file over 200 MB, or one without room for a copy beside it,
+is changed itself, when the disk has some room left: a kill or a power cut at that moment can still damage it (LBD's
+Python module and LBD Viewer change files of any size safely).
+"""
+function edit_file(change, path::AbstractString)
+    path = realpath(path)                 # a link: the file it leads to
+    stamp() = (s = stat(path); (s.size, s.mtime, s.inode))
+    for _ in 1:2
+        before, free = stamp(), diskstat(dirname(path)).available
+        tmp = temporary_name(path)
+        copied = false
+        if before[1] <= LARGEST_COPIED && free >= before[1] + 2 * 1024^2
+            copied = try
+                cp(path, tmp; force=true)
+                true
+            catch e                       # a folder nothing can be made in
+                (e isa SystemError || e isa Base.IOError) || rethrow()
+                isfile(tmp) && rm(tmp)
+                false
+            end
+        end
+        if !copied
+            free < 1024^2 && throw(LBDError("couldn't write $(basename(path)): the disk is full ($(bytes_text(free)) free; " *
+                                            "$(bytes_text(1024^2)) needed). Nothing was replaced."))
+            out = change(path)
+            force_file(path)
+            return out
+        end
+        try
+            out = change(tmp)
+            if stamp() == before
+                replace_file(tmp, path)
+                return out
+            end                           # another program changed it meanwhile: once more, on that
+        finally
+            isfile(tmp) && rm(tmp)
+        end
+    end
+    throw(LBDError("$(basename(path)) was changed by another program at the same time; nothing was written. Try again."))
 end
 
 """

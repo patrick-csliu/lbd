@@ -6,6 +6,20 @@ const LABEL_KEYS = (:star, :project, :users, :tags, :comment)
 "A label time: UTC with milliseconds, e.g. \"2026-11-11T09:30:00.125Z\" (texts sort as times)."
 label_time() = Dates.format(Dates.now(Dates.UTC), "yyyy-mm-ddTHH:MM:SS.sss") * "Z"
 
+# Now, or a moment after `written` where that is later (the clock of the computer that wrote it is ahead): a change made now
+# is the newer one, whatever the clocks say.
+function label_time(written)
+    t = label_time()
+    (written === nothing || written < t) && return t
+    later = try
+        DateTime(first(split(written, 'Z')), dateformat"yyyy-mm-ddTHH:MM:SS.s") + Dates.Millisecond(1)
+    catch e
+        e isa ArgumentError || rethrow()
+        return t
+    end
+    return Dates.format(later, "yyyy-mm-ddTHH:MM:SS.sss") * "Z"
+end
+
 "A label as stored: the parts of a nested label (\"Chip 3/Cooldown 7\") without spaces around the slashes."
 function clean_label(label, what)
     label isa AbstractString || throw(LBDError("$what: a label must be text, not $(typeof(label)) ($(repr(label)))"))
@@ -188,19 +202,20 @@ function edit_labels(change, path::AbstractString, what)
     why === nothing || throw(why)
     read_only = cant_write(path, 0, nothing)   # a read-only file says so, before HDF5 is asked
     read_only === nothing || throw(read_only)
-    l = h5open(path, "r+") do f
-        crash_point("edit.opened")
-        attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
-        check_version(attr_str(f, "lbd_version"), path)
-        l = read_labels(f, path)
-        change(l)
-        setfield!(l, :written, label_time())
-        write_labels_in_place(f, l)
-        crash_point("edit.changed", f)
-        return l
+    return edit_file(path) do target              # completely, or not at all (spec §7.1)
+        h5open(target, "r+") do f
+            crash_point("edit.opened")
+            attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
+            check_version(attr_str(f, "lbd_version"), path)
+            l = read_labels(f, path)
+            was = l.written
+            change(l)
+            setfield!(l, :written, label_time(was))
+            write_labels_in_place(f, l)
+            crash_point("edit.changed", f)
+            return l
+        end
     end
-    force_file(path)                         # closed, then forced to the disk (spec §7.1)
-    return l
 end
 
 """

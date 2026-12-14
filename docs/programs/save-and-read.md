@@ -733,7 +733,7 @@ of your language.
   `version()` tells the module's version and the newest format it writes.
 - A *damaged* file says so: *"x.lbd is damaged or incomplete: it ends early … A copy or backup of
   it may be whole"*, or that HDF5 can't read a part of it.
-- A file whose program *stopped while it changed the file in place* keeps HDF5's "open for
+- A file whose program *stopped while it had the file open to change it* keeps HDF5's "open for
   writing" mark and is refused, naming the repair:
   [A finished file that HDF5 still marks as open](../getting-started/writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open).
 - A file that breaks the format is refused with what is wrong and where (a missing `/values`, an

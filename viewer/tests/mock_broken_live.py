@@ -97,7 +97,9 @@ CHILD = textwrap.dedent("""
         w.description = row["description"]   # set after the start: the finish rewrites it
         w.close()
     elif kind == "change_in_place":       # killed by LBD_CRASH_AT=edit.changed
-        lbd.set_labels(path, star=True)
+        d = lbd.open(path, mode="r+")       # (a label or a view is written completely or not at all: plan 39)
+        d.labels.star = True
+        d.save()
     elif kind == "empty":                 # started, nothing measured
         w = lbd.Writer(path, title=row["title"], description=row["description"])
         started(w)
@@ -208,7 +210,7 @@ def write_while_measuring(folder: Path) -> List[MockCase]:
                      "(writer.finish.rewritten), so HDF5 still marks the .writing file as open for writing; Recover "
                      "clears the mark.", "recover", [W_FINISHING])
     marked = case("killed while changed in place.lbd", "W3", "killed while changed in place",
-                  "A finished file whose program was killed while it changed a label in place (edit.changed), so "
+                  "A finished file whose program was killed while it had it open to change it (edit.changed), so "
                   "HDF5 still marks it as open for writing and every reader refuses it; its data is intact.",
                   "repair", [W_CHANGED, "Repair"])
     rescue = case("failed save.lbd.rescue", "W4", "the rescue file of a failed save",

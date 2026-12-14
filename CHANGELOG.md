@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Data safety, copies and folders** (plan 39)
+
+- **A change of a data file is made completely, or not at all.** A label, a saved view, a saved fit or an id changed on a full disk, or by a program stopped at a bad moment, could leave a file that LBD couldn't open any more. LBD Viewer and Python now keep what they will replace in a small undo note on this computer first; after a stop the old file is put back by itself, with a message. MATLAB and Julia change a copy that takes the file's place (files up to 200 MB). The file format is the same. A file opened with `mode="r+"` is still changed directly, but refused when the disk is full.
+- **A change made while a script saves the same file is kept**: `save` looks once more just before it replaces the file, in every language; the script's dataset is then saved as `name (2).lbd`.
+- **Labels aren't lost by a label file on its way**: one that a sync tool is still writing is waited for, where LBD renamed it at once; only conflict copies that were really merged go to the Recycle Bin, whatever the sync tool calls them; recycling one of two copies in a folder keeps the other's labels; and an edit made now wins over one from a computer whose clock is ahead, which LBD names.
+- **A fit that isn't saved is kept on this computer** until you save or remove it: it went when LBD Viewer stopped, when the file was renamed and when a script wrote a label. Explore says how many results of a file aren't saved.
+- **A database of a newer LBD is left as it is** by an older one, which works without it and says so.
+- **Temporary copies are named `~sweep.lbd.<number>.tmp`** beside the file, so Synology Drive and OneDrive don't upload them; exported pictures are written completely before they take a name.
+
 **Seeing the fit** (plan 38)
 
 - **The fits can be seen over many curves**: above 12 curves each was a pale line lying on its data, so its colour was lost. Every fit has its full colour now, however many there are.

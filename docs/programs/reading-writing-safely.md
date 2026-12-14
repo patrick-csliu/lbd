@@ -15,7 +15,7 @@ How to build, save and read a file is in [Save and read a file](save-and-read.md
 | `name (2).lbd` | A second file, kept when the name was taken: saving back over a version another program wrote meanwhile, or a Writer or `recover` finding the name in use. Both are kept. | `save`, a Writer, `recover` |
 | `name (recovered).lbd`, `name (repaired).lbd` | A copy that `recover` made, leaving the original as it is. | `recover` |
 | `name.lbd.rescue` | Everything given to a `save` that couldn't make a valid file, kept as it was, to fix and save again. | `save` |
-| `name.lbd.tmp-…`, `name.lbd.finishing` | Temporary files a program stopped during a save or a Writer's finish can leave behind. LBD Viewer offers to move old ones to the Recycle Bin ([Files left after a program stopped](../viewer/library.md#files-left-after-a-program-stopped)). | a stopped program |
+| `~name.lbd.….tmp`, `name.lbd.finishing` | Temporary files a program stopped during a save or a Writer's finish can leave behind. LBD Viewer offers to move old ones to the Recycle Bin ([Files left after a program stopped](../viewer/library.md#files-left-after-a-program-stopped)). | a stopped program |
 
 A measurement that stopped before finishing leaves its `.writing` file; `recover` makes it into a
 finished file ([When it stops before finishing](../getting-started/writing-while-measuring.md#when-it-stops-before-finishing)).
@@ -150,18 +150,24 @@ them.
   measured; a crash loses at most the last moments, and `recover` makes the rest into a finished
   file ([Writing while measuring](../getting-started/writing-while-measuring.md)).
 - *A file being measured is never replaced* by another Writer, from this computer or another.
-- *LBD Viewer writes only labels, ids and saved views* into finished files, never measured data
-  ([Edit data files](../viewer/settings.md#library)).
+- *LBD Viewer writes only labels, ids, saved views, metadata and plugins' results you save* into finished files, never
+  measured data ([Edit data files](../viewer/settings.md#library)).
+- *A small change is made completely, or not at all*: a label, a saved view, or anything LBD Viewer writes. A full disk, a program
+  that is stopped or a power cut leaves the old file or the new one. Python (`set_labels`, `remove_labels`, `set_plot`) and LBD
+  Viewer first keep what they will replace in a small **undo note** in LBD's own folder on this computer; after a stop, the
+  next time LBD opens the file or LBD Viewer starts, the old file is put back, with a message. MATLAB and Julia change a copy
+  that then takes the file's place.
 
 ## What LBD can't protect
 
-- *Changes made in place.* `open(..., mode="r+")` with `save()` or `write`, `set_plot`,
-  `set_labels`, `remove_labels`, and LBD Viewer's labels, ids and saved views with its *In place*
-  setting write into the file itself, which takes a moment. A program stopped at that moment can
-  leave, in a file a Writer made, HDF5's "open for writing" mark, which `recover` repairs ([A finished file that HDF5 still marks as
+- *A file you opened to change.* With `open(..., mode="r+")`, `write` and `save()` write into the file itself, as often and as
+  much as you like, so there is no undo note. A program stopped at such a moment can leave, in a file a Writer made, HDF5's "open
+  for writing" mark, which `recover` repairs ([A finished file that HDF5 still marks as
   open](../getting-started/writing-while-measuring.md#a-finished-file-that-hdf5-still-marks-as-open));
-  a power cut at that moment can damage the file. LBD Viewer's *Copy and swap* setting avoids
-  that for its own changes ([Edit data files](../viewer/settings.md#library)).
+  a power cut at that moment can damage the file. Keep a copy of a file you change this way. LBD refuses to write when the disk is full.
+- *Labels of a large file from MATLAB or Julia.* A file over 200 MB, or one without room for a copy beside it, is changed
+  itself, with the same risk as above. Use LBD Viewer or Python for those.
+- *A file on a network drive half changed by another computer.* Its undo note is on that computer: start LBD Viewer there.
 - *Other programs.* h5py, HDFView or any program that writes HDF5 files directly can change
   anything in a file; LBD's rules are in LBD's modules. Write files with LBD to keep them.
 - *Copies and sync.* A sync tool or a shared folder decides which copy wins when two computers

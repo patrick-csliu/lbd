@@ -37,7 +37,7 @@ end
         e = try LBD.save(p, d; kw...); nothing catch x; x end
         @test e isa LBDError
         @test read(p) == before
-        @test isempty(filter(n -> occursin(".tmp-", n), readdir(dirname(p))))
+        @test isempty(filter(n -> endswith(n, ".tmp"), readdir(dirname(p))))
         @test d.id == id
         return e isa LBDError ? e.msg : ""
     end

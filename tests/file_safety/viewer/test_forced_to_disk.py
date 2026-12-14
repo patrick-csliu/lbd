@@ -10,7 +10,7 @@ from pathlib import Path
 import lbd
 import numpy as np
 import pytest
-from lbd import _durable
+from lbd import _crash, _durable, _safe_edit
 
 from lbd_viewer import files, labels
 from lbd_viewer.config import Config
@@ -26,7 +26,7 @@ def spy(monkeypatch):
     real_force, real_folder = _durable.force, _durable.force_folder
 
     def force(p):
-        seen.append(("file", Path(p).name if not isinstance(p, int) else p))
+        seen.append(("file", Path(getattr(p, "name", p)).name if not isinstance(p, (int, Path)) else (p if isinstance(p, int) else p.name)))
         return real_force(p)
 
     def folder(p):
@@ -44,16 +44,22 @@ def a_file(folder):
     return d.save(folder / "a.lbd")
 
 
-def test_an_in_place_edit_is_forced_after_the_file_is_closed(tmp_path, spy):
+def test_an_in_place_edit_forces_its_undo_note_before_it_touches_the_file(tmp_path, spy, monkeypatch):
     p = a_file(tmp_path)
     spy.clear()                                            # (the save that made it is forced too)
     closed = []
 
     def change(f):
-        closed.append(spy[:])                              # nothing forced while it is open
+        closed.append(spy[:])                              # nothing forced while HDF5 works (in memory)
         f.attrs["title"] = "x"
+    steps = []
+    monkeypatch.setattr(_crash, "point", lambda name, *files: steps.append((name, len(spy))))
     files.edit_data_file(p, change, "in_place")
-    assert closed == [[]] and ("file", "a.lbd") in spy
+    at = dict(steps)
+    assert closed == [[]]
+    # the note and its folder before the file is touched; the longer file before its old bytes change; then those
+    assert at["edit.undo_note"] >= 1 and ("folder", str(_safe_edit.notes_folder())) in spy[:at["edit.undo_note"]]
+    assert at["edit.longer"] > at["edit.undo_note"] and at["edit.written"] > at["edit.part"] == at["edit.longer"]
 
 
 def test_copy_and_swap_forces_the_copy_before_the_swap_and_the_folder_after(tmp_path, spy, monkeypatch):
@@ -64,7 +70,7 @@ def test_copy_and_swap_forces_the_copy_before_the_swap_and_the_folder_after(tmp_
     monkeypatch.setattr(os, "replace", lambda a, b: (renames.append((Path(a).name, len(spy))), real_replace(a, b)))
     files.edit_data_file(p, lambda f: f.attrs.__setitem__("title", "x"), "copy_and_swap")
     [(tmp, forced_before)] = renames
-    assert tmp.startswith("a.lbd.tmp-") and ("file", tmp) in spy[:forced_before]
+    assert tmp.startswith("~a.lbd.") and tmp.endswith(".tmp") and ("file", tmp) in spy[:forced_before]
     if sys.platform != "win32":
         assert ("folder", str(tmp_path)) in spy[forced_before:]
     assert lbd.info(p).title == "x"
@@ -76,7 +82,7 @@ def test_the_label_file_and_the_settings_are_forced_before_their_rename(tmp_path
         doc["files"].append(e)
         labels.apply(e, {"star": True})
     labels.update(tmp_path, add)
-    assert any(kind == "file" and str(name).startswith(".lbd-library.json.tmp-") for kind, name in spy)
+    assert any(kind == "file" and str(name).startswith("~.lbd-library.json.") for kind, name in spy)
     spy.clear()
     cfg = Config(tmp_path / "cfg")
     cfg.set_theme("dark")

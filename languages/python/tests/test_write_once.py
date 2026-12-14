@@ -40,7 +40,7 @@ def saved(tmp_path, d=None, name="s.lbd"):
 
 
 def leftovers(tmp_path):
-    return [p.name for p in tmp_path.iterdir() if ".tmp-" in p.name]
+    return [p.name for p in tmp_path.iterdir() if p.name.endswith(".tmp")]
 
 
 # ---- row 6, 7: a new name; only what isn't data differs ----------------------------------------

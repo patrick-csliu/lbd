@@ -54,6 +54,8 @@ EDITS = {
     "set_plot": "lbd.set_plot(path, spec={'kind': 'curve'})",
     "save_in_place": "d = lbd.open(path, mode='r+'); d.title = 'changed'; d.save(); d.close()",
 }
+# a change of a finished file (plan 39): its steps, all passed by a change that makes the file longer
+EDITED = "lbd.set_labels(path, comment='c' * 9000)"
 # plan 31: a write over measured points, allowed; the file's `edited` note is written first
 OVERWRITE_DATA = "d = lbd.open(path, mode='r+', overwrite=True); d.write(x=1, y=5.0); d.close()"
 RECOVER = "lbd.recover(path)"
@@ -63,7 +65,7 @@ STEPS = {
     "edit.noted": OVERWRITE_DATA,
     "writer.": WRITER,
     "save.": SAVE,
-    "edit.": EDITS["set_labels"],
+    "edit.": EDITED,
     "recover.": RECOVER,
     "repair.": REPAIR,
 }
@@ -117,7 +119,7 @@ def marked(path):
 
 
 def test_the_names_are_the_readmes():
-    assert len(NAMES) == 14 and "writer.finish.rewritten" in NAMES and "repair.cleared" in NAMES
+    assert len(NAMES) == 19 and "writer.finish.rewritten" in NAMES and "repair.cleared" in NAMES
     assert all(any(n.startswith(k) for k in STEPS) for n in NAMES)
 
 
@@ -143,7 +145,7 @@ def test_a_crash_point_ends_the_process_as_a_kill_does(tmp_path):
     """HDF5 doesn't close the file: a Writer-made file open for writing keeps HDF5's mark, as
     after a real kill (on Windows `os._exit` would let HDF5 close it cleanly)."""
     path = writer_made(tmp_path / "m.lbd")
-    r = child(EDITS["set_labels"], path, "edit.opened")
+    r = child(EDITS["save_in_place"], path, "edit.opened")
     assert r.returncode == _crash.EXIT_CODE, r.stderr
     from lbd import io
 

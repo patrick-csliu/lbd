@@ -294,4 +294,7 @@ ends its process (exit code 3) when it reaches the step of that name, and does n
 The names, the same in every language: `writer.started`, `writer.finish.reopened`,
 `writer.finish.rewritten`, `writer.finish.copied`, `writer.finish.renamed`, `save.tmp_written`,
 `save.renamed`, `edit.opened`, `edit.noted`, `edit.changed`, `recover.copied`, `recover.saved`,
-`repair.copied`, `repair.cleared`.
+`repair.copied`, `repair.cleared`. Python and LBD Viewer also have the steps of a change in place: `edit.undo_note`,
+`edit.longer`, `edit.part`, `edit.written`, `edit.note_removed` (spec §7.1). `LBD_WAIT_AT=<name>` makes a module wait at a step
+instead (it makes the file `waiting` in the folder `LBD_WAIT_DIR`, and goes on when `go` is there), so a test can let another
+program act just then.

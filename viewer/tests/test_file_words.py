@@ -82,7 +82,7 @@ def test_a_full_disk_when_writing_the_label_file_is_a_labels_error_with_the_reas
     real = pathlib.Path.write_text
 
     def full(self, *a, **k):
-        if ".tmp-" in self.name:
+        if self.name.endswith(".tmp"):
             raise OSError(errno.ENOSPC, "No space left on device")
         return real(self, *a, **k)
     monkeypatch.setattr(pathlib.Path, "write_text", full)

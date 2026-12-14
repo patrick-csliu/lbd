@@ -12,14 +12,22 @@ it, `point` does nothing. The names are the same in every language (tests/crossl
     writer.finish.renamed     the finished file renamed to name.lbd, heartbeat not yet removed
     save.tmp_written          save: the temporary file written, not yet renamed
     save.renamed              save: renamed into place
-    edit.opened               an in-place edit opened the file
-    edit.changed              an in-place edit changed it, file still open
+    edit.opened               an edit opened the file (or its copy)
+    edit.changed              an edit changed it, file still open
+    edit.undo_note            the undo note is written, the file not yet touched (Python, LBD Viewer)
+    edit.longer               the file made longer for the new part
+    edit.part                 one more of its places changed
+    edit.written              every place changed, the note not yet removed
+    edit.note_removed         the change is complete
     edit.noted                a write over measured data (overwrite) wrote the file's `edited` note,
                               the data not yet written (plan 31)
     recover.copied            recover read what the .writing file holds, nothing saved yet
     recover.saved             recover saved the .lbd file, the .writing file not yet removed
     repair.copied             repair made its temporary copy
     repair.cleared            repair cleared the mark on the copy, not yet put in place
+
+`LBD_WAIT_AT=<name>` instead makes the process wait at that step, so a test can let another program act just then: it
+makes the file `waiting` in the folder `LBD_WAIT_DIR` and goes on when there is a file `go` in it.
 
 Reaching a point costs one look at the environment.
 """
@@ -28,6 +36,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 from typing import Any
 
 ENV = "LBD_CRASH_AT"
@@ -39,10 +48,20 @@ def point(name: str, *files: Any) -> None:
     first, so the step's changes are in the file as a kill right after them would leave them
     (HDF5 keeps changes in memory until it flushes)."""
     if os.environ.get(ENV) != name:
+        if os.environ.get("LBD_WAIT_AT") == name:
+            _wait()
         return
     for f in files:
         f.flush()
     _kill_self()
+
+
+def _wait() -> None:
+    folder = os.environ["LBD_WAIT_DIR"]
+    open(os.path.join(folder, "waiting"), "w").close()
+    end = time.monotonic() + 300
+    while not os.path.exists(os.path.join(folder, "go")) and time.monotonic() < end:
+        time.sleep(0.02)
 
 
 def _kill_self() -> None:

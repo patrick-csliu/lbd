@@ -403,3 +403,56 @@ def test_labels_follow_the_moved_file_not_another_copy(tmp_path):
     fresh = LibraryIndex(tmp_path / "db2", lambda: [str(a)], lambda: True)
     fresh.scan()
     assert row(fresh, "f7.lbd")["tags"] == ["t"] and row(fresh, "f8.lbd")["tags"] == ["t"]
+
+
+# ---- plan 39 ---------------------------------------------------------------------------------------------
+
+
+def test_recycling_one_of_two_copies_keeps_the_others_labels(lib, tmp_path):
+    """Both share one entry in the label file, and it went with the first (G3)."""
+    ix, root, _ = lib
+    a = root / "one.lbd"
+    b = a.with_name("one copy.lbd")
+    shutil.copyfile(a, b)
+    ix.scan()
+    ll.set_labels(ix, [str(a)], {"add_tags": ["both"], "comment": "kept"})
+    ident = lbd.info(a).id
+    a.unlink()
+    ll.trashed(ix, str(a), ident)
+    (e,) = [x for x in json.loads((root / labels.SIDECAR).read_text(encoding="utf-8"))["files"] if x["id"] == ident]
+    assert e["name"] == b.name and e["tags"] == ["both"] and e["comment"] == "kept"
+    ix.scan()
+    assert "both" in row(ix, b.name)["tags"]
+    b.unlink()
+    ll.trashed(ix, str(b), ident)                            # the last one: now it goes
+    left = root / labels.SIDECAR
+    assert not left.exists() or not json.loads(left.read_text(encoding="utf-8"))["files"]
+
+
+def test_looking_at_a_label_file_still_being_copied_shows_the_files_labels_and_changes_nothing(lib):
+    ix, root, _ = lib
+    a = root / "two.lbd"
+    lbd.set_labels(a, tags=["in-the-file"])
+    ix.scan()
+    side = root / labels.SIDECAR
+    whole = side.read_bytes()
+    side.write_bytes(whole[:30])
+    notes = ll.apply(ix)
+    assert len([n for n in notes if "may still be writing it" in n]) == 1
+    assert not [n for n in ll.apply(ix) if "may still be writing it" in n]        # said once
+    assert "in-the-file" in row(ix, a.name)["tags"]
+    assert side.read_bytes() == whole[:30] and not list(root.glob("*broken*"))
+
+
+def test_a_clock_that_is_ahead_is_said_once_with_its_computer(lib):
+    ix, root, _ = lib
+    a = root / "one.lbd"
+    ix.scan()
+    ll.set_labels(ix, [str(a)], {"comment": "x"})
+
+    def ahead(doc):
+        labels.apply(doc["files"][0], {"star": True}, when="2099-01-01T00:00:00.000Z", by="LAB-PC")
+    labels.update(root, ahead)
+    said = [n for n in ll.apply(ix) if "The clock of LAB-PC seems to be" in n]
+    assert len(said) == 1 and "days ahead" in said[0]
+    assert not [n for n in ll.apply(ix) if "LAB-PC" in n]

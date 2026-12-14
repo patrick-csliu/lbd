@@ -71,6 +71,9 @@ class Made:
     def of(self, path: Any) -> Dict[str, Any]:
         """{name: lbd.Value} made for the file at `path` as it is now (the newest run's last). A
         run made for another version of the file (rewritten, measured again) is dropped."""
+        from . import analysis_tab
+
+        analysis_tab.store().look(path)            # (those kept from before: still of this data?)
         try:
             now: Optional[str] = versions.content(path)
         except OSError:                            # gone: nothing of it is shown
@@ -93,6 +96,12 @@ class Made:
         """A run's values are in the file now: the file's are listed, not these as well ("not saved")."""
         with self._lock:
             self._by_file.get(_key(path), {}).pop((plugin, analysis), None)
+
+    def renamed(self, old: Any, new: Any) -> None:
+        with self._lock:
+            runs = self._by_file.pop(_key(old), None)
+            if runs is not None:
+                self._by_file[_key(new)] = runs
 
     def forget_all(self) -> None:
         with self._lock:

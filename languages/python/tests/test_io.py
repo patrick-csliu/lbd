@@ -66,12 +66,12 @@ def test_save_waits_for_a_file_another_program_has_open(tmp_path, monkeypatch):
     t0 = time.monotonic()
     make_sweep().save(p)
     assert time.monotonic() - t0 >= 0.4 and lbd.info(p).title == "Resonator power sweep"
-    assert not list(tmp_path.glob("*.tmp-*"))  # no leftover temporary file
+    assert not list(tmp_path.glob("*.tmp"))  # no leftover temporary file
 
     monkeypatch.setattr(lbd.io, "REPLACE_WAIT", 0.3)
     with open(p, "rb"), pytest.raises(PermissionError, match="couldn.t write sweep.lbd: it is open in .*close it there and save again"):
         make_sweep().save(p)
-    assert not list(tmp_path.glob("*.tmp-*"))
+    assert not list(tmp_path.glob("*.tmp"))
 
 
 def test_file_layout_matches_spec(tmp_path):

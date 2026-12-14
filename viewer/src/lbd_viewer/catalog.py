@@ -11,6 +11,8 @@ it lives here and not in the preview cache).
   only remembered views.
 - A database that can't be read is moved aside (`catalog.broken-<time>.sqlite`) and a new one is
   started; `problem` then says so, once, for the user.
+- One made by a newer LBD is left exactly as it is (that LBD is used again tomorrow, perhaps): this one works
+  without it, in memory, and `problem` says so.
 - Several browser pages may save the same file's view: the last save wins (it is view state only).
 - The schema has a version (`PRAGMA user_version`); later versions add tables and migrate
   (1 → 2: the chosen previews' table; the remembered views are kept).
@@ -25,6 +27,8 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
 
+from lbd.io import THE_COMPUTER
+
 SCHEMA_VERSION = 2
 KEEP_VIEWS = 5000          # remembered Explore views; the oldest beyond this are forgotten
 
@@ -38,6 +42,12 @@ def catalog_dir(settings_dir: Path) -> Path:
     if Path(settings_dir) != Path(platformdirs.user_config_dir("lbd", appauthor=False, roaming=True)):
         return Path(settings_dir)
     return Path(platformdirs.user_data_dir("lbd", appauthor=False, roaming=False))
+
+
+class _Newer(Exception):
+    """The database is a newer LBD's."""
+
+    cause = THE_COMPUTER
 
 
 class Catalog:
@@ -56,6 +66,12 @@ class Catalog:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         try:
             db = self._open()
+        except _Newer as e:
+            self.problem = (f"LBD's database ({self.path}) was made by a newer LBD ({e}). It is left as it is, and this LBD works "
+                            "without it: remembered Explore views and chosen previews aren't shown, and new ones are kept only "
+                            "until it stops. Use the newer LBD to have them again.")
+            db = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+            self._prepare(db)
         except sqlite3.DatabaseError as e:
             broken = self.path.with_name(f"catalog.broken-{time.strftime('%Y%m%d-%H%M%S')}.sqlite")
             self.path.replace(broken)
@@ -69,17 +85,17 @@ class Catalog:
         db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
         try:
             self._prepare(db)
-        except sqlite3.DatabaseError:
+        except (sqlite3.DatabaseError, _Newer):
             db.close()                                   # so the file can be moved aside (Windows)
             raise
         return db
 
     @staticmethod
     def _prepare(db: sqlite3.Connection) -> None:
-        db.execute("PRAGMA journal_mode=WAL")
         version = db.execute("PRAGMA user_version").fetchone()[0]
         if version > SCHEMA_VERSION:
-            raise sqlite3.DatabaseError(f"it was made by a newer LBD (schema {version}, this LBD reads {SCHEMA_VERSION})")
+            raise _Newer(f"schema {version}, this LBD reads {SCHEMA_VERSION}")
+        db.execute("PRAGMA journal_mode=WAL")
         db.execute("""CREATE TABLE IF NOT EXISTS explore_views (
                           path TEXT PRIMARY KEY,
                           structure TEXT NOT NULL,
@@ -189,7 +205,7 @@ def misfit(remembered: Dict[str, Any], now: Dict[str, Any], state: Dict[str, Any
     for name in used_values:
         if name not in now["values"]:
             if "/" in name:                          # a plugin's result: kept in the file only when it is saved
-                return f"“{name.rsplit('/', 1)[1]}”, a result of a plugin, isn't in the file (a result that isn't saved goes when LBD Viewer stops)"
+                return f"“{name.rsplit('/', 1)[1]}”, a result of a plugin, isn't there any more (a result that isn't saved goes when the data it was made from changes)"
             return f"the value '{name}' is gone"
         old = remembered.get("values", {}).get(name)
         if old and old["axes"] != now["values"][name]["axes"]:

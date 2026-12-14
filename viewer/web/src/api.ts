@@ -743,7 +743,10 @@ export interface SameId {
   conflict: boolean;
   size?: number;
   mtime?: number;
-  others: { path: string; size: number; mtime: number; title: string | null; differs: string[]; newer: boolean }[];
+  /** what only this copy has, in words: it goes with it */
+  only_here: string[];
+  /** `data_same`: the measured data is the same (null: the copies don't differ, or one can't be read); `differs`: what else isn't, in words */
+  others: { path: string; size: number; mtime: number; title: string | null; data_same: boolean | null; differs: string[]; newer: boolean }[];
 }
 
 /** Labels whose file can't be found (GET /api/library/missing). */
@@ -2501,6 +2504,8 @@ export const api = {
     start: (session: string, body: TabOf) => tabCall<TabStart>(session, "start", body),
     run: (session: string, body: TabOf) => tabCall<AnalysisPage>(session, "run", body),
     copy: (session: string, body: TabOf) => tabCall<{ text: string }>(session, "copy", body),
+    /** take out results that aren't in the file (`run`: those the page shows) */
+    remove: (session: string, body: TabOf) => tabCall<{ ok: boolean }>(session, "remove", body),
     save: (session: string, body: TabOf) => tabCall<{ proposals: Proposal[] }>(session, "save", body),
   },
   /** Keep in file (plan 35 §9): the run's results proposed for the file's part of its plugin */
