@@ -1640,9 +1640,9 @@ class Dataset:
                         g.attrs[item.where.replace("/", ".")] = f"{item.value}  ({item.reason})"
             edited = _protect_existing(tmp, path, bool(overwrite), self._edited)   # plan 31: refused, or the note
             _crash.point("save.tmp_written")
-            if changed_meanwhile():                    # looked at once more: changed while the new file was written
+            if not _replace(tmp, path, changed_meanwhile):   # looked at once more: changed while the new file was written
                 path = _free_name(path)
-            _replace(tmp, path)
+                _replace(tmp, path)
             _crash.point("save.renamed")
         except OSError as e:
             if isinstance(e, LBDError) or getattr(e, "lbd_refused", False):   # LBD's own words (the rename,
@@ -2024,14 +2024,15 @@ def _protect_existing(tmp: Path, path: Path, overwrite: bool, edited: List[Dict[
     return now
 
 
-def _replace(tmp: Path, path: Path) -> None:
+def _replace(tmp: Path, path: Path, changed: Callable[[], bool] = lambda: False) -> bool:
     """Put the finished temporary file in place of `path`, durably (`lbd._durable.replace`:
     forced to the disk first, spec §7.1). On Windows this fails while another program has
     `path` open, even for a moment (LBD Viewer reading the new version, a sync client, an
-    antivirus scan), so it tries again for up to REPLACE_WAIT seconds."""
+    antivirus scan), so it tries again for up to REPLACE_WAIT seconds. False: `path` has `changed()` meanwhile, and
+    nothing was replaced."""
     from . import _durable
 
-    _durable.replace(tmp, path, wait=REPLACE_WAIT)
+    return _durable.replace(tmp, path, wait=REPLACE_WAIT, changed=changed)
 
 
 def _data_bytes(d: "Dataset") -> int:
@@ -2667,7 +2668,7 @@ def _edit(path: Path, change: Callable[[h5py.File], Any]) -> Any:
 
     _put_right(path)
     try:
-        return _safe_edit.edit(path, change)
+        return _safe_edit.edit(path, change, said=lambda text: _warn(text, cause=THE_COMPUTER))
     except _safe_edit.NotOpened as e:
         raise _why_not_opened(path, e.error) from e.error
     except _safe_edit.Replaced:

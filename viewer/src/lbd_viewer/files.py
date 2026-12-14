@@ -224,6 +224,30 @@ class DataEditError(ValueError):
     cause = lbd.io.YOUR_ACTION      # plan 30 §3d.2
 
 
+def undone(text: str) -> None:
+    """A change that a stopped program left half made in a data file was undone (lbd._safe_edit): said to the user. The server puts
+    it on the pages (AppState); without one (a drawing process) it is in the log."""
+    from . import log
+
+    log.write("Warning", text)
+    if on_undone is not None:
+        on_undone(text)
+
+
+on_undone: "Callable[[str], None] | None" = None
+
+
+def put_right(path: Path) -> None:
+    """Before a data file is read or changed here: a change left half made is undone, and said. One that can't be undone now is
+    refused in lbd's words."""
+    try:
+        said = _safe_edit.undo_for(path)
+    except _safe_edit.HalfChanged as e:
+        raise DataEditError(str(e)) from None
+    if said:
+        undone(said)
+
+
 _EDIT_LOCKS: "dict[str, threading.Lock]" = {}
 _EDIT_LOCKS_LOCK = threading.Lock()
 
@@ -252,6 +276,8 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     parts can be brought back (earlier.py); "" for LBD's own (an id, labels, which have their record in the label file).
     """
     path = Path(path)
+    if path.is_symlink():
+        path = path.resolve()                  # the file it leads to: a copy would take the link's place
     if path.name.lower().endswith(".writing"):
         raise DataEditError(f"{path.name} is being written; it can be changed when it is finished")
     with _edit_lock(path):
@@ -281,28 +307,33 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
         raise DataEditError(f"unknown way to edit data files {method!r}; use one of {', '.join(EDIT_METHODS)}")
     if not path.is_file():
         raise FileNotFoundError(f"file not found: {path}")
-    _safe_edit.undo_for(path)                  # (a change that a stopped program left half made)
+    put_right(path)                            # (a change that a stopped program left half made)
     if expect is not None and versions.content(path) != expect:
         raise DataEditError(f"{path.name} changed since it was shown; nothing was written. Look at it again "
                             "and repeat if still wanted.")
     read_only = _read_only_words(path, method == "copy_and_swap")
     if read_only:                              # said as read-only, not blamed on another program
         raise DataEditError(read_only)
+    too_large = False
     marked = _marked_words(path)
     if marked:                                 # HDF5's mark: lbd's words, naming Repair (plan 24)
         raise DataEditError(marked)
     if method == "in_place":
+        stood: "list[str]" = []                # its version before and after, both while it is ours alone: another program's
+                                               # change just before or after isn't taken for this one
+
         def still_as_shown() -> None:          # once the file is ours alone
+            stood[:] = [versions.raw(path.stat())]
             if expect is not None and versions.content(path) != expect:
                 raise DataEditError(f"{path.name} changed since it was shown; nothing was written. Look at it again "
                                     "and repeat if still wanted.")
-        before = versions.raw(path.stat())
         try:
-            _while_in_use(lambda: _safe_edit.edit(path, change, locked=still_as_shown))
-            versions.data_kept(path, before, versions.raw(path.stat()))
+            _while_in_use(lambda: _safe_edit.edit(path, change, locked=still_as_shown, said=undone,
+                                                  changed=lambda: stood.append(versions.raw(path.stat()))))
+            versions.data_kept(path, *stood)
             return
         except _safe_edit.TooLarge:            # more than memory is for: a copy of the file, below
-            pass
+            too_large = True
         except _safe_edit.Replaced:
             raise DataEditError(CHANGED_MEANWHILE.format(path.name)) from None
         except _safe_edit.NotOpened as e:
@@ -316,10 +347,12 @@ def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: s
     size = path.stat().st_size
     free = shutil.disk_usage(path.parent).free
     if free < size + COPY_MARGIN:
+        why = (f"this change is too large to make in the file itself ({_safe_edit.MOST // 2**20} MB or more), and a changed copy"
+               if too_large else "copy and swap")
         raise DataEditError(
-            f"{path.name} wasn't changed: copy and swap needs room for a copy ({_gb(size + COPY_MARGIN)}), but the "
-            f"disk has {_gb(free)} free. Free some room, or choose Settings → Library → Edit data files: in place.")
-    # Copy and swap. Just before the swap the original must still be the version that was copied
+            f"{path.name} wasn't changed: {why} needs room for a copy ({_gb(size + COPY_MARGIN)}), but the disk has {_gb(free)} free. "
+            + ("Free some room and try again." if too_large else "Free some room, or choose Settings → Library → Edit data files: in place."))
+    # Copy and swap. Just before every try of the swap the original must still be the version that was copied
     # (plan 24 decision 7): a script that changed it meanwhile would lose its change to the rename.
     # Then the copy is dropped and the edit made once more on the new version; if the file changed
     # again, the edit is refused.
@@ -353,10 +386,9 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
         with h5py.File(tmp, "r+") as f:
             change(f)
         lbd.info(tmp)                          # the copy is a readable LBD file before it replaces the original
-        if not unchanged():
-            return False
-        try:
-            _durable.replace(tmp, path)        # the copy forced to the disk, renamed, the folder forced
+        try:                                   # the copy forced to the disk, renamed, the folder forced
+            if not _durable.replace(tmp, path, changed=lambda: not unchanged()):
+                return False
         except lbd.LBDFileError as e:          # read-only, or held by another program: lbd's words
             raise DataEditError(str(e)) from None
         except OSError as e:

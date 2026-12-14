@@ -8,14 +8,28 @@ function lbd_edit_file(path, change)
 LARGEST = 200e6;
 path = string(java.io.File(char(path)).getCanonicalPath());      % a link: the file it leads to
 [~, n, e] = fileparts(path);
+lbd_refuse_half_changed(path);
 for again = [true false]
     file = java.io.File(char(path));
-    before = [double(file.length()) double(file.lastModified())];
+    size = double(file.length());
     free = double(file.getAbsoluteFile().getParentFile().getUsableSpace());
     tmp = lbd_temporary_name(path);
     copied = false;
-    if before(1) <= LARGEST && free >= before(1) + 2 * 1024^2
-        copied = copyfile(path, tmp, 'f');                       % (false: a folder nothing can be made in)
+    if size <= LARGEST && free >= size + 2 * 1024^2
+        before = lbd_file_version(path);                         % (by its content too: some systems tell whole seconds only)
+        started = tic;
+        while true
+            [copied, msg] = copyfile(path, tmp, 'f');
+            if copied, break; end
+            why = lbd_cant_write(path, 0, MException('lbd:write', '%s', msg));
+            if ~isempty(why) && why.identifier == "lbd:readOnly", break; end   % a folder nothing can be made in
+            if toc(started) > 3                                  % (held by another program, not for a moment only)
+                if isfile(tmp), delete(tmp); end
+                error('lbd:held', 'couldn''t write %s: it can''t be copied now (%s). Close it in the program that has it open, and try again. Nothing was replaced.', ...
+                    n + e, strtrim(msg));
+            end
+            pause(0.05);
+        end
         if copied && ispc, fileattrib(tmp, '+w'); end
     end
     if ~copied
@@ -34,9 +48,7 @@ for again = [true false]
         if isfile(tmp), delete(tmp); end
         rethrow(err);
     end
-    file = java.io.File(char(path));
-    if isequal(before, [double(file.length()) double(file.lastModified())])
-        lbd_replace(tmp, path);
+    if lbd_replace(tmp, path, false, @() ~isequal(before, lbd_file_version(path)))
         lbd_force_to_disk(path, "folder");
         return
     end

@@ -43,9 +43,9 @@ def parts(path: Any) -> Dict[str, Any]:
 
 def _read(path: Any) -> Dict[str, Any]:
     import h5py
-    from lbd import _safe_edit
+    from .files import put_right
 
-    _safe_edit.undo_for(path)
+    put_right(Path(path))
     with h5py.File(path, "r") as f:
         data = {f"{group}/{n}": _sum(x, NOT_DATA) for group in DATA if isinstance(f.get(group), h5py.Group) for n, x in f[group].items()}
         meta: Dict[str, str] = {}

@@ -1289,10 +1289,11 @@ function save(path::AbstractString, d::Dataset; compression::Bool=false, dry_run
         end
         crash_point("save.tmp_written")
         # Looked at once more: changed by another program while this was written, both are kept (spec §7.1)
-        if target == path && d.version !== nothing && before[1] == d.id && isfile(path) && changed_since(path, d.version)
+        watched = target == path && d.version !== nothing && before[1] == d.id
+        if !replace_file(tmp, target; changed=() -> watched && isfile(path) && changed_since(path, d.version))
             target = free_name(path)
+            replace_file(tmp, target)
         end
-        replace_file(tmp, target)
         crash_point("save.renamed")
     catch e
         d.id, d.parent_id = before       # not saved: the dataset stays as it was
@@ -1319,15 +1320,17 @@ end
 
 # Put the finished temporary file in place of `path`. On Windows this fails while another
 # program has `path` open, even for a moment (LBD Viewer reading the new version, a sync client,
-# an antivirus scan), so it tries again for up to REPLACE_WAIT seconds.
-function replace_file(tmp::AbstractString, path::AbstractString)
+# an antivirus scan), so it tries again for up to REPLACE_WAIT seconds. `changed()` is asked just before every try, since the
+# program that had the file open may have changed it: when it says true nothing is replaced, and the answer is false.
+function replace_file(tmp::AbstractString, path::AbstractString; changed=() -> false)
     force_file(tmp)                       # on the disk before it replaces the old file (spec §7.1)
     deadline = time() + REPLACE_WAIT
     while true
+        changed() && return false
         try
             Base.Filesystem.rename(tmp, path)    # one step (mv(...; force=true) removes `path` first)
             force_folder(path)
-            return
+            return true
         catch e
             e isa Base.IOError || rethrow()
             if !Sys.iswindows() || time() > deadline
@@ -1359,19 +1362,26 @@ Python module and LBD Viewer change files of any size safely).
 """
 function edit_file(change, path::AbstractString)
     path = realpath(path)                 # a link: the file it leads to
+    refuse_half_changed(path)
     stamp() = (s = stat(path); (s.size, s.mtime, s.inode))
     for _ in 1:2
         before, free = stamp(), diskstat(dirname(path)).available
         tmp = temporary_name(path)
         copied = false
         if before[1] <= LARGEST_COPIED && free >= before[1] + 2 * 1024^2
-            copied = try
-                cp(path, tmp; force=true)
-                true
-            catch e                       # a folder nothing can be made in
-                (e isa SystemError || e isa Base.IOError) || rethrow()
-                isfile(tmp) && rm(tmp)
-                false
+            deadline = time() + REPLACE_WAIT
+            while !copied
+                try
+                    cp(path, tmp; force=true)
+                    copied = true
+                catch e
+                    (e isa SystemError || e isa Base.IOError) || rethrow()
+                    isfile(tmp) && rm(tmp)
+                    can_make_file_in(dirname(path)) || break      # a folder nothing can be made in
+                    time() > deadline && throw(LBDError("couldn't write $(basename(path)): it can't be copied now " *
+                        "($(sprint(showerror, e))). Close it in the program that has it open, and try again. Nothing was replaced."))
+                    sleep(0.05)                   # (held by another program for a moment)
+                end
             end
         end
         if !copied
@@ -1383,10 +1393,8 @@ function edit_file(change, path::AbstractString)
         end
         try
             out = change(tmp)
-            if stamp() == before
-                replace_file(tmp, path)
-                return out
-            end                           # another program changed it meanwhile: once more, on that
+            replace_file(tmp, path; changed=() -> stamp() != before) && return out
+                                          # another program changed it meanwhile: once more, on that
         finally
             isfile(tmp) && rm(tmp)
         end
@@ -2116,6 +2124,7 @@ function open_for_reading(f::Function, path, writing)
         fapl.file_locking = (false, true)
         return h5open(f, path, "r"; swmr=true, fapl=fapl)
     end
+    refuse_half_changed(path)
     return h5open(f, path, "r")
 end
 

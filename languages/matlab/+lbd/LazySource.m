@@ -24,6 +24,7 @@ classdef (Hidden) LazySource < handle
             obj.Overwrite = overwrite;
             obj.Writing = endsWith(lower(obj.Path), ".writing");
             if ~obj.Writing
+                lbd_refuse_half_changed(obj.Path);
                 try
                     if obj.Mode == "r+"
                         readOnly = lbd_cant_write(obj.Path, 0, []);   % said before HDF5 is asked

@@ -159,7 +159,7 @@ def test_a_full_disk_at_any_write_leaves_the_old_file(tmp_path, monkeypatch, not
             assert p.read_bytes() == old and not list(notes.glob("*"))
             assert whole(p)
         else:
-            assert count[0] <= n
+            assert count[0] <= n + 1                                   # (+ 1: only the note's mark had no room)
             break
         finally:
             monkeypatch.setattr(_safe_edit, "_write_at", write)
@@ -257,7 +257,7 @@ def test_a_note_is_for_this_computer_and_waits_for_its_file(tmp_path, monkeypatc
     assert _safe_edit.undo_all() == [] and len(list(notes.glob("*.undo"))) == 1
     away.rename(p)
     with monkeypatch.context() as m:
-        m.setattr("socket.gethostname", lambda: "another-computer")
+        m.setattr(_safe_edit, "_computer", lambda: "another-computer")
         assert _safe_edit.undo_all() == [] and p.read_bytes() != old
     assert len(_safe_edit.undo_all()) == 1 and p.read_bytes() == old
 
@@ -359,7 +359,7 @@ while True:
             q.stdout.close()
             assert _durable.held_by(p, wait=10) is None                  # (on Windows the program ends a moment later)
             undone += len(_safe_edit.undo_all())
-            assert whole(p) and not list(notes.glob("*"))
+            assert whole(p) and not [n for n in notes.glob("*") if n.stat().st_size]
     print(f"{undone} of 80 kills met a file half changed")
 
 

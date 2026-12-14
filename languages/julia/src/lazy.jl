@@ -21,6 +21,7 @@ end
 
 function LazySource(path::AbstractString, mode::AbstractString; overwrite::Bool=false)
     writing = endswith(lowercase(path), ".writing")
+    writing || refuse_half_changed(path)
     if !writing && mode == "r+"                   # a read-only file says so, before HDF5 is asked
         read_only = cant_write(path, 0, nothing)
         read_only === nothing || throw(read_only)

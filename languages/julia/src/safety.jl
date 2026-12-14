@@ -195,3 +195,63 @@ function read_rescue(path::AbstractString)
         return out
     end
 end
+
+# A change of a finished file that another program left half made
+
+"Where LBD's Python module and LBD Viewer keep the notes of the changes they make (`notes_folder` in _safe_edit.py)."
+function notes_folder()
+    given = get(ENV, "LBD_CONFIG_DIR", "")
+    isempty(given) || return joinpath(given, "undo")
+    base = if Sys.iswindows()
+        get(ENV, "LOCALAPPDATA", joinpath(homedir(), "AppData", "Local"))
+    elseif Sys.isapple()
+        joinpath(homedir(), "Library", "Application Support")
+    else
+        get(ENV, "XDG_STATE_HOME", joinpath(homedir(), ".local", "state"))
+    end
+    return joinpath(base, "lbd", "undo")
+end
+
+"""
+Refuse a finished file that a stopped program left half changed: what would be read may be wrong. LBD Viewer and LBD's Python module
+write a note before they change a file, and put the file right with it (languages/python/src/lbd/_safe_edit.py says what a note
+is). A note that goes within a second was a change going on.
+"""
+function refuse_half_changed(path::AbstractString)
+    folder = notes_folder()
+    isdir(folder) || return nothing
+    deadline = time() + 1
+    while is_noted(folder, path)
+        time() > deadline && throw(LBDError("$(basename(path)) may be half changed: a program was stopped while it changed this " *
+            "file. Open it once in LBD Viewer, or with lbd in Python: that puts it right. Then try again. Nothing was read or written."))
+        sleep(0.05)
+    end
+    return nothing
+end
+
+function is_noted(folder, path)
+    notes = filter(endswith(".undo"), readdir(folder; join=true))
+    isempty(notes) && return false
+    isfile(path) || return false
+    plain(p) = Sys.iswindows() ? replace(lowercase(p), '/' => '\\') : p
+    wanted = plain(realpath(path))
+    return any(notes) do note
+        try
+            Base.open(note) do io
+                read(io, 8) == b"LBDUNDO1" || return false
+                n = ltoh(read(io, UInt64))
+                read(io, 4)
+                n <= filesize(note) || return false
+                info = JSON3.read(read(io, n))
+                seek(io, filesize(note) - 8)
+                read(io, 8) == b"FINISHED" && return false
+                Sys.islinux() && isfile("/etc/machine-id") && strip(read("/etc/machine-id", String)) != info.computer &&
+                    return false                 # another computer's (a home folder they share)
+                return plain(info.path) == wanted
+            end
+        catch e                  # gone meanwhile, locked by its program (so the data file too), or cut off
+            e isa Union{SystemError,Base.IOError,EOFError,ArgumentError} || rethrow()
+            false
+        end
+    end
+end

@@ -20,6 +20,7 @@ base = name + ext;
 if ~isfile(path)
     error('lbd:notFound', 'no such file: %s', path);
 end
+lbd_refuse_half_changed(path);
 try
     fid = H5F.open(path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
 catch err

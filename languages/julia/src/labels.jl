@@ -227,6 +227,7 @@ function labels(path::AbstractString)
     isfile(path) || throw(LBDError("no such file: $path"))
     why = marked_error(path)                   # HDF5's "open for writing" mark (spec §7.1)
     why === nothing || throw(why)
+    refuse_half_changed(path)
     h5open(path, "r") do f
         attr_str(f, "lbd_format") == "LBD" || throw(LBDError("$(basename(path)) is not an LBD file (missing lbd_format=\"LBD\")"))
         check_version(attr_str(f, "lbd_version"), path)

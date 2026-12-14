@@ -842,11 +842,14 @@ classdef Dataset < handle
                 throw(why.addCause(err));
             end
             % Looked at once more: changed by another program while this was written, both are kept (spec 7.1)
-            if path == asked && ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path) && ...
-                    isfile(path) && lbd_file_version(path, obj.Version)
-                path = lbd_free_name(path);
+            changed = @() false;
+            if path == asked && ~isempty(obj.Version) && ~isempty(obj.Path) && lbd.Dataset.samePath(obj.Path, path)
+                changed = @() isfile(path) && lbd_file_version(path, obj.Version);
             end
-            lbd_replace(tmp, path, true);
+            if ~lbd_replace(tmp, path, true, changed)
+                path = lbd_free_name(path);
+                lbd_replace(tmp, path, true);
+            end
             lbd_crash_point("save.renamed");
             lbd_force_to_disk(path, "folder");
             if path ~= asked
@@ -1250,6 +1253,7 @@ classdef Dataset < handle
                     closer = onCleanup(@() H5F.close(fid));
                 end
             else
+                lbd_refuse_half_changed(path);
                 fid = H5F.open(path, 'H5F_ACC_RDONLY', 'H5P_DEFAULT');
                 closer = onCleanup(@() H5F.close(fid));
             end

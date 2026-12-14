@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
+import sys
 import time
 
 import lbd
@@ -269,3 +271,27 @@ def test_labels_set_now_are_newer_than_those_from_a_clock_that_is_ahead(tmp_path
     r = run(lang, "tag", tmp_path, env={"LBD_TEST_TAG": "now"})
     assert ran(r), output(r)
     assert lbd.info(p).labels.written == "2099-01-01T00:00:00.126Z" and "now" in lbd.info(p).labels.tags
+
+
+@pytest.mark.parametrize("lang", [x for x in ALL if x != "python"])
+def test_a_file_the_viewer_left_half_changed_is_refused_by_the_others(tmp_path, lang, monkeypatch):
+    """Only LBD Viewer and Python can put it right; the others read it, or copied it, as if it were whole."""
+    need(lang)
+    monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "config"))
+    p = tmp_path / "f.lbd"
+    saved_file(p)
+    old = p.read_bytes()
+    code = f"import lbd; lbd.set_labels({str(p)!r}, comment='c' * 9000)"
+    subprocess.run([sys.executable, "-c", code], env={**os.environ, "LBD_CRASH_AT": "edit.part"})
+    half = p.read_bytes()
+    assert half != old
+    child = run(lang, "tag", tmp_path, env={"LBD_TEST_TAG": "from-script"}, wait=False)
+    out, err = child.communicate(timeout=TIMEOUT)
+    assert child.returncode != 0 and "may be half changed" in out + err, f"{out}\n{err}"
+    assert p.read_bytes() == half
+    with pytest.warns(lbd.LBDWarning, match="undone"):
+        lbd.info(p)
+    assert p.read_bytes() == old
+    child = run(lang, "tag", tmp_path, env={"LBD_TEST_TAG": "from-script"}, wait=False)
+    out, err = child.communicate(timeout=TIMEOUT)
+    assert child.returncode == 0, f"{out}\n{err}"

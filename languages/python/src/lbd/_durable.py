@@ -29,7 +29,7 @@ import tempfile
 import time
 import zlib
 from pathlib import Path
-from typing import BinaryIO, List, Optional, Tuple, Union
+from typing import Callable, BinaryIO, List, Optional, Tuple, Union
 
 from .io import THE_COMPUTER, LBDFileError
 
@@ -118,12 +118,15 @@ def temporary_name(path: PathLike, unique: str = "") -> Path:
     return path.with_name(f"~{path.name}.{os.getpid()}{'-' + unique if unique else ''}.tmp")
 
 
-def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None:
+def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None, changed: Callable[[], bool] = lambda: False) -> bool:
     """Put the finished temporary file `tmp` in place of `path`, durably: `tmp` forced to the
     disk, renamed over `path`, then the folder forced. On Windows a rename fails while another
     program has `path` open, even for a moment (LBD Viewer reading the last version, a sync
     client, an antivirus scan), so it tries again for up to `wait` seconds (default
     `REPLACE_WAIT`).
+
+    `changed()` is asked just before every try, since the program that had `path` open may have changed it: when it
+    says True nothing is replaced, `tmp` stays, and the answer is False.
 
     Raises
     ------
@@ -138,6 +141,8 @@ def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None
     force(tmp)
     deadline = time.monotonic() + (REPLACE_WAIT if wait is None else wait)
     while True:
+        if changed():
+            return False
         try:
             os.replace(tmp, path)
             break
@@ -151,6 +156,7 @@ def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None) -> None
                 raise held(path) from e
             time.sleep(0.05)
     force_folder(path.parent)
+    return True
 
 
 def held(path: PathLike) -> FileHeld:

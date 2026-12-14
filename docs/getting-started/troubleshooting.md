@@ -53,7 +53,14 @@ Each row: what you see, why, and what to do.
 "… a program was stopped while it changed this file, so the change was undone. The file is as it was before": LBD or your script
 was stopped (a crash, a power cut) in the middle of a small change, such as a label. LBD had kept what it replaced, and put it back.
 Make the change again. If it says that LBD *left the file as it is*, another program changed the file after the stop: the
-message names where what was there before is kept.
+message names where what was there before is kept. Some of such a file may be damaged: look at it, or take a copy or an
+[earlier version](../viewer/copies.md) of it. When it is as it should be, delete the named file and the message goes.
+
+### "… is half changed"
+
+The same, but LBD can't put the file right at this moment: another program has it open, or it is read-only. The message says
+which. Solve that, and open the file again. Until then LBD doesn't read it, since some of its numbers may be wrong. MATLAB and
+Julia say "may be half changed": open the file once in LBD Viewer, or with `lbd.info` in Python, which puts it right.
 
 ### Repair a file still marked open for writing
 
