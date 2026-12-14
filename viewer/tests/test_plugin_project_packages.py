@@ -6,10 +6,12 @@ failed at its first fit with "No module named 'scipy'".
 `uv` finds the packages in a folder of wheels the test makes (nothing is downloaded)."""
 
 import json
+import os
+import sys
 
 import pytest
 
-from lbd_viewer import plugin_draw
+from lbd_viewer import plugin_draw, plugin_install
 from lbd_viewer.plugin_host import PluginHost
 from lbd_viewer.plugin_install import packages_folder
 from plugin_helpers import commands, make_plugin
@@ -143,3 +145,58 @@ def test_packages_of_a_project_that_is_no_more_go_at_the_next_start(viewer, tmp_
     (packages / "lbd-gone").mkdir()
     state.plugins.tidy()
     assert [p.name for p in packages.iterdir()] == ["lbd-needs"]
+
+
+# ---- the Python `uv` downloads for the installed app, where Windows refuses the link to it
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the link is refused on Windows only")
+def test_the_apps_uv_uses_its_python_by_its_own_folder_never_by_the_link(tmp_path, monkeypatch):
+    """LBD Viewer opened at the end of setup: "untrusted mount point" (error 448) for `uv`'s link."""
+    import _winapi
+
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.delenv("UV_PYTHON_INSTALL_DIR", raising=False)
+    uv = plugin_install.Uv("uv", tmp_path)
+    now = f"{sys.version_info.major}.{sys.version_info.minor}"
+    assert uv.python_args() == ["--python", now, "--managed-python"]        # none there yet: uv downloads it
+
+    def download(*versions):
+        for v in versions:
+            (tmp_path / "python" / f"cpython-{v}-windows-x86_64-none").mkdir(parents=True)
+            (tmp_path / "python" / f"cpython-{v}-windows-x86_64-none" / "python.exe").write_bytes(b"")
+
+    runs = []
+
+    def run(args, why, work=None):                                          # as uv: downloads, then is refused its link
+        runs.append(uv.python_args())
+        if len(runs) == 1:
+            download(f"{now}.9", f"{now}.10", "2.7.1")
+            _winapi.CreateJunction(str(tmp_path / "python" / f"cpython-{now}.9-windows-x86_64-none"),
+                                   str(tmp_path / "python" / f"cpython-{now}-windows-x86_64-none"))
+            raise plugin_install.UvFailed("untrusted mount point (os error 448)")
+        return "done"
+
+    monkeypatch.setattr(uv, "_run", run)
+    assert uv.run([], "work out the packages") == "done"
+    assert runs[1] == ["--python", str(tmp_path / "python" / f"cpython-{now}.10-windows-x86_64-none" / "python.exe")]
+
+    def fails(args, why, work=None):
+        runs.append(None)
+        raise plugin_install.UvFailed("no such package")
+
+    monkeypatch.setattr(uv, "_run", fails)
+    with pytest.raises(plugin_install.UvFailed, match="no such package"):
+        uv.run([], "work out the packages")
+    assert len(runs) == 3                                                   # any other failure: said at once
+
+
+def test_uv_never_looks_at_the_folder_lbd_was_started_in(tmp_path, monkeypatch):
+    """A `.venv` there was looked at, and one behind a link ended the reading (error 448)."""
+    monkeypatch.chdir(tmp_path)
+    uv = plugin_install.Uv(sys.executable, tmp_path / "plugin-tools")
+    monkeypatch.setattr(uv, "python_args", lambda: [])
+    assert uv.run(["-c", "import os; print(os.getcwd())"], "look").strip() == str((tmp_path / "plugin-tools").resolve())
+    (tmp_path / "wheels").mkdir()
+    monkeypatch.setenv("UV_FIND_LINKS", "wheels,https://example.org/simple")
+    assert plugin_install._find_links([]) == ["--find-links", str(tmp_path / "wheels"), "--find-links", "https://example.org/simple"]

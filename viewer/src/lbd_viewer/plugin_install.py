@@ -91,7 +91,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import lbd.io
 
-from .plugin_state import PluginRefused
+from .plugin_state import PluginRefused, _is_link
 
 WHEEL = ".whl"
 BUNDLE = ".lbdplugin"
@@ -955,8 +955,32 @@ class Uv:
 
     def python_args(self) -> List[str]:
         if getattr(sys, "frozen", False):
+            own = self.own_python()
+            if own is not None:
+                return ["--python", str(own)]
             return ["--python", f"{sys.version_info.major}.{sys.version_info.minor}", "--managed-python"]
         return ["--python", sys.executable]
+
+    def own_python(self) -> Optional[Path]:
+        """Windows: the newest Python of the app's version that `uv` downloaded for LBD, in its own
+        folder (`cpython-3.12.13-…`). By version alone `uv` goes through a link it makes to it
+        (`cpython-3.12-…`, a junction), which Windows refuses a program started by some installers
+        ("untrusted mount point", error 448). None: none there yet, or another system."""
+        if os.name != "nt":
+            return None
+        folder = Path(self.env()["UV_PYTHON_INSTALL_DIR"])
+        pattern = re.compile(rf"cpython-({sys.version_info.major}\.{sys.version_info.minor}\.\d+)-")
+        there = []
+        try:
+            for entry in os.scandir(folder):
+                named = pattern.match(entry.name)
+                if named and not _is_link(entry):
+                    python = Path(entry.path) / "python.exe"
+                    if python.is_file():
+                        there.append((_version(named[1]), python))
+        except OSError:
+            return None
+        return max(there)[1] if there else None
 
     def env(self) -> Dict[str, str]:
         env = dict(os.environ)
@@ -972,6 +996,16 @@ class Uv:
     def run(self, args: Sequence[str], why: str, work: Optional[Work] = None) -> str:
         """Run `uv <args>`; its output, or refused with what `uv` said. `work`: the preview or add
         it is part of (its Stop ends this `uv` too)."""
+        before = self.python_args()
+        try:
+            return self._run(args, why, work)
+        except UvFailed:
+            # the first time `uv` downloads the Python, then may be refused its link to it (`own_python`)
+            if self.python_args() == before:
+                raise
+            return self._run(args, why, work)
+
+    def _run(self, args: Sequence[str], why: str, work: Optional[Work] = None) -> str:
         if work is not None:
             work.check()
         if self.program is None:
@@ -982,7 +1016,9 @@ class Uv:
         if os.name == "nt":
             kw["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         try:
-            process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+            # in LBD's own folder: where LBD was started may hold a `.venv`, which uv would look at
+            self.tools.mkdir(parents=True, exist_ok=True)
+            process = subprocess.Popen(cmd, cwd=self.tools, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                                        errors="replace", env=self.env(), stdin=subprocess.DEVNULL, **kw)
         except OSError as e:
             raise _refused(f"LBD couldn't {why}: its tool for packages (uv) didn't start ({e}).", status=500,
@@ -1017,7 +1053,8 @@ def _find_links(folders: Sequence[Path]) -> List[str]:
     line, uv would use only these)."""
     out = []
     for f in [str(f) for f in folders] + [f for f in os.environ.get("UV_FIND_LINKS", "").split(",") if f.strip()]:
-        out += ["--find-links", f.strip()]
+        f = f.strip()
+        out += ["--find-links", os.path.abspath(f) if os.path.exists(f) else f]      # uv runs in another folder
     return out
 
 

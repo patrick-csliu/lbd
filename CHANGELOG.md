@@ -10,6 +10,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Plugins from a folder**
 
 - **A plugin added from its project folder gets the packages it needs.** In the installed app such a plugin was added and turned on without a word, then failed (Fit: "No module named 'scipy'"). **Add a plugin…** now lists the packages with their sizes and installs them, as for a plugin file; nothing is written into the project's folder. A package that is missing all the same is named, with what to do.
+- **LBD Viewer opened with "Open LBD Viewer now" at the end of setup** couldn't add a plugin that needs packages (*untrusted mount point*, error 448), nor follow a folder link you made in a data folder, until it was started again from the Start menu.
 
 **Data safety, copies and folders** (plan 39)
 

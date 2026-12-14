@@ -28,6 +28,13 @@ DisableDirPage=auto
 DirExistsWarning=no
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
+; Inno Setup 6.7+ makes Windows refuse folder links (junctions) made without administrator rights,
+; for setup and, by a bug fixed in Inno Setup 7, for what it starts: LBD Viewer opened with "Open LBD
+; Viewer now" couldn't follow a link in a data folder, nor add a plugin that needs packages (error 448).
+; It protects installers that run as administrator; this one runs as the user.
+#if Ver >= 0x06070000
+RedirectionGuard=no
+#endif
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputBaseFilename=LBD-Viewer-{#AppVersion}-windows-x64-setup

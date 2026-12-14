@@ -392,6 +392,8 @@ def test_windows_installer_refuses_an_older_version_and_stops_gently():
     assert "function InitializeSetup(): Boolean;" in iss and "IsNewerVersion(Installed, '{#AppVersion}')" in iss
     assert "newer than this installer ({#AppVersion})" in iss and "uninstall ' + Installed + ' first" in iss
     assert "Your settings and Library are kept." in iss
+    # "Open LBD Viewer now" must not start it with setup's own refusal of folder links (error 448)
+    assert "#if Ver >= 0x06070000\nRedirectionGuard=no\n#endif" in iss
     stop = iss[iss.index("procedure StopViewer"):]
     assert stop.index("'--stop'") < stop.index("Stop-Process -Force")        # gently first, then by force
 

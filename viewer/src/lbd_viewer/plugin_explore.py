@@ -938,7 +938,7 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
             run.rows.append(row)
         run.state = "stopped" if run.stop.is_set() else "done"
     except Exception as e:                           # noqa: BLE001 - said on the page, never lost
-        run.state, run.error = "failed", f"{type(e).__name__}: {e}" if not isinstance(e, ExploreError) else str(e)
+        run.state, run.error = "failed", str(e) if isinstance(e, (ExploreError, _refused())) else f"{type(e).__name__}: {e}"
     finally:
         run.call = None
         try:
