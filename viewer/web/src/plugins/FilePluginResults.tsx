@@ -35,7 +35,7 @@ export function FilePluginResults({ path }: { path: string }) {
   const remove = (part: FilePluginPart) =>
     setConfirm({
       title: `Remove the results of ${part.plugin_name ?? part.plugin}?`,
-      text: `LBD deletes the part /plugins/${part.plugin} of ${baseName(path)} (${part.contents}). Its data, metadata, labels and saved views stay as they are. This can't be undone.`,
+      text: `LBD deletes the part /plugins/${part.plugin} of ${baseName(path)} (${part.contents}). Its data, metadata, labels and saved views stay as they are. You can bring it back for 90 days: Earlier versions, on this computer.`,
       action: "Remove",
       danger: true,
       onConfirm: async () => {
@@ -47,7 +47,7 @@ export function FilePluginResults({ path }: { path: string }) {
   const removeSet = (part: FilePluginPart, set: FilePluginPart["sets"][number]) =>
     setConfirm({
       title: `Remove “${set.label}”?`,
-      text: `LBD deletes this result of ${part.plugin_name ?? part.plugin} from ${baseName(path)}${set.meta.length ? `, and the ${set.meta.length} metadata entries written with it (${set.meta.slice(0, 3).join(", ")}${set.meta.length > 3 ? ", …" : ""})` : ""}. Its other results, its data, ${set.meta.length ? "other " : ""}metadata, labels and saved views stay as they are. This can't be undone.`,
+      text: `LBD deletes this result of ${part.plugin_name ?? part.plugin} from ${baseName(path)}${set.meta.length ? `, and the ${set.meta.length} metadata entries written with it (${set.meta.slice(0, 3).join(", ")}${set.meta.length > 3 ? ", …" : ""})` : ""}. Its other results, its data, ${set.meta.length ? "other " : ""}metadata, labels and saved views stay as they are. You can bring it back for 90 days: Earlier versions, on this computer.`,
       action: "Remove",
       danger: true,
       onConfirm: async () => {

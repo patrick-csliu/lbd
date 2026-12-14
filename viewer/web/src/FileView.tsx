@@ -1,5 +1,6 @@
 import { PluginExportButtons } from "./plugins/PluginParts";
 import { FilePluginResults } from "./plugins/FilePluginResults";
+import { FileEarlier } from "./FileEarlier";
 import { drawnAxesOf } from "./api";
 import { applyOnEnter } from "./overlay";
 import { needsRepair, RepairButton } from "./repair";
@@ -1459,6 +1460,7 @@ export function FileDetails({ info, metaFilter = false, layout = "explore", part
         )}
         <OlderParts info={info} />
         <FilePluginResults path={info.path} />
+        <FileEarlier path={info.path} />
       </dl>}
 
       {tables && <>
@@ -1627,6 +1629,7 @@ export function FileFacts({ info }: { info: FileInfo }) {
         <DataEdited info={info} />
         <FileId info={info} />
         <FilePluginResults path={info.path} />
+        <FileEarlier path={info.path} />
       </dl>
       <details className="file-written">
         <summary>File (written by, format)</summary>

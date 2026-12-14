@@ -14,16 +14,16 @@ setup, is in [Before you sync](#before-you-sync). Setting up a whole group: [LBD
    OneDrive, Dropbox and Syncthing do). A tool that keeps only the newest copy (a mirror script,
    `robocopy /MIR`, a mirror task) can drop another computer's change to a file, with no message.
    LBD writes labels into a data file by itself, about 2 s after a label edit, so a label edit
-   on one computer can be the newer copy that wins. Conflict copies show in the Library as
+   on one computer can be the newer copy that wins, and a fit just saved on another is lost. Conflict copies show in the Library as
    "copies" or "copies that differ": keep both until you have looked.
 2. *Use the same LBD version on every computer.* An older version can drop what it doesn't
-   know when it saves a file.
+   know when it saves a file: LBD 2.0.0 drops fits saved in the file, without a word.
 3. *Set every computer's clock from the network* (Windows, macOS and Linux do by default).
    Labels from two computers are merged by the time they were set: a clock that is ahead makes
    that computer's labels win.
 4. *If the Library says the label file couldn't be read and was set aside*, don't delete the
-   `.lbd-library.broken-<time>.json` file: it holds the folder's labels. A sync tool that was
-   still writing the label file can cause this.
+   `.lbd-library.broken-<time>.json` file: it holds the folder's labels, and LBD merges it in once it can be read. LBD waits
+   for a label file that a sync tool is still writing, so this is rare.
 5. *In a synced folder, every edited data file is uploaded again whole*: a label, Save view,
    Give ids, Update files to the preset, and identical copies too. Files kept online only are
    downloaded first. The other computer then reads the file again.
@@ -37,12 +37,12 @@ setup, is in [Before you sync](#before-you-sync). Setting up a whole group: [LBD
 ## Safe to sync
 
 - *Finished data files* (`.lbd`). A file is written once. Afterwards it changes when you ask
-  for it (Save view, give ids, rename, recycle) and about 2 s after a label edit, which writes the
+  for it (Save view, a fit saved in the file, metadata, give ids, rename, recycle) and about 2 s after a label edit, which writes the
   labels into the file too (never its data). Copies of one measurement are recognised by their id.
   If two computers label the same file while the sync is paused, each writes it, and a sync tool
   that keeps both makes a "conflict" copy of the data file. Both copies hold the same measured
-  data; their labels or saved views may differ. The Library shows them as copies of one
-  measurement, and says how they differ.
+  data; their labels, saved views or fits may differ. The Library shows them as copies of one
+  measurement, says first whether the measured data is the same, and then what else differs.
 - *Labels* (`.lbd-library.json` in each folder: stars, projects, users, tags, comments). Two
   computers can label the same files: their changes are merged item by item, and a sync tool's
   "conflict" copy of the label file is merged in too, as long as the tool keeps both copies

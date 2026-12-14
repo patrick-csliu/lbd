@@ -737,6 +737,17 @@ export interface LabelChanges {
   remove_users?: string[];
 }
 
+/** An earlier version of a part of a file (GET /api/file/earlier): `title` and `text`: what it is, `done`: the change that replaced it, at `kept` (seconds). */
+export interface EarlierVersion {
+  number: number;
+  kind: "view" | "meta" | "labels" | "results";
+  title: string;
+  name: string;
+  text: string;
+  done: string;
+  kept: number;
+}
+
 /** The other files with a file's id (GET /api/library/same). */
 export interface SameId {
   id: string | null;
@@ -2582,6 +2593,12 @@ export const api = {
     call<{ path: string; written: string[] }>("POST", `/api/plugins/proposals/${id}`, keys ? { keys } : {}),
   /** Drop a proposal (Cancel): nothing is written. */
   dropPluginProposal: (id: number) => call<{ dropped: boolean }>("DELETE", `/api/plugins/proposals/${id}`),
+  /** what LBD Viewer replaced or removed in a file and can bring back, the newest first */
+  fileEarlier: (path: string) =>
+    call<{ versions: EarlierVersion[]; version: string | null }>("GET", `/api/file/earlier?${new URLSearchParams({ path })}`),
+  /** `version`: the file's as shown; changed since: refused (null: not looked at) */
+  bringBackEarlier: (path: string, number: number, version: string | null) =>
+    call<{ versions: EarlierVersion[]; version: string | null }>("POST", "/api/file/earlier/back", { path, number, version }),
   filePluginParts: (path: string) =>
     call<{ parts: FilePluginPart[]; version: string | null }>("GET", `/api/file/plugin-parts?${new URLSearchParams({ path })}`),
   /** Remove one plugin's part from a data file, or one set of results in it (`version`: the file's as shown; changed since: refused). */

@@ -26,7 +26,7 @@ _seen: "OrderedDict[Tuple[str, str], Dict[str, Any]]" = OrderedDict()
 
 
 def parts(path: Any) -> Dict[str, Any]:
-    """{"data": checksum, "head": {title …}, "view": checksum or None, "meta": {key: text}, "results": {"<plugin>/<group>":
+    """{"data": {"values/S21": checksum, …}, "head": {title …}, "view": checksum or None, "meta": {key: text}, "results": {"<plugin>/<group>":
     (name, checksum)}, "other": checksum or None} of a data file."""
     key = (str(Path(path).resolve()), versions.content(path))
     with _lock:
@@ -47,10 +47,7 @@ def _read(path: Any) -> Dict[str, Any]:
 
     _safe_edit.undo_for(path)
     with h5py.File(path, "r") as f:
-        data = hashlib.sha256()
-        for group in DATA:
-            if group in f:
-                _add(data, f[group], group, NOT_DATA)
+        data = {f"{group}/{n}": _sum(x, NOT_DATA) for group in DATA if isinstance(f.get(group), h5py.Group) for n, x in f[group].items()}
         meta: Dict[str, str] = {}
         if isinstance(f.get("meta"), h5py.Group):
             _meta(f["meta"], "", meta)
@@ -65,7 +62,7 @@ def _read(path: Any) -> Dict[str, Any]:
         other = hashlib.sha256()
         for n in sorted(rest):
             _add(other, f[n], n)
-        return {"data": data.hexdigest(), "head": {k: _text(f.attrs.get(k)) for k in HEAD},
+        return {"data": data, "head": {k: _text(f.attrs.get(k)) for k in HEAD},
                 "view": _sum(f["plot"], ("matplotlib",)) if "plot" in f else None, "meta": meta, "results": results,
                 "other": other.hexdigest() if rest else None}
 
@@ -122,8 +119,10 @@ def _meta(g: Any, prefix: str, out: Dict[str, str]) -> None:
 
 
 def compare(mine: Dict[str, Any], theirs: Dict[str, Any]) -> Dict[str, Any]:
-    """{"data_same": bool, "differs": [what else isn't the same, in words]}."""
-    out = [word for k, word in HEAD.items() if mine["head"][k] != theirs["head"][k]]
+    """{"data_same": bool, "differs": [what isn't the same, in words: which measured data, then the rest]}."""
+    names = sorted(n for n in {*mine["data"], *theirs["data"]} if mine["data"].get(n) != theirs["data"].get(n))
+    out = [_some(names)] if names else []
+    out += [word for k, word in HEAD.items() if mine["head"][k] != theirs["head"][k]]
     keys = sorted(k for k in {*mine["meta"], *theirs["meta"]} if mine["meta"].get(k) != theirs["meta"].get(k))
     if keys:
         out.append(f"metadata ({_some(keys)})")
@@ -133,7 +132,7 @@ def compare(mine: Dict[str, Any], theirs: Dict[str, Any]) -> Dict[str, Any]:
             if (mine["results"].get(g) or ("", ""))[1] != (theirs["results"].get(g) or ("", ""))[1]]
     if mine["other"] != theirs["other"]:
         out.append("other contents")
-    return {"data_same": mine["data"] == theirs["data"], "differs": out}
+    return {"data_same": not names, "differs": out}
 
 
 def only_in(mine: Dict[str, Any], others: Sequence[Dict[str, Any]]) -> List[str]:

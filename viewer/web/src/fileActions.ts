@@ -29,7 +29,12 @@ export async function trashRequest(path: string, platform: string, onConfirm: ()
     // the server couldn't look (the file is gone, or no longer in an open folder): asked as for a
     // local folder; moving it then fails with the server's reason, shown in the dialog
   }
-  const text = network ? networkTrashText(trash) : `Move "${name}" to the ${trash}? You can restore it from there.`;
+  // a copy that differs from the others may hold something they don't (plan 39): said before it goes
+  let only: string[] = [];
+  if (name.toLowerCase().endsWith(".lbd")) only = await api.librarySame(path).then((s) => s.only_here, () => []);
+  const text =
+    (network ? networkTrashText(trash) : `Move "${name}" to the ${trash}? You can restore it from there.`) +
+    (only.length ? ` Only this copy has: ${only.join(", ")}.` : "");
   return { title: network ? `Move "${name}" to the ${trash}?` : `Move to the ${trash}?`, text, action: `Move to ${trash}`, danger: true, onConfirm };
 }
 

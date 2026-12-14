@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Tuple
 import h5py
 from lbd import _durable
 
-from . import files, labels, versions
+from . import earlier, files, labels, versions
 
 if TYPE_CHECKING:
     from .library import LibraryIndex
@@ -400,6 +400,7 @@ def set_labels(ix: "LibraryIndex", paths: List[str], changes: Dict[str, Any]) ->
         def change(doc, rows=rows, folder=folder):
             for r in rows:
                 e = _entry_to_change(ix, doc, folder, r)
+                earlier.labels_replaced(r["path"], r["id"], e)
                 labels.apply(e, changes)
         try:
             notes += labels.update(Path(folder), change, ix.trash)
@@ -409,6 +410,16 @@ def set_labels(ix: "LibraryIndex", paths: List[str], changes: Dict[str, Any]) ->
     ix.generation += 1
     _refuse(refused, len(targets), notes)
     return notes
+
+
+def put_back(ix: "LibraryIndex", path: str, want: Dict[str, Any]) -> List[str]:
+    """Give a file the labels it had (an earlier version, earlier.py): exactly those."""
+    r = _row(ix, path)
+    now = next(iter(ix.list(paths=[r["path"]], limit=1)["rows"]), {})
+    return set_labels(ix, [path], {
+        "star": bool(want.get("star")), "project": want.get("project"), "comment": want.get("comment") or "",
+        **{f"add_{k}": want.get(k) or [] for k in labels.LISTS},
+        **{f"remove_{k}": [x for x in now.get(k) or [] if x not in (want.get(k) or [])] for k in labels.LISTS}})
 
 
 def _entry_to_change(ix: "LibraryIndex", doc: Dict[str, Any], folder: str, r: Dict[str, Any]) -> Dict[str, Any]:

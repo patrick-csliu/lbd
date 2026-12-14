@@ -2213,6 +2213,12 @@ class ProposalAnswerBody(_Body):
     keys: Optional[List[str]] = None             # a metadata proposal: the ticked keys (None: every one)
 
 
+class EarlierBody(_Body):
+    path: str
+    number: int                              # which earlier version (GET /api/file/earlier)
+    version: Optional[str] = None            # the file's version the page shows: another is refused
+
+
 class PluginPartBody(_Body):
     path: str
     plugin: str = Field(max_length=80)
@@ -2279,6 +2285,52 @@ def add_plugin_results_routes(app: FastAPI, state: AppState) -> None:
         except (plugin_results.Refused, PageError, files.DataEditError, lbd.LBDError, OSError) as e:
             raise _writing_refused(e) from None
         return {"parts": plugin_results.parts_named(state, p), "version": file_version(p)}
+
+
+def add_earlier_routes(app: FastAPI, state: AppState) -> None:
+    """Earlier versions of what LBD Viewer replaced or removed in a data file (earlier.py): listed, and brought back."""
+    from . import earlier
+
+    earlier.keep_in(state.kept)
+
+    def ident_of(p: Path) -> Optional[str]:
+        try:
+            return lbd.info(p).id
+        except Exception:                    # noqa: BLE001 - unreadable now: found by its path
+            return None
+
+    def answer(p: Path) -> Dict[str, Any]:
+        return {"versions": earlier.listed(p, ident_of(p)), "version": file_version(p)}
+
+    @app.get("/api/file/earlier")
+    def file_earlier(path: str = Query(...)):
+        """What can be brought back: {"versions": [{number, kind, title, name, text, done, kept}], the newest first, "version"}."""
+        p = state.check_allowed(path)
+        if not p.is_file() or scan.is_writing(p.name) or p.suffix.lower() != ".lbd":
+            return {"versions": [], "version": None}
+        return answer(p)
+
+    @app.post("/api/file/earlier/back")
+    def file_earlier_back(body: EarlierBody):
+        """Put an earlier version back; what it replaces becomes an earlier version too."""
+        p = state.check_allowed(body.path)
+        refuse_writing(p, "change")
+        v = state.kept.version(p, ident_of(p), body.number)
+        if v is None:
+            raise HTTPException(404, "this earlier version isn't kept any more (the newest 20 of a file are, for 90 days)")
+        try:
+            state.pages.check_unlocked(str(p))
+            if v["kind"] == "labels":
+                library_labels.put_back(state.library, str(p), earlier.labels_of(v["body"]))
+                state.pages.broadcast("labels_changed", paths=None)
+            else:
+                files.edit_data_file(p, earlier.put_back(v["kind"], v["name"], v["body"]),
+                                     state.config.settings()["library"]["data_file_edits"], expect=body.version, done="an earlier version brought back")
+                plugin_results._refresh(state, p)
+        except (PageError, files.DataEditError, labels.LabelsError, lbd.LBDError, OSError, KeyError) as e:
+            raise HTTPException(409, str(e.args[0]) if isinstance(e, KeyError) and e.args else str(e)) from None
+        log.write("Info", f"an earlier version of {p.name} was brought back: {v['text']}")
+        return answer(p)
 
 
 def add_update_routes(app: FastAPI, state: AppState) -> None:
@@ -2749,6 +2801,7 @@ def create_app(state: AppState) -> FastAPI:
 
     add_stop_route(app, state)
     add_update_routes(app, state)
+    add_earlier_routes(app, state)
     add_plugin_routes(app, state)
     add_plugin_library_routes(app, state)          # plan 30e, 3d: Library columns
     add_plugin_keys_routes(app, state)             # plan 35 §1: keys given to plugins' functions
@@ -3429,7 +3482,7 @@ def create_app(state: AppState) -> FastAPI:
         with collect_warnings() as warns:
             try:
                 files.edit_data_file(p, change, cfg.settings()["library"]["data_file_edits"],
-                                     expect=body.if_version)
+                                     expect=body.if_version, done="Save view")
             except files.DataEditError as e:
                 raise HTTPException(409, str(e))
             summary = read_summary(p)
@@ -4517,7 +4570,7 @@ def create_app(state: AppState) -> FastAPI:
                 def change(f) -> None:
                     _check_editable(f, p)
                     _apply_plot(f, texts)
-                files.edit_data_file(p, change, edits, expect=version)
+                files.edit_data_file(p, change, edits, expect=version, done=f"updated to the preset '{name}'")
             except (PageError, files.DataEditError, lbd.LBDError) as e:
                 raise ValueError(str(e))
             return str(p)

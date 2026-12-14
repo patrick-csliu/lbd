@@ -44,7 +44,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 from lbd.io import THE_COMPUTER
 from lbd.plugins.converting import suffix_of   # plan 30e (3b): a plugin converter's file endings
 
-from . import library_watch, scan, search, search_functions, versions, workers
+from . import copies, library_watch, scan, search, search_functions, versions, workers
 from .library_watch import is_inside
 
 # 10: a file's `edited` note in its summary (plan 31); 9: the reader's warnings kept with a file's summary (plan 28, item 22); 8: a variable sweep's axes with their stored units (F-1601); 7: a large array's summary marked by
@@ -1615,26 +1615,34 @@ class LibraryIndex:
         return digest
 
     def same_id(self, path: str) -> Dict[str, Any]:
-        """The other files with this file's id, whether they are copies or a conflict, and what
-        differs between this file and each other one (from the headers; "the data itself" when
-        only the contents differ)."""
+        """The other files with this file's id, whether they are copies or a conflict; for a conflict, whether the measured
+        data is the same, what else differs between this file and each other one, and what only this one has (copies.py;
+        the files are read, once per version)."""
         self.last_request = time.monotonic()
         p = str(Path(path).resolve())
         with self._lock:
             db = self._connect()
             me = db.execute("SELECT id, summary, conflict, size, mtime FROM files WHERE path = ?", (p,)).fetchone()
             if not me or not me[0]:
-                return {"id": None, "others": [], "conflict": False}
+                return {"id": None, "others": [], "conflict": False, "only_here": []}
             others = db.execute("SELECT path, summary, size, mtime, version FROM files WHERE id = ? AND path != ?",
                                 (me[0], p)).fetchall()
         mine = json.loads(me[1]) if me[1] else {}
         out = []
         for path_o, summary_o, size_o, mtime_o, _ in others:
             theirs = json.loads(summary_o) if summary_o else {}
-            out.append({"path": path_o, "size": size_o, "mtime": mtime_o, "title": theirs.get("title"),
-                        "differs": differences(mine, theirs) if me[2] else [],
-                        "newer": mtime_o > me[4]})
-        return {"id": me[0], "conflict": bool(me[2]), "size": me[3], "mtime": me[4], "others": out}
+            out.append({"path": path_o, "size": size_o, "mtime": mtime_o, "title": theirs.get("title"), "data_same": None,
+                        "differs": [], "newer": mtime_o > me[4]})
+            if me[2]:
+                got = _parts_of(p), _parts_of(path_o)
+                if None in got:                       # one can't be read now: what the Library knows of them
+                    out[-1]["differs"] = differences(mine, theirs)
+                else:
+                    out[-1].update(copies.compare(*got))
+        only_here: List[str] = []
+        if me[2] and (own := _parts_of(p)) is not None:
+            only_here = copies.only_in(own, [x for o in out if (x := _parts_of(o["path"])) is not None])
+        return {"id": me[0], "conflict": bool(me[2]), "size": me[3], "mtime": me[4], "others": out, "only_here": only_here}
 
     def start(self) -> None:
         """Keep the index up to date in the background (once; later calls do nothing)."""
@@ -2398,9 +2406,16 @@ def _label_tree(tree: Dict[str, Any], prefix: str = "") -> List[Dict[str, Any]]:
     return out
 
 
+def _parts_of(path: str) -> Optional[Dict[str, Any]]:
+    try:
+        return copies.parts(path)
+    except Exception:                                  # noqa: BLE001 - gone, held or damaged: not compared
+        return None
+
+
 def differences(a: Dict[str, Any], b: Dict[str, Any]) -> List[str]:
-    """What differs between two files' header summaries, in words for the page; "the data itself"
-    when the headers agree (the contents differ)."""
+    """What differs between two files' header summaries, in words for the page, where their contents can't be compared
+    (`copies.compare`)."""
     out = []
     for key, word in (("title", "title"), ("description", "description"), ("created", "date (created)")):
         if (a.get(key) or "") != (b.get(key) or ""):
@@ -2413,7 +2428,7 @@ def differences(a: Dict[str, Any], b: Dict[str, Any]) -> List[str]:
     axes = lambda s: sorted((x["name"], x["length"], x.get("min"), x.get("max")) for x in s.get("axes", []))   # noqa: E731
     if axes(a) != axes(b):
         out.append("axes")
-    return out or ["the data itself"]
+    return out or ["their contents"]
 
 
 def _sort_tree(node: Dict[str, Any]) -> None:

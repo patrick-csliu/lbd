@@ -48,7 +48,8 @@ def test_copies_that_differ_are_one_row_each_with_the_place_on_one_line(viewer, 
         line = place.evaluate("e => parseFloat(getComputedStyle(e).lineHeight) || e.firstElementChild.getBoundingClientRect().height")
         assert place.bounding_box()["height"] < 1.6 * line
         assert place.get_attribute("title") in {str(p) for p in paths}
-    expect(copies.nth(1).locator(".conflict-differs")).to_contain_text("differs in description")
+    expect(copies.nth(1).locator(".conflict-differs")).to_contain_text("Different: description")
+    expect(copies.nth(1)).to_contain_text("The measured data is the same.")
     # the choices are still there: show another copy, or decide about this one
     other = copies.nth(1).locator(".copy-place").get_attribute("title")
     copies.nth(1).get_by_role("button", name="Show it").click()

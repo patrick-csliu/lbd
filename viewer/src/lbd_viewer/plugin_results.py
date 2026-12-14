@@ -581,7 +581,8 @@ class Proposals:
         else:
             change = _meta_change(p, keys, p.payload)
         files.edit_data_file(p.path, change, state.config.settings()["library"]["data_file_edits"],
-                             expect=p.file_version)
+                             expect=p.file_version,
+                             done=f"“{p.title}” saved" if p.title else "results saved" if p.kind == "results" else "metadata changed")
         if p.kind == "results":
             _log_by_id(state, p, "Info", f"LBD wrote {f'“{p.title}”' if p.title else 'its results'} into {p.path} (/plugins/{p.plugin}: "
                                          f"{contents_text(p.payload)}), as the user confirmed", record=True)
@@ -864,7 +865,8 @@ def remove(state: Any, path: Path, plugin_id: str, version: Optional[str], group
         _out_of_meta(f, meta)
 
     state.pages.check_unlocked(str(path))
-    files.edit_data_file(path, change, state.config.settings()["library"]["data_file_edits"], expect=version)
+    files.edit_data_file(path, change, state.config.settings()["library"]["data_file_edits"], expect=version,
+                         done="removed")
     try:
         found = state.plugins.get(plugin_id) if state.plugins.enabled else None
     except Exception:                                  # noqa: BLE001 - a plugin not in this viewer: LBD's log only

@@ -24,17 +24,18 @@ in two places (a backup, a shared folder, a file copied in Explorer), also under
 ## Copies that differ
 
 ⚠ marks two files with the same identity but different contents: usually one was changed after
-it was copied (its description edited in a script), or a program copied the identity by hand.
+it was copied (its description edited in a script, a fit saved on another computer), or a program copied the identity by hand.
 **⚠ Copies that differ** on the left lists them. The right side lists every copy, one row each
 (many copies scroll): its place on one line (a long folder is shortened in the middle; point at it
-for the whole path), what differs from this file, **Show it**, and three choices for this file;
+for the whole path), whether *the measured data is the same*, what else differs (metadata, the saved view, results of a plugin by
+their names in the file, such as "Fit of S21 along Frequency: Lorentzian"), **Show it**, and three choices for this file;
 until you choose, nothing is changed, merged or shared:
 
 | Choice | What happens |
 |---|---|
 | **Make this a new measurement** | this file gets its own identity, written into this file only (the other is not touched). Its labels stay, and stop following the other file's. |
 | **They are the same measurement** | nothing is written into either file; their labels follow each other again. If one changes again, you are asked again. |
-| **Move this one to the Recycle Bin…** | you can get it back from there. |
+| **Move this one to the Recycle Bin…** | you can get it back from there. The question names what only this copy has. |
 
 ## Missing files
 

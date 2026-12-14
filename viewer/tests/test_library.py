@@ -276,7 +276,7 @@ def test_a_copy_changed_later_is_a_conflict_with_what_differs(tmp_path):
     ix.scan()
     assert all(row["conflict"] for row in ix.list()["rows"]) and ix.facets()["conflicts"] == 2
     same = ix.same_id(str(a / "sweep.lbd"))
-    assert same["conflict"] and same["others"][0]["differs"] == ["description"] and same["others"][0]["newer"]
+    assert same["conflict"] and same["others"][0]["differs"] == ["description"] and same["others"][0]["data_same"] and same["others"][0]["newer"]
 
 
 def test_an_id_copied_by_hand_is_a_conflict(tmp_path):
@@ -289,8 +289,8 @@ def test_an_id_copied_by_hand_is_a_conflict(tmp_path):
         f.attrs["id"] = d.id
     ix = index_of(tmp_path, [a, b])
     ix.scan()
-    differs = ix.same_id(str(b / "other.lbd"))["others"][0]["differs"]
-    assert {"title", "values or their sizes", "axes"} <= set(differs)
+    other = ix.same_id(str(b / "other.lbd"))["others"][0]
+    assert other["data_same"] is False and "title" in other["differs"] and "axes/t" in other["differs"][0]
 
 
 def test_contents_are_read_only_for_same_id_pairs_of_one_size(tmp_path, monkeypatch):

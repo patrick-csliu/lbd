@@ -237,7 +237,7 @@ def _edit_lock(path: Path) -> threading.Lock:
 
 
 def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: str = "in_place",
-                   expect: "str | None" = None, progress: "Callable[[float], None] | None" = None) -> None:
+                   expect: "str | None" = None, progress: "Callable[[float], None] | None" = None, done: str = "") -> None:
     """Change a finished data file: `change(f)` gets it open for writing (h5py).
 
     `method` is the Settings choice for every edit of a finished data file (ids, Save view,
@@ -248,13 +248,29 @@ def edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: st
     `progress` as 0 … 1; a file changed by another program meanwhile is edited once more, then
     refused). `expect`: the version the user saw (versions.content); a
     file changed since is refused. A file being written is refused. `change` never touches measured data:
-    what was worked out from it stays valid (versions.data_kept).
+    what was worked out from it stays valid (versions.data_kept). `done`: the change in words, for one whose replaced
+    parts can be brought back (earlier.py); "" for LBD's own (an id, labels, which have their record in the label file).
     """
     path = Path(path)
     if path.name.lower().endswith(".writing"):
         raise DataEditError(f"{path.name} is being written; it can be changed when it is finished")
     with _edit_lock(path):
-        _edit_data_file(path, change, method, expect, progress)
+        if not done:
+            _edit_data_file(path, change, method, expect, progress)
+            return
+        from . import earlier
+
+        gone: list = []
+
+        def watched(f: "h5py.File") -> None:
+            gone.clear()                       # (made again on the file another program changed meanwhile)
+            before = earlier.Before(f)
+            change(f)
+            ident = f.attrs.get("id")
+            gone.append((ident.decode() if isinstance(ident, bytes) else ident, before.gone(f)))
+        _edit_data_file(path, watched, method, expect, progress)
+        for ident, parts in gone:              # (only once it is on the disk)
+            earlier.keep(path, ident, done, parts)
 
 
 def _edit_data_file(path: Path, change: Callable[["h5py.File"], None], method: str, expect: "str | None",

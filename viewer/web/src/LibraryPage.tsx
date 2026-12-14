@@ -3183,7 +3183,7 @@ function CopyPlace({ path }: { path: string }) {
  *  size where that differs, and when it was changed (and whether it is the newer one). */
 function copyDiffers(o: SameId["others"][number], me: LibraryRow): string {
   const parts = [];
-  if (o.differs.length) parts.push(`${o.data_same === false ? "Also different" : "Different"}: ${o.differs.join(", ")}`);
+  if (o.differs.length) parts.push(`Different: ${o.differs.join(", ")}`);
   if (o.size !== me.size) parts.push(`size ${formatBytes(o.size)}`);
   if (o.mtime !== me.mtime) parts.push(`changed ${localTime(o.mtime)}${o.newer ? " (newer)" : " (older)"}`);
   return parts.join(" · ");

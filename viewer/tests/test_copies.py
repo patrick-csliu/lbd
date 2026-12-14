@@ -69,8 +69,7 @@ def test_other_numbers_units_or_points_are_other_data(two):
     d = lbd.load(a)
     d["y"].data[3] = 7
     d.save(a, overwrite=True)
-    data_same, _, only_here = said(ix, a)
-    assert not data_same and only_here[0] == "its measured data"
+    assert said(ix, a) == (False, ["values/y"], ["its measured data"])
 
 
 def test_a_display_name_and_metadata_arent(two):

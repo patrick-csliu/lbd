@@ -87,3 +87,15 @@ slides, a chat or notes without saving a file. Explore copies its pictures as on
 [Getting data out](data-out.md#copy-picture)).
 
 Next: [Styles](styles-page.md), to make every figure match.
+
+## Earlier versions
+
+What LBD Viewer replaces or removes in a data file can be brought back: its saved view, its metadata, its labels, and results of plugins
+(a fit saved in the file). The file's details (**About**, or the Library's right side) show **Earlier versions** when there are any: what
+it was, until when, and what replaced it, each with **Bring back**. What it takes the place of becomes an earlier version itself, so this
+can be undone too.
+
+- *Kept on this computer only*, in LBD's own folder: the newest 20 of a file, for 90 days, 200 MB in all. Another computer doesn't have them.
+- *Only what LBD Viewer changed.* What a script, another program or another computer replaced isn't there. Labels changed several times
+  within ten minutes are one earlier version.
+- *Never measured data*, which LBD Viewer doesn't change. This is not a backup: keep a copy of your files in another place.
