@@ -121,8 +121,9 @@ def _load(plugins: Sequence[Any], data_folders: List[str]) -> None:
     for f in plugins:
         if f.id in _loaded:
             continue
-        if f.path_entry and str(f.path_entry) not in sys.path:
-            sys.path.append(str(f.path_entry))
+        for p in (f.path_entry, getattr(f, "packages", None)):
+            if p and str(p) not in sys.path:
+                sys.path.append(str(p))
         hooks: Dict[str, Any] = {}
         try:
             for kind in DRAWING_KINDS:
@@ -234,17 +235,26 @@ def run_task(plugins: List[Any], data_folders: List[str], task: Callable[..., An
 # ---- in the viewer -------------------------------------------------------------------------------
 
 
+def _installed_folder(found: Any) -> Optional[str]:
+    """Where LBD installed packages for the plugin: its folder in LBD's plugin folder, or beside it
+    for an added project folder (`Found.packages`); None for any other."""
+    if getattr(found, "source", None) == "folder" and getattr(found, "path_entry", None):
+        return str(found.path_entry)
+    return str(found.packages) if getattr(found, "packages", None) else None
+
+
 def packages_in(found: Any) -> Dict[str, str]:
-    """{package: version} of the packages in a plugin's folder besides the plugin itself (those
-    it installed there: plugin_install.py); none for a plugin without a folder of its own."""
+    """{package: version} of the packages LBD installed for a plugin (`_installed_folder`), without
+    the plugin itself; none for a plugin without such a folder."""
     import importlib.metadata as md
 
     from packaging.utils import canonicalize_name
 
-    if not getattr(found, "path_entry", None) or getattr(found, "source", None) != "folder":
+    folder = _installed_folder(found)
+    if folder is None:
         return {}
     out = {}
-    for dist in md.distributions(path=[str(found.path_entry)]):
+    for dist in md.distributions(path=[folder]):
         name = dist.metadata["Name"]
         if name and str(canonicalize_name(name)) != str(canonicalize_name(found.distribution)):
             out[str(canonicalize_name(name))] = dist.version
@@ -261,10 +271,11 @@ def modules_in(found: Any) -> Dict[str, Tuple[str, str]]:
 
     from .plugin_install import module_names
 
-    if not getattr(found, "path_entry", None) or getattr(found, "source", None) != "folder":
+    folder = _installed_folder(found)
+    if folder is None:
         return {}
     out = {}
-    for dist in md.distributions(path=[str(found.path_entry)]):
+    for dist in md.distributions(path=[folder]):
         name = str(canonicalize_name(dist.metadata["Name"] or "?"))
         for module in module_names([f.as_posix() for f in dist.files or ()]):
             out[module] = (name, dist.version)

@@ -49,6 +49,13 @@ turned on on its own) and the wheels of the packages they need (used offline). A
 wheels in it (and no `pyproject.toml`: that is a plugin's project, added for development) is read
 as an unpacked bundle; its wheels are copied, the folder stays as it is.
 
+**A project folder** is used where it is (its author changes it), and nothing is written into it.
+The packages it lists that neither LBD nor the Python LBD runs with has are worked out, shown and
+installed as a file's are, into a folder of their own, `<local data>/plugin-packages/<id>/`
+(`preview_projects`, `add_projects`), which follows the project's folder on the plugin's
+`sys.path`. `missing_packages` says which are missing when it is turned on or started (a package
+added to its `pyproject.toml` since).
+
 **`uv`**: in the installed app it is bundled (`<app>/_internal/uv/`); otherwise the `uv` package
 LBD Viewer depends on, or `uv` on the PATH. With a Python program (`pip install lbd-viewer`) it uses
 LBD's own Python; the installed app has none, so `uv` uses a Python of the app's version it keeps in
@@ -79,6 +86,7 @@ import zlib
 from dataclasses import dataclass, field
 from email.parser import BytesHeaderParser
 from pathlib import Path, PurePosixPath
+from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import lbd.io
@@ -1247,6 +1255,63 @@ def install_packages(packages: Sequence[Package], target: Path, uv: Uv, find_lin
                            status=500, cause=lbd.io.THE_COMPUTER) from None
 
 
+# ---- the packages of a project folder
+
+
+def packages_folder(plugin_folder: Path) -> Path:
+    """Where the packages of the project folders added are, one folder per plugin id: beside the
+    plugin folder, never in it (LBD looks for plugins there)."""
+    return plugin_folder.parent / "plugin-packages"
+
+
+def _version_here(name: str, folder: Optional[Path] = None) -> Optional[str]:
+    """The version of a package installed in `folder` (default: the Python LBD runs with)."""
+    try:
+        if folder is None:
+            return md.version(name)
+        return next((d.version for d in md.distributions(path=[str(folder)])
+                     if canonical(d.metadata["Name"] or "") == canonical(name)), None)
+    except md.PackageNotFoundError:
+        return None
+
+
+def _not_here(requires: Sequence[str], folder: Optional[Path] = None) -> List[str]:
+    """Those of the listed packages that apply here and that neither the Python LBD runs with nor
+    `folder` has at a version that fits, as written. One that can't be read counts as missing:
+    `resolve` says what is wrong with it. (An address, `pkg @ file:…`, is fine once it is installed.)"""
+    from packaging.requirements import InvalidRequirement, Requirement
+
+    out = []
+    for text in requires:
+        try:
+            req = Requirement(text)
+        except InvalidRequirement:
+            out.append(text)
+            continue
+        if req.marker is not None and not req.marker.evaluate({"extra": ""}):
+            continue
+        have = [_version_here(req.name)] + ([_version_here(req.name, folder)] if folder is not None else [])
+        if not any(v is not None and _fits(req, v) for v in have):
+            out.append(text)
+    return out
+
+
+def missing_packages(found: Any, pins: Callable[[], Dict[str, str]]) -> List[str]:
+    """The packages an added project folder lists that its process wouldn't find, as written.
+    `pins`: LBD's own packages, asked only when one isn't found otherwise (reading them is slow)."""
+    missing = _not_here(found.requires, found.packages)
+    if not missing:
+        return []
+    own, out = pins(), []
+    for text in missing:
+        try:
+            out += [text for req in _requirements([text]) if canonical(req.name) not in own
+                    or not _fits(req, own[canonical(req.name)])]
+        except PluginRefused:
+            out.append(text)
+    return out
+
+
 # ---- the plugin folder
 
 
@@ -1372,7 +1437,7 @@ class Prepared:
     """One plugin of the file, unpacked in the staging folder and read: `found` as LBD will see it
     (`lbd.plugins.Found`), the packages to install, the version it replaces (an update), or why
     it can't be added (`error`)."""
-    wheel: Wheel
+    wheel: Any                      # a Wheel; for a project folder its name, version and listed packages
     staged: Path                    # <scratch>/<n>/<id>/<version>
     found: Any = None
     packages: List[Package] = field(default_factory=list)
@@ -1651,6 +1716,81 @@ class Adding:
             finally:
                 source.close()
             return ready, refused
+        finally:
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    # -- the packages of a project folder
+
+    def _prepare_projects(self, found: Sequence[Any], scratch: Path, work: Work) -> List[Prepared]:
+        """The packages each plugin of a project folder needs installed, or why it can't have them."""
+        out = []
+        for f in found:
+            work.check()
+            project = SimpleNamespace(name=f.distribution, version=f.version, requires=_not_here(f.requires))
+            item = Prepared(wheel=project, staged=scratch / "packages" / f.id, found=f, error=f.error)
+            out.append(item)
+            if item.error is not None or not project.requires:
+                continue
+            try:
+                _inside_or_refused(item.staged, scratch, f.name)
+                item.packages = resolve(project, [], self.pins, self.uv, [], work, self.extras)
+                self._refuse_shadowed(item, [], [m for p in item.packages for m in (self.in_part.get(p.name) or [])])
+            except Stopped:
+                raise
+            except PluginRefused as e:
+                item.error = str(e)
+        return out
+
+    def preview_projects(self, found: Sequence[Any], token: Optional[str] = None) -> List[Dict[str, Any]]:
+        """What adding a project folder's plugins (`found`) would add: as `preview`'s "plugins"."""
+        work = self._begin(token)
+        scratch = new_scratch(self.folder)
+        try:
+            items = self._prepare_projects(found, scratch, work)
+            work.check()
+            return [i.page() for i in items]
+        finally:
+            self._end(token)
+            shutil.rmtree(scratch, ignore_errors=True)
+
+    def add_projects(self, found: Sequence[Any], expected: Optional[Dict[str, List[str]]]) -> Dict[str, List[Package]]:
+        """Install the packages of a project folder's plugins, each into `packages_folder`/<id>, as
+        they were shown (`expected`, as in `add`): per plugin id what was installed. Refused whole,
+        with nothing left installed, when one can't be."""
+        work = Work()
+        scratch = new_scratch(self.folder)
+        try:
+            items = self._prepare_projects(found, scratch, work)
+            for item in items:
+                if item.error is not None and item.found.error is None:
+                    raise _refused(item.error, status=409, cause=lbd.io.A_PLUGIN)
+                if sorted((expected or {}).get(item.id, [])) != sorted(item.expected()):
+                    now = ", ".join(f"{p.name}=={p.version}" for p in item.packages) or "none"
+                    raise _refused(f"the packages {item.found.name} needs aren't the ones that were shown (now: {now}). "
+                                   "Nothing was added. Read the folder again (Add a plugin → Read it), then Add.",
+                                   status=409, cause=lbd.io.YOUR_ACTION)
+            for item in items:
+                if item.packages:
+                    item.staged.mkdir(parents=True)
+                    install_packages(item.packages, item.staged, self.uv, [], item.found.name, work)
+                    self._refuse_shadowed(item, list(self._files_of(item.staged)))
+            moved: List[Path] = []
+            try:
+                for item in items:
+                    dest = packages_folder(self.folder) / item.id
+                    remove_tree(dest, aside_folder(self.folder))        # left by one added before
+                    if item.packages:
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        os.replace(item.staged, dest)
+                        moved.append(dest)
+            except OSError as e:
+                for dest in moved:
+                    with contextlib.suppress(OSError):
+                        remove_tree(dest, aside_folder(self.folder))
+                raise _refused(f"Nothing was added: the packages couldn't be put into {packages_folder(self.folder)} "
+                               f"({_os_words(e)}). Make room, or close the program that holds them, and add the folder "
+                               "again.", status=500, cause=lbd.io.THE_COMPUTER) from None
+            return {i.id: i.packages for i in items}
         finally:
             shutil.rmtree(scratch, ignore_errors=True)
 

@@ -55,6 +55,8 @@ class Found:
     manifest: Optional[Manifest] = None
     error: Optional[str] = None
     metadata: Dict[str, str] = field(default_factory=dict)   # summary, requires_python, license, author, homepage, issues
+    requires: List[str] = field(default_factory=list)   # a project folder's [project] dependencies, as written
+    packages: Optional[Path] = None     # a project folder added in LBD Viewer: where its packages are (after path_entry)
 
     @property
     def usable(self) -> bool:
@@ -334,7 +336,8 @@ def in_development_folder(folder: Union[str, Path]) -> List[Found]:
         found = Found(id=ep_name, version=str(version or ""), source="development", where=project_file,
                       path_entry=None, distribution=str(project.get("name") or folder.name),
                       found_by="pyproject.toml",
-                      metadata=_project_metadata(project))
+                      metadata=_project_metadata(project),
+                      requires=[str(r) for r in project.get("dependencies") or []])
         if not version:
             found.error = f"{ep_name}: write the version in {project_file} ([project] version = \"…\") to use it as a development plugin"
             out.append(found)

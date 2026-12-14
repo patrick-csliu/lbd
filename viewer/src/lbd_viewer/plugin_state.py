@@ -797,6 +797,23 @@ class Plugins:
                                 f"on ({', '.join(changed)}). Turn it on again in Settings → Plugins if the change "
                                 "is yours.", status=409, cause=lbd.io.A_PLUGIN)
 
+        self._refuse_missing(found)
+
+    def _refuse_missing(self, found: Any) -> None:
+        """An added project folder whose listed packages aren't all there isn't turned on or started:
+        refused with their names and what to do (one added by an older LBD, or a package added to its
+        `pyproject.toml` since). A `--plugin-dev` one is its author's: it fails as Python says."""
+        if found.source != "development" or not found.requires or self.plugin_dev(found):
+            return
+        from .plugin_install import missing_packages
+
+        missing = missing_packages(found, lambda: self.adding.pins)
+        if missing:
+            raise PluginRefused(f"{found.name} {found.version} can't start: it needs {', '.join(missing)}, which "
+                                f"{'is' if len(missing) == 1 else 'are'}n't installed for it. Press Remove… on its card "
+                                "in Settings → Plugins, then add its folder again: LBD shows the packages and installs "
+                                "them. Its settings stay.", status=409, cause=lbd.io.A_PLUGIN)
+
     def _project_of(self, found: Any) -> Optional[Path]:
         """The project folder of a plugin added with `POST /api/plugins/add` (its files are
         checked); None for any other (a --plugin-dev one is never checked)."""
@@ -826,8 +843,15 @@ class Plugins:
                 refused.append(Found(id=f.name, version="", source="development", where=f / "pyproject.toml",
                                      path_entry=None, distribution=f.name, found_by="pyproject.toml",
                                      error=_in_data_folder(f, holder)))
-        return refused + discover(environment=self.environment, plugin_folder=self.folder, dev_folders=folders,
-                                  data_folders=data)
+        out = refused + discover(environment=self.environment, plugin_folder=self.folder, dev_folders=folders,
+                                 data_folders=data)
+        from .plugin_install import packages_folder
+
+        for found in out:                          # an added project folder: the packages LBD installed for it
+            if found.source == "development" and found.usable and not self.plugin_dev(found):
+                packages = packages_folder(self.folder) / found.id
+                found.packages = packages if packages.is_dir() else None
+        return out
 
     def _dev_folder_of(self, found: Any) -> Optional[Path]:
         if found.source != "development":
@@ -973,6 +997,7 @@ class Plugins:
             found = self.get(plugin_id)
             if not found.usable:
                 raise PluginRefused(f"{found.name} {found.version} can't be turned on: {found.error}", status=409)
+            self._refuse_missing(found)
             if self.plugin_dev(found):
                 self._dev_off.discard(plugin_id)
             else:
@@ -1054,10 +1079,11 @@ class Plugins:
 
     def add(self, path: str, packages: Optional[Dict[str, List[str]]] = None,
             sha256: Optional[str] = None) -> Dict[str, Any]:
-        """Add a plugin from a folder: a plugin project (development); or from a wheel, a bundle
-        (`.lbdplugin`) or a folder of wheels (plugin_install.py, 30f), into LBD's plugin folder.
-        It is off until turned on. For a file: `sha256` and `packages` (per plugin id the packages
-        the page showed) as `preview` gave them, needed: what is added is what was shown."""
+        """Add a plugin from a folder: a plugin project (development), used where it is, its packages
+        installed beside LBD's plugin folder; or from a wheel, a bundle (`.lbdplugin`) or a folder of
+        wheels (plugin_install.py, 30f), into LBD's plugin folder. It is off until turned on.
+        `packages` (per plugin id the packages the page showed) and, for a file, `sha256`, as
+        `preview` gave them, needed: what is added is what was shown."""
         installing = self._install_source(path)
         if installing is not None:
             if packages is None or sha256 is None:
@@ -1066,13 +1092,17 @@ class Plugins:
             return self._add_from_file(installing, packages, sha256)
         p, results = self._project_folder(path)
         folder = str(p.resolve())
-        with self._lock:
+        with self._add_lock, self._holding([f.id for f in results]):
             if self._added_already(p):
                 raise PluginRefused(f"{folder} is added already", status=409)
-            self.state.add_folder(folder)
-            self._found = None
+            installed = self.adding.add_projects(results, packages)
+            with self._lock:
+                self.state.add_folder(folder)
+                self._found = None
         for f in results:
-            self._log(f, "Info", f"added from {folder} (development; off until turned on)")
+            names = ", ".join(f"{q.name} {q.version}" for q in installed[f.id]) or "none"
+            self._log(f, "Info", f"added from {folder} (development; packages installed for it: {names}; off until "
+                                 "turned on)")
         self._changed()
         return {"added": [f.id for f in results], "revision": self.revision}
 
@@ -1122,12 +1152,13 @@ class Plugins:
         the start: the aside folder when it is empty, the cache folder (`plugin-cache/<id>`) of a
         plugin that is no more (neither in the state nor found anywhere), and the per-call
         temporary folders (`plugin-cache/.temp/<id>/<pid>-<start>`) of processes that ended (never
-        one of a process that runs), with the plugin's `.temp/<id>` when it was removed. Only
+        one of a process that runs), with the plugin's `.temp/<id>` when it was removed, and the
+        packages of a project folder that is no more (`plugin-packages/<id>`). Only
         LBD's own folders: what is in them is a plugin's cache, made again when needed. What can't
         be deleted (a file still open) is returned, tried again at the next start."""
         import shutil
 
-        from .plugin_install import aside_folder
+        from .plugin_install import aside_folder, packages_folder
         from .plugin_worker import _owner_runs
 
         try:
@@ -1135,9 +1166,6 @@ class Plugins:
         except OSError:
             pass
         cache = self.folder.parent / "plugin-cache"
-        if not cache.is_dir():
-            return []
-        known = set(self.state.plugin_ids()) | {f.id for f in self.found()}
         left: List[str] = []
 
         def delete(path: Path) -> None:
@@ -1146,7 +1174,13 @@ class Plugins:
             except OSError:
                 left.append(str(path))
 
-        for child in sorted(cache.iterdir()):
+        packages = packages_folder(self.folder)
+        with self._add_lock:                           # not those of one being added now
+            known = set(self.state.plugin_ids()) | {f.id for f in self.found()}
+            for child in sorted(packages.iterdir()) if packages.is_dir() else []:
+                if child.name not in known:
+                    delete(child)
+        for child in sorted(cache.iterdir()) if cache.is_dir() else []:
             if child.is_dir() and not child.name.startswith(".") and child.name not in known:
                 delete(child)
         temp = cache / ".temp"
@@ -1302,7 +1336,7 @@ class Plugins:
         `_lock` only while the state changes: its folder is moved aside (one step) without it, and
         deleted from there after everything else (a plugin with thousands of files holds up no
         other request)."""
-        from .plugin_install import delete_aside
+        from .plugin_install import delete_aside, packages_folder
 
         with self._holding([plugin_id]):
             found = self.get(plugin_id)
@@ -1313,17 +1347,21 @@ class Plugins:
                                     f"(pip uninstall {found.distribution})", status=409)
             with self._lock:
                 self._going.add(plugin_id)         # no call or figure starts it again from now
-            gone = None
+            gone: List[Any] = []                   # (where it went, where it was) of each folder taken out
             try:
                 self._end(plugin_id)
                 self.logs.close(plugin_id)         # its log goes with it (and is open no more)
                 if found.source == "development":
                     folder = self._dev_folder_of(found)
                     if folder is not None:
+                        packages = packages_folder(self.folder)
+                        for f in self.found():     # a project may hold several plugins: all go with it
+                            if self._dev_folder_of(f) == folder and (packages / f.id).exists():
+                                gone.append((self._move_folder_aside(f, packages), packages / f.id))
                         with self._lock:
                             self.state.remove_folder(str(folder))
                 else:
-                    gone = self._move_folder_aside(found)
+                    gone.append((self._move_folder_aside(found), self.folder / plugin_id))
                 with self._lock:
                     self.state.forget(plugin_id)
                     self._found = None
@@ -1331,25 +1369,27 @@ class Plugins:
                 with self._lock:
                     self._going.discard(plugin_id)
         self.logs.remove(plugin_id)
-        delete_aside(gone, self.folder / plugin_id)
+        for where, was in gone:
+            delete_aside(where, was)
         from . import log
 
         log.write("Info", f"{found.name} {found.version}: removed ({found.source}: {found.where})")
         self._changed()
         return {"removed": plugin_id, "revision": self.revision}
 
-    def _move_folder_aside(self, found: Any) -> Optional[Path]:
-        """Take `<plugin folder>/<id>` out of the plugin folder (`plugin_install.move_aside`): only
-        a folder right inside LBD's plugin folder (an id like `..` never reaches anything else).
-        Where it went; None when it was gone already."""
-        target = self.folder / found.id
+    def _move_folder_aside(self, found: Any, root: Optional[Path] = None) -> Optional[Path]:
+        """Take `<root>/<id>` out of `root`, LBD's plugin folder (the default) or its folder of packages
+        (`plugin_install.move_aside`): only a folder right inside it (an id like `..` never reaches
+        anything else). Where it went; None when it was gone already."""
+        root = root or self.folder
+        target = root / found.id
         try:
-            inside = target.resolve().parent == self.folder.resolve() and found.id not in ("", ".", "..")
+            inside = target.resolve().parent == root.resolve() and found.id not in ("", ".", "..")
         except OSError:
             inside = False
         if not inside:
             raise PluginRefused(f"{found.name} wasn't removed: {target} isn't a folder in LBD's plugin folder "
-                                f"{self.folder}. Nothing was deleted; remove the plugin's folder by hand.",
+                                f"{root}. Nothing was deleted; remove the plugin's folder by hand.",
                                 status=409, cause=lbd.io.A_PLUGIN)
         from .plugin_install import aside_folder, move_aside
 
@@ -1554,9 +1594,9 @@ class Plugins:
     def preview(self, path: str, token: Optional[str] = None) -> Dict[str, Any]:
         """What adding the folder would add (`POST /api/plugins/preview`), read from its manifests
         before anything is added or run (the user's choice B1/B2): its plugins with what they add
-        and declare. Refused as `add` refuses. A wheel, a bundle or a folder of wheels (30f): also the
-        packages each plugin needs (`packages`, `download`), the version it updates (`update_from`),
-        and why one can't be added (`error`). `token`: the page's name for this reading (its Stop,
+        and declare, the packages each needs (`packages`, `download`) and why one can't be added
+        (`error`). Refused as `add` refuses. A wheel, a bundle or a folder of wheels (30f): also the
+        version it updates (`update_from`). `token`: the page's name for this reading (its Stop,
         `stop_preview`)."""
         installing = self._install_source(path)
         if installing is not None:
@@ -1565,12 +1605,7 @@ class Plugins:
         p, results = self._project_folder(path)
         if self._added_already(p):
             raise PluginRefused(f"{p.resolve()} is added already", status=409)
-        return {"folder": str(p.resolve()), "kind": "project", "plugins": [
-            {"id": f.id, "name": f.name, "version": f.version, "usable": f.usable, "error": f.error,
-             "metadata": dict(f.metadata),
-             "manifest": f.manifest.model_dump(mode="json") if f.manifest is not None else None,
-             "packages": [], "download": 0, "update_from": None}      # a project uses LBD's Python as it is
-            for f in results]}
+        return {"folder": str(p.resolve()), "kind": "project", "plugins": self.adding.preview_projects(results, token)}
 
     def stop_preview(self, token: str) -> Dict[str, Any]:
         """The Add dialog's Stop while that page reads a file: that preview ends (its `uv` too) and

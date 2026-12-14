@@ -2,9 +2,9 @@
 // anything is added or run, the dialog lists what each of its plugins adds and declares, read by
 // the server from the manifest (the user's choices B1/B2); Add then adds it, off until turned on.
 // Plan 30f: a file is a wheel (.whl) or a bundle (.lbdplugin, perhaps a pack of several plugins);
-// for those the dialog also lists the packages each plugin installs into its own folder (with
-// sizes, those to download marked) and the version an update replaces, all before anything is
-// installed. A folder is a plugin's project (added for development) or an unpacked bundle.
+// a folder is a plugin's project (added for development) or an unpacked bundle. For all of them
+// the dialog also lists the packages LBD installs for each plugin (with sizes, those to download
+// marked), and the version an update replaces, all before anything is installed.
 
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -26,11 +26,11 @@ export function bytes(n: number | null): string {
 }
 
 /** The packages a plugin installs into its own folder, shown before it is added. */
-function Packages({ packages, download }: { packages: PluginPackage[]; download: number }) {
+function Packages({ packages, download, project }: { packages: PluginPackage[]; download: number; project: boolean }) {
   if (!packages.length) return null;
   return (
     <div className="small" role="group" aria-label="Packages it installs">
-      Packages it installs into its own folder (LBD's own packages are never replaced):
+      {project ? "Packages LBD installs for it, in LBD's own data (nothing is written into the project's folder; LBD's own packages are never replaced):" : "Packages it installs into its own folder (LBD's own packages are never replaced):"}
       <ul>
         {packages.map((p) => (
           <li key={p.name}>
@@ -109,7 +109,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
       // the packages as shown: a plugin whose packages changed since is refused, not added unseen
       // and the file's checksum as it was read: a file changed since, or a plugin not shown, is refused
       const packages = Object.fromEntries(preview.plugins.map((p) => [p.id, p.packages.map(shownPackage)]));
-      const r = await api.addPlugin(preview.folder, preview.kind === "project" || !preview.sha256 ? undefined : { sha256: preview.sha256, packages });
+      const r = await api.addPlugin(preview.folder, { sha256: preview.sha256, packages });
       await readPlugins();
       const name = (id: string) => preview.plugins.find((p) => p.id === id)?.name ?? id;
       const added = r.added.map((id) => (r.updated?.[id] ? `${name(id)} (updated from ${r.updated[id]})` : name(id)));
@@ -176,7 +176,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
             </button>
           </p>
         )}
-        {busy === "adding" && <p className="muted small">Adding it: its packages are installed into its own folder…</p>}
+        {busy === "adding" && <p className="muted small">Adding it and installing the packages it needs…</p>}
         {problem && <Problem>{problem}</Problem>}
         {shown && (
           <div className="add-plugin-list" aria-label="What adding it adds">
@@ -197,7 +197,7 @@ export function AddPluginDialog({ onClose }: { onClose: () => void }) {
                       Updates {p.name} {p.update_from} to {p.version}: its settings are kept, and it is off until you turn it on again.
                     </Note>
                   )}
-                  {!p.error && <Packages packages={p.packages} download={p.download} />}
+                  {!p.error && <Packages packages={p.packages} download={p.download} project={preview.kind === "project"} />}
                   <PluginFacts plugin={plugin} declaresFirst />
                 </div>
               );

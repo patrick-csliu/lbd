@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Plugins from a folder**
+
+- **A plugin added from its project folder gets the packages it needs.** In the installed app such a plugin was added and turned on without a word, then failed (Fit: "No module named 'scipy'"). **Add a plugin…** now lists the packages with their sizes and installs them, as for a plugin file; nothing is written into the project's folder. A package that is missing all the same is named, with what to do.
+
 **Data safety, copies and folders** (plan 39)
 
 - **A change of a data file is made completely, or not at all.** A label, a saved view, a saved fit or an id changed on a full disk, or by a program stopped at a bad moment, could leave a file that LBD couldn't open any more. LBD Viewer and Python now keep what they will replace in a small undo note on this computer first; after a stop the old file is put back by itself, with a message. MATLAB and Julia change a copy that takes the file's place (files up to 200 MB). The file format is the same. A file opened with `mode="r+"` is still changed directly, but refused when the disk is full.

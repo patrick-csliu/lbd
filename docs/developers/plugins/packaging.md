@@ -73,6 +73,12 @@ a package the index gives no checksum for is refused. What LBD installs is the p
 installing, its folder must hold the plugin and the packages shown, and no other plugin (an
 `lbd.plugins` entry point of another package), or nothing is added.
 
+A **project folder** added with **Add a plugin…** gets its packages the same way, shown first, into
+`<local data>/plugin-packages/<id>/` (nothing is written into the project); one that the Python LBD
+runs with already has is used from there. They are installed when the folder is added: after you
+list another package in `pyproject.toml`, remove the plugin and add its folder again (LBD names
+the missing package until then). `--plugin-dev` installs nothing: it uses the Python LBD runs with.
+
 So ask for a range, not one exact version (`scipy>=1.11`, not `scipy==1.11.2`), and don't pin
 packages LBD has: write the lowest version you need. Only wheels are installed, never source
 packages (building one would run its code while the plugin is added): a package with no wheel for
@@ -224,6 +230,7 @@ open) is never used and is removed at LBD's next start too.
 | What | Where |
 |---|---|
 | A plugin added from a file, with its packages | `<local data>/plugins/<id>/<version>/` |
+| The packages of an added project folder | `<local data>/plugin-packages/<id>/` |
 | A plugin being added (removed when done) | `<local data>/plugin-staging/` |
 | A removed plugin's folder, until it is deleted | `<local data>/plugins/.removing/` |
 | `uv`'s downloads, and the installed app's Python for `uv` | `<local data>/plugin-tools/` |

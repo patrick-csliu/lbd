@@ -538,7 +538,7 @@ def _read(worker: _Worker, calls: Any) -> None:
 
 def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
     """A plugin worker's life (the target of its process). `setup`: the plugin's `id`, `name`,
-    `version`, `path_entry` (put on sys.path, last), `lbd_version`, `network` (declared), `warm`."""
+    `version`, `path_entry` and `packages` (put on sys.path, last), `lbd_version`, `network` (declared), `warm`."""
     import queue
     import signal
 
@@ -575,6 +575,8 @@ def serve(conn: Any, parent_pid: int, setup: Dict[str, Any]) -> None:
     _no_python_processes(worker)
     if setup.get("path_entry"):
         sys.path.append(setup["path_entry"])
+    if setup.get("packages"):                           # a project folder's packages (plugin_install.py)
+        sys.path.append(setup["packages"])
     logger = logging.getLogger("lbd.plugins")
     logger.addHandler(_log_handler(worker))
     logger.setLevel(5)                                  # every line goes to LBD; it decides what is written

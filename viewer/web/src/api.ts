@@ -483,7 +483,7 @@ export interface PluginPreview {
 }
 
 /** A package a plugin needs that LBD doesn't have: installed into the plugin's own folder.
- *  `source` "included": in the plugin's file; "download": fetched when it is added. */
+ *  (for a project folder: beside it, in LBD's own data). `source` "included": in the plugin's file; "download": fetched when it is added. */
 export interface PluginPackage {
   name: string;
   version: string;
@@ -2653,8 +2653,8 @@ export const api = {
   /** Add a plugin from its project folder (development), a wheel, a bundle or a folder of wheels;
    *  off until turned on. For a file, `shown`: the preview's checksum and per plugin the packages
    *  shown (`name==version`): a file or packages changed since, or a plugin not shown, is refused. */
-  addPlugin: (path: string, shown?: { sha256: string; packages: Record<string, string[]> }) =>
-    call<PluginAdded>("POST", "/api/plugins/add", shown ? { path, ...shown } : { path }),
+  addPlugin: (path: string, shown: { sha256?: string; packages: Record<string, string[]> }) =>
+    call<PluginAdded>("POST", "/api/plugins/add", { path, ...shown }),
   /** Remove a plugin; `settings`: its settings file too. */
   removePlugin: (id: string, settings = false) =>
     call<{ removed: string; revision: number; settings_removed: boolean }>("DELETE", `/api/plugins/${encodeURIComponent(id)}`, undefined, settings ? { settings: "true" } : undefined),

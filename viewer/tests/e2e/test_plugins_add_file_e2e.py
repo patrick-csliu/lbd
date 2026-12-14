@@ -155,3 +155,28 @@ def test_save_as_file_on_its_card_gives_the_package_as_installed(viewer, new_pag
     expect(toast(page, f"Hello 0.1.0 was saved as {saved}")).to_be_visible()
     assert asked == ["lbd-hello-0.1.0.lbdplugin"]
     assert plugins.preview(str(saved))["plugins"][0]["id"] == "lbd-hello"       # a plugin file Add a plugin… reads
+
+
+def test_a_project_folder_shows_and_gets_its_packages_too(viewer, new_page, tmp_path, monkeypatch):
+    """Fit added from its folder in the installed app had no scipy, and nothing said so."""
+    index = tmp_path / "index"
+    package_wheel(index, "lbd-test-dep", "1.0")
+    for name, value in (("UV_NO_INDEX", "1"), ("UV_OFFLINE", "1"), ("UV_FIND_LINKS", str(index))):
+        monkeypatch.setenv(name, value)
+    folder = make_plugin(tmp_path / "projects", "lbd-needs", "def value():\n    return 1\n", commands("value"), name="Needs")
+    project = folder / "pyproject.toml"
+    project.write_text(project.read_text(encoding="utf-8").replace(
+        "[project]\n", '[project]\ndependencies = ["lbd-test-dep"]\n'), encoding="utf-8")
+
+    page = new_page("Explore")
+    settings = open_settings(page, "Plugins")
+    settings.get_by_role("button", name="Add a plugin…").click()
+    add = page.get_by_role("dialog", name="Add a plugin")
+    add.get_by_label("Plugin file or folder").fill(str(folder))
+    add.get_by_role("button", name="Read it").click()
+    packages = add.get_by_role("group", name="Packages it installs")
+    expect(packages).to_contain_text("lbd-test-dep 1.0")
+    expect(packages).to_contain_text("nothing is written into the project's folder")
+    add.get_by_role("button", name="Add", exact=True).click()
+    expect(toast(page, "Added Needs: off until you turn it on")).to_be_visible()
+    assert (viewer.state.plugins.folder.parent / "plugin-packages" / "lbd-needs" / "lbd_test_dep").is_dir()

@@ -438,6 +438,7 @@ class _Worker:
         self.conn, child = ctx.Pipe()
         setup = {"id": found.id, "name": found.name, "version": found.version,
                  "path_entry": str(found.path_entry) if found.path_entry else None,
+                 "packages": str(found.packages) if getattr(found, "packages", None) else None,
                  "lbd_version": VERSION, "warm": warm, "lane": lane,
                  "network": bool(found.manifest is not None and found.manifest.declares.network.uses),
                  **(places or {})}                  # LBD's own files and the viewer's port (`PluginHost.places`)
@@ -671,7 +672,8 @@ class PluginHost:
         if not self.lbd_places and self.viewer_port is None:
             return {}
         readable = [str(Path(p) / n) for p in self.lbd_places[:1] for n in ("styles", "settings.json")]
-        return {"lbd_places": self.lbd_places, "lbd_own": [str(found.path_entry)] if found.path_entry else [],
+        own = [str(p) for p in (found.path_entry, getattr(found, "packages", None)) if p]
+        return {"lbd_places": self.lbd_places, "lbd_own": own,
                 "lbd_readable": readable, "viewer_port": self.viewer_port,
                 "viewer_records": self.viewer_ports.get("records", []), "viewer_marks": self.viewer_ports.get("marks", [])}
 

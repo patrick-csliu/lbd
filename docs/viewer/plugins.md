@@ -51,7 +51,8 @@ tab's goes on) and adds nothing. **Add** adds what was shown (if the file or a p
 changed since, nothing is added); **Cancel** adds and installs nothing.
 
 - A plugin is off until you turn it on in its card.
-- Its packages go into its own folder only, in LBD's plugin folder. LBD's own packages are
+- Its packages go into its own folder only, in LBD's plugin folder. A project folder is used where
+  it is and nothing is written into it: its packages go into LBD's own data. LBD's own packages are
   never replaced: a plugin that needs another version of one (for example another numpy) isn't
   added, and the dialog says which package and which versions. A plugin made for another Python
   or system is refused with the reason too.
@@ -105,7 +106,8 @@ says what the plugin is; what you set for it is on its own page.
   or what is wrong.
 - **Report…** shows a text for the plugin's author: its version and where it comes from, LBD's
   version, your system and the last lines of its log. Nothing is sent: copy it into your report.
-- **Remove…** asks first. A project folder is only forgotten (the folder stays); a plugin in LBD's
+- **Remove…** asks first. A project folder is only forgotten (the folder stays; the
+  packages LBD installed for it go); a plugin in LBD's
   plugin folder is deleted from it, with the packages it installed there and its log. Its
   settings: *Keep them* (adding the plugin again brings them back) or *Remove them too*. LBD
   doesn't remove a plugin given with `--plugin-dev` (start the viewer without it) or one installed
@@ -120,7 +122,8 @@ says what the plugin is; what you set for it is on its own page.
 - *N functions can have a key*: a link to ☰ → **Keyboard shortcuts…**, at that plugin's functions
   ([below](#keys-for-a-plugins-functions)), for a plugin that lets you give its functions keys.
 - When a plugin was turned off because its files changed since you turned it on, the card lists
-  the files; turn it on again to use it as it is now.
+  the files; turn it on again to use it as it is now. If a project folder lists a package that
+  isn't installed for it, LBD names the package: remove the plugin and add its folder again.
 - How often it stopped working, and **Ask again** when you chose not to be asked
   ([When a plugin stops working](#when-a-plugin-stops-working)).
 
@@ -134,6 +137,8 @@ What LBD keeps for plugins is in LBD's local data folder (`%LOCALAPPDATA%\lbd\` 
 
 - `plugins/`: the plugins you added from a file, each with the packages it installed. Removing a
   plugin (**Remove…**) deletes its folder.
+- `plugin-packages/`: the packages LBD installed for the project folders you added. Removing the
+  plugin deletes them.
 - `plugin-cache/`: each plugin's own cache. A removed plugin's cache is deleted at LBD's next
   start.
 - `plugin-tools/`: the tools for adding plugins that need packages: the Python that `uv` downloads
