@@ -3,7 +3,7 @@ import { PluginActionsBox } from "./plugins/ActionsRow";
 import { setLibrarySelection, usePlugins } from "./plugins/plugins";
 import type React from "react";
 import { useAskFirst } from "./askFirst";
-import { CSSProperties, Dispatch, FormEvent, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { CSSProperties, Dispatch, KeyboardEvent, MouseEvent, ReactNode, SetStateAction, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   ApiError,
@@ -57,7 +57,8 @@ import { Setting } from "./settingsUi";
 import { labelPath, shortLabel } from "./labelText";
 import { whereItGoes } from "./labelPath";
 import { newNotes, pluginCellText, pluginCellTip, pluginColumnTip, setPluginColumns, usePluginColumns } from "./pluginColumns";
-import type { PluginColumn } from "./api";
+import type { FolderKind, PluginColumn } from "./api";
+import { changeKindRequest, FOLDER_KINDS, FolderAdd } from "./FolderAdd";
 import { cellText, cellTip, chosenColumns as chosenColumnsOf, COLUMNS, createdText, dateZoneName, DEFAULT_COLUMNS, writtenText, gridTemplate, localTime, MIN_COL, shortDay, shortMoment, Widths } from "./libraryColumns";
 import { borderMoved } from "./columnWidths";
 import { columnWidthQuestion, reorder, useColumnMove } from "./columnDrag";
@@ -101,7 +102,7 @@ interface Props {
   onQuery: Dispatch<SetStateAction<LibraryQuery>>;
   selected: string | null;
   onSelect: (path: string | null) => void;
-  onRootsChanged: (roots: string[]) => void;
+  onRootsChanged: (roots: string[], kinds?: Record<string, FolderKind>) => void;
   onLibrarySettings: (s: AppState) => void;
   onOpenIn: (path: string, where: string) => void;
   onOpenInNewBrowserTab: (path: string) => void;
@@ -1034,6 +1035,7 @@ export default function LibraryPage(props: Props) {
             if (!keys.add && !keys.range) setFiltersOpen(false);
           }}
           onRootsChanged={onRootsChanged}
+          kinds={state.folder_kinds}
           platform={state.platform}
           onMenu={setMenu}
           onConfirm={setConfirm}
@@ -1549,6 +1551,7 @@ function LibraryFolders({
   typed,
   onFolders,
   onRootsChanged,
+  kinds,
   platform,
   onMenu,
   onConfirm,
@@ -1565,14 +1568,15 @@ function LibraryFolders({
   typed: number;
   /** the folders chosen now (none: all), and the keys held at the click */
   onFolders: (chosen: string[], keys: ChoiceKeys) => void;
-  onRootsChanged: (roots: string[]) => void;
+  onRootsChanged: (roots: string[], kinds?: Record<string, FolderKind>) => void;
+  /** where each open folder is kept, of those that were said */
+  kinds: Record<string, FolderKind>;
   platform: string;
   onMenu: (m: MenuAt) => void;
   onConfirm: (r: ConfirmRequest) => void;
 }) {
   const toast = useToast();
   const [adding, setAdding] = useState(roots.length === 0);
-  const [typedPath, setTypedPath] = useState("");
   const pathInput = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (addAsked) setAdding(true);
@@ -1590,23 +1594,13 @@ function LibraryFolders({
   const isChosen = (path: string) => chosen.includes(path);
   const only = (path: string) => chosen.length === 1 && chosen[0] === path;
 
-  const addRoot = async (path: string) => {
-    try {
-      onRootsChanged((await api.addRoot(path)).roots);
-      setTypedPath("");
-      setAdding(false);
-    } catch (e) {
-      toast((e as Error).message, "error");
-    }
+  const addRoot = async (path: string, kind: FolderKind) => {
+    onRootsChanged((await api.addRoot(path, kind)).roots, { ...kinds, [path]: kind });
+    setAdding(false);
   };
-  const browse = async () => {
-    try {
-      const r = await api.pickFolder();
-      if (r.path) await addRoot(r.path);
-    } catch (e) {
-      // 501: no native dialog here (e.g. Linux without tkinter) — the path box still works.
-      toast((e as Error).message, e instanceof ApiError && e.status === 501 ? "info" : "error");
-    }
+  const setKind = async (path: string, kind: FolderKind) => {
+    onRootsChanged(roots, (await api.setFolderKind(path, kind)).folder_kinds);
+    toast(`${baseName(path)}: ${FOLDER_KINDS[kind].short}. ${FOLDER_KINDS[kind].does}`);
   };
   const removeRoot = async (path: string) => {
     onRootsChanged((await api.removeRoot(path)).roots);
@@ -1667,13 +1661,12 @@ function LibraryFolders({
       menuAt(e, [
         ...fileEntries(f.path, platform, toast),
         { label: only(f.path) ? "Show all folders" : "Show only this folder", onClick: () => onFolders(only(f.path) ? [] : [f.path], none) },
+        ...(isRoot
+          ? ([{ label: `Kept: ${kinds[f.path] ? FOLDER_KINDS[kinds[f.path]].short : "not said"}…`, title: "Where this folder is kept: only here, synced, or online only", onClick: () => onConfirm(changeKindRequest(f.path, kinds[f.path] ?? null, (k) => setKind(f.path, k))) }] as MenuEntry[])
+          : []),
         ...(isRoot ? (["-", { label: "Remove from the Library…", danger: true, onClick: () => askRemove(f) }] as MenuEntry[]) : []),
       ]),
     );
-  };
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    if (typedPath.trim()) addRoot(typedPath.trim().replace(/^"(.*)"$/, "$1"));
   };
   const toggle = (path: string) =>
     setOpen((o) => {
@@ -1727,18 +1720,9 @@ function LibraryFolders({
         </div>
       </div>
       {adding && (
-        <form className="add-folder" onSubmit={submit}>
-          <button type="button" onClick={browse}>
-            Browse…
-          </button>
-          <span className="muted">or paste a path</span>
-          <div className="row">
-            <input ref={pathInput} value={typedPath} onChange={(e) => setTypedPath(e.target.value)} placeholder="C:\Data\measurements  or  /home/me/data" aria-label="Folder path" />
-            <button type="submit" className="primary" disabled={!typedPath.trim()}>
-              Add
-            </button>
-          </div>
-        </form>
+        <div className="add-folder">
+          <FolderAdd taken={roots} onAdd={addRoot} input={pathInput} narrow />
+        </div>
       )}
       <ul className="library-tree" role="tree" aria-label="Folders" aria-multiselectable="true">
         <li role="treeitem" aria-selected={chosen.length === 0}>

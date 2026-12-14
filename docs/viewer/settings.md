@@ -27,6 +27,7 @@ memory limit is only warned about, under its field.
 | **Theme** | *Light* at first. *System* follows the light or dark mode of your system, also when it changes while the viewer is open; *Light* and *Dark* stay as chosen. Figures, Explore's pictures and the Library's previews always stay on white: a picture of data keeps the colours it is drawn with. The Help pages have their own light/dark switch. |
 | **Files opened from Explorer / Finder open in** | *This viewer (a tab)*, the default: in the viewer page you used last. *A new browser tab*: a new page every time. |
 | **Data files go to** | *Explore* (the default) or *Figure*, for a data file double-clicked outside LBD. A file being measured always opens in Explore. |
+| **Settings and presets** (For another computer) | **Save to a file…** writes LBD's settings and your presets into one file. **Take from a file…** on the other computer lists what would change before it changes anything; the settings and the presets can be taken separately. A preset whose name is another one there is kept beside it (*mine 2*). What belongs to one computer isn't in the file: folders, memory, the screen's size, the answer about new versions, and plugins with their settings. |
 
 ## Display
 
@@ -78,7 +79,8 @@ either. Calibrating the screen replaces it.
 
 | Setting | What it does |
 |---|---|
-| **Read each file's details** | On (the default): the title, date, sweep size, values and metadata of every file are read, to list and search them. Off: names, sizes and file dates only. Switch it off for cloud folders whose files are kept only online: see [Previews → Reading each file's details](previews.md#reading-each-files-details-cloud-storage). |
+| **Where each folder is kept** | Each open folder with its answer: *Only on this computer*, *Synced with other computers*, *Online only*, or *not set* for a folder added before LBD asked (it is read as before). Click one to change it. See [First start](../getting-started/first-start.md#where-each-folder-is-kept). |
+| **Read each file's details** | On (the default): the title, date, sweep size, values and metadata of every file are read, to list and search them. Off: names, sizes and file dates only, in every folder. A folder kept *online only* is never read by itself, so this can stay on: see [Previews → Reading each file's details](previews.md#reading-each-files-details-cloud-storage). |
 | **Draw previews of** | *Every file (in the background)* (the default; needs **Read each file's details**), *The selected file and rows near it*, or *Only when I click Show preview*. See [Previews](previews.md#reading-each-files-details-cloud-storage). |
 | **Picture cache** | How many preview pictures are kept, and their size; **Empty** deletes them. They are drawn again as needed; previews chosen in Explore are kept. |
 | **Show dates in** | *This computer's time zone* (the default), *Another time zone*, or *As written in the file*. See [Library → Dates](library.md#dates). |

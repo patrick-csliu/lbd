@@ -1,31 +1,23 @@
 // The first start's questions (plan 18, 18.8): only what would cause harm or surprise if left at its
 // default. Everything else stays in Settings.
-// 1. The data folders.
-// 2. For each folder: on this computer only, synced with other computers, or in the cloud with files
-//    kept online only (asked, never guessed). A folder kept online only turns "Read each file's
-//    details" off, so the Library doesn't download every file.
-// 3. If a folder is synced: how LBD edits data files (in place or copy and swap), both explained.
-// 4. Which previews the Library draws: of every file (which reads every file), of the selected file
-//    and rows near it, or only when asked. Every file can't be chosen while a folder is kept online only.
-// 5. Whether LBD checks online for new versions.
+// 1. The data folders, and in the same place where each is kept (FolderAdd.tsx): only on this computer, synced with other
+//    computers, or online only. Asked, never guessed; LBD opens no file by itself in a folder kept online only.
+// 2. If a folder is synced: how LBD edits data files (in place or copy and swap), both explained.
+// 3. Which previews the Library draws: of every file (which reads every file), of the selected file
+//    and rows near it, or only when asked.
+// 4. Whether LBD checks online for new versions.
 // Every question starts with its first answer (that can be chosen) chosen. Nothing is saved, and nothing starts (no folder
 // is read), until Start: the answers are kept here until then, the folders too.
 // It can't be closed: closed half-way (the page closed), it is shown again next time. Settings from
-// before it, with folders in them (an upgrade), get only question 5.
+// before it, with folders in them (an upgrade), get only question 4.
 
 import { useEffect, useRef, useState } from "react";
 import { RemoveButton } from "./ui/buttons";
-import { api, ApiError, AppState, baseName, DataFileEdits, PreviewMode } from "./api";
+import { api, AppState, baseName, DataFileEdits, PreviewMode } from "./api";
 import { EDIT_TEXTS } from "./askFirst";
-import { docsUrl } from "./help";
+import { FOLDER_KINDS, FolderAdd, FolderKindQuestion } from "./FolderAdd";
+import type { FolderKind } from "./api";
 import { PREVIEW_CHOICES } from "./LibraryPage";
-
-type FolderKind = "local" | "synced" | "online";
-const KINDS: [FolderKind, string, string][] = [
-  ["local", "On this computer only", "Not copied to other computers by a sync tool"],
-  ["synced", "Synced with other computers", "A sync tool (Synology Drive, OneDrive, Dropbox, …) keeps a copy here and on other computers"],
-  ["online", "In the cloud, files kept online only", "A file is downloaded when it is opened"],
-];
 
 /** The questions still to ask with these settings, or null when there are none. */
 export function firstStartNeeded(state: AppState): "all" | "updates" | null {
@@ -36,13 +28,13 @@ export function firstStartNeeded(state: AppState): "all" | "updates" | null {
 export function FirstStart({ state, onSettings }: { state: AppState; onSettings: (s: AppState) => void }) {
   const needed = firstStartNeeded(state);
   const ref = useRef<HTMLDialogElement>(null);
-  const [step, setStep] = useState<"folders" | "kinds" | "edits" | "previews" | "updates">(needed === "all" ? "folders" : "updates");
+  const [step, setStep] = useState<"folders" | "edits" | "previews" | "updates">(needed === "all" ? "folders" : "updates");
   const [roots, setRoots] = useState<string[]>(state.roots); // e.g. a folder given to lbd-view
-  const [kinds, setKinds] = useState<Record<string, FolderKind>>({});
+  const [kinds, setKinds] = useState<Record<string, FolderKind>>(state.folder_kinds);
+  const [asking, setAsking] = useState<string | null>(null); // a folder in the list whose place is being said
   const [edits, setEdits] = useState<DataFileEdits>("in_place");
   const [previews, setPreviews] = useState<PreviewMode>("all");
   const [updates, setUpdates] = useState(true);
-  const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   useEffect(() => {
@@ -51,38 +43,21 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
   }, []);
   if (!needed) return null;
 
-  const kindOf = (r: string): FolderKind => kinds[r] ?? "local";
-  const anySynced = roots.some((r) => kindOf(r) === "synced");
-  const online = roots.some((r) => kindOf(r) === "online");
-  // every file's preview reads every file: not while a folder is kept online only (its details aren't read)
-  const previewsChosen: PreviewMode = online && previews === "all" ? "nearby" : previews;
-  const addFolder = (path: string) => {
-    setError(null);
-    setRoots((rs) => (rs.includes(path) ? rs : [...rs, path]));
-    setTyped("");
-  };
-  const browse = async () => {
-    setError(null);
-    try {
-      const r = await api.pickFolder();
-      if (r.path) addFolder(r.path);
-    } catch (e) {
-      // no system dialog here (e.g. Linux without tkinter): the path box below still works
-      setError(e instanceof ApiError && e.status === 501 ? "There is no folder dialog here: type the folder's path below." : (e as Error).message);
-    }
-  };
+  const anySynced = roots.some((r) => kinds[r] === "synced");
+  const online = roots.some((r) => kinds[r] === "online");
+  const unsaid = roots.find((r) => !kinds[r]);
   const finish = async () => {
     setSaving(true);
     setError(null);
     try {
       if (needed === "all") {
         // the Library settings first, so the folders are read as asked from the start
-        await api.setLibrary({ read_headers: !online, previews: previewsChosen, notice_seen: true, ...(anySynced ? { data_file_edits: edits } : {}) });
+        await api.setLibrary({ read_headers: true, previews, notice_seen: true, ...(anySynced ? { data_file_edits: edits } : {}) });
         const saved = (await api.state()).roots; // as saved now: Start may be clicked again after a problem
         for (const r of saved) if (!roots.includes(r)) await api.removeRoot(r);
         for (const r of roots) {
           try {
-            await api.addRoot(r); // a folder added already is kept once
+            await api.addRoot(r, kinds[r]); // a folder added already is kept once
           } catch (e) {
             setStep("folders");
             throw new Error(`${(e as Error).message}. Remove it from the list, or correct its path and add it again.`);
@@ -96,10 +71,10 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
     }
   };
   const next = () =>
-    setStep(step === "folders" ? "kinds" : step === "kinds" ? (anySynced ? "edits" : "previews") : step === "edits" ? "previews" : "updates");
+    setStep(step === "folders" ? (anySynced ? "edits" : "previews") : step === "edits" ? "previews" : "updates");
   const back = () =>
-    setStep(step === "updates" ? "previews" : step === "previews" ? (anySynced ? "edits" : "kinds") : step === "edits" ? "kinds" : "folders");
-  const ready = step !== "folders" || roots.length > 0;
+    setStep(step === "updates" ? "previews" : step === "previews" && anySynced ? "edits" : "folders");
+  const ready = step !== "folders" || (roots.length > 0 && !unsaid);
 
   return (
     <dialog
@@ -116,55 +91,37 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             {roots.map((r) => (
               <li key={r}>
                 <span title={r}>{r}</span>
-                <RemoveButton what={r} title="Remove this folder from the list" onClick={() => setRoots((rs) => rs.filter((x) => x !== r))} />
+                <button className="link small" aria-expanded={asking === r} title="Where it is kept: click to change it" onClick={() => setAsking((a) => (a === r ? null : r))}>
+                  {kinds[r] ? FOLDER_KINDS[kinds[r]].short : "where is it kept?"}
+                </button>
+                <RemoveButton what={r} title="Remove this folder from the list" onClick={() => (setRoots((rs) => rs.filter((x) => x !== r)), setAsking(null))} />
               </li>
             ))}
           </ul>
-          <button className="first-start-browse" onClick={browse} autoFocus>
-            Add a folder…
-          </button>
-          <form
-            className="row-controls first-start-type"
-            onSubmit={(e) => {
-              e.preventDefault();
-              // checked now, not at Start (F-3113)
-              if (typed.trim()) api.checkFolder(typed).then((r) => addFolder(r.path), (err) => setError((err as Error).message));
-            }}
-          >
-            <input aria-label="A folder's path" placeholder="or type a folder's path" value={typed} onChange={(e) => setTyped(e.target.value)} />
-            <button type="submit" disabled={!typed.trim()}>
-              Add
-            </button>
-          </form>
-        </section>
-      )}
-      {step === "kinds" && (
-        <section aria-label="Where each folder is kept">
-          <p>Where is each folder kept? LBD treats a folder that a sync tool copies to other computers, or one in the cloud, with more care.</p>
-          {roots.map((r) => (
-            <fieldset key={r} className="first-start-kind">
-              <legend title={r}>{baseName(r) || r}</legend>
-              {KINDS.map(([kind, name, tip]) => (
-                <label key={kind} className="check" title={tip}>
-                  <input type="radio" name={`kind-${r}`} checked={kindOf(r) === kind} onChange={() => setKinds((k) => ({ ...k, [r]: kind }))} />
-                  {name}
-                </label>
-              ))}
-            </fieldset>
-          ))}
-          <p className="muted small">
-            In the cloud, with files kept online only: LBD then doesn't read the details of any file, in every folder (one
-            setting for all folders; reading them would download every file); the Library lists names, sizes and dates.
-            Settings → Library → Read each file's details can change it later.
-          </p>
-          <p className="muted small first-start-sync">
-            Use a sync tool that keeps both copies (Synology Drive, OneDrive, Dropbox, Syncthing); one that keeps only the newest can
-            lose another computer's change. More in{" "}
-            <a href={docsUrl("getting-started/several-computers.html")} target="_blank" rel="noopener">
-              Help → Several computers
-            </a>
-            .
-          </p>
+          {asking && roots.includes(asking) ? (
+            <div className="folder-add" role="group" aria-label={`Where ${asking} is kept`}>
+              <p className="folder-add-path" title={asking}>
+                {asking}
+              </p>
+              <FolderKindQuestion kind={kinds[asking] ?? null} onKind={(k) => setKinds((all) => ({ ...all, [asking]: k }))} />
+              <div className="folder-add-buttons">
+                <button onClick={() => setAsking(null)} disabled={!kinds[asking]}>
+                  Done
+                </button>
+              </div>
+            </div>
+          ) : (
+            <FolderAdd
+              first
+              taken={roots}
+              onAdd={(path, kind) => {
+                setRoots((rs) => [...rs, path]);
+                setKinds((all) => ({ ...all, [path]: kind }));
+                setError(null);
+              }}
+            />
+          )}
+          {roots.length > 0 && unsaid && !asking && <p className="small muted">Say first where “{baseName(unsaid) || unsaid}” is kept.</p>}
         </section>
       )}
       {step === "edits" && (
@@ -188,13 +145,13 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             for it, in the background.
           </p>
           {PREVIEW_CHOICES.map(([mode, name]) => (
-            <label key={mode} className="check" title={mode === "all" && online ? "Not for a folder kept online only: it would download every file" : undefined}>
-              <input type="radio" name="previews" checked={previewsChosen === mode} disabled={mode === "all" && online} onChange={() => setPreviews(mode)} />
+            <label key={mode} className="check">
+              <input type="radio" name="previews" checked={previews === mode} onChange={() => setPreviews(mode)} />
               {name}
             </label>
           ))}
           <p className="muted small">
-            {online ? "Every file can't be chosen while a folder is kept online only. " : ""}Settings → Library → Draw previews of can change it later.
+            {online ? "Files in a folder kept online only are drawn only when you select them. " : ""}Settings → Library → Draw previews of can change it later.
           </p>
         </section>
       )}

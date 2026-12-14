@@ -40,6 +40,7 @@ THEMES = ("system", "light", "dark")      # the viewer's colours; "system" follo
 # ("list") or pictures ("pictures").
 LIBRARY_COLUMNS = ("name", "date", "sweep", "values", "folder", "size", "file", "modified",
                    "star", "project", "users", "tags", "comment", "copies")
+FOLDER_KINDS = ("local", "synced", "online")   # where an open folder is kept (folders.py)
 PREVIEW_MODES = ("all", "nearby", "off")
 DATA_FILE_EDITS = ("in_place", "copy_and_swap")   # how finished data files are changed (files.edit_data_file)
 LIST_VIEWS = ("list", "pictures")
@@ -201,7 +202,7 @@ class Config:
         with self._lock:
             data = _read_json(self.settings_path)
         if data is None:
-            return {"roots": [], "default_style": None, "open_files_in": "viewer", "open_data_in": "explore",
+            return {"roots": [], "folder_kinds": [], "default_style": None, "open_files_in": "viewer", "open_data_in": "explore",
                     "theme": "light", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
                     "measurements": dict(MEASUREMENTS_DEFAULTS), "explore": dict(EXPLORE_DEFAULTS),
                     "last_version": None, "updates": dict(UPDATES_DEFAULTS),
@@ -264,6 +265,12 @@ class Config:
             display = _check_display({**DISPLAY_DEFAULTS, **section("display")})
         except ConfigError as e:
             raise ConfigError(f"{self.settings_path}: {e}; fix or delete the file") from None
+        # where each folder is kept (folders.py); a list, so that a folder removed takes its answer with it
+        kinds = data.get("folder_kinds", [])
+        if not isinstance(kinds, list):
+            raise ConfigError(f"{self.settings_path}: 'folder_kinds' must be a list; fix or delete the file")
+        kinds = [{"folder": k["folder"], "kind": k["kind"]} for k in kinds if isinstance(k, dict) and isinstance(k.get("folder"), str)
+                 and k.get("kind") in FOLDER_KINDS]
         # The first start's questions (18.8): asked until answered. Settings from before them with
         # folders in them are past their first start; the version-check question is still asked.
         done = data.get("first_start_done", bool(roots))
@@ -279,7 +286,7 @@ class Config:
                 "open_data_in": open_data, "theme": theme, "library": library, "memory": memory,
                 "measurements": measurements, "explore": explore, "last_version": last_version,
                 "updates": updates, "first_start_done": done, "check_updates": check_updates,
-                "display": display}
+                "display": display, "folder_kinds": kinds}
 
     def settings(self) -> Dict[str, Any]:
         """{"roots": [...], "default_style": name, "open_files_in": ..., "open_data_in": ...,
@@ -288,7 +295,7 @@ class Config:
         default = stored["default_style"] or "default"
         if default not in self.style_names():
             default = "default"
-        return {"roots": stored["roots"], "default_style": default, "open_files_in": stored["open_files_in"],
+        return {"roots": stored["roots"], "folder_kinds": stored["folder_kinds"], "default_style": default, "open_files_in": stored["open_files_in"],
                 "open_data_in": stored["open_data_in"], "theme": stored["theme"], "library": stored["library"],
                 "memory": stored["memory"], "measurements": stored["measurements"], "explore": stored["explore"],
                 "last_version": stored["last_version"], "updates": stored["updates"],
@@ -488,14 +495,40 @@ class Config:
             raise ConfigError(f"not a folder: {text or path}")
         return str(p.resolve())
 
-    def add_root(self, path: str) -> List[str]:
+    def add_root(self, path: str, kind: Optional[str] = None) -> List[str]:
+        """Open a folder; `kind`: where it is kept (folders.KINDS), None: not said."""
         resolved = self.folder_of(path)
         with self._lock:
             s = self.settings()
-            if not any(_same_path(resolved, r) for r in s["roots"]):
+            new = not any(_same_path(resolved, r) for r in s["roots"])
+            if new:
                 s["roots"].append(resolved)
                 self._save_settings(s)
+            if kind is not None:
+                self.set_folder_kind(resolved, kind)
             return s["roots"]
+
+    def set_folder_kind(self, path: str, kind: Optional[str]) -> None:
+        """Say where an open folder is kept (None: not said). KeyError if it isn't open."""
+        if kind is not None and kind not in FOLDER_KINDS:
+            raise ConfigError(f"a folder is kept {', '.join(FOLDER_KINDS[:-1])} or {FOLDER_KINDS[-1]}, not {kind!r}")
+        with self._lock:
+            s = self.settings()
+            root = next((r for r in s["roots"] if _same_path(r, path)), None)
+            if root is None:
+                raise KeyError(f"{path} is not one of your folders")
+            s["folder_kinds"] = [k for k in s["folder_kinds"] if not _same_path(k["folder"], root)] + (
+                [{"folder": root, "kind": kind}] if kind is not None else [])
+            self._save_settings(s)
+
+    def folder_kinds(self) -> Dict[str, str]:
+        """Where each open folder is kept, of those that were said."""
+        s = self.settings()
+        return {r: k["kind"] for r in s["roots"] for k in s["folder_kinds"] if _same_path(k["folder"], r)}
+
+    def online_folders(self) -> List[str]:
+        """The open folders whose files are in the cloud: LBD doesn't open files there by itself."""
+        return [r for r, kind in self.folder_kinds().items() if kind == "online"]
 
     def remove_root(self, path: str) -> List[str]:
         """Remove a folder from the list (no files are touched). KeyError if it isn't listed."""
@@ -505,6 +538,7 @@ class Config:
             if len(kept) == len(s["roots"]):
                 raise KeyError(f"{path} is not one of your folders")
             s["roots"] = kept
+            s["folder_kinds"] = [k for k in s["folder_kinds"] if not _same_path(k["folder"], path)]
             self._save_settings(s)
             return s["roots"]
 
@@ -515,6 +549,24 @@ class Config:
             s = self.settings()
             s["default_style"] = name
             self._save_settings(s)
+
+    def take_settings(self, values: Dict[str, Any], write: bool = True) -> None:
+        """Several settings at once, named as in SETTINGS_SECTIONS ("theme", "library.previews" …), all checked before any is
+        written (settings_file.py). `write` False: only checked."""
+        checks = {"library": _check_library, "memory": _check_memory, "measurements": _check_measurements, "explore": _check_explore,
+                  "display": _check_display}
+        with self._lock:
+            s = json.loads(json.dumps(self.settings()))
+            for key, value in values.items():
+                group, _, name = key.rpartition(".")
+                allowed = {"theme": THEMES, "open_files_in": OPEN_FILES_IN, "open_data_in": OPEN_DATA_IN}.get(key)
+                if allowed is not None and value not in allowed:
+                    raise ConfigError(f"{key} must be one of {', '.join(allowed)}, not {value!r}")
+                (s[group] if group else s)[name] = value
+            for group in {k.rpartition(".")[0] for k in values} - {""}:
+                s[group] = checks[group](s[group])
+            if write:
+                self._save_settings(s)
 
     def set_open_data_in(self, where: str) -> None:
         """The workspace data files from Explorer / Finder open in: "explore" or "figure"."""

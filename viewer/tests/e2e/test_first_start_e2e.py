@@ -1,6 +1,8 @@
-"""The first start's questions (plan 18, 18.8): asked until answered, never closed; folders, where
+"""The first start's questions (plan 18, 18.8; plan 39): asked until answered, never closed; folders and, in the same place, where
 each is kept, the edit choice for a synced folder, and the check for new versions. Settings from
 before them, with folders, get only the version question."""
+
+import re
 
 from playwright.sync_api import expect
 
@@ -16,6 +18,23 @@ def fresh(cfg):
     cfg._save_settings(s)
 
 
+def say_where(dialog, kind):
+    """Every folder in the list gets this answer."""
+    expect(dialog.locator(".first-start-folders li").first).to_be_visible()
+    for item in dialog.locator(".first-start-folders li").all():
+        item.locator("button.link").click()
+        dialog.get_by_role("radio", name=re.compile(f"^{kind}")).check()
+        dialog.get_by_role("button", name="Done").click()
+
+
+def add_folder(dialog, path, kind="Only on this computer"):
+    """Type a folder's path, say where it is kept, add it."""
+    dialog.get_by_label("A folder's path").fill(str(path))
+    dialog.locator(".folder-add").get_by_role("button", name="Add…").click()
+    dialog.get_by_role("radio", name=re.compile(f"^{kind}")).check()
+    dialog.get_by_role("button", name="Add this folder").click()
+
+
 def test_a_first_start_asks_until_answered(viewer, cfg, context):
     fresh(cfg)
     page = context.new_page()
@@ -29,75 +48,60 @@ def test_a_first_start_asks_until_answered(viewer, cfg, context):
     dialog = first_start(page)
     # the folder: the viewer's data folder is open already (the fixture); another is typed
     expect(dialog.locator(".first-start-folders li")).not_to_have_count(0)
-    dialog.get_by_role("button", name="Next").click()
-    # where each folder is kept: synced
-    for box in dialog.get_by_role("radio", name="Synced with other computers").all():
-        box.check()
+    # where each folder is kept, said in the same place: nothing is chosen, and Next waits for it
+    expect(dialog.locator(".first-start-buttons").get_by_role("button", name="Next")).to_be_disabled()
+    expect(dialog).to_contain_text("Say first where")
+    dialog.locator(".first-start-folders li").first.locator("button.link").click()
+    for box in dialog.get_by_role("radio").all():
+        expect(box).not_to_be_checked()
+    expect(dialog).to_contain_text("LBD reads your files to list and search them")         # why it matters, and what each means
+    expect(dialog).to_contain_text("opening one downloads it")
+    dialog.get_by_role("button", name=re.compile("where is it kept")).first.click()
+    say_where(dialog, "Synced with other computers")
+    dialog.locator(".first-start-folders li").first.locator("button.link").click()
     # what a sync tool must do (plan 24, reminder R1), with the Help page
     expect(dialog).to_contain_text("Use a sync tool that keeps both copies")
     expect(dialog).to_contain_text("one that keeps only the newest can lose another computer's change")
     link = dialog.get_by_role("link", name="Help → Several computers")
     expect(link).to_have_attribute("href", "/docs/getting-started/several-computers.html")
-    dialog.get_by_role("button", name="Next").click()
+    dialog.get_by_role("button", name="Done").click()
+    dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     # a synced folder: the edit choice, both explained, the first one chosen
     expect(dialog).to_contain_text("power cut")
     expect(dialog.get_by_role("radio", name="In place")).to_be_checked()
     dialog.get_by_role("radio", name="Copy and swap").check()
-    dialog.get_by_role("button", name="Next").click()
+    dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     # previews: not every file (that reads every file)
     dialog.get_by_role("radio", name="Only when I click Show preview").check()
-    dialog.get_by_role("button", name="Next").click()
+    dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     dialog.get_by_role("radio", name="No, never go online").check()
     dialog.get_by_role("button", name="Start").click()
     expect(dialog).to_be_hidden()
     s = cfg.settings()
     assert s["first_start_done"] is True and s["check_updates"] is False
     assert s["library"]["data_file_edits"] == "copy_and_swap" and s["library"]["read_headers"] is True
-    assert s["library"]["previews"] == "off"
+    assert s["library"]["previews"] == "off" and set(cfg.folder_kinds().values()) == {"synced"}
     page.reload()
     expect(first_start(page)).to_have_count(0)
 
 
-def test_a_folder_kept_online_only_turns_reading_off(viewer, cfg, context):
+def test_a_folder_kept_online_only_is_that_folders_answer(viewer, cfg, context):
+    """It switched reading off in every folder (plan 39, G15)."""
     fresh(cfg)
     page = context.new_page()
     page.goto(viewer.url)
     dialog = first_start(page)
-    dialog.get_by_role("button", name="Next").click()
-    for box in dialog.get_by_role("radio", name="In the cloud, files kept online only").all():
-        box.check()
-    # one setting for all folders: the words say so (F-1704)
-    expect(dialog).to_contain_text("doesn't read the details of any file, in every folder (one setting for all folders")
-    dialog.get_by_role("button", name="Next").click()                  # no synced folder: no edit question
-    # previews of every file would read (download) every file: not offered, the next one chosen
-    expect(dialog.get_by_role("radio", name="Every file (in the background)")).to_be_disabled()
-    expect(dialog.get_by_role("radio", name="The selected file and rows near it")).to_be_checked()
-    dialog.get_by_role("button", name="Next").click()
-    dialog.get_by_role("radio", name="Yes, check for new versions").check()
-    dialog.get_by_role("button", name="Start").click()
-    expect(dialog).to_be_hidden()
-    s = cfg.settings()
-    assert s["library"]["read_headers"] is False and s["check_updates"] is True
-    assert s["library"]["data_file_edits"] == "in_place" and s["library"]["previews"] == "nearby"
-
-
-def test_each_question_starts_with_its_first_answer(viewer, cfg, context):
-    fresh(cfg)
-    page = context.new_page()
-    page.goto(viewer.url)
-    dialog = first_start(page)
-    dialog.get_by_role("button", name="Next").click()
-    for box in dialog.get_by_role("radio", name="On this computer only").all():
-        expect(box).to_be_checked()
-    dialog.get_by_role("button", name="Next").click()                  # nothing synced: no edit question
+    say_where(dialog, "Online only")
+    dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()                  # no synced folder: no edit question
     expect(dialog.get_by_role("radio", name="Every file (in the background)")).to_be_checked()
-    dialog.get_by_role("button", name="Next").click()
+    expect(dialog).to_contain_text("drawn only when you select them")
+    dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     expect(dialog.get_by_role("radio", name="Yes, check for new versions")).to_be_checked()
     dialog.get_by_role("button", name="Start").click()
     expect(dialog).to_be_hidden()
     s = cfg.settings()
-    assert s["check_updates"] is True and s["library"]["read_headers"] is True
-    assert s["library"]["previews"] == "all"
+    assert s["library"]["read_headers"] is True and s["check_updates"] is True and s["library"]["previews"] == "all"
+    assert s["library"]["data_file_edits"] == "in_place" and cfg.online_folders() == s["roots"]
 
 
 def test_folders_are_kept_until_start_and_can_be_removed(viewer, cfg, context, tmp_path):
@@ -110,14 +114,19 @@ def test_folders_are_kept_until_start_and_can_be_removed(viewer, cfg, context, t
     dialog = first_start(page)
     expect(page.get_by_role("tab", name="Library")).to_have_count(0)    # nothing else runs meanwhile
     dialog.get_by_label("A folder's path").fill(str(other))
-    dialog.get_by_role("button", name="Add", exact=True).click()
+    dialog.locator(".folder-add").get_by_role("button", name="Add…").click()
+    expect(dialog.locator(".folder-add-path")).to_have_text(str(other.resolve()))
+    add = dialog.get_by_role("button", name="Add this folder")
+    expect(add).to_be_disabled()                                        # not without an answer
+    dialog.get_by_role("radio", name=re.compile("^Only on this computer")).check()
+    add.click()
     expect(dialog.locator(".first-start-folders li")).to_have_count(len(before) + 1)
     assert cfg.settings()["roots"] == before                            # not saved yet
     for r in before:                                                    # a folder added by mistake
         dialog.get_by_role("button", name=f"Remove {r}").click()
     expect(dialog.locator(".first-start-folders li")).to_have_count(1)
-    for _ in range(3):                                                  # folders, kinds, previews
-        dialog.get_by_role("button", name="Next").click()
+    for _ in range(2):                                                  # folders, previews
+        dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Start").click()
     expect(dialog).to_be_hidden()
     assert [p.lower() for p in cfg.settings()["roots"]] == [str(other.resolve()).lower()]
@@ -130,12 +139,12 @@ def test_a_folder_gone_since_it_was_added_is_named_at_start(viewer, cfg, context
     dialog = first_start(page)
     gone = tmp_path / "missing"
     gone.mkdir()
-    dialog.get_by_label("A folder's path").fill(str(gone))
-    dialog.get_by_role("button", name="Add", exact=True).click()
+    say_where(dialog, "Only on this computer")
+    add_folder(dialog, gone)
     expect(dialog.locator(".first-start-folders li", has_text="missing")).to_be_visible()
     gone.rmdir()
-    for _ in range(3):                                                  # folders, kinds, previews
-        dialog.get_by_role("button", name="Next").click()
+    for _ in range(2):                                                  # folders, previews
+        dialog.locator(".first-start-buttons").get_by_role("button", name="Next").click()
     dialog.get_by_role("button", name="Start").click()
     expect(dialog.get_by_role("alert")).to_contain_text("missing")
     expect(dialog).to_contain_text("Which folders")                     # back on the folders, to fix it
@@ -182,10 +191,9 @@ def test_a_typed_folder_is_checked_at_once_and_may_be_in_quotes(viewer, cfg, con
     before = folders.count()
     box = dialog.get_by_label("A folder's path")
     box.fill(str(tmp_path / "nope"))
-    dialog.get_by_role("button", name="Add", exact=True).click()
+    dialog.locator(".folder-add").get_by_role("button", name="Add…").click()
     expect(dialog).to_contain_text("not a folder")
     expect(folders).to_have_count(before)
-    box.fill(f'"{other}"')
-    dialog.get_by_role("button", name="Add", exact=True).click()
+    add_folder(dialog, f'"{other}"')
     expect(folders).to_have_count(before + 1)
     expect(folders.last.locator("span")).to_have_text(str(other.resolve()))

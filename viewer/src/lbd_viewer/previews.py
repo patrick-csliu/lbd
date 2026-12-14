@@ -419,10 +419,12 @@ class Previewer:
 
     def __init__(self, cache: PreviewCache, files: Callable[[], Dict[str, str]], generation: Callable[[], int],
                  mode: Callable[[], str], style: Callable[[], Dict[str, Any]],
-                 chosen: Callable[[str], bool] = lambda path: False, processes: bool = True):
+                 chosen: Callable[[str], bool] = lambda path: False, processes: bool = True,
+                 asked_only: Callable[[str], bool] = lambda path: False):
         self.cache = cache
         self.files, self.generation, self.mode, self.style, self.chosen = files, generation, mode, style, chosen
         self.processes = processes
+        self.asked_only = asked_only          # a file drawn only when it is selected: drawing it would download it (folders.py)
         self._queue: Dict[str, Tuple[int, float]] = {}      # path -> (priority, not before)
         self._drawing: Set[str] = set()
         self._last_drawn: Dict[str, float] = {}
@@ -459,7 +461,7 @@ class Previewer:
             if queued[0] > (NOW if now else NEAR):
                 self.want([path], now=now)
             return {"state": "drawing"}
-        if self.mode() == "off":
+        if self.mode() == "off" or (not now and self.asked_only(path)):
             return {"state": "off"}
         self.want([path], now=now)
         return {"state": "drawing"}
@@ -469,7 +471,7 @@ class Previewer:
         are off) first; otherwise as the rows near the selection (not when previews are off)."""
         if not now and self.mode() == "off":
             return
-        paths = list(paths)
+        paths = [p for p in paths if now or not self.asked_only(p)]
         priority = NOW if now else NEAR
         with self._cond:
             if now:
@@ -648,7 +650,7 @@ class Previewer:
             row = cached.get(p)
             return row is not None and (row[1] or row[0] == version)
 
-        todo = [p for p, v in files.items() if not has_preview(p, v) and not p.lower().endswith(".lbd.writing")]
+        todo = [p for p, v in files.items() if not has_preview(p, v) and not p.lower().endswith(".lbd.writing") and not self.asked_only(p)]
         self.status.update({"total": len(files), "drawn": len(files) - len(todo)})
         with self._cond:
             if mode == "all":

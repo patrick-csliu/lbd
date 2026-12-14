@@ -870,6 +870,7 @@ class LibraryIndex:
                  summarize: Optional[Callable[[Path], Dict[str, Any]]] = None):
         self.path = Path(directory) / LIBRARY_FILE
         self.roots, self.read_headers = roots, read_headers
+        self.online: Callable[[], List[str]] = lambda: []     # open folders whose files aren't opened by itself (folders.py)
         self._summarize = summarize
         self._db: Optional[sqlite3.Connection] = None
         self._functions = _SqlFunctions()
@@ -1249,7 +1250,10 @@ class LibraryIndex:
 
     def _scan(self, folders: Optional[Dict[str, bool]] = None) -> "ScanResult":
         roots = outermost(self.roots())
-        read = bool(self.read_headers())
+        reading, online = bool(self.read_headers()), self.online()
+
+        def reads(p: Any) -> bool:                   # (a file kept online only would be downloaded)
+            return reading and not any(is_inside(str(p), o) for o in online)
         errors: List[Dict[str, str]] = []
         found: List[Tuple[Path, str, os.stat_result]] = []
         left: Dict[str, Tuple[str, int, float, bool]] = {}
@@ -1271,7 +1275,7 @@ class LibraryIndex:
             for p in files:
                 if not scan.is_indexed(p.name):
                     if converters and not left_behind_name(p.name):     # plan 30e (3b)
-                        refs = self._converts(p, converters, read)
+                        refs = self._converts(p, converters, reads(p))
                         if refs:
                             convertible[str(p)] = (root, refs)
                     if left_behind_name(p.name):
@@ -1310,13 +1314,13 @@ class LibraryIndex:
                      if scope.has_file(r[0])}
         todo = [(p, root, st) for p, root, st in found
                 if (k := known.get(str(p))) is None or k[0] != _version(st, p) or k[2] != root
-                or (read and not k[1])]
+                or (not k[1] and reads(p))]
         # the folders that couldn't be read: those checked now, and the others as last seen
         all_errors = [e for e in self.status["errors"] if not scope.has_file(e["path"])] + errors
         self.status.update({"indexing": bool(todo), "done": 0, "total": len(todo), "errors": all_errors})
         batch: List[Dict[str, Any]] = []
         for i, (p, root, st) in enumerate(todo):
-            batch.append(self._read(p, root, st) if read else _stat_row(p, root, st))
+            batch.append(self._read(p, root, st) if reads(p) else _stat_row(p, root, st))
             if len(batch) >= 100:
                 self._write(batch)
                 batch = []
@@ -1579,11 +1583,14 @@ class LibraryIndex:
                     "(SELECT id FROM files WHERE id IS NOT NULL GROUP BY id HAVING COUNT(*) > 1)"):
                 groups.setdefault(ident, []).append((path, version, size, h))
         verdicts: Dict[str, Tuple[int, int]] = {}
+        online = self.online()
         for ident, members in groups.items():
             first = members[0]
             same = True
             for m in members[1:]:
                 if m[1] == first[1]:                       # same size and modification time
+                    continue
+                if any(is_inside(x[0], o) for x in (first, m) for o in online):      # comparing would download it
                     continue
                 # compare the data: labels written into one copy (plan 17) change its size and
                 # time, not what was measured

@@ -25,13 +25,15 @@ setup, is in [Before you sync](#before-you-sync). Setting up a whole group: [LBD
    `.lbd-library.broken-<time>.json` file: it holds the folder's labels, and LBD merges it in once it can be read. LBD waits
    for a label file that a sync tool is still writing, so this is rare.
 5. *In a synced folder, every edited data file is uploaded again whole*: a label, Save view,
-   Give ids, Update files to the preset, and identical copies too. Files kept online only are
+   Give ids, Update files to the preset, and identical copies too. LBD says how many files and how much before it
+   changes many, when the folder is marked as [synced](first-start.md#where-each-folder-is-kept). Files kept online only are
    downloaded first. The other computer then reads the file again.
 6. *Measure into a local folder*, not onto a network share or into a synced folder that is
    still uploading. A stopped measurement from another computer is recovered as a copy, never
    removed.
-7. *Presets are per computer*: a preset with the same name on two computers can differ. Share a
-   preset as a `.lbd.json` file to keep them alike; updating files to a preset (Styles →
+7. *Presets and settings are per computer*: a preset with the same name on two computers can differ. Settings → General →
+   **Save to a file…** holds them all, and **Take from a file…** on the other computer lists what changes first. Share one
+   preset as a `.lbd.json` file; updating files to a preset (Styles →
    **Files using it…**) shows which files were saved with a different one.
 
 ## Safe to sync

@@ -1,7 +1,7 @@
 // File actions shared by the Folders panel and the tab menu: show in the file manager, copy the
 // path, rename. Both menus offer them, with the same words and the same checks.
 
-import { api, baseName } from "./api";
+import { api, baseName, formatBytes } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
 
 type Toast = (message: string, kind?: "info" | "warning" | "error") => void;
@@ -36,6 +36,16 @@ export async function trashRequest(path: string, platform: string, onConfirm: ()
     (network ? networkTrashText(trash) : `Move "${name}" to the ${trash}? You can restore it from there.`) +
     (only.length ? ` Only this copy has: ${only.join(", ")}.` : "");
   return { title: network ? `Move "${name}" to the ${trash}?` : `Move to the ${trash}?`, text, action: `Move to ${trash}`, danger: true, onConfirm };
+}
+
+/** Changing this many files at once in a synced folder is asked first (plan 39): each is sent again whole. */
+export const MANY_FILES = 20;
+
+/** What the question before many files change says when a sync tool will send them again; "" when none is in a synced folder. */
+export async function resentText(paths: string[]): Promise<string> {
+  if (paths.length < 2) return "";
+  const r = await api.libraryResent(paths).catch(() => ({ files: 0, bytes: 0 }));
+  return r.files ? `${r.files === paths.length ? "They are" : `${r.files} of them are`} in a folder synced with other computers: the sync tool sends ${r.files === 1 ? "it" : "each"} again whole, ${formatBytes(r.bytes)} in all.` : "";
 }
 
 /** The part of a name that rename keeps (same rule as the server): ".lbd.json", else the last suffix. */

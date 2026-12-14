@@ -53,7 +53,8 @@ from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
 from . import VERSION, VERSION_SHOWN  # noqa: E402
-from . import files, images, log, scan, sdk  # noqa: E402
+from . import files, folders, images, log, scan, sdk, settings_file  # noqa: E402
+from .library_watch import is_inside  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from .kept import Kept  # noqa: E402
 from . import labels, library_labels  # noqa: E402
@@ -194,6 +195,12 @@ class AppState:
         self.undone = _safe_edit.undo_all()
         for text in self.undone:
             log.write("Warning", text)
+        files.on_undone = self._undone
+
+    def _undone(self, text: str) -> None:
+        """One that is put right later, as the file is changed: said on the pages too (GET /api/state), once."""
+        self.undone.append(text)
+        self.pages.broadcast("settings_changed")
 
     @property
     def plugins(self) -> "plugin_state.Plugins":
@@ -260,6 +267,7 @@ class AppState:
             cfg = self.config
             self._library = LibraryIndex(catalog_dir(cfg.dir), lambda: cfg.settings()["roots"],
                                          lambda: cfg.settings()["library"]["read_headers"])
+            self._library.online = cfg.online_folders
             self._library.edit_method = lambda: cfg.settings()["library"]["data_file_edits"]
             # plan 30e (3b): the files the converters of the plugins that are on take (none before a
             # page asked for the plugins, and none without plugins: the Library as before)
@@ -293,7 +301,8 @@ class AppState:
                 mode=lambda: previews_mode(cfg.settings()["library"]),
                 style=lambda: explore_style().model_dump(),   # Explore's own look: never a preset (20.3)
                 chosen=lambda path: self.chosen_preview(path) is not None,
-                processes=self.preview_processes)
+                processes=self.preview_processes,
+                asked_only=lambda path: any(is_inside(path, o) for o in cfg.online_folders()))
             self._previews.start()
         return self._previews
 
@@ -694,6 +703,17 @@ class ImportBody(_Body):
     overwrite: bool = False
     # "lbd": a .lbd.json style file; "mpl": the text of a matplotlib .mplstyle file (its rcParams)
     format: Literal["lbd", "mpl"] = "lbd"
+
+
+class RootBody(_Body):
+    path: str
+    kind: Optional[str] = None               # where the folder is kept: "local", "synced", "online" (folders.KINDS)
+
+
+class SettingsFileBody(_Body):
+    content: str                             # the file's text
+    settings: bool = False                   # take the settings
+    presets: bool = False                    # take the presets
 
 
 class SettingsBody(_Body):
@@ -2845,7 +2865,7 @@ def create_app(state: AppState) -> FastAPI:
                 problems.append(colours["note"])
         return {
             "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
-            "roots": s["roots"], "default_style": s["default_style"], "styles": names,
+            "roots": s["roots"], "folder_kinds": cfg.folder_kinds(), "default_style": s["default_style"], "styles": names,
             "open_files_in": s["open_files_in"], "open_data_in": s["open_data_in"], "theme": s["theme"],
             "first_start_done": s["first_start_done"], "check_updates": s["check_updates"],
             "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "display": s["display"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
@@ -2864,17 +2884,32 @@ def create_app(state: AppState) -> FastAPI:
     # -- folders
 
     @app.post("/api/roots")
-    def add_root(body: PathBody):
-        roots = cfg.add_root(body.path)
+    def add_root(body: RootBody):
+        """Open a folder; `kind`: where it is kept (folders.py), known before anything in it is read."""
+        roots = cfg.add_root(body.path, body.kind)
         log.write("Info", f"folder opened: {body.path}")
         state.pages.broadcast("roots_changed")
         state.wake_library()
         return {"roots": roots}
 
+    @app.put("/api/roots/kind")
+    def set_root_kind(body: RootBody):
+        """Say where an open folder is kept, or change it (None: not said)."""
+        try:
+            cfg.set_folder_kind(body.path, body.kind)
+        except KeyError as e:
+            raise HTTPException(404, str(e.args[0])) from None
+        log.write("Info", f"folder kept {body.kind or '(not said)'}: {body.path}")
+        state.pages.broadcast("roots_changed")
+        state.wake_library()                     # (details not read before are read now, or no longer)
+        return {"folder_kinds": cfg.folder_kinds()}
+
     @app.post("/api/check-folder")
     def check_folder(body: PathBody):
-        """A folder typed in the first start, checked as Add is pressed: {"path": whole}; nothing is added."""
-        return {"path": cfg.folder_of(body.path)}
+        """A folder chosen to be added: {"path": whole, "network", "sync"}: what the system says of where it is kept
+        (folders.look); nothing is added."""
+        path = cfg.folder_of(body.path)
+        return {"path": path, **folders.look(path)}
 
     @app.post("/api/pick-folder")
     def pick_folder():
@@ -2915,8 +2950,9 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"{body.old} is not one of your folders")
 
         def change_roots(old: str, new: str) -> None:
+            kind = next((k for r, k in cfg.folder_kinds().items() if _same_path(r, body.old)), None)
             cfg.remove_root(body.old)
-            cfg.add_root(new)
+            cfg.add_root(new, kind)
 
         try:
             moved = state.library.move_root(body.old, body.new, change_roots)
@@ -3111,6 +3147,19 @@ def create_app(state: AppState) -> FastAPI:
             return action()
         except labels.LabelsError as e:
             raise HTTPException(409, str(e))
+
+    @app.post("/api/library/resent")
+    def library_resent(body: PathsBody):
+        """What a change of these files makes a sync tool send again: how many of them are in a folder synced with other
+        computers (folders.py), and their size. Asked before many change at once."""
+        synced = [r for r, kind in cfg.folder_kinds().items() if kind == "synced"]
+        sizes = []
+        for raw in body.paths if synced else []:
+            p = state.check_allowed(raw)
+            if any(is_inside(str(p), r) for r in synced):
+                with contextlib.suppress(OSError):
+                    sizes.append(p.stat().st_size)
+        return {"files": len(sizes), "bytes": sum(sizes)}
 
     @app.post("/api/library/labels")
     def library_labels_set(body: LabelsBody):
@@ -4874,6 +4923,31 @@ def create_app(state: AppState) -> FastAPI:
         """The primary screen's physical size as the system reports it, a first guess for calibrating
         "100% (print size)" (⚙ Settings → Display); null when the system can't say (logged)."""
         return screen.screen_size()
+
+    @app.get("/api/settings/file")
+    def settings_to_file():
+        """LBD's settings and presets in one file, for another computer (settings_file.py)."""
+        name = f"LBD settings {time.strftime('%Y-%m-%d')}{settings_file.SUFFIX}"
+        return Response(json.dumps(settings_file.write(cfg, VERSION), indent=2, ensure_ascii=False), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+    @app.post("/api/settings/file")
+    def settings_from_file(body: SettingsFileBody):
+        """Take such a file: with neither `settings` nor `presets`, only what would change."""
+        try:
+            given = settings_file.read(body.content)
+            if not body.settings and not body.presets:
+                return settings_file.compare(cfg, given)
+            before = cfg.settings()["library"]["read_headers"]
+            what = settings_file.take(cfg, given, body.settings, body.presets)
+        except ConfigError as e:
+            raise HTTPException(400, str(e)) from None
+        if cfg.settings()["library"]["read_headers"] != before:
+            state.wake_library()
+        log.write("Info", f"settings taken from a file: {len(what['settings'])} settings, {len(what['presets'])} presets")
+        state.pages.broadcast("styles_changed")
+        state.pages.broadcast("settings_changed")
+        return what
 
     @app.post("/api/settings/reset")
     def reset_settings(body: SectionBody):

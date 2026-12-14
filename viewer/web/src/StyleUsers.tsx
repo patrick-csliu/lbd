@@ -16,6 +16,7 @@ import { api } from "./api";
 import type { StyleUser, StyleUsersGroup } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
 import { jobsChanged } from "./JobsButton";
+import { resentText } from "./fileActions";
 import { otherSettingsCount } from "./styleUsersCount";
 import { zonedText } from "./libraryColumns";
 import { Warning } from "./ui/messages";
@@ -96,6 +97,17 @@ export function StyleUsersWindow({
       }
       return n;
     });
+
+  // in a synced folder each is sent again whole: said beside the button (plan 39)
+  const [resent, setResent] = useState("");
+  useEffect(() => {
+    let live = true;
+    const timer = window.setTimeout(() => void resentText([...chosen]).then((t) => live && setResent(t)), 200);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [chosen]);
 
   const update = async () => {
     setBusy(true);
@@ -202,6 +214,7 @@ export function StyleUsersWindow({
                 </section>
               );
             })}
+            {resent && <p className="small muted">{resent}</p>}
             <div className="dialog-buttons">
               <button onClick={onClose}>Cancel</button>
               <button className="primary" disabled={busy || chosen.size === 0} onClick={() => void update()}>

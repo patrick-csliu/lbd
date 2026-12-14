@@ -21,6 +21,19 @@ export interface PluginThemeState {
   note: string | null;
 }
 
+/** What a file with LBD's settings changes here (settings_file.py). */
+export interface SettingsFromFile {
+  settings: { key: string; now: unknown; new: unknown }[];
+  /** presets that aren't here, and the name each gets */
+  presets: { name: string; as: string }[];
+  same: number;
+  refused: string[];
+  default_preset: string | null;
+}
+
+/** Where an open folder is kept: only here, synced with other computers (the files are here too), or in the cloud. */
+export type FolderKind = "local" | "synced" | "online";
+
 export interface AppState {
   version: string;
   version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
@@ -28,6 +41,8 @@ export interface AppState {
   check_updates: boolean | null; // ask GitHub for a newer version at a real start; null: not answered yet
   lbd_version: string;
   roots: string[];
+  /** where each open folder is kept, of those that were said (FolderAdd.tsx) */
+  folder_kinds: Record<string, FolderKind>;
   /** What Explore takes from a file's saved figure view, the first time (20.2). */
   explore_first_view?: string[];
   default_style: string;
@@ -2684,11 +2699,14 @@ export const api = {
   state: () => call<AppState>("GET", "/api/state"),
   heartbeat: () => call<{ ok: boolean }>("POST", "/api/heartbeat"),
   open: (path: string) => call<{ path: string }>("POST", "/api/open", { path }),
-  addRoot: (path: string) => call<{ roots: string[] }>("POST", "/api/roots", { path }),
+  /** `kind`: where it is kept (undefined: not said) */
+  addRoot: (path: string, kind?: FolderKind) => call<{ roots: string[] }>("POST", "/api/roots", { path, ...(kind ? { kind } : {}) }),
+  setFolderKind: (path: string, kind: FolderKind) => call<{ folder_kinds: Record<string, FolderKind> }>("PUT", "/api/roots/kind", { path, kind }),
   removeRoot: (path: string) => call<{ roots: string[] }>("DELETE", "/api/roots", undefined, { path }),
   rootSummary: (path: string) => call<RootSummary>("GET", "/api/roots/summary", undefined, { path }),
   /** a folder typed: its whole path, or why it isn't one */
-  checkFolder: (path: string) => call<{ path: string }>("POST", "/api/check-folder", { path }),
+  /** a folder chosen to be added: its whole path, and what the system says of where it is kept */
+  checkFolder: (path: string) => call<{ path: string; network: boolean; sync: string | null }>("POST", "/api/check-folder", { path }),
   pickFolder: () => call<{ path: string | null }>("POST", "/api/pick-folder"),
   /** ☰ → Open a file… (plan 35 §1.1): the system's Open dialog; the path chosen can then be read */
   pickOpenFile: () => call<{ path: string | null }>("POST", "/api/pick-open-file"),
@@ -2829,6 +2847,8 @@ export const api = {
   libraryResolve: (path: string, action: "new_id" | "same" | "trash") =>
     call<{ notes: string[] }>("POST", "/api/library/resolve", { path, action }),
   libraryDuplicate: (path: string, labels = true) => call<{ path: string; notes: string[] }>("POST", "/api/library/duplicate", { path, labels }),
+  /** of these files, those in a folder synced with other computers: what a change of them makes the sync tool send again */
+  libraryResent: (paths: string[]) => call<{ files: number; bytes: number }>("POST", "/api/library/resent", { paths }),
   libraryGiveIds: (paths: string[]) => call<{ notes: string[] }>("POST", "/api/library/give-ids", { paths }),
   libraryMissing: () => call<{ missing: MissingLabels[] }>("GET", "/api/library/missing"),
   libraryMissingResolve: (entry: MissingLabels, path: string | null) =>
@@ -2947,6 +2967,10 @@ export const api = {
   saveFigure: (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) =>
     call<{ path: string | null; warnings: string[] }>("POST", "/api/export/save", { path, spec, preset, style, format, whole }, undefined, permitted(`figure:${path}`)),
 
+  /** LBD's settings and presets in one file, for another computer. */
+  settingsToFile: () => download("/api/settings/file", "GET", undefined, "LBD settings.lbd-settings.json"),
+  /** Take such a file; with neither `settings` nor `presets`: only what would change. */
+  settingsFromFile: (content: string, take: { settings?: boolean; presets?: boolean } = {}) => call<SettingsFromFile>("POST", "/api/settings/file", { content, ...take }),
   /** Export a figure and hand it to the browser as a download. */
   async exportFigure(path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, format: string, whole = false) {
     return download("/api/export", "POST", { path, spec, preset, style, format, whole }, `figure.${format}`, permitted(`figure:${path}`));

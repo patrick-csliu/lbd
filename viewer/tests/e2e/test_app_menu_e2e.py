@@ -139,7 +139,7 @@ def test_file_entries_open_their_tools(viewer, new_page):
     page = new_page("Explore")
     app_menu(page).get_by_role("menuitem", name="Add a folder…").click()
     expect(page.get_by_role("tab", name="Library", exact=True)).to_have_attribute("aria-selected", "true")
-    expect(page.get_by_label("Folder path")).to_be_focused()           # the Library's Add folder form
+    expect(page.get_by_label("A folder's path")).to_be_focused()           # the Library's Add folder form
 
     app_menu(page).get_by_role("menuitem", name="Check folders now").click()
     expect(page.get_by_role("status", name="Check folders now")).to_contain_text(re.compile(r"Nothing new|new file"))

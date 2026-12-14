@@ -2,7 +2,7 @@ import { pluginFileEntries } from "./plugins/PluginParts";
 import { Dispatch, SetStateAction, useState } from "react";
 import { api, baseName, isLive, LabelChanges, LibraryRow, LIVE_FIGURE_TIP } from "./api";
 import { ConfirmRequest, MenuEntry, systemNames } from "./menu";
-import { fileEntries, renameRequest, trashRequest } from "./fileActions";
+import { fileEntries, MANY_FILES, renameRequest, resentText, trashRequest } from "./fileActions";
 import { useToast } from "./toast";
 import { openInPageEntries } from "./plugins/plugins";
 
@@ -63,7 +63,13 @@ export function useFileActions(ctx: FileActionsContext) {
     });
     return run(finished, done);
   };
-  const label = (paths: string[], changes: LabelChanges) => runLabels(api.librarySetLabels(paths, changes));
+  const label = async (paths: string[], changes: LabelChanges) => {
+    const set = () => runLabels(api.librarySetLabels(paths, changes));
+    // (labels are written into the data files too, so a sync tool sends each again)
+    const resent = paths.length >= MANY_FILES ? await resentText(paths) : "";
+    if (!resent) return set();
+    setConfirm({ title: `Change the labels of ${paths.length} files?`, text: resent, action: "Change them", onConfirm: set });
+  };
   const toggleStar = (rows: LibraryRow[]) => rows.length && label(rows.map((r) => r.path), { star: !rows.every((r) => r.star) });
 
   const askTrash = async (path: string) => {
@@ -96,15 +102,18 @@ export function useFileActions(ctx: FileActionsContext) {
       onConfirm: () => run(api.libraryResolve(r.path, "new_id"), `${r.name} is now a separate measurement`),
     });
 
-  const askGiveIds = (rows: LibraryRow[]) =>
+  const askGiveIds = async (rows: LibraryRow[]) => {
+    const resent = await resentText(rows.map((x) => x.path));
     setConfirm({
       title: rows.length === 1 ? "Give this file an identity?" : `Give ${rows.length} files an identity?`,
       text:
         "Files written before LBD 2.0 (or by other programs) have no hidden identity, so LBD follows them by name and date. " +
-        "This writes one into each file's header (its data is not changed), so their labels follow them anywhere.",
+        "This writes one into each file's header (its data is not changed), so their labels follow them anywhere." +
+        (resent ? ` ${resent}` : ""),
       action: "Give them an identity",
       onConfirm: () => run(api.libraryGiveIds(rows.map((x) => x.path))),
     });
+  };
 
   /**
    * Update preview: draw the files' previews again, as a file without one gets it (its saved
@@ -142,7 +151,7 @@ export function useFileActions(ctx: FileActionsContext) {
             ...(r.copies || r.conflict ? [{ label: "Make this a new measurement…", onClick: () => askNewMeasurement(r) }] : []),
           ]
         : []),
-      ...(withoutId.length ? [{ label: withoutId.length === 1 ? "Give this file an identity…" : `Give ${withoutId.length} files an identity…`, onClick: () => askGiveIds(withoutId) }] : []),
+      ...(withoutId.length ? [{ label: withoutId.length === 1 ? "Give this file an identity…" : `Give ${withoutId.length} files an identity…`, onClick: () => void askGiveIds(withoutId) }] : []),
     ];
     if (identity.length) items.push("-", ...identity);
     // its Library picture: drawn again only when asked (a file's preview stays when it changes)

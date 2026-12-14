@@ -774,16 +774,27 @@ def first_start(page: Page, url: str, ctx) -> None:
         page.wait_for_timeout(500)
         page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span'))
             el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
-        page.locator(".first-start-type input").fill(r"D:\Simulations")
+        page.locator(".folder-add .row input").fill(r"D:\Simulations")
         mark(page, [
-            (1, ".first-start-browse", 0, "L"),
-            (2, ".first-start-type", 0, "L"),
+            (1, ".folder-add form > button", 0, "L"),
+            (2, ".folder-add .row", 0, "L"),
             (3, ".first-start-folders li", 0, "L"),
             (4, ".first-start-buttons button.primary", 0, "L"),
         ])
         box = dialog.bounding_box()
         save(page, QUICKSTART_IMG / "first-start.png", clip={"x": box["x"] - 40, "y": box["y"] - 20, "width": box["width"] + 80,
                                                            "height": box["height"] + 40})
+        # where a folder is kept, asked in the same place
+        page.reload()
+        dialog.wait_for()
+        page.locator(".first-start-folders li button.link").first.click()
+        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span, .folder-add-path'))
+            el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
+        dialog.get_by_role("radio").nth(1).check()
+        page.wait_for_timeout(300)
+        box = dialog.bounding_box()
+        save(page, QUICKSTART_IMG / "first-start-kept.png", clip={"x": box["x"] - 20, "y": box["y"] - 20, "width": box["width"] + 40,
+                                                                "height": box["height"] + 40})
     finally:
         page.evaluate(FIRST_START_JS, True)
 

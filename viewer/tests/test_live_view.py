@@ -316,11 +316,12 @@ def test_a_cursor_on_a_cell_not_measured_yet(client, data_dir):
 # measured. REFUSED ones are checked in test_writing_view.test_actions_refused.
 REFUSED = {"/api/file/plot", "/api/file/rename", "/api/file/trash", "/api/file/repair", "/api/library/duplicate",
            "/api/library/give-ids", "/api/library/resolve",
-           "/api/file/plugin-parts/remove"}
+           "/api/file/plugin-parts/remove", "/api/file/earlier/back"}
 ELSEWHERE = {   # write only beside the file (the labels file), into LBD's database, or a new file
     "/api/library/labels", "/api/library/labels/create", "/api/library/labels/rename", "/api/library/labels/remove",
     "/api/library/missing", "/api/library/preview/want", "/api/library/preview/choose", "/api/library/preview/update",
     "/api/library/preview/clear", "/api/file/recover", "/api/file-csv",
+    "/api/library/resent",  # changes nothing: how much a change of these files makes a sync tool send again
     "/api/library/check",   # only reads the folders, into the index
     "/api/library/text",    # changes nothing: turns stored filters into a search text
     "/api/library/left-behind/trash",   # only temporary files beside the data (never a .lbd or .lbd.writing)

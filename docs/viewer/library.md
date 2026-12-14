@@ -21,9 +21,10 @@ date, labels and search, and the file you select is described on the right.
 ## Add a folder
 
 1. **Folders** → **+ Add folder**.
-2. **Browse…** to pick a folder, or paste its path (for example copied from the Explorer
-   address bar).
-3. **Add**.
+2. **Choose a folder…**, or paste its path (for example copied from the Explorer address bar) and press **Add…**.
+3. Say where it is kept: *only on this computer*, *synced with other computers*, or *online only*. What each means for LBD is said
+   there, and in [First start](../getting-started/first-start.md#where-each-folder-is-kept).
+4. **Add this folder**.
 
 The Library reads the folder's data files and lists them. The viewer can only read files inside
 the folders you added, and files you open directly (a double-click, the command line).
@@ -34,7 +35,7 @@ Right-click the folder (or point at it and click **⋯**) → **Remove from the 
 first says what changes: how many files leave the Library (and how many have labels), the
 labels only they have, and open tabs showing them. Nothing on disk is changed: the files and
 their labels come back when you add the folder again. The same menu shows a folder in Explorer /
-Finder, copies its path, and shows only this folder.
+Finder, copies its path, shows only this folder, and changes where it is kept (**Kept: …**).
 
 ## Filters write into the search
 

@@ -20,7 +20,7 @@ from lbd_viewer.config import Config, ConfigError
 
 def test_config_settings_roundtrip(tmp_path):
     cfg = Config(tmp_path / "c")
-    assert cfg.settings() == {"roots": [], "default_style": "default", "open_files_in": "viewer",
+    assert cfg.settings() == {"roots": [], "folder_kinds": [], "default_style": "default", "open_files_in": "viewer",
                               "open_data_in": "explore", "theme": "light",
                               "library": {"read_headers": True, "notice_seen": False, "columns": ["name", "date", "sweep"],
                                           "column_widths": {}, "file_beside": True, "previews": "all", "list_view": "list", "sidebar_scopes": ["library"],

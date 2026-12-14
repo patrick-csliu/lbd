@@ -1537,7 +1537,7 @@ function Shell() {
           onQuery={setLibraryQuery}
           selected={libraryPath}
           onSelect={setLibraryPath}
-          onRootsChanged={(roots) => setState({ ...state, roots })}
+          onRootsChanged={(roots, kinds) => setState({ ...state, roots, ...(kinds ? { folder_kinds: kinds } : {}) })}
           onLibrarySettings={setState}
           onOpenIn={openIn}
           onOpenInNewBrowserTab={openInNewBrowserTab}

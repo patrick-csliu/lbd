@@ -72,11 +72,11 @@ To list dates, sweep sizes and values, and to search inside files, the viewer op
 file once and reads its header (not its data); after that only files that changed are read again.
 
 In a folder kept in cloud storage with files only in the cloud (Synology Drive on-demand sync,
-OneDrive Files On-Demand, Dropbox online-only …), opening a file downloads all of it. For such
-folders, switch off [**Read each file's details**](settings.md#library). The list then shows only
+OneDrive Files On-Demand, Dropbox online-only …), opening a file downloads all of it. Say
+that such a folder is kept [**Online only**](../getting-started/first-start.md#where-each-folder-is-kept). For its files the list then shows only
 what the disk tells (file name, size, file dates), search looks at names only, and a file's
-details are read when you select it. The first start asks where each folder is kept, and switches
-it off when a folder's files are kept online only (it is one setting for all folders). Which sync
+details and picture are read when you select it. Other folders are read as usual.
+[**Read each file's details**](settings.md#library) off does the same for every folder. Which sync
 tools are safe for LBD's files: [Several computers](../getting-started/several-computers.md).
 
 Next: [Copies and missing files](copies.md).

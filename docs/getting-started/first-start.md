@@ -5,9 +5,9 @@ minutes; every answer can be changed later in ⚙ Settings.
 
 ![The first start: Which folders hold your data?](img/first-start.png)
 
-1. **Add a folder…** opens the system's folder dialog.
-2. Or type a folder's path and press **Add**.
-3. The folders chosen so far; **×** takes one out of the list.
+1. **Choose a folder…** opens the system's folder dialog. Then say where the folder is kept, in the same place.
+2. Or type a folder's path and press **Add…**.
+3. The folders chosen so far, each with where it is kept: click that to change it. **×** takes a folder out of the list.
 4. **Next** goes on to the following question; **Back** returns.
 
 It asks only what matters for your data. The first question needs at least one folder before
@@ -23,16 +23,20 @@ example the folder of the file you want to look at; more can be added later in t
 
 ## Where each folder is kept
 
-*Where is each folder kept?* For each folder:
+*Where is this folder kept?* is asked for each folder as you add it, here and in the Library. LBD reads your files to list and
+search them, and writes labels and saved views into them; how it should do that depends on where the folder is.
 
-- **On this computer only**: not copied to other computers by a sync tool.
-- **Synced with other computers**: a sync tool (Synology Drive, OneDrive, Dropbox, …) keeps a
-  copy here and on other computers. Read [Several computers](several-computers.md) before you
-  sync.
-- **In the cloud, files kept online only**: a file is downloaded when it is opened. LBD then
-  doesn't read the details of any file, in every folder (one setting for all folders; reading
-  them would download every file); the Library lists names, sizes and dates. Settings → Library →
-  **Read each file's details** changes it.
+![Where is this folder kept? with the three answers](img/first-start-kept.png)
+
+| Answer | What it is | What LBD does |
+|---|---|---|
+| **Only on this computer** | No other computer gets these files. | Reads every file, so you can search in all of them. |
+| **Synced with other computers** | Synology Drive, OneDrive, Dropbox … copy the files to other computers; they are on this disk too. Read [Several computers](several-computers.md) before you sync. | Reads every file. Before it changes many files, it says how much will be sent again. |
+| **Online only** | The files are in the cloud; opening one downloads it. | Doesn't open files by itself: search finds only their names until you open one. Other folders are read as usual. |
+
+Not sure? Choose **Synced with other computers**. When Windows or macOS names the program that syncs the folder, that answer is
+chosen already, with the reason beside it; not every sync tool can be seen this way. **Add this folder** waits for an answer.
+[Settings → Library](../viewer/settings.md#library) changes it later, as does a right-click on the folder in the Library.
 
 ## How LBD edits data files
 
@@ -52,7 +56,7 @@ Settings → Library → **Edit data files** changes it.
 *Which files should the Library draw a preview of?*
 
 - **Every file (in the background)**: previews show at once, but every file in your folders is
-  read for them. Not offered while a folder is kept online only.
+  read for them. Files in a folder kept online only are drawn only when you select them.
 - **The selected file and rows near it**.
 - **Only when I click Show preview**.
 

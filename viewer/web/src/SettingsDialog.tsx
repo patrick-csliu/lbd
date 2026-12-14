@@ -13,7 +13,9 @@ import type { Plugin } from "./plugins/plugins";
 import { PluginIcon } from "./ActivityBar";
 import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, AppState, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
+import { api, AppState, baseName, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
+import { SettingsFileGroup } from "./SettingsFile";
+import { changeKindRequest, FOLDER_KINDS } from "./FolderAdd";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useFocusReturn } from "./overlay";
 import { ExploreSettings } from "./ExploreSettings";
@@ -80,6 +82,7 @@ export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; 
       { id: "theme", name: "Theme", words: "dark light system colours colors appearance mode" },
       { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window" },
       { id: "open_data_in", name: "Data files go to", words: "explore figure double-click open" },
+      { id: "general.settings_file", name: "Settings and presets for another computer", words: "export import copy move backup save file take other computer transfer" },
     ],
   },
   {
@@ -95,6 +98,7 @@ export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; 
     id: "library",
     title: "Library",
     settings: [
+      { id: "folder_kinds", name: "Where each folder is kept", words: "folder kind type synced cloud online only synology onedrive dropbox download computer" },
       { id: "library.read_headers", name: "Read each file's details", words: "headers title date sweep values metadata cloud online onedrive dropbox download search" },
       { id: "library.previews", name: "Draw previews of", words: "pictures thumbnails images every file nearby" },
       { id: "library.cache", name: "Picture cache", words: "previews disk empty clear space" },
@@ -174,6 +178,8 @@ export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; 
     ],
   },
 ];
+/** Each setting's name, by its id. */
+const SETTING_NAMES = Object.fromEntries(SECTIONS.flatMap((x) => x.settings.map((y) => [y.id, y.name])));
 
 const LAST_KEY = "lbd-settings-section";
 
@@ -439,15 +445,19 @@ export function SettingsDialog({
                   <Segmented<OpenDataIn> name="open-data-in" label="Data files opened from Explorer / Finder go to" value={state.open_data_in} onChange={setOpenDataIn} options={[["explore", "Explore"], ["figure", "Figure"]]} />
                 </Setting>
               </SettingsGroup>
+              <SettingsFileGroup names={SETTING_NAMES} onSettings={onSettings} onAsk={setConfirm} />
             </>
           )}
           {section === "library" && (
             <>
+              <SettingsGroup title="Folders">
+                <FolderKindsSetting state={state} onSettings={onSettings} onAsk={setConfirm} />
+              </SettingsGroup>
               <SettingsGroup title="Reading files">
                 <Setting
                   id="library.read_headers"
                   name="Read each file's details"
-                  help="Title, date, sweep size, values and metadata, to list and search them. Off: names, sizes and file dates only. Switch it off for cloud folders whose files are kept only online: reading a file there downloads all of it."
+                  help="Title, date, sweep size, values and metadata, to list and search them. Off: names, sizes and file dates only, in every folder. A folder kept online only isn't read by itself anyway: say so above."
                 >
                   <Switch label="Read each data file's details" checked={state.library.read_headers} onChange={askReadHeaders} waits />
                 </Setting>
@@ -610,6 +620,39 @@ function PluginThemeSetting({ state, onSettings }: { state: AppState; onSettings
           <option key={t.id} value={t.id}>{`${t.title} (${t.plugin})`}</option>
         ))}
       </select>
+    </Setting>
+  );
+}
+
+/** Where each open folder is kept, with the question to change it (FolderAdd.tsx). */
+function FolderKindsSetting({ state, onSettings, onAsk }: { state: AppState; onSettings: (s: AppState) => void; onAsk: (r: ConfirmRequest) => void }) {
+  return (
+    <Setting id="folder_kinds" name="Where each folder is kept" help="LBD opens no file by itself in a folder kept online only, and says how much is sent again before it changes many files in a synced one.">
+      {state.roots.length === 0 ? (
+        <span className="muted small">No folders yet: add one in the Library.</span>
+      ) : (
+        <ul className="folder-kinds">
+          {state.roots.map((r) => (
+            <li key={r}>
+              <span title={r}>{baseName(r) || r}</span>
+              <button
+                className="link"
+                title={`${r}: click to change where it is kept`}
+                onClick={() =>
+                  onAsk(
+                    changeKindRequest(r, state.folder_kinds[r] ?? null, async (k) => {
+                      const { folder_kinds } = await api.setFolderKind(r, k);
+                      onSettings({ ...state, folder_kinds });
+                    }),
+                  )
+                }
+              >
+                {state.folder_kinds[r] ? FOLDER_KINDS[state.folder_kinds[r]].name : "not set"}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </Setting>
   );
 }
