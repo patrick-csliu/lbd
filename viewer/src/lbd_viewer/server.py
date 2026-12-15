@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import warnings
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable, Dict, Iterator, List, Literal, Optional, Set, Tuple
@@ -53,7 +54,7 @@ from lbd.plot import whole as whole_file  # noqa: E402
 from lbd.plot.units import AUTO_UNITS, prefix_scale  # noqa: E402
 
 from . import VERSION, VERSION_SHOWN  # noqa: E402
-from . import files, folders, images, log, scan, sdk, settings_file  # noqa: E402
+from . import files, folders, images, log, opening, scan, sdk, settings_file  # noqa: E402
 from .library_watch import is_inside  # noqa: E402
 from .catalog import Catalog, catalog_dir, fitting, structure  # noqa: E402
 from .kept import Kept  # noqa: E402
@@ -179,6 +180,7 @@ class AppState:
         self._label_writer: Optional[LabelWriter] = None
         self._previews: Optional[Previewer] = None
         self.undone: List[str] = []         # what undo_stopped_changes did, for the page to say once
+        self.opener: Any = None             # how pages open (opening.Opener, plan 40): set by cli.start
         self.started = time.monotonic()
         self.last_heartbeat: Optional[float] = None
         self.on_stop: Any = None            # stops the server: set by cli.start (POST /api/stop)
@@ -196,6 +198,12 @@ class AppState:
         for text in self.undone:
             log.write("Warning", text)
         files.on_undone = self._undone
+
+    def say_once(self, text: str) -> None:
+        """A note for the pages to say once (GET /api/state) and for the Output log."""
+        log.write("Info", text)
+        self.undone.append(text)
+        self.pages.broadcast("settings_changed")
 
     def _undone(self, text: str) -> None:
         """One that is put right later, as the file is changed: said on the pages too (GET /api/state), once."""
@@ -731,6 +739,16 @@ class SettingsBody(_Body):
     plugin_theme: Optional[str] = None        # a plugin's colours, "<plugin id>/<theme name>"; "" for LBD's own (plan 30)
 
 
+class ShowBody(_Body):
+    urls: List[str] = []          # the viewer's own addresses to open, each as a page; none: the viewer itself
+    way: Optional[str] = None     # opening.WAYS, for this time only; None: the viewer's own way
+    forward_only: bool = False    # only bring LBD's window forward (files were handed to an open page)
+
+
+class OpenInBody(_Body):
+    open_in: str                  # opening.WAYS: how the pages open on this computer, from the next page on
+
+
 class SectionBody(_Body):
     section: str          # a section of the Settings dialog (config.SETTINGS_SECTIONS)
 
@@ -894,10 +912,13 @@ class FileCsvBody(_Body):
     path: Optional[str] = None            # None: only the groups, the size and a file name
 
 
+SAVE_FORMATS = ("csv", "png", "lbd", "svg", "pdf", "jpg", "json", "mplstyle")   # what /api/pick-save saves
+
+
 class PickSaveBody(_Body):
-    path: str                             # the data file: the dialog starts in its folder
+    path: Optional[str] = None            # the data file: the dialog starts in its folder; None: Documents
     name: str                             # the file name proposed
-    fmt: str                              # "csv", "png" or "lbd"
+    fmt: str                              # SAVE_FORMATS: the file's ending
     title: str = "Save"
 
 
@@ -2867,6 +2888,7 @@ def create_app(state: AppState) -> FastAPI:
             "version": VERSION, "version_shown": VERSION_SHOWN, "lbd_version": lbd.FORMAT_VERSION,
             "roots": s["roots"], "folder_kinds": cfg.folder_kinds(), "default_style": s["default_style"], "styles": names,
             "open_files_in": s["open_files_in"], "open_data_in": s["open_data_in"], "theme": s["theme"],
+            "opened_in": state.opener.way if state.opener else "tab",   # how this page was opened (plan 40)
             "first_start_done": s["first_start_done"], "check_updates": s["check_updates"],
             "library": s["library"], "memory": {**s["memory"], **memory_now()}, "measurements": s["measurements"], "explore": s["explore"], "display": s["display"], "login": getpass.getuser(), "platform": sys.platform, "config_dir": str(cfg.dir), "warnings": problems + warns,
             "defaults": section_defaults(),
@@ -2880,6 +2902,46 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/open")
     def open_file(body: PathBody):
         return {"path": state.open_file(body.path)}
+
+    # -- how pages open (plan 40): LBD's own window, a Chrome or Edge window, a browser tab
+
+    @app.post("/api/show")
+    def show_pages(body: ShowBody):
+        """Open the viewer's own addresses as pages the way this viewer opens them (or `way`);
+        none: bring LBD's window forward, or open the viewer. `lbd-view` uses it when LBD already
+        runs, the pages for "open in a new page". 409 for a viewer that doesn't open pages itself
+        (made without `lbd-view`, as in tests)."""
+        opener = state.opener
+        if opener is None:
+            raise HTTPException(409, "this viewer doesn't open pages itself; open the address in a browser")
+        home = f"http://127.0.0.1:{state.port}/"
+        strange = [u for u in body.urls if not u.startswith(home)]
+        if strange:
+            raise HTTPException(400, f"only the viewer's own pages open here ({home}...), not {strange[0]}")
+        if body.way is not None and body.way != opener.way:
+            if body.way not in opening.WAYS:
+                raise HTTPException(400, f"way must be one of {', '.join(opening.WAYS)}")
+            other = opening.pick(body.way)
+            if other.way == "window" and opener.host is None:   # this viewer has no windows' loop
+                other = opening.choose("window", "this LBD Viewer was started without its own window", opening.find_browser())
+            if other.note:
+                state.say_once(other.note)
+            opener = opening.Opener(other, opener.host, opener.open_tab)
+        shown = opener.show(body.urls, f"{home}?{urllib.parse.urlencode({'token': state.token})}", body.forward_only)
+        return {"shown": shown, "way": opener.way}
+
+    @app.get("/api/open-in")
+    def open_in_now():
+        """How the pages open on this computer: the setting, the way this viewer uses, and why
+        each way can't be used here (None: it can)."""
+        return {"open_in": cfg.open_in(), "opened_in": state.opener.way if state.opener else "tab",
+                "available": opening.available()}
+
+    @app.put("/api/open-in")
+    def set_open_in(body: OpenInBody):
+        cfg.set_open_in(body.open_in)
+        log.write("Info", f"pages open in: {body.open_in} (from the next start)")
+        return open_in_now()
 
     # -- folders
 
@@ -4157,13 +4219,15 @@ def create_app(state: AppState) -> FastAPI:
 
     @app.post("/api/pick-save")
     def pick_save(body: PickSaveBody):
-        """The system's Save dialog, in the data file's folder with a name filled in: {"path"}, None
-        if cancelled; 501 where there is no dialog. The path chosen may then be written (the
-        dialog asked before replacing a file), except over a data file."""
-        p = state.check_allowed(body.path)
-        if body.fmt not in ("csv", "png", "lbd"):
-            raise HTTPException(400, f"unknown file type {body.fmt!r}")
-        chosen = native_save_dialog(p.parent, body.name, body.fmt, body.title, "choose a name here instead")
+        """The system's Save dialog, in the data file's folder (no file: the Documents folder) with
+        a name filled in: {"path"}, None if cancelled; 501 where there is no dialog. The path chosen
+        may then be written (the dialog asked before replacing a file), except over a data file.
+        LBD's own window saves every download this way (plan 40): it has no download folder."""
+        p = state.check_allowed(body.path) if body.path else None
+        if body.fmt not in SAVE_FORMATS:
+            raise HTTPException(400, f"unknown file type {body.fmt!r}; one of {', '.join(SAVE_FORMATS)}")
+        folder = p.parent if p else next((d for d in (Path.home() / "Documents", Path.home()) if d.is_dir()), Path.home())
+        chosen = native_save_dialog(folder, body.name, body.fmt, body.title, "choose a name here instead")
         if chosen is None:
             return {"path": None}
         target = Path(chosen).expanduser().resolve()
@@ -4171,15 +4235,16 @@ def create_app(state: AppState) -> FastAPI:
             target = target.with_name(f"{target.name}.{body.fmt}")
         if target.suffix.lower() != f".{body.fmt}":
             raise HTTPException(400, f"{target.name}: the name must end in .{body.fmt}; nothing was saved")
-        if target == p or (body.fmt == "lbd" and target.exists()):
+        if (p is not None and target == p) or (body.fmt == "lbd" and target.exists()):
             raise HTTPException(400, f"{target.name} is a data file and isn't replaced; choose another name")
         state.chosen.add(_key(target))
         return {"path": str(target)}
 
     @app.post("/api/save-picture")
+    @app.post("/api/save-file")
     async def save_picture(request: Request, path: str = Query(...)):
-        """Write a picture made in the page (the request's body, PNG) to a path chosen with
-        /api/pick-save."""
+        """Write a picture made in the page (the request's body, PNG), or a file the page got from
+        the viewer (LBD's own window, plan 40), to a path chosen with /api/pick-save."""
         target = Path(path).expanduser().resolve()
         if _key(target) not in state.chosen:
             raise HTTPException(403, "this file wasn't chosen in the Save dialog")

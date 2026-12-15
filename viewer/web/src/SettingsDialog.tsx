@@ -15,6 +15,7 @@ import { AskFirst, EDIT_TEXTS, useAskFirst } from "./askFirst";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, AppState, baseName, DataFileEdits, OpenDataIn, OpenFilesIn, Theme } from "./api";
 import { SettingsFileGroup } from "./SettingsFile";
+import { OpenInSetting } from "./OpenInSetting";
 import { changeKindRequest, FOLDER_KINDS } from "./FolderAdd";
 import { ConfirmDialog, ConfirmRequest } from "./menu";
 import { useFocusReturn } from "./overlay";
@@ -80,7 +81,8 @@ export const SECTIONS: { id: LbdSection; title: string; settings: { id: string; 
     title: "General",
     settings: [
       { id: "theme", name: "Theme", words: "dark light system colours colors appearance mode" },
-      { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window" },
+      { id: "open_in", name: "Open LBD Viewer in", words: "own window app application browser tab chrome edge safari firefox webview start" },
+      { id: "open_files_in", name: "Files opened from Explorer / Finder open in", words: "double-click browser tab viewer window page" },
       { id: "open_data_in", name: "Data files go to", words: "explore figure double-click open" },
       { id: "general.settings_file", name: "Settings and presets", words: "export import copy move backup save file take other computer transfer" },
     ],
@@ -437,9 +439,10 @@ export function SettingsDialog({
                 <Segmented<Theme> name="theme" label="Theme" value={state.theme} onChange={setTheme} options={[["system", "System"], ["light", "Light"], ["dark", "Dark"]]} />
               </Setting>
               <PluginThemeSetting state={state} onSettings={onSettings} />
+              <OpenInSetting />
               <SettingsGroup title="Files opened from Explorer / Finder">
                 <Setting id="open_files_in" name="Open in" help="When you double-click a .lbd file outside LBD.">
-                  <Segmented<OpenFilesIn> name="open-files-in" label="Files opened from Explorer / Finder open in" value={state.open_files_in} onChange={setOpenFilesIn} options={[["viewer", "This viewer (a tab)"], ["browser-tab", "A new browser tab"]]} />
+                  <Segmented<OpenFilesIn> name="open-files-in" label="Files opened from Explorer / Finder open in" value={state.open_files_in} onChange={setOpenFilesIn} options={[["viewer", "This viewer (a tab)"], ["browser-tab", "A new page"]]} />
                 </Setting>
                 <Setting id="open_data_in" name="Data files go to" help="Explore to look at the data, Figure to make a figure.">
                   <Segmented<OpenDataIn> name="open-data-in" label="Data files opened from Explorer / Finder go to" value={state.open_data_in} onChange={setOpenDataIn} options={[["explore", "Explore"], ["figure", "Figure"]]} />

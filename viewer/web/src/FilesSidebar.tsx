@@ -569,7 +569,7 @@ function RecentList(props: Props & { paths: string[] }) {
       ...openInPageEntries(path, props.onOpenIn),
       "-",
       ...fileEntries(path, state.platform, toast),
-      { label: "Open in a new browser tab", onClick: () => props.onOpenInNewBrowserTab(path) },
+      { label: "Open in a new page", onClick: () => props.onOpenInNewBrowserTab(path) },
       ...pluginFileEntries(toast, path), // plan 30: a plugin's entries, after all of LBD's
     ];
     setMenu(menuAt(e, items));
@@ -607,7 +607,7 @@ function RecentList(props: Props & { paths: string[] }) {
             <span className="files-name">{baseName(p).replace(/\.lbd$/i, "")}</span>
           </div>
         ))}
-        {!shown.length && <div className="files-empty muted small">{words ? `No file here matches "${words}".` : "The data files you open in this browser tab are listed here."}</div>}
+        {!shown.length && <div className="files-empty muted small">{words ? `No file here matches "${words}".` : "The data files you open in this page are listed here."}</div>}
       </div>
       {menu && <ContextMenu menu={menu} onClose={closeMenu} />}
     </>

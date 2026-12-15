@@ -15,6 +15,7 @@ dependencies = [
     "packaging>=23.0",    # wheels, versions and requirements of the plugins added from a file (plugin_install.py)
     "uv>=0.8",            # installs the packages a plugin needs into the plugin's own folder (plugin_install.py)
     "tzdata>=2024.1; sys_platform == 'win32'",   # time zone names for Python's zoneinfo: Windows has none of its own
+    "pywebview>=5.4",
 ]
 
 [project.scripts]

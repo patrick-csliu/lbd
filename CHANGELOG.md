@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**LBD in its own window** (plan 40)
+
+- **LBD Viewer opens in a window of its own**, with its name and icon and no address bar or tabs, made by the web engine your system already has (nothing of a browser is added to LBD). Starting LBD again (the Start menu, a double-clicked file) brings that window to the front instead of opening another browser tab. Settings → General → **Open LBD Viewer in** chooses between LBD's own window, a Chrome or Edge window and a browser tab, for this computer; `lbd-view --open-in` for one start. When a way isn't possible here, LBD uses the next one and says why. "Open in a new browser tab" is now **Open in a new page**: a new window, or a new tab. On Linux the installed app opens in a Chrome or Edge window, or a tab, for now.
+
 **Plugins from a folder**
 
 - **A plugin added from its project folder gets the packages it needs.** In the installed app such a plugin was added and turned on without a word, then failed (Fit: "No module named 'scipy'"). **Add a plugin…** now lists the packages with their sizes and installs them, as for a plugin file; nothing is written into the project's folder. A package that is missing all the same is named, with what to do.

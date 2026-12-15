@@ -17,7 +17,7 @@ interface Props {
   onManageFolders: () => void;
   onSelect: (path: string) => void;
   onOpen: (path: string) => void;
-  /** Open the file in a new browser tab (menu, Ctrl/⌘+click, middle-click). */
+  /** Open the file in a new page (menu, Ctrl/⌘+click, middle-click). */
   onOpenInNewBrowserTab: (path: string) => void;
   onRenamed: (oldPath: string, newPath: string) => void;
   onDeleted: (path: string) => void;
@@ -278,7 +278,7 @@ export default function FolderPanel(props: Props) {
       items.unshift(...openInPageEntries(path, onOpenIn), "-");   // a plugin page's own kind of file
     if (kind === "file")
       items.push(
-        { label: "Open in a new browser tab", onClick: () => onOpenInNewBrowserTab(path) },
+        { label: "Open in a new page", onClick: () => onOpenInNewBrowserTab(path) },
         "-",
         { label: "Rename…", onClick: () => askRename(path) },
         { label: `Move to ${names.trash}…`, onClick: () => askTrash(path), danger: true },
@@ -504,7 +504,7 @@ function DirNode({ path, depth, expanded, toggle, refreshKey, activePath, onSele
 
 const KIND_ICON: Record<FileKind | "other", string> = { lbd: "◧", style: "✎", image: "▣", other: "▢" };
 const KIND_HINT: Record<FileKind | "other", string> = {
-  lbd: "Click: details · Double-click or Enter: keep open · Space: star · Ctrl+click: new browser tab",
+  lbd: "Click: details · Double-click or Enter: keep open · Space: star · Ctrl+click: new page",
   style: "Style file · Click: preview",
   image: "Image · Click: view",
   other: "A file of a plugin's page · Click: show · Double-click: keep open",

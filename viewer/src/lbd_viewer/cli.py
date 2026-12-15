@@ -29,7 +29,7 @@ import lbd
 from lbd.plugins import cli as plugin_cli
 
 from . import VERSION, VERSION_SHOWN
-from . import library, plugin_draw, plugin_state, scan, updates, workers
+from . import library, opening, plugin_draw, plugin_state, scan, updates, workers
 from .config import Config, ConfigError
 from .server import AppState, create_app
 
@@ -255,12 +255,25 @@ def _deliver_when_moved(port: int, token: str, busy: List[str], wait: float = BU
     return unplaced
 
 
-def _open_tabs(port: int, token: str, files: List[str], no_browser: bool) -> None:
+def _open_tabs(port: int, token: str, files: List[str], no_browser: bool, way: Optional[str] = None,
+               forward_only: bool = False) -> None:
+    """Show `files` (none: the viewer itself) in the running viewer on `port`, the way it opens
+    its pages (opening.py: its own window, a Chrome or Edge window, a browser tab), or `way`.
+    With no window the viewer can bring forward, `forward_only` does nothing. A viewer that can't
+    say (an older one) gets browser tabs, as before plan 40."""
     urls = [viewer_url(port, token, f) for f in files] or [viewer_url(port, token)]
-    for u in urls:
-        if no_browser:
+    if no_browser:
+        for u in urls:
             print(u, flush=True)  # at once, also when the output goes to a pipe or a log
-        else:
+        return
+    try:
+        _api(port, token, "POST", "/api/show", {"urls": urls if files else [], "way": way, "forward_only": forward_only},
+             timeout=10)
+        return
+    except (OSError, ValueError):
+        pass
+    if not forward_only:
+        for u in urls:
             webbrowser.open(u)
 
 
@@ -300,6 +313,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("paths", nargs="*", help=".lbd files to open, or folders to add to the folder panel")
     ap.add_argument("--port", type=_port, default=0, help="port (default: any free port)")
     ap.add_argument("--no-browser", action="store_true", help="print the URL instead of opening a browser")
+    ap.add_argument("--open-in", choices=opening.WAYS, default=None,
+                    help="how the pages open this time: LBD's own window, a Chrome or Edge window, or a browser "
+                         "tab (default: the setting, Settings > General; with --dev: a browser tab)")
     ap.add_argument("--idle-exit", type=_seconds, default=90.0,
                     help="stop after this many seconds without an open viewer tab (0 = never)")
     ap.add_argument("--dev", action="store_true",
@@ -492,17 +508,24 @@ def main(argv: Optional[List[str]] = None) -> int:
                     unplaced = list(result["unplaced"]) if not result["delivered"] else []
                     unplaced += _deliver_when_moved(port, token, result["busy"])
                     if unplaced:
-                        _open_tabs(port, token, unplaced, no_browser=False)
+                        _open_tabs(port, token, unplaced, no_browser=False, way=args.open_in)
+                    else:                        # LBD's own window holding them comes forward
+                        _open_tabs(port, token, [], no_browser=False, way=args.open_in, forward_only=True)
                     return 0
             for d in dirs:
                 _hand_over(port, token, "POST", "/api/roots", {"path": d})
             for f in files:
                 _hand_over(port, token, "POST", "/api/open", {"path": f})
-            _open_tabs(port, token, files, args.no_browser)
+            _open_tabs(port, token, files, args.no_browser, way=args.open_in)
             return 0
 
+    choice, host = _how_to_open(args)
     try:
-        start(args, files, dirs, start_lock=start_lock).run()
+        running = start(args, files, dirs, start_lock=start_lock, choice=choice, host=host)
+        if host is not None:
+            _run_with_windows(running, host)
+        else:
+            running.run()
     except KeyboardInterrupt:                    # Ctrl+C while starting: a normal stop too
         pass
     except PortInUse as e:
@@ -515,8 +538,64 @@ def main(argv: Optional[List[str]] = None) -> int:
     return 0
 
 
+def _how_to_open(args: argparse.Namespace):
+    """(opening.Choice, WindowHost or None): how this new viewer shows its pages. `--open-in`
+    first, then a browser tab for `--dev` and `--no-browser`, else the setting of this computer.
+    LBD's own window needs the window host, made here on the main thread."""
+    try:
+        wanted = args.open_in or ("tab" if args.dev or args.no_browser else Config().open_in())
+        choice = opening.pick(wanted)
+    except ConfigError as e:
+        choice = opening.Choice("tab", None, f"{e}. LBD opens in a browser tab.")
+    if choice.note:
+        print(f"lbd-view: {choice.note}", file=sys.stderr)
+    if choice.way != "window":
+        return choice, None
+    from . import window_host
+
+    try:
+        local = Config().local_path.parent
+        debug = os.environ.get("LBD_WINDOW_DEBUG_PORT")      # tests drive the window with Playwright
+        return choice, window_host.WindowHost(place_file=local / "window.json",
+                                              debug_port=int(debug) if debug else None)
+    except Exception as e:                                   # noqa: BLE001 - said, and the next way is used
+        return _without_window(f"LBD's own window couldn't be made ({e})"), None
+
+
+def _without_window(problem: str) -> "opening.Choice":
+    """The next way when LBD's own window failed: `problem` is said in its note."""
+    choice = opening.choose("window", problem, opening.find_browser())
+    print(f"lbd-view: {choice.note}", file=sys.stderr)
+    return choice
+
+
+def _run_with_windows(running: Running, host) -> None:
+    """LBD's own windows: their loop on this (main) thread, the server in a thread, until the
+    viewer stops (idle, Quit, `lbd-view --stop`). If the windows can't be shown after all, the
+    pages open the next way and the server goes on."""
+    server = threading.Thread(target=running.run, name="LBD Viewer server")
+    server.start()
+    try:
+        host.run(should_stop=lambda: running.stopped or not server.is_alive(),
+                 storage=running.state.config.local_path.parent / "window")
+    except Exception as e:                                   # noqa: BLE001 - the pages open another way
+        choice = _without_window(f"LBD's own window couldn't be shown ({e})")
+        running.state.opener = opening.Opener(choice)
+        running.state.say_once(choice.note)
+        running.state.opener.show([], running.url())
+    else:
+        running.stop()                                       # the loop ended: Quit (macOS) or `stop`
+    try:
+        while server.is_alive():
+            server.join(0.5)
+    except KeyboardInterrupt:
+        running.stop()
+        server.join()
+
+
 def start(args: argparse.Namespace, files: List[str], dirs: List[str],
-          on_started: Optional[Callable[[Running], None]] = None, start_lock: Optional[StartLock] = None) -> Running:
+          on_started: Optional[Callable[[Running], None]] = None, start_lock: Optional[StartLock] = None,
+          choice: Optional["opening.Choice"] = None, host=None) -> Running:
     """Set up a viewer for `files` and `dirs` (not yet serving: call `.run()`).
 
     on_started runs once the server answers; by default it opens the browser tabs (or prints the
@@ -533,6 +612,10 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     if args.port or args.dev:
         _check_port(port, chosen=bool(args.port))
     state = AppState(cfg, token="dev" if args.dev else None, port=port)
+    choice = choice or opening.Choice("tab", None, None)
+    state.opener = opening.Opener(choice, host)              # how pages open (plan 40): /api/show too
+    if choice.note:
+        state.say_once(choice.note)
     state.plugins.use_options(no_plugins=getattr(args, "no_plugins", False), dev_folders=getattr(args, "plugin_dev", []))
     state.plugins.tidy_in_background()           # what an add or a removal left behind (plugin_state.Plugins.tidy)
     state.undo_stopped_changes()                 # data files a stopped program left half changed (plan 39)
@@ -575,8 +658,11 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             on_started(running)
         elif args.dev:
             print(f"LBD Viewer {VERSION_SHOWN} (dev) on http://127.0.0.1:{port}/  token: dev")
+        elif args.no_browser:
+            for u in [running.url(f) for f in files] or [running.url()]:
+                print(u, flush=True)
         else:
-            _open_tabs(port, state.token, files, args.no_browser)
+            state.opener.show([running.url(f) for f in files], running.url())
 
     def watchdog():
         watch = IdleWatch(0 if args.dev else args.idle_exit)

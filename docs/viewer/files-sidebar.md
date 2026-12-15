@@ -39,7 +39,7 @@ says so, with the way to Settings → **Files sidebar**. A page may also leave o
 hold none of its files: they show as LBD finds such files in them (*Looking through folders…*
 stands at the tree's end meanwhile), and a folder it can't read shows, marked ⚠.
 
-A new browser tab made from this one (**Open in a new browser tab**, **Move to a new browser tab**)
+A new page made from this one (**Open in a new page**, **Move to a new page**)
 starts with the same Library search; after that each tab has its own.
 
 ## Files in the list
@@ -51,7 +51,7 @@ starts with the same Library search; after that each tab has its own.
   takes the star off again).
 - *Right-click* for the same menu as in the Library (star, tags, project, open, show in folder,
   rename, [move to the Recycle Bin](library.md#rename-or-delete-a-file) …).
-- *Ctrl+click* (⌘+click on macOS) or middle-click opens a file in a new browser tab.
+- *Ctrl+click* (⌘+click on macOS) or middle-click opens a file in a new page.
 
 **⋯** next to the search chooses how each file is shown, the same in every browser tab:
 
@@ -107,7 +107,7 @@ Right-click an item (or select it and press the Menu key or Shift+F10):
 |---|---|
 | A listed folder | **Show in folder**, **Copy path**, **Manage folders in Library** |
 | A subfolder | **Show in folder**, **Copy path** |
-| A data, style or image file | **Open in Explore**, **Open in Figure** (data files), **Show in folder**, **Copy path**, **Open in a new browser tab**, **Rename…**, **Move to Recycle Bin…** (Trash on macOS and Linux) |
+| A data, style or image file | **Open in Explore**, **Open in Figure** (data files), **Show in folder**, **Copy path**, **Open in a new page**, **Rename…**, **Move to Recycle Bin…** (Trash on macOS and Linux) |
 
 **Show in folder** opens the folder in File Explorer, Finder or your file manager, with the file
 selected. **Rename…** and **Move to Recycle Bin…** work as in the Library:

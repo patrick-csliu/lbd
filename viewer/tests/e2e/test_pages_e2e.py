@@ -65,7 +65,7 @@ def test_move_a_tab_to_a_new_browser_tab(viewer, new_page, context):
     plot_type(one).select_option("scatter")
     tab(one, "a.lbd").click(button="right")
     with context.expect_page() as popup:
-        menu(one, "Move to a new browser tab").click()
+        menu(one, "Move to a new page").click()
     new = popup.value
     expect(new).to_have_title(re.compile(r"Page \d+$"))
     expect(tab(new, "a.lbd")).to_be_visible()

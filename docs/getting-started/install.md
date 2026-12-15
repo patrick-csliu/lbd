@@ -73,6 +73,10 @@ chose, makes double-clicking `.lbd` files open the viewer, and puts the language
 | Upgrade | Run the installer of the new version; it replaces the old one. A running viewer is first asked to stop (labels still waiting are written into their files), and stopped by force only if it hasn't ended after 10 seconds. An older installer refuses ([Going back](updates.md#going-back-to-an-older-version)). |
 | Uninstall | Windows Settings → Apps → *LBD Viewer* → Uninstall. It removes the program and the `.lbd` file association, and asks whether to keep your presets and settings (including the list of folders) in `%APPDATA%\lbd`: *Yes* (the default) keeps them, *No* moves them to the Recycle Bin. |
 
+LBD Viewer opens in a window of its own, made by Windows' own web engine (WebView2, part of
+Windows 11 and of Edge's updates on Windows 10); without it, LBD uses an Edge window and says why.
+Settings → General → **Open LBD Viewer in** chooses a browser tab instead.
+
 Requirements: 64-bit Windows 10 or 11.
 
 ## LBD Viewer on Linux
@@ -118,6 +122,10 @@ the default style on the Styles page, such as DejaVu Sans, which is always avail
 | Upgrade | Run `install.sh` of the new version. It stops a running viewer first (gently, as on Windows) and refuses a version older than the installed one. |
 | Uninstall | `./uninstall.sh` in the unpacked folder, or `~/.local/share/lbd-viewer/uninstall.sh`. It asks whether to keep your presets and settings in `~/.config/lbd`; the default keeps them, otherwise they go to the desktop's trash when there is one. |
 
+The Linux app opens in a Chrome, Edge, Chromium or Brave window when one is installed, else in a
+tab of your default browser: LBD's own window needs GTK's Python part, which this package doesn't
+bring yet. (Run from source with PyGObject and WebKitGTK installed, it opens in its own window.)
+
 Requirements: a 64-bit Linux desktop with a web browser. The file association and menu entry use
 the standard freedesktop tools (`xdg-mime`, `update-mime-database`), which desktop distributions
 include.
@@ -138,9 +146,11 @@ include.
    ```
    After each update, approve the new version the same way.
 
-Then double-clicking a `.lbd` file opens it in LBD Viewer, in your browser. LBD Viewer is in
-Launchpad and Spotlight; for a Dock icon, drag it from Applications onto the Dock. It quits with
-⌘Q, or by itself 90 seconds after the last viewer tab is closed.
+Then double-clicking a `.lbd` file opens it in LBD Viewer, in its own window (made by macOS's
+web engine). LBD Viewer is in Launchpad and Spotlight; for a Dock icon, drag it from Applications
+onto the Dock. It quits with ⌘Q; closing its last window leaves it in the Dock, as other Mac apps
+do. (Opened in a browser tab instead, Settings → General, it also quits by itself 90 seconds after
+the last viewer tab is closed.)
 
 | Task | How |
 |---|---|

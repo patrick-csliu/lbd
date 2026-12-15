@@ -14,7 +14,7 @@ happens when an open file changes.
 Click a tab to switch to it, double-click a preview tab to keep it, close a tab with its **×**.
 Each tab keeps its own settings while it is open. To act on several tabs, select them: Ctrl+click
 (⌘+click on macOS) adds or removes a tab, Shift+click selects a range. (On a file in the Files
-sidebar, Ctrl+click opens it in a new browser tab instead.)
+sidebar, Ctrl+click opens it in a new page instead.)
 
 A tab shows the file's title, and its file name when it has no title or when another open file has
 the same title; the tooltip has the rest. **⚙ Settings → Display → Tab names** switches every tab,
@@ -30,35 +30,37 @@ Right-click a tab (or the file's name above its plot):
 
 - *the tab* (or the selected tabs, if you right-clicked one of them): **Close**, **Close others**,
   **Move to Page N** for each other page, with the files it already has, and **Move to a new
-  browser tab**;
+  page**;
 - *its file:* **Show in folder**, **Copy path**, **Rename…**;
-- *all tabs:* **Close all**, **Move all tabs to Page N**, **Move all tabs to a new browser tab**.
+- *all tabs:* **Close all**, **Move all tabs to Page N**, **Move all tabs to a new page**.
 
 The menu for all tabs is also on the empty part of the tab row and on the **⋯** at its right end.
 An Explore tab's menu has **Close**, **Close others**, **Close all**, **Open in Figure** and **Open
-in a new browser tab**.
+in a new page**.
 
 ![A tab's right-click menu with Move to Page 2](img/tabs-menu.png)
 
-1. **This page's number**, also in the browser tab's title.
+1. **This page's number**, also in the window's or browser tab's title.
 2. **The tab** that was right-clicked (or the selected tabs).
 3. **Move to Page 2:** the other open pages, with the files they already have.
-4. **Move to a new browser tab** opens a new page with the tab in it.
+4. **Move to a new page** opens a new page with the tab in it.
 5. **The tab's file:** show it in Explorer, copy its path, rename it.
-6. **All tabs:** close them, or move them all to another page or a new browser tab.
+6. **All tabs:** close them, or move them all to another page or a new page.
 
 ## Several browser tabs
 
-You can open the viewer in several browser tabs or windows, for example to compare two files side
-by side: put two browser windows next to each other, and hide the Files sidebar in each.
+You can open the viewer in several windows (or browser tabs), for example to compare two files
+side by side: put two windows next to each other, and hide the Files sidebar in each. A *new
+page* is a new LBD window, or a new browser tab when the viewer opens in a browser
+([**Open LBD Viewer in**](settings.md#general)).
 
-Each browser tab showing the viewer is a numbered *page*: its title and the badge at the top say
+Each window or browser tab showing the viewer is a numbered *page*: its title and the badge at the top say
 **Page 1**, **Page 2**, …. A new page takes the lowest free number.
 
 *Files from Explorer or Finder* (a double-click, or `lbd-view file.lbd`) go to the page you used
 last, as kept tabs. That page comes to the front, or, if the browser doesn't allow it, its tab
-title flashes ("● 1 file arrived"). With no page open, a new browser tab opens. To get a new
-browser tab every time: [**Files opened from Explorer / Finder open in**](settings.md#general).
+title flashes ("● 1 file arrived"). With no page open, a new page opens. To get a new
+page every time: [**Files opened from Explorer / Finder open in**](settings.md#general).
 
 **A file is open in Figure in one page at a time**, so two pages can never hold different unsaved
 settings for the same file. Opening a file that another page has asks **Show it in Page N**, and a
@@ -68,7 +70,7 @@ what the last one showed.)
 
 ### Move tabs to another page
 
-Right-click a tab → **Move to Page N** or **Move to a new browser tab**. The tabs move with their
+Right-click a tab → **Move to Page N** or **Move to a new page**. The tabs move with their
 unsaved settings. While moving, they show ⇢ and can't be closed, saved, renamed or moved again.
 The files leave this page only once the other page has them: if that page is closed, or a new
 browser tab is blocked or closed before it opens them, the move is cancelled, the tabs stay, and a

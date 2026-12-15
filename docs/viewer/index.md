@@ -1,8 +1,8 @@
 # The window
 
 LBD Viewer lists the `.lbd` files in your folders, lets you explore their data and makes figures
-of them. It runs on your own computer and shows its window in your web browser; nothing is
-uploaded anywhere. This page names the parts of its window and every key.
+of them. It runs on your own computer and shows itself in a window of its own (or in your web browser,
+as you choose in [Settings](settings.md#general)); nothing is uploaded anywhere. This page names the parts of its window and every key.
 
 It has three workspaces, switched at the top left:
 
@@ -18,7 +18,7 @@ It has three workspaces, switched at the top left:
 
 1. **Workspaces and pages:** **Library**, **Explore** and **Figure** on the left; **Styles** and
    **Language modules** on the right. A plugin's pages come after them, behind a thin line: its
-   work pages after Figure, its settings-like pages after Language modules. A new browser tab
+   work pages after Figure, its settings-like pages after Language modules. A new page
    starts on the Library, one opened for a file starts on that file, and a reloaded one stays
    where it was.
 2. **Page number:** this browser tab's number. The viewer can be open in several browser tabs,
@@ -67,11 +67,12 @@ same way.
 ## Open a file: starting the viewer
 
 - **Double-click an `.lbd` file** in File Explorer (Windows), Finder (macOS) or your file
-  manager (Linux). It opens as a tab in the viewer page you used last, or in a new browser tab
+  manager (Linux). It opens as a tab in the viewer page you used last, or in a new page
   if none is open.
 - **Start menu / applications menu / desktop shortcut → LBD Viewer** opens the viewer without a
-  file, in a new browser tab, also when the viewer already runs. (The viewer can't bring an open
-  browser tab to the front: browsers don't allow it.)
+  file. When it already runs, its window comes to the front. (In a browser tab or a Chrome or
+  Edge window a new page opens instead: the viewer can't bring those to the front, browsers
+  don't allow it.)
 - **☰ → Open a file…** shows your system's Open dialog, with data files (`.lbd`) first and then
   the kinds of file a plugin that is on reads. The file opens in Explore, as a double-click on it
   does: one in your folders as from the Library, one outside them as from the file system, and a

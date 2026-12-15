@@ -34,6 +34,19 @@ export interface SettingsFromFile {
 /** Where an open folder is kept: only here, synced with other computers (the files are here too), or in the cloud. */
 export type FolderKind = "local" | "synced" | "online";
 
+/** The file endings the system's Save dialog saves (server.SAVE_FORMATS). */
+export type SaveFormat = "csv" | "png" | "lbd" | "svg" | "pdf" | "jpg" | "json" | "mplstyle";
+
+/** How the viewer's pages open on this computer (opening.py, plan 40). */
+export type OpenIn = "window" | "browser-window" | "tab";
+
+/** GET /api/open-in: the setting, the way this viewer uses, and why each way can't be used here (null: it can). */
+export interface OpenInState {
+  open_in: OpenIn;
+  opened_in: OpenIn;
+  available: Record<OpenIn, string | null>;
+}
+
 export interface AppState {
   version: string;
   version_shown: string; // as people see it: 2.1.0-dev+abc1234 for a development build (19.1)
@@ -50,8 +63,11 @@ export interface AppState {
   platform: string;
   config_dir: string;
   warnings: string[];
-  /** where files opened from Explorer / Finder appear: the open viewer page, or a new browser tab */
+  /** where files opened from Explorer / Finder appear: the open viewer page, or a new page */
   open_files_in: OpenFilesIn;
+  /** how this viewer's pages open (plan 40): LBD's own window, a Chrome or Edge window, a browser tab;
+   *  absent from an older viewer (a tab) */
+  opened_in?: OpenIn;
   open_data_in: OpenDataIn;
   /** the viewer's colours: "system" follows the operating system */
   theme: Theme;
@@ -2545,8 +2561,13 @@ export const api = {
   /** Save what panels show as CSV: without `path` the plan (name, size, options); with it, a job. */
   /** The system's Save dialog, in the data file's folder with `name` filled in; `path` null: cancelled.
    *  501: no dialog on this computer. */
-  pickSave: (path: string, name: string, fmt: "csv" | "png" | "lbd", title: string) =>
+  pickSave: (path: string | null, name: string, fmt: SaveFormat, title: string) =>
     call<{ path: string | null }>("POST", "/api/pick-save", { path, name, fmt, title }),
+  /** Write a file the viewer gave (download) to a path chosen with pickSave. */
+  async saveFile(path: string, data: Blob) {
+    const r = await fetch(`/api/save-file?${new URLSearchParams({ path })}`, { method: "POST", headers: { "X-LBD-Token": token }, body: data });
+    if (!r.ok) throw new ApiError(r.status, await errorText(r));
+  },
   /** Write a picture to a path chosen with pickSave. */
   async savePicture(path: string, png: Blob) {
     const r = await fetch(`/api/save-picture?${new URLSearchParams({ path })}`, { method: "POST", headers: { "X-LBD-Token": token }, body: png });
@@ -2696,7 +2717,11 @@ export const api = {
   exploreExtend: (session: string, version: string) =>
     call<{ extended: boolean; full: [[number, number], [number, number]]; warnings: string[] }>("POST", `/api/explore/${encodeURIComponent(session)}/extend`, { version }),
 
-  state: () => call<AppState>("GET", "/api/state"),
+  state: () =>
+    call<AppState>("GET", "/api/state").then((s) => {
+      setOpenedIn(s.opened_in); // new pages open the way this one was opened (plan 40)
+      return s;
+    }),
   heartbeat: () => call<{ ok: boolean }>("POST", "/api/heartbeat"),
   open: (path: string) => call<{ path: string }>("POST", "/api/open", { path }),
   /** `kind`: where it is kept (undefined: not said) */
@@ -2804,6 +2829,11 @@ export const api = {
   olderStyles: () => call<{ older: OlderStyle[] }>("GET", "/api/older-styles"),
   setDefaultStyle: (name: string) => call<AppState>("PUT", "/api/settings", { default_style: name }),
   setOpenFilesIn: (where: OpenFilesIn) => call<AppState>("PUT", "/api/settings", { open_files_in: where }),
+  /** How the pages open on this computer (plan 40). */
+  openIn: () => call<OpenInState>("GET", "/api/open-in"),
+  setOpenIn: (way: OpenIn) => call<OpenInState>("PUT", "/api/open-in", { open_in: way }),
+  /** The viewer opens its own pages (LBD's own window): `urls`, or none to bring its window forward. */
+  showPages: (urls: string[]) => call<{ shown: boolean; way: OpenIn }>("POST", "/api/show", { urls }),
   setOpenDataIn: (where: OpenDataIn) => call<AppState>("PUT", "/api/settings", { open_data_in: where }),
   setTheme: (theme: Theme) => call<AppState>("PUT", "/api/settings", { theme }),
   /** a plugin's colours ("<plugin id>/<theme name>"), or "" for LBD's own (plan 30, 3c) */
@@ -3011,7 +3041,10 @@ export async function figurePng(path: string, spec: PlotSpec | null, preset: str
   return r.blob();
 }
 
-async function download(url: string, method: string, body: unknown, fallbackName: string, headers?: Record<string, string>): Promise<string> {
+/** Get a file from the viewer and save it: in a browser, to its download folder; in LBD's own
+ *  window, which has none, where the system's Save dialog says (plan 40). The name saved, or
+ *  null when the dialog was cancelled. */
+async function download(url: string, method: string, body: unknown, fallbackName: string, headers?: Record<string, string>): Promise<string | null> {
   const r = await fetch(url, {
     method,
     headers: { "X-LBD-Token": token, ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...headers },
@@ -3026,6 +3059,13 @@ async function download(url: string, method: string, body: unknown, fallbackName
   const blob = await r.blob();
   const cd = r.headers.get("Content-Disposition") ?? "";
   const name = /filename="([^"]+)"/.exec(cd)?.[1] ?? fallbackName;
+  if (openedIn === "window") {
+    const ending = (name.split(".").pop() ?? "").toLowerCase() as SaveFormat;
+    const { path } = await api.pickSave(null, name, ending, "Save");
+    if (path === null) return null;
+    await api.saveFile(path, blob);
+    return path;
+  }
   const href = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = href;
@@ -3037,7 +3077,42 @@ async function download(url: string, method: string, body: unknown, fallbackName
   return name;
 }
 
-/** The viewer's address in a new browser tab: opening a file (in Explore or Figure), or taking
+// ---- new pages (plan 40) -------------------------------------------------------------------
+
+let openedIn: OpenIn = "tab";
+
+/** How this page was opened, from GET /api/state: new pages open the same way. */
+export function setOpenedIn(way: OpenIn | undefined): void {
+  openedIn = way ?? "tab";
+}
+
+export function pageOpenedIn(): OpenIn {
+  return openedIn;
+}
+
+/** Open `url` (viewerUrl) as a new viewer page. In LBD's own window the viewer opens a new
+ *  window (a page can't open one there); in a browser, or a Chrome or Edge window, the page
+ *  opens it, at once, in the click, or the browser blocks it. Resolves false when it was blocked
+ *  or refused. Pass `win` when a page was opened already (newBlankPage). */
+export function openNewPage(url: string, win?: Window | null): Promise<boolean> {
+  if (openedIn === "window") return api.showPages([url]).then((r) => r.shown, () => false);
+  if (win) {
+    win.location.href = url;
+    return Promise.resolve(true);
+  }
+  return Promise.resolve(!!window.open(url, "_blank"));
+}
+
+/** In a browser, an empty new page opened right away in the click (its address comes later),
+ *  else null; undefined when it was blocked. In LBD's own window none is needed: null. */
+export function newBlankPage(): Window | null | undefined {
+  if (openedIn === "window") return null;
+  return window.open("about:blank", "_blank") ?? undefined;
+}
+
+export const BLOCKED_PAGE = "The browser blocked the new page. Allow pop-ups for the viewer.";
+
+/** The viewer's address in a new page: opening a file (in Explore or Figure), or taking
  *  tabs moved from another page. */
 export function viewerUrl(params: { open?: string; claim?: string; in?: Workspace } = {}): string {
   const q = new URLSearchParams({ token });

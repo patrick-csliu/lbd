@@ -26,7 +26,8 @@ export function SettingsFileGroup({ names, onSettings, onAsk }: { names: Record<
   const input = useRef<HTMLInputElement>(null);
   const save = async () => {
     try {
-      toast(`Saved ${await api.settingsToFile()}`);
+      const saved = await api.settingsToFile();
+      if (saved !== null) toast(`Saved ${saved}`); // null: the Save dialog was cancelled
     } catch (e) {
       toast((e as Error).message, "error");
     }

@@ -650,7 +650,9 @@ export default function FileView(props: Props) {
         if (q) return setMemoryAsk(q);
         if (!(e instanceof ApiError && e.status === 501)) throw e;
         toast(`${e.message}.`);
-        saved = await api.exportFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
+        const got = await api.exportFigure(path, wholeSpec, changes.preset, wholeStyle, fmt, true);
+        if (got === null) return; // LBD's own window: its Save dialog was cancelled
+        saved = got;
         warnings = lastDownloadWarnings;
       }
       if (fmt === "jpg")

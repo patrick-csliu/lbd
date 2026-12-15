@@ -10,7 +10,8 @@ from playwright.sync_api import Page, expect
 
 
 def status_item(page: Page):
-    return page.locator(".status-bar .plugin-status")
+    """The demo's "starred" item; its "copies differ" item can show beside it while it counts."""
+    return page.locator(".status-bar .plugin-status", has_text="starred")
 
 
 def left_view_button(page: Page):

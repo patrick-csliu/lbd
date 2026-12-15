@@ -586,6 +586,41 @@ class Config:
             s["open_files_in"] = where
             self._save_settings(s)
 
+    # settings of this computer only (plan 40): in LBD's local data folder, never in settings.json,
+    # which a sync program may copy to a computer with other browsers
+
+    @property
+    def local_path(self) -> Path:
+        from .catalog import catalog_dir
+
+        return catalog_dir(self.dir) / "this-computer.json"
+
+    def _local(self) -> Dict[str, Any]:
+        data = _read_json(self.local_path)
+        return data if isinstance(data, dict) else {}
+
+    def open_in(self) -> str:
+        """How LBD Viewer's pages open on this computer (opening.WAYS)."""
+        from . import opening
+
+        way = self._local().get("open_in", opening.DEFAULT)
+        if way not in opening.WAYS:
+            raise ConfigError(f"{self.local_path}: 'open_in' must be one of {', '.join(opening.WAYS)}, not {way!r}")
+        return way
+
+    def set_open_in(self, way: str) -> None:
+        from . import opening
+
+        if way not in opening.WAYS:
+            raise ConfigError(f"open_in must be one of {', '.join(opening.WAYS)}, not {way!r}")
+        with self._lock:
+            try:
+                data = self._local()
+            except ConfigError:
+                data = {}                     # the only setting in it is being set now
+            data["open_in"] = way
+            _write_json(self.local_path, data)
+
     def set_library(self, changes: Dict[str, Any]) -> Dict[str, Any]:
         """Change Library settings (read_headers, notice_seen, columns, previews, list_view,
         sidebar_scopes); returns them all."""

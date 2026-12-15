@@ -21,7 +21,7 @@ def test_the_menu_for_all_tabs_is_reachable_with_many_tabs(viewer, new_page):
     more = one.get_by_role("button", name="Menu for all tabs")
     expect(more).to_be_in_viewport()                    # not scrolled away with the tabs
     more.click()
-    expect(menu(one, "Move all tabs to a new browser tab")).to_be_visible()
+    expect(menu(one, "Move all tabs to a new page")).to_be_visible()
     menu(one, "Close all").click()
     expect(one.locator(".tab")).to_have_count(0)
     expect(more).to_have_count(0)                       # nothing to act on
@@ -44,8 +44,8 @@ def test_a_tab_menu_has_its_file_and_all_tabs(viewer, new_page):
     open_file(one, "a.lbd")
     open_file(one, "b.lbd")
     tab(one, "a.lbd").click(button="right")
-    for label in ("Close", "Close others", "Move to a new browser tab", "Copy path", "Rename…", "Close all",
-                  "Move all tabs to a new browser tab"):
+    for label in ("Close", "Close others", "Move to a new page", "Copy path", "Rename…", "Close all",
+                  "Move all tabs to a new page"):
         expect(menu(one, exactly(label))).to_be_visible()
     expect(menu(one, "Show in folder")).to_be_visible()
     menu(one, "Rename…").click()

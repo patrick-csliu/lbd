@@ -7,7 +7,7 @@ import { DEFAULT_MEASUREMENTS, MeasurementsContext, notifyInBackground, useLiveS
 import { onFinished } from "./watch";
 import { OpenInFigureDialog } from "./OpenInFigure";
 import type { Handover } from "./OpenInFigure";
-import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, figureShows, isLive, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace } from "./api";
+import { api, ApiError, AppState, onRequestsWaiting, onViewerUnreachable, baseName, fileKind, figureShows, isLive, LibraryQuery, OpenDataIn, SidebarScope, OpenFilesIn, PageCommand, PageEntry, PlotSpec, TabState, Theme, viewerUrl, Workspace, openNewPage, newBlankPage, BLOCKED_PAGE } from "./api";
 import FilesSidebar from "./FilesSidebar";
 import { isSection, lastSection, onOpenSettingsAt, SettingsDialog, SettingsSection } from "./SettingsDialog";
 import { UpdateReminder } from "./Updates";
@@ -555,12 +555,10 @@ function Shell() {
   const openInNewBrowserTab = useCallback(
     (path: string) => {
       if (tabsRef.current.some((t) => t.path === path)) {
-        toast(`${baseName(path)} is open in this page. To take it to a new browser tab, right-click its tab → Move.`, "error");
+        toast(`${baseName(path)} is open in this page. To take it to a new page, right-click its tab → Move.`, "error");
         return;
       }
-      if (!window.open(viewerUrl({ open: path }), "_blank")) {
-        toast("The browser blocked the new tab. Allow pop-ups for the viewer.", "error");
-      }
+      void openNewPage(viewerUrl({ open: path })).then((ok) => ok || toast(BLOCKED_PAGE, "error"));
     },
     [toast],
   );
@@ -812,10 +810,11 @@ function Shell() {
         toast(`Page ${to.number} was closed; the files stay here.`, "error");
         return;
       }
-      // A new browser tab must be opened right away, in the click, or the browser blocks it.
-      const win = to ? null : window.open("about:blank", "_blank");
-      if (!to && !win) {
-        toast("The browser blocked the new tab. Allow pop-ups for the viewer, or move the files to an open page.", "error");
+      // In a browser a new page must be opened right away, in the click, or the browser blocks it;
+      // LBD's own window opens one when asked (openNewPage), after the move has started.
+      const win = to ? null : newBlankPage();
+      if (win === undefined) {
+        toast("The browser blocked the new page. Allow pop-ups for the viewer, or move the files to an open page.", "error");
         return;
       }
       const states: { [path: string]: TabState } = {};
@@ -825,12 +824,15 @@ function Shell() {
         if (s) states[p] = s;
       }
       // Lock first: the other page may take the files before the request below even returns.
-      lockTabs(paths, { reason: `Moving to ${to ? `Page ${to.number}` : "a new browser tab"}…`, transfer: "starting" });
+      lockTabs(paths, { reason: `Moving to ${to ? `Page ${to.number}` : "a new page"}…`, transfer: "starting" });
       try {
         const transfer = await api.startTransfer(page.id, paths, states, to ? to.page : null);
         if (win) {
           win.location.href = viewerUrl({ claim: transfer.id });
           watchNewTab(win, transfer.id, paths[0], transfer.timeout);
+        } else if (!to && !(await openNewPage(viewerUrl({ claim: transfer.id })))) {
+          await api.cancelTransfer(transfer.id, "LBD couldn't open a new window").catch(() => undefined);
+          throw new Error("LBD couldn't open a new window; the files stay here.");
         }
       } catch (e) {
         lockTabs(paths, null);
@@ -841,7 +843,7 @@ function Shell() {
     [lockTabs, toast],
   );
 
-  /** A new browser tab closed before it took the files: cancel the move at once, instead of
+  /** A new page closed before it took the files: cancel the move at once, instead of
    *  waiting for its timeout. The watch ends when the move ends (the tab is unlocked or gone). */
   const watchNewTab = (win: Window, transfer: string, path: string, timeout: number) => {
     const until = Date.now() + (timeout + 2) * 1000;
@@ -850,7 +852,7 @@ function Shell() {
       if (!moving || Date.now() > until) return window.clearInterval(id);
       if (!win.closed) return;
       window.clearInterval(id);
-      api.cancelTransfer(transfer, "the new browser tab was closed").catch(() => undefined); // already over: fine
+      api.cancelTransfer(transfer, "the new page was closed").catch(() => undefined); // already over: fine
     }, 500);
   };
 
@@ -1322,7 +1324,7 @@ function Shell() {
     setState((s) => s && { ...s, open_files_in: where });
     try {
       setState(await api.setOpenFilesIn(where));
-      toast(where === "viewer" ? "Files opened from Explorer / Finder now open in this viewer." : "Files opened from Explorer / Finder now open in new browser tabs.");
+      toast(where === "viewer" ? "Files opened from Explorer / Finder now open in this viewer." : "Files opened from Explorer / Finder now open in new pages.");
     } catch (e) {
       toast((e as Error).message, "error");
       await refreshState();
@@ -1380,11 +1382,8 @@ function Shell() {
       { label: "Open in Figure", onClick: () => openIn(path, "figure"), disabled: notInFigure(path) !== null, title: notInFigure(path) ?? undefined },
       ...openInPageEntries(path, openIn),
       {
-        label: "Open in a new browser tab",
-        onClick: () => {
-          if (!window.open(viewerUrl({ open: path, in: "explore" }), "_blank"))
-            toast("The browser blocked the new tab. Allow pop-ups for the viewer.", "error");
-        },
+        label: "Open in a new page",
+        onClick: () => void openNewPage(viewerUrl({ open: path, in: "explore" })).then((ok) => ok || toast(BLOCKED_PAGE, "error")),
       },
       "-",
       ...fileEntries(path, state?.platform ?? "", toast, () => setConfirm(renameRequest(path, (n) => fileRenamed(path, n), toast))),
@@ -1425,7 +1424,7 @@ function Shell() {
           </span>
           <span className="brand-name">LBD Viewer</span>
           {pageMe && (
-            <span className="page-badge" title="This browser tab's number among the viewer's open pages (for Move to)">
+            <span className="page-badge" title="This page's number among the viewer's open pages (for Move to)">
               Page {pageMe.number}
             </span>
           )}
@@ -1988,7 +1987,7 @@ function StoppedBanner({ text }: { text: string }) {
       <style>{STOPPED_CSS}</style>
       <strong>{text}</strong>
       <span>
-        Start it again (open a file, or run <code>lbd-view</code>): it opens in a new browser tab. This page stays as it
+        Start it again (open a file, or run <code>lbd-view</code>): it opens in a new page. This page stays as it
         was, read-only, so you can still read and copy from it; nothing on disk was at risk.
       </span>
     </div>

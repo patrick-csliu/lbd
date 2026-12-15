@@ -638,7 +638,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     if (dirty) toast("Exporting the saved version; save your changes first to include them.", "info");
     try {
       const name = await api.exportStyle(selected, format);
-      toast(`Downloaded ${name}`);
+      if (name !== null) toast(`Saved ${name}`);
     } catch (e) {
       toast((e as Error).message, "error");
     }

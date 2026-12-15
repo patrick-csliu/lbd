@@ -3,16 +3,17 @@
 How to start and stop LBD Viewer from a terminal, and how it runs.
 
 ```
-lbd-view [paths...] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--stop] [--dev]
+lbd-view [paths...] [--open-in WAY] [--port N] [--no-browser] [--idle-exit SECONDS] [--new] [--stop] [--dev]
          [--no-plugins] [--plugin-dev FOLDER] [--version]
 ```
 
 | Argument | Meaning |
 |---|---|
-| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new browser tabs, as set in [Settings](settings.md#general)); without files, a new browser tab opens. Several started at once (several files opened together from Explorer or Finder) give one viewer: the others hand it their files. A file being moved between viewer pages at that moment opens once the move has ended. |
+| `paths` | `.lbd` files to open, and/or folders to add to the Library's folders. If a viewer is already running, files open as tabs in the viewer page you used last (or in new pages, as set in [Settings](settings.md#general)); without files, LBD's window comes to the front (a new browser tab opens when the viewer opens in tabs). Several started at once (several files opened together from Explorer or Finder) give one viewer: the others hand it their files. A file being moved between viewer pages at that moment opens once the move has ended. |
+| `--open-in WAY` | How the pages open this time: `window` (LBD's own window), `browser-window` (a Chrome or Edge window) or `tab` (a browser tab). Without it: the setting **Open LBD Viewer in** ([Settings](settings.md#general)); with `--dev` or `--no-browser`, a browser tab. |
 | `--port N` | Use this port instead of a free one. |
 | `--no-browser` | Print the address instead of opening a browser. |
-| `--idle-exit SECONDS` | Stop this long after the last viewer tab closes (default 90). `0` keeps it running. |
+| `--idle-exit SECONDS` | Stop this long after the last viewer window or tab closes (default 90). `0` keeps it running. |
 | `--new` | Start a separate viewer even if one is running. |
 | `--stop` | Stops the running viewer and exits; labels waiting are written first. The installers use it. |
 | `--dev` | For development: port 8765, session code `dev`, never stops by itself. |

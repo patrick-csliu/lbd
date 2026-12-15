@@ -54,7 +54,7 @@ def test_a_running_viewer_is_not_reused_with_plugin_options(monkeypatch, capsys)
         def run(self):
             pass
 
-    monkeypatch.setattr(cli, "start", lambda args, files, dirs, start_lock=None: started.append(args) or Started())
+    monkeypatch.setattr(cli, "start", lambda args, files, dirs, start_lock=None, **how: started.append(args) or Started())
     assert cli.main(["--no-plugins", "--no-browser"]) == 0
     assert cli.main(["--plugin-dev", str(HELLO), "--no-browser"]) == 0
     assert [a.new for a in started] == [True, True]

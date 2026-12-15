@@ -438,7 +438,7 @@ def test_cli_hands_over_to_a_running_viewer(tmp_path, monkeypatch, capsys):
 @pytest.fixture
 def running_viewer(monkeypatch):
     """A fake running viewer for lbd-view's hand-over: records requests and opened browser tabs."""
-    seen = {"calls": [], "tabs": [], "setting": "viewer", "deliver": None}
+    seen = {"calls": [], "tabs": [], "shown": [], "setting": "viewer", "deliver": None}
 
     def fake_api(port, token, method, path, body=None, timeout=5.0):
         seen["calls"].append(path)
@@ -446,6 +446,12 @@ def running_viewer(monkeypatch):
             return {"open_files_in": seen["setting"]}
         if path == "/api/deliver":
             return seen["deliver"]
+        if path == "/api/show":                  # the running viewer opens its pages its own way (plan 40)
+            if seen.get("old"):
+                raise urllib.error.HTTPError("http://x/api/show", 404, "Not Found", {}, None)
+            seen["shown"].append(body)
+            if not body["forward_only"]:
+                seen["tabs"].extend(body["urls"] or ["the viewer"])
         return {}
 
     monkeypatch.setattr(cli, "_running_server", lambda: {"port": 1, "token": "t"})
@@ -460,6 +466,20 @@ def test_cli_delivers_to_the_open_page_without_a_new_tab(tmp_path, running_viewe
     running_viewer["deliver"] = {"delivered": True, "shown": [], "busy": [], "unplaced": []}
     assert cli.main([str(f)]) == 0
     assert "/api/deliver" in running_viewer["calls"] and running_viewer["tabs"] == []
+
+
+def test_cli_brings_the_window_holding_the_files_forward(tmp_path, running_viewer):
+    f = tmp_path / "a.lbd"
+    f.write_bytes(b"x")
+    running_viewer["deliver"] = {"delivered": True, "shown": [], "busy": [], "unplaced": []}
+    assert cli.main([str(f)]) == 0
+    assert running_viewer["shown"] == [{"urls": [], "way": None, "forward_only": True}]
+
+
+def test_cli_opens_browser_tabs_itself_for_an_older_running_viewer(tmp_path, running_viewer):
+    running_viewer["old"] = True                 # an LBD Viewer from before /api/show
+    assert cli.main([]) == 0
+    assert len(running_viewer["tabs"]) == 1 and "token=t" in running_viewer["tabs"][0]
 
 
 def test_cli_opens_tabs_for_files_no_page_took(tmp_path, running_viewer, capsys):
@@ -805,3 +825,14 @@ def test_the_first_start_questions_and_an_upgrade(cfg, tmp_path):
     assert upgraded.settings()["first_start_done"] is True and upgraded.settings()["check_updates"] is None
     (old / "settings.json").write_text(json.dumps({"roots": []}), encoding="utf-8")                # no folders yet
     assert Config(old).settings()["first_start_done"] is False
+
+
+def test_mac_app_brings_its_window_forward_on_a_dock_click(mac_app):
+    app, opened, alerts = mac_app
+    app.running.server.started = True
+    app.forward = lambda: True                 # LBD's own window is there (plan 40)
+    app.reopen()
+    assert opened == [] and app.shown
+    app.forward = lambda: False                # its last window was closed: a new one
+    app.reopen()
+    assert len(opened) == 1 and "token=tok" in opened[0]

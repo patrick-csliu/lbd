@@ -156,12 +156,12 @@ export function tabMenuItems(o: {
   if (!all.length) return null;
   const live = new Map(o.livePages.map((p) => [p.page, p]));
   const listed = [...o.listedPages.filter((p) => !live.has(p.page)), ...o.livePages].sort((a, b) => a.number - b.number);
-  /** "Move … to Page N" for each other page, and "… to a new browser tab". */
+  /** "Move … to Page N" for each other page, and "… to a new page". */
   const moveEntries = (chosen: string[], what: string): MenuEntry[] => {
     const moving = chosen.some((p) => locks.get(p)?.transfer); // already on its way: one move at a time
     // a file also open on another page of this browser tab moves from there, or not at all (plan 30d, 2c)
     const shared = chosen.find(o.heldElsewhere);
-    const why = shared ? `${baseName(shared)} is open on another page of this browser tab too: close it there first.` : undefined;
+    const why = shared ? `${baseName(shared)} is open in another place of this page too (Figure or a plugin's page): close it there first.` : undefined;
     return [
       ...listed.map((p): MenuEntry =>
         live.has(p.page)
@@ -173,7 +173,7 @@ export function tabMenuItems(o: {
             }
           : { label: `Page ${p.number} was closed`, onClick: () => undefined, disabled: true },
       ),
-      { label: `Move ${what ? `${what} ` : ""}to a new browser tab`, onClick: () => o.move(chosen, null), disabled: moving || !!shared, title: why },
+      { label: `Move ${what ? `${what} ` : ""}to a new page`, onClick: () => o.move(chosen, null), disabled: moving || !!shared, title: why },
     ];
   };
   const allTabs: MenuEntry[] = [{ label: "Close all", onClick: () => o.close(all) }, ...moveEntries(all, all.length > 1 ? "all tabs" : "the tab")];

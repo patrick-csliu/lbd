@@ -1,9 +1,13 @@
 """The macOS app (LBD Viewer.app): double-clicked .lbd files, the Dock icon and Quit.
 
 On macOS, opening a file from Finder doesn't start a program with the file name. macOS sends the
-app an "open documents" event, starting the app first if needed. Tk receives these events, but
-only on the main thread, so the app runs Tk's event loop there and the web server in a
-background thread.
+app an "open documents" event, starting the app first if needed. These events arrive only on the
+main thread, so the app runs an event loop there and the web server in a background thread:
+
+- in LBD's own window (plan 40), the windows' loop (Cocoa, through pywebview), with Finder's
+  events and the Dock click added to its app delegate. As Mac apps do, LBD stays in the Dock
+  after its last window is closed, until Quit;
+- with a Chrome or Edge window or a browser tab, Tk's loop, which receives the same events.
 
 packaging/entry.py runs this when Finder starts the app; `lbd-view` with arguments (Terminal,
 the smoke test) works as on every other system.
@@ -36,8 +40,9 @@ class MacApp:
     """What the app does with macOS's events. Tk only calls these; tests call them directly."""
 
     def __init__(self, running: cli.Running, open_url: Callable[[str], object] = webbrowser.open,
-                 alert: Callable[[str], None] = show_alert):
+                 alert: Callable[[str], None] = show_alert, forward: Callable[[], bool] = lambda: False):
         self.running, self.open_url, self.alert = running, open_url, alert
+        self.forward = forward           # bring LBD's window to the front; False: there is none
         self.pending: List[str] = []     # documents that arrived before the server answered
         self.shown = False               # a viewer tab has been opened
         self.started_at = None
@@ -49,9 +54,10 @@ class MacApp:
         self.pending.extend(paths)
 
     def reopen(self) -> None:
-        """The Dock icon was clicked while the app runs: show the viewer."""
+        """The Dock icon was clicked while the app runs: show the viewer (its window, if it has one)."""
         if self.running.server.started:
-            self.open_url(self.running.url())
+            if not self.forward():
+                self.open_url(self.running.url())
             self.shown = True
 
     def quit(self) -> None:
@@ -99,7 +105,7 @@ class MacApp:
             self.shown = self.shown or result["delivered"]
         for f in tabs:
             self.open_url(self.running.url(state.open_file(f)))
-        if main_tab:
+        if main_tab and not self.forward():
             self.open_url(self.running.url())
         self.shown = self.shown or bool(tabs) or main_tab
         if problems:
@@ -107,11 +113,17 @@ class MacApp:
 
 
 def run() -> int:
-    """Run the app until Quit, or until it is idle (no viewer tab for 90 s, as on other systems)."""
+    """Run the app until Quit: in LBD's own window, or (a browser's) until it is idle, no viewer
+    tab for 90 s, as on other systems."""
+    args = cli.build_parser().parse_args([])
+    choice, host = cli._how_to_open(args)
+    if host is not None:
+        args.idle_exit = 0                            # a Mac app stays in the Dock until Quit
+        return _run_with_windows(args, choice, host)
     import tkinter
 
-    running = cli.start(cli.build_parser().parse_args([]), [], [], on_started=lambda r: None)
-    app = MacApp(running)
+    running = cli.start(args, [], [], on_started=lambda r: None, choice=choice)
+    app = MacApp(running, open_url=lambda url: running.state.opener.show([url], url))
     if running.notice:                                # older than the version used before
         app.alert(running.notice)
     server = threading.Thread(target=running.run, daemon=True)
@@ -134,3 +146,41 @@ def run() -> int:
     running.stop()
     server.join(timeout=10)
     return 0
+
+
+def _run_with_windows(args, choice, host) -> int:
+    """LBD's own windows: Finder's documents and the Dock click come through pywebview's app
+    delegate; the documents are handed over on a thread, as Tk's loop does on its ticks."""
+    running = cli.start(args, [], [], on_started=lambda r: None, choice=choice, host=host)
+    app = MacApp(running, open_url=host.open, forward=host.focus)
+    if running.notice:
+        app.alert(running.notice)
+    _add_to_app_delegate(app)
+
+    def ticks():
+        while app.tick(time.monotonic()):
+            time.sleep(TICK_MS / 1000)
+
+    threading.Thread(target=ticks, daemon=True, name="Finder's documents").start()
+    cli._run_with_windows(running, host)
+    return 0
+
+
+def _add_to_app_delegate(app: MacApp) -> None:
+    """Finder's "open documents" and the Dock click, on pywebview's app delegate (PyObjC)."""
+    import objc
+    from webview.platforms.cocoa import BrowserView
+
+    def application_openFiles_(self, sender, paths):
+        app.open_documents(*[str(p) for p in paths])
+        sender.replyToOpenOrPrint_(0)                 # NSApplicationDelegateReplySuccess
+
+    def applicationShouldHandleReopen_hasVisibleWindows_(self, sender, visible):
+        app.reopen()
+        return True
+
+    objc.classAddMethods(BrowserView.AppDelegate, [
+        objc.selector(application_openFiles_, selector=b"application:openFiles:", signature=b"v@:@@"),
+        objc.selector(applicationShouldHandleReopen_hasVisibleWindows_,
+                      selector=b"applicationShouldHandleReopen:hasVisibleWindows:", signature=b"Z@:@Z"),
+    ])

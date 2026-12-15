@@ -10,7 +10,7 @@ between curves and maps. A double-clicked data file opens here. For a figure to 
    open in Explore and in Figure at once.
 2. **Tabs** of the files open in Explore. A single click on a file shows it in a *preview* tab (in
    italics), which the next single click replaces; a double-click keeps it open. Right-click a tab
-   to close it, open it in Figure or in a new browser tab; **⋯** at the end lists every tab.
+   to close it, open it in Figure or in a new page; **⋯** at the end lists every tab.
 3. **The controls**, in three folding sections (cards, as on the Figure page, each with its
    **?** help): **Data** (the plot type, the values, the axes,
    one curve per …, complex values, a slider for each other dimension, which traces), **Display**

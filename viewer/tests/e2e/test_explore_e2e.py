@@ -9,6 +9,7 @@ import httpx
 import lbd
 import numpy as np
 import pytest
+from conftest import TOKEN
 from pageui import deliver, open_in_figure, row
 from playwright.sync_api import Page, expect
 
@@ -51,7 +52,16 @@ def frames(page: Page, action, quiet_ms: int = 400):
             page.wait_for_timeout(quiet_ms)
     finally:
         page.remove_listener("response", collect)
-    return json.loads(got[-1].headers["x-lbd-frame"])
+    last = got[-1]
+    try:
+        return json.loads(last.header_value("x-lbd-frame"))
+    except ValueError:
+        # Playwright's WebKit on Windows garbles a long header in what it reports (the page reads
+        # it whole, test_webkit_e2e.py): the page asks for the same picture and reads it itself.
+        return json.loads(page.evaluate(
+            "async ([url, body, token]) => (await fetch(url, {method: 'POST', body, headers: "
+            "{'X-LBD-Token': token, 'Content-Type': 'application/json'}})).headers.get('X-LBD-Frame')",
+            [last.url, last.request.post_data, TOKEN]))
 
 
 def at(page: Page, meta, x, y):

@@ -140,7 +140,7 @@ def test_help_search_lists_the_changelog_last():
 
 def test_one_name_for_each_action():
     """F-1105 (the user's decision): the Figure page's names everywhere, in buttons, menus and
-    docs: Log x / Log y, Heat map, Open in a new browser tab, Show in folder."""
+    docs: Log x / Log y, Heat map, Open in a new page, Show in folder."""
     web = REPO / "viewer/web/src"
     ui = "\n".join(p.read_text(encoding="utf-8") for p in [*web.glob("*.tsx"), *web.glob("*.ts")])
     docs = "\n".join(_docs().values())
@@ -150,7 +150,7 @@ def test_one_name_for_each_action():
         assert old not in docs, f"the docs still say {old!r}"
     assert 'heatmap: "Map"' not in ui and '"heatmap", "Heat map",' in _code("languages/python/src/lbd/plot/render.py")
     assert '"heatmap": "Heat map"' in _code("viewer/src/lbd_viewer/operations.py")
-    for name in ("Log x", "Log y", "Open in a new browser tab", "Show in folder"):
+    for name in ("Log x", "Log y", "Open in a new page", "Show in folder"):
         assert name in ui, name
 
 

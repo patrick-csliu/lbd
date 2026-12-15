@@ -140,7 +140,7 @@ def test_a_file_open_in_figure_and_on_the_page_stays_this_browser_tabs_until_bot
     on_page = page_tabs(page).locator('.tab[data-file="curve.lbd"]')
     expect(on_page).to_be_visible()
     on_page.click(button="right")
-    expect(menu(page, "Move to a new browser tab")).to_be_disabled()           # open in Figure here too
+    expect(menu(page, "Move to a new page")).to_be_disabled()           # open in Figure here too
     page.keyboard.press("Escape")
     on_page.get_by_role("button", name="Close curve.lbd").click()              # Figure still holds it
     other = new_page("Figure")
@@ -168,7 +168,7 @@ def test_the_pages_tabs_are_figures_and_its_recent_opens_in_figure_and_explore(d
     expect(tabs.locator(".tab.selected")).to_have_count(2)
     tabs.locator('.tab[data-file="pic.png"]').click(button="right")
     expect(menu(page, "Close 2 tabs")).to_be_visible()
-    expect(menu(page, "Move 2 tabs to a new browser tab")).to_be_visible()
+    expect(menu(page, "Move 2 tabs to a new page")).to_be_visible()
     page.keyboard.press("Escape")
 
     sidebar = page.locator(".files-sidebar")

@@ -162,6 +162,42 @@ class App:
                 self.process.kill()
 
 
+def own_window(command: List[str], data: Path, config: Path) -> str:
+    """The app in LBD's own window (plan 40; Windows: WebView2): the window's page joins the
+    viewer, which says it opened in a window, and `--stop` closes it. The window opens minimized
+    (LBD_WINDOW_DEBUG_PORT, as in the tests)."""
+    env = {**os.environ, "LBD_CONFIG_DIR": str(config), "LBD_RUNTIME_DIR": str(config / "runtime"),
+           "LBD_NO_UPDATE_CHECK": "1", "LBD_WINDOW_DEBUG_PORT": str(free_port())}
+    process = subprocess.Popen([*command, "--new", "--open-in", "window", "--idle-exit", "120", str(data)], env=env,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        record = config / "runtime" / "server.json"
+        deadline = time.monotonic() + 90
+        while not record.exists():
+            if process.poll() is not None or time.monotonic() > deadline:
+                raise RuntimeError("the viewer didn't start in its own window")
+            time.sleep(0.3)
+        info = json.loads(record.read_text(encoding="utf-8"))
+
+        def ask(path: str):
+            req = urllib.request.Request(f"http://127.0.0.1:{info['port']}{path}", headers={"X-LBD-Token": info["token"]})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                return json.loads(r.read())
+
+        while not ask("/api/pages")["pages"]:
+            if time.monotonic() > deadline:
+                raise RuntimeError("no page joined: the window didn't load the viewer")
+            time.sleep(0.3)
+        way = ask("/api/state")["opened_in"]
+        assert way == "window", f"the viewer says it opened in {way!r}"
+        subprocess.run([*command, "--stop"], env=env, capture_output=True, timeout=60)
+        process.wait(timeout=30)
+        return "the window loaded the viewer; stopped"
+    finally:
+        if process.poll() is None:
+            process.kill()
+
+
 def processes() -> dict:
     """{process id: parent's id} of every process on this computer (without psutil: the smoke
     test runs outside LBD's Python)."""
@@ -302,6 +338,13 @@ def run(command: List[str], data: Path, release: bool) -> int:
             failed += 1
         finally:
             app.stop()
+    if release and sys.platform == "win32":
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as config:
+            try:
+                print(f"  ok    {'own window':12s} {own_window(command, data, Path(config))}")
+            except Exception as e:  # noqa: BLE001 - reported, then failed
+                failed += 1
+                print(f"  FAIL  {'own window':12s} {type(e).__name__}: {e}")
     print("SMOKE TEST PASSED" if not failed else f"SMOKE TEST FAILED ({failed} check(s))")
     return 1 if failed else 0
 

@@ -1,0 +1,149 @@
+"""LBD's own windows (plan 40): the viewer's pages shown by the system's web engine, through
+pywebview (WebView2 on Windows, WebKit on macOS, WebKitGTK on Linux).
+
+The windows' event loop must run on the program's main thread, so the web server then runs in a
+thread (as in the macOS app). One hidden window lives as long as the program: the loop keeps
+running after the last visible window is closed, so starting LBD again (the Start menu, a
+double-clicked file) opens a new window in this program instead of a second LBD.
+
+Every window is a viewer page like a browser tab: it sends heartbeats, takes part in the
+multi-page rules (pages.py), and when the last one is closed LBD stops after `--idle-exit`
+seconds, as it does when the last tab is closed (on macOS, LBD stays until Quit).
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, List, Optional
+
+TITLE = "LBD Viewer"
+DEFAULT_SIZE = (1280, 860)
+MIN_SIZE = (640, 420)
+
+
+class WindowHost:
+    """Opens, brings forward and closes LBD's windows. `open` and `focus` may be called from any
+    thread (the server's requests); `run` runs the loop on the main thread until `stop`."""
+
+    def __init__(self, place_file: Optional[Path] = None, debug_port: Optional[int] = None):
+        import webview
+
+        self.webview = webview
+        self.place_file = place_file          # the last window's size and place, on this computer
+        self.debug_port = debug_port          # tests: WebView2's debugging port, for Playwright;
+                                              # their windows open minimized, out of the way
+        self._lock = threading.Lock()
+        self._windows: List[Any] = []         # the visible windows, last opened or focused last
+        self._keeper = None
+        self._stopping = False
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # Help and other links: the default browser
+        webview.settings["ALLOW_DOWNLOADS"] = False                 # saving goes through the Save dialog (api.ts)
+
+    # -- windows
+
+    def open(self, url: str) -> None:
+        """A new window showing `url`."""
+        size, place = self._remembered()
+        if self._windows:                     # a second window: a little below and right of the last
+            place = None
+        with self._lock:
+            w = self.webview.create_window(TITLE, url, width=size[0], height=size[1],
+                                           x=place[0] if place else None, y=place[1] if place else None,
+                                           min_size=MIN_SIZE, text_select=True, minimized=bool(self.debug_port))
+            self._windows.append(w)
+        w.events.closing += lambda: self._remember(w)
+        w.events.closed += lambda: self._closed(w)
+
+    def focus(self) -> bool:
+        """Bring the last window to the front; False when there is no window to bring."""
+        with self._lock:
+            w = self._windows[-1] if self._windows else None
+        if w is None:
+            return False
+        try:
+            w.restore()                        # from the taskbar or the Dock, if it was minimized
+            w.show()
+            w.on_top = True                    # the systems don't let a program simply take the front;
+            w.on_top = False                   # "always on top" for a moment does it on all three
+        except Exception:                      # noqa: BLE001 - a window closing meanwhile: open a new one
+            return False
+        return True
+
+    def count(self) -> int:
+        with self._lock:
+            return len(self._windows)
+
+    def _closed(self, w) -> None:
+        with self._lock:
+            if w in self._windows:
+                self._windows.remove(w)
+
+    # -- the loop
+
+    def run(self, should_stop: Callable[[], bool], storage: Optional[Path] = None) -> None:
+        """Run the windows' loop on this (the main) thread until `should_stop()` (the server stopped)."""
+        if self.debug_port:
+            import os
+            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.debug_port}"
+        self._keeper = self.webview.create_window(TITLE, html="<title>LBD Viewer</title>", hidden=True)
+
+        def watch():
+            while not should_stop():
+                time.sleep(0.2)
+            self.stop()
+
+        threading.Thread(target=watch, daemon=True, name="LBD windows' watch").start()
+        kw: dict = {"private_mode": storage is None}
+        if storage is not None:
+            storage.mkdir(parents=True, exist_ok=True)
+            kw["storage_path"] = str(storage)
+        icon = _icon()
+        if icon and sys.platform.startswith("linux"):
+            kw["icon"] = icon                  # Windows and macOS take the program's own icon
+        self.webview.start(**kw)
+
+    def stop(self) -> None:
+        """Close every window and end the loop."""
+        if self._stopping:
+            return
+        self._stopping = True
+        with self._lock:
+            windows = list(self._windows)
+        for w in windows + ([self._keeper] if self._keeper else []):
+            try:
+                w.destroy()
+            except Exception:                  # noqa: BLE001 - already gone
+                pass
+
+    # -- size and place
+
+    def _remembered(self):
+        try:
+            data = json.loads(self.place_file.read_text(encoding="utf-8")) if self.place_file else {}
+            size = (max(MIN_SIZE[0], int(data["width"])), max(MIN_SIZE[1], int(data["height"])))
+            place = (int(data["x"]), int(data["y"])) if "x" in data else None
+            return size, place
+        except (OSError, ValueError, KeyError, TypeError):
+            return DEFAULT_SIZE, None
+
+    def _remember(self, w) -> None:
+        if not self.place_file:
+            return
+        try:
+            data = {"width": int(w.width), "height": int(w.height), "x": int(w.x), "y": int(w.y)}
+            if data["width"] < MIN_SIZE[0] or data["height"] < MIN_SIZE[1]:
+                return                        # minimized: keep the size it had
+            self.place_file.parent.mkdir(parents=True, exist_ok=True)
+            self.place_file.write_text(json.dumps(data), encoding="utf-8")
+        except Exception:                     # noqa: BLE001 - only a convenience; the next window takes the default
+            pass
+
+
+def _icon() -> Optional[str]:
+    """LBD's icon as a file, where the system wants one given (Linux)."""
+    here = Path(__file__).parent / "static" / "lbd.png"
+    return str(here) if here.is_file() else None

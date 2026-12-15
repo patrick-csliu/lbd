@@ -162,10 +162,10 @@ def test_closing_a_new_browser_tab_at_once_cancels_the_move_at_once(viewer, new_
     context.route("**/api/transfers/*/claim", lambda route: None)   # the new tab never gets that far
     open_menu(one, "a.lbd")
     with context.expect_page() as popup:
-        menu(one, "Move to a new browser tab").click()
+        menu(one, "Move to a new page").click()
     started = time.monotonic()
     popup.value.close()
-    expect(toast(one, "the new browser tab was closed")).to_be_visible()
+    expect(toast(one, "the new page was closed")).to_be_visible()
     assert time.monotonic() - started < viewer.state.pages.new_tab_timeout    # not its timeout
     expect(tab(one, "a.lbd")).not_to_have_class(LOCKED)
 
@@ -332,7 +332,7 @@ class Chaos:
             return
         open_menu(page, self.rng.choice(tab_names(page)))
         with self.context.expect_page() as popup:
-            menu(page, "Move to a new browser tab").click()
+            menu(page, "Move to a new page").click()
         self.pages.append(popup.value)
 
     def close_page(self):
