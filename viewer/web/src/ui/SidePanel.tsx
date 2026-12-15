@@ -170,7 +170,9 @@ export function SidePanel({
   const side = place === "side";
   const areaRef = useRef(area);
   areaRef.current = area;
-  const room = tabs.find((t) => t.id === state.tab)?.room ?? 0;
+  // The width the widest tab needs (an analysis tab: Fit), whichever tab is shown: switching tabs
+  // never narrows or widens the plot beside it, which also had to be drawn again each time (plan 41).
+  const room = Math.max(0, ...tabs.map((t) => t.room ?? 0));
   const wide = useResizable({ key: `${storageKey}-w`, initial: () => Math.max(width, Math.min(room, 0.3 * (area?.clientWidth ?? 0))), min: 220, maxShare: 0.5, maxOfContainer: true, side: "right", container: areaRef, resetOnDoubleClick: true });
   const tall = useResizable({ key: `${storageKey}-h`, initial: height, min: 100, maxShare: 0.65, maxOfContainer: true, side: "bottom", container: areaRef, resetOnDoubleClick: true });
   const size = side ? wide : tall;
