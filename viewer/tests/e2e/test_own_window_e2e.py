@@ -10,7 +10,6 @@ port. The test windows open minimized.
 import json
 import os
 import re
-import signal
 import socket
 import subprocess
 import sys
@@ -55,6 +54,7 @@ class OwnWindow:
         d.save(self.data / "rabi.lbd")
         self.saved = tmp_path / "saved"
         self.saved.mkdir()
+        self.dump = tmp_path / "dump-threads"
         cfg = Config(tmp_path / "cfg")
         cfg.set_first_start_done(True)              # no first start's questions
         cfg.set_check_updates(False)
@@ -62,7 +62,8 @@ class OwnWindow:
         cfg.add_root(str(self.data), "local")
         self.debug = _free_port() if sys.platform == "win32" else None
         self.env = {**os.environ, "LBD_RUNTIME_DIR": str(tmp_path / "rt"), "LBD_CONFIG_DIR": str(tmp_path / "cfg"),
-                    "LBD_NO_UPDATE_CHECK": "1", "LBD_TEST_SAVE_DIR": str(self.saved), "PYTHONIOENCODING": "utf-8"}
+                    "LBD_NO_UPDATE_CHECK": "1", "LBD_TEST_SAVE_DIR": str(self.saved), "PYTHONIOENCODING": "utf-8",
+                    "LBD_TEST_DUMP": str(tmp_path / "dump-threads")}
         if self.debug:
             self.env["LBD_WINDOW_DEBUG_PORT"] = str(self.debug)
         self.log = open(tmp_path / "viewer.log", "w", encoding="utf-8")   # noqa: SIM115 - closed in stop()
@@ -100,14 +101,12 @@ class OwnWindow:
         return (self.data.parent / "viewer.log").read_text(encoding="utf-8", errors="replace")
 
     def wait_stopped(self, seconds: float):
-        """Wait for the viewer to end; else fail with its log (and, on macOS and Linux, where each of
-        its threads is)."""
+        """Wait for the viewer to end; else fail with its log and where each of its threads is."""
         try:
             self.process.wait(timeout=seconds)
         except subprocess.TimeoutExpired:
-            if hasattr(signal, "SIGUSR1"):
-                self.process.send_signal(signal.SIGUSR1)
-                time.sleep(1)
+            self.dump.touch()                  # own_window_viewer.py writes where each thread is
+            time.sleep(2)
             pytest.fail(f"the viewer didn't stop in {seconds:g} s; its log:\n{_ends(self.log_text())}")
 
     def stop(self):

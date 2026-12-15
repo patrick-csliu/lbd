@@ -15,10 +15,19 @@ def chosen(folder, name, fmt, title="", fallback=""):
 if __name__ == "__main__":
     import faulthandler
     import logging
-    import signal
+    import threading
+    import time
 
-    if hasattr(signal, "SIGUSR1"):                # the test asks where each thread is when the viewer hangs
-        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    def dump_when_asked(path: Path):
+        """Where each thread is, when the test asks by making `path` (a signal can't: WebKit uses SIGUSR1)."""
+        while True:
+            if path.exists():
+                path.unlink()
+                faulthandler.dump_traceback(all_threads=True)
+            time.sleep(0.2)
+
+    if os.environ.get("LBD_TEST_DUMP"):
+        threading.Thread(target=dump_when_asked, args=(Path(os.environ["LBD_TEST_DUMP"]),), daemon=True).start()
     logging.basicConfig()
     logging.getLogger("pywebview").setLevel(logging.DEBUG)   # which web engine it chose, in the test's log
     server.native_save_dialog = chosen

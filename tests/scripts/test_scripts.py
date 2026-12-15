@@ -10,6 +10,12 @@ import pytest
 REPO = Path(__file__).resolve().parents[2]
 
 
+@pytest.fixture(autouse=True)
+def _no_kept_output(monkeypatch):
+    """The fake suites run here never write the workflow's kept output (LBD_TEST_OUTPUT)."""
+    monkeypatch.delenv("LBD_TEST_OUTPUT", raising=False)
+
+
 @pytest.fixture(scope="module")
 def languages(load_module):
     return load_module("scripts/languages.py")

@@ -580,11 +580,13 @@ def main(argv=None) -> int:
         tail = "\n".join(lines[-40:])
         print(f"\n===== {suite} output (last 40 lines) =====")
         print(tail)
-        if os.environ.get("GITHUB_ACTIONS") == "true":
-            # the whole output, kept by the workflow as a file to download (the log shows its end)
-            kept = REPO / "test-output" / ("".join(c if c.isalnum() else "-" for c in suite).strip("-") + ".txt")
-            kept.parent.mkdir(exist_ok=True)
+        if os.environ.get("LBD_TEST_OUTPUT"):
+            # the whole output, in the folder the workflow keeps as a file to download (its log
+            # shows only the end)
+            kept = Path(os.environ["LBD_TEST_OUTPUT"]) / ("".join(c if c.isalnum() else "-" for c in suite).strip("-") + ".txt")
+            kept.parent.mkdir(parents=True, exist_ok=True)
             kept.write_text(out, encoding="utf-8")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
             # A GitHub annotation: shown on the run's page and readable without signing in. It
             # starts with pytest's list of failed tests (the end of the output may be a long page
             # snapshot that hides which test failed).

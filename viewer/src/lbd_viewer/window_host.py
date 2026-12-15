@@ -109,9 +109,8 @@ class WindowHost:
 
     def run(self, should_stop: Callable[[], bool], storage: Optional[Path] = None) -> None:
         """Run the windows' loop on this (the main) thread until `should_stop()` (the server stopped)."""
-        if self.debug_port:
-            import os
-            os.environ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS"] = f"--remote-debugging-port={self.debug_port}"
+        if self.debug_port:                    # (pywebview's own setting: the arguments it gives WebView2
+            self.webview.settings["REMOTE_DEBUGGING_PORT"] = self.debug_port   # replace an environment variable's)
         self._keeper = self.webview.create_window(TITLE, html="<title>LBD Viewer</title>", hidden=True)
 
         def watch():

@@ -92,6 +92,8 @@ jobs:
           path: viewer/src/lbd_viewer/static
       - name: Run the suites (all but the browser tests and the cross-language matrix)
         run: uv run python scripts/test_all.py --fast --suite-limit 30
+        env:
+          LBD_TEST_OUTPUT: test-output   # each failed suite's whole output, kept below
       - name: Keep the failed suites' whole output
         if: failure()
         uses: actions/upload-artifact@v7
@@ -155,6 +157,8 @@ jobs:
           uv pip install pygobject
       - name: Run the browser tests (shard ${{ matrix.shard }})
         run: ${{ runner.os == 'Linux' && 'xvfb-run -a ' || '' }}uv run --no-sync python scripts/test_all.py --only e2e --shard ${{ matrix.shard }} --suite-limit 30
+        env:
+          LBD_TEST_OUTPUT: test-output   # each failed suite's whole output, kept below
       - name: Keep the failed suites' whole output
         if: failure()
         uses: actions/upload-artifact@v7
