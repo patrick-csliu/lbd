@@ -55,7 +55,8 @@ def _add(client, folder):
 
 
 def _files(folder):
-    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*"))
+    """The project's files, without Python's own __pycache__ (written where Python may write bytecode)."""
+    return sorted(p.relative_to(folder).as_posix() for p in folder.rglob("*") if "__pycache__" not in p.parts)
 
 
 def test_they_are_shown_then_installed_outside_the_project_and_the_plugin_finds_them(viewer, tmp_path, index):

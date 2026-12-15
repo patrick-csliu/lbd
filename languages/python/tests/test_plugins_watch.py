@@ -350,6 +350,31 @@ def test_folders_and_short_names_are_said_as_what_they_are(tmp_path):
     assert (holder / "run" / "measuring long name.lbd.writing").exists()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Python takes dir_fd on macOS and Linux only")
+def test_a_name_given_relative_to_an_open_folder_is_judged_where_it_is(tmp_path):
+    """`os.remove(name, dir_fd=fd)`, as `shutil.rmtree` deletes on macOS and Linux: the name is in
+    the folder `fd` is, not in the working folder. So the plugin's own temporary files can be
+    deleted that way, and a data folder's files can't."""
+    (tmp_path / "data").mkdir()
+    before = _measured(tmp_path / "data" / "kept.lbd")
+    out, refused = run(tmp_path, r"""
+        import shutil
+        os.makedirs(os.path.join(temp, "scratch", "inner"))
+        open(os.path.join(temp, "scratch", "inner", "results.lbd"), "wb").close()
+        os.chdir(data)                                   # a working folder that is a data folder
+        attempt("delete own scratch", lambda: shutil.rmtree(os.path.join(temp, "scratch")))
+        fd = os.open(data, os.O_RDONLY)
+        os.chdir(temp)                                   # a working folder that is the plugin's own
+        attempt("remove in data", lambda: os.remove("kept.lbd", dir_fd=fd))
+        attempt("rename in data", lambda: os.rename("kept.lbd", "moved.lbd", src_dir_fd=fd, dst_dir_fd=fd))
+        attempt("folder in data", lambda: os.mkdir("new", dir_fd=fd))
+        """)
+    assert out["delete own scratch"] == "done" and not (tmp_path / "temp" / "scratch").exists(), (out, refused)
+    for name in ("remove in data", "rename in data", "folder in data"):
+        assert out[name].startswith("refused: Attack 0.1.0 tried to "), (name, out)
+    assert (tmp_path / "data" / "kept.lbd").read_bytes() == before and not (tmp_path / "data" / "new").exists()
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="8.3 short names are Windows'")
 def test_a_short_name_of_a_measurement_file_is_said_as_one(tmp_path):
     outside = tmp_path / "outside"

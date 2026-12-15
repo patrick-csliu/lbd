@@ -30,6 +30,7 @@
 "LBD_TEST_MODE" = "tests only: the race tests tell a child process how to open the file"
 "LBD_TEST_TAG" = "tests only: the race tests tell a child process which tag to write"
 "LBD_TOGETHER" = "tests only: a race test's own folder"
+"LBD_TEST_SAVE_DIR" = "tests only: the own-window browser test answers the Save dialog with a file in this folder"
 
 [allow.routes]
 

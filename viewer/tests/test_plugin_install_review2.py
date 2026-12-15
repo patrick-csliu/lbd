@@ -393,14 +393,17 @@ def test_the_size_limit_counts_the_whole_file(viewer, tmp_path, monkeypatch):
 def test_a_bundle_with_a_plugin_for_several_systems_uses_this_systems(viewer, tmp_path):
     client, state, *_ = viewer
     here = plugin_wheel(HELLO, tmp_path / "a")
-    other = plugin_wheel(HELLO, tmp_path / "b", tag="cp312-cp312-macosx_11_0_arm64")
-    elsewhere = plugin_wheel(HELLO, tmp_path / "c", tag="cp312-cp312-manylinux_2_17_aarch64")
+    systems = ["macosx_11_0_arm64", "manylinux_2_17_aarch64", "win_amd64", "manylinux_2_17_x86_64"]
+    others = [w for w in (plugin_wheel(HELLO, tmp_path / s, tag="cp312-cp312-" + s) for s in systems)
+              if not plugin_install.read_wheel(w).fits()][:2]                  # two systems that aren't this one
+    other, elsewhere = others
     r = _preview(client, bundle(tmp_path / "all.lbdplugin", [here, other, elsewhere]))
     [shown] = r.json()["plugins"]
     assert shown["usable"], shown["error"]
     assert add_shown(client, bundle(tmp_path / "all.lbdplugin", [here, other, elsewhere])).status_code == 200
     [shown] = _preview(client, bundle(tmp_path / "none.lbdplugin", [other, elsewhere])).json()["plugins"]
-    assert not shown["usable"] and "only for other systems (macosx_11_0_arm64, manylinux_2_17_aarch64)" in shown["error"]
+    names = ", ".join(w.name.split("-")[-1].removesuffix(".whl") for w in others)
+    assert not shown["usable"] and f"only for other systems ({names})" in shown["error"], shown["error"]
     twice = plugin_wheel(HELLO, tmp_path / "d", tag="py3-none-" + plugin_install._platform_words().replace("-", "_")
                          .replace(".", "_"))
     [shown] = _preview(client, bundle(tmp_path / "two.lbdplugin", [here, twice])).json()["plugins"]

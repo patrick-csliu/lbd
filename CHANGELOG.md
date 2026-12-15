@@ -11,6 +11,12 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **LBD Viewer opens in a window of its own**, with its name and icon and no address bar or tabs, made by the web engine your system already has (nothing of a browser is added to LBD). Starting LBD again (the Start menu, a double-clicked file) brings that window to the front instead of opening another browser tab. Settings → General → **Open LBD Viewer in** chooses between LBD's own window, a Chrome or Edge window and a browser tab, for this computer; `lbd-view --open-in` for one start. When a way isn't possible here, LBD uses the next one and says why. "Open in a new browser tab" is now **Open in a new page**: a new window, or a new tab. On Linux the installed app opens in a Chrome or Edge window, or a tab, for now.
 
+**Found by the tests on macOS and Linux**
+
+- **A plugin's temporary files are deleted after each call on macOS and Linux too.** LBD's own cleanup was refused by the plugin's file watcher there ("couldn't remove all of … temporary files"), so they stayed until the next start of the plugin. The watcher now judges a name given relative to an open folder (`dir_fd`) by the folder it is in, so a plugin can't change a data folder's files that way either.
+- **A link to another folder is marked in the Files list on macOS and Linux**, as a Windows junction already was ("a link to another folder, not looked through"), instead of the folder being shown as holding no data files.
+- **Figure's toolbar stays on one line at 1440 px with the Files list beside it** with macOS's and Linux's wider system fonts: the figure's size gives way first (cut short, the whole in its tooltip).
+
 **Plugins from a folder**
 
 - **A plugin added from its project folder gets the packages it needs.** In the installed app such a plugin was added and turned on without a word, then failed (Fit: "No module named 'scipy'"). **Add a plugin…** now lists the packages with their sizes and installs them, as for a plugin file; nothing is written into the project's folder. A package that is missing all the same is named, with what to do.

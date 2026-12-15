@@ -635,10 +635,9 @@ def best(mode, where):
                 f.read() if mode == "rb" else f.write(b"x")
         times.append((time.perf_counter() - t) / 500)
     return min(times)
-before = best("rb", path), best("wb", written)
-Watch("test", folders=[folder]).install()
-after = best("rb", path), best("wb", written)
-print(*before, *after)
+if sys.argv[1] == "watched":
+    Watch("test", folders=[folder]).install()
+print(best("rb", path), best("wb", written))
 """
 
 
@@ -646,8 +645,13 @@ print(*before, *after)
 def test_the_file_watcher_costs_nothing_you_can_see_on_open_and_read():
     """Reading isn't checked at all; opening for writing is (`protected()`: the path as written and
     as it really is), and costs little beside the open itself."""
-    out = subprocess.run([sys.executable, "-c", WATCH_COST], capture_output=True, text=True, timeout=120)
-    read_before, write_before, read_after, write_after = map(float, out.stdout.split())
+    runs = {"plain": [], "watched": []}
+    for _ in range(3):                                   # in turn, so a busy moment of the computer counts for both
+        for kind in runs:
+            out = subprocess.run([sys.executable, "-c", WATCH_COST, kind], capture_output=True, text=True, timeout=120)
+            runs[kind].append(tuple(map(float, out.stdout.split())))
+    (read_before, write_before), (read_after, write_after) = (
+        (min(r for r, _ in runs[k]), min(w for _, w in runs[k])) for k in ("plain", "watched"))
     assert read_after < read_before * 1.5 + 10e-6, (read_before, read_after)
     assert write_after < write_before * 2 + 100e-6, (write_before, write_after)
 

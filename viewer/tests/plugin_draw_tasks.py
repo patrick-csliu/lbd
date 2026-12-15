@@ -36,8 +36,11 @@ def lbd_error():
     raise lbd.LBDError("an LBD error, not a plugin's", cause=lbd.io.YOUR_ACTION)
 
 
-def slow(seconds):
+def slow(seconds, started=None):
+    """Sleep `seconds`; `started`: a file made when it begins (a test waits for it)."""
     import time
 
+    if started:
+        open(started, "w").close()
     time.sleep(seconds)
     return seconds

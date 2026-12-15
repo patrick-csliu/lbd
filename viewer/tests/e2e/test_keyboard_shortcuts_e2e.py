@@ -7,6 +7,8 @@ settings; it works only on the pages where its function is offered (a file actio
 one selected file, the file open in Explore or Figure), as its menu entry does; a plugin that is
 off keeps its key, greyed "plugin off", and the key does nothing."""
 
+import sys
+
 from pageui import app_menu, open_file, row, toast
 from playwright.sync_api import Page, expect
 from test_library_e2e import lib_row
@@ -98,9 +100,10 @@ def test_a_key_another_function_has_is_refused_naming_it_and_a_removed_plugins_k
     box = shortcuts(page)
     gone = section(box, "Library").locator('[data-plugin="lbd-gone"]')
     expect(gone).to_contain_text("plugin off")                                                   # greyed, kept
-    expect(gone.locator("kbd")).to_have_text("Alt+R")
+    shown = "⌥+R" if sys.platform == "darwin" else "Alt+R"                                      # as macOS writes Alt
+    expect(gone.locator("kbd")).to_have_text(shown)
     set_key(box, page, "Alt+R")
-    expect(box.get_by_role("alert")).to_contain_text("Alt+R is already the key of “run” of lbd-gone")
+    expect(box.get_by_role("alert")).to_contain_text(f"{shown} is already the key of “run” of lbd-gone")
 
 
 def test_the_key_runs_the_function_on_its_pages_only_and_not_while_its_plugin_is_off(demo_viewer, new_page):

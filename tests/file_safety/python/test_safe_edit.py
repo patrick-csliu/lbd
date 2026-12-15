@@ -234,9 +234,9 @@ def test_another_file_at_that_place_is_never_touched(tmp_path, monkeypatch, note
     d = lbd.Dataset(title="another")
     d.add_axis("x", X)
     d.add_value("y", X * 2, axes="x")
-    p.unlink()
-    d.save(p)
-    other = p.read_bytes()
+    d.save(p.with_name("synced.lbd"))                                    # written beside it, then put in its place, as a
+    os.replace(p.with_name("synced.lbd"), p)                             # sync program does (deleted first, Linux may give
+    other = p.read_bytes()                                               # the new file the old one's number)
     assert _safe_edit.undo_all() == [] and p.read_bytes() == other
     assert not list(notes.glob("*"))                                     # whole: the note has no use any more
 

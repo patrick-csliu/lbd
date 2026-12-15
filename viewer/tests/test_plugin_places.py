@@ -85,10 +85,13 @@ def test_an_icon_outside_its_package_is_refused(viewer, tmp_path):
     view = found.manifest.contribution("views", "runs")
     secret = tmp_path / "secret.svg"
     secret.write_text("<svg/>", encoding="utf-8")
-    outside = os.path.relpath(secret, found.where.parent)               # a manifest pointing out of its package
-    object.__setattr__(view, "icon", outside)
-    r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
-    assert r.status_code == 404 and "isn't an SVG or PNG file in its package" in r.json()["detail"]
+    ways = [str(secret)]                                                 # a manifest pointing out of its package
+    if os.path.splitdrive(str(secret))[0].lower() == os.path.splitdrive(str(found.where))[0].lower():
+        ways.append(os.path.relpath(secret, found.where.parent))        # (up and out: on the same drive only)
+    for outside in ways:
+        object.__setattr__(view, "icon", outside)
+        r = client.get("/api/plugins/lbd-demo/icon", params={"kind": "views", "name": "runs"})
+        assert r.status_code == 404 and "isn't an SVG or PNG file in its package" in r.json()["detail"], outside
 
 
 # ---- a plugin page's own kinds of file in its Files view (GET /api/list?also=)

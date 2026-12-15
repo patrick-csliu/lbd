@@ -269,16 +269,17 @@ def test_each_drawing_is_a_call_in_the_plugins_log(logged, talker, plugins):
     assert drawn == ["asked: drawing the figure of s.lbd"]          # loaded with it, but its code didn't fail
 
 
-def test_a_figure_being_drawn_is_stopped_when_its_plugin_is_turned_off_or_removed(plugins):
+def test_a_figure_being_drawn_is_stopped_when_its_plugin_is_turned_off_or_removed(plugins, tmp_path):
     """Review 30e-install #10: ending a plugin ends its busy drawing workers too, at once (not when
     their figure is done), so no process of it is left; the figure says it was stopped by LBD."""
     a, _ = plugins
     w = plugin_draw.DrawWorkers(warm=False)
     failed = []
+    began = tmp_path / "began"
 
     def draw():
         try:
-            w.run([a], slow, 60, limit=120, what="the figure of sweep.lbd")
+            w.run([a], slow, 60, str(began), limit=120, what="the figure of sweep.lbd")
         except Exception as e:  # noqa: BLE001 - looked at below
             failed.append(e)
 
@@ -286,7 +287,10 @@ def test_a_figure_being_drawn_is_stopped_when_its_plugin_is_turned_off_or_remove
         w.run([a], probe, limit=30)                    # its process started
         thread = threading.Thread(target=draw)
         thread.start()
-        time.sleep(1.0)
+        deadline = time.monotonic() + 30
+        while not began.exists() and time.monotonic() < deadline:   # the figure is being drawn
+            time.sleep(0.05)
+        assert began.exists()
         started = time.monotonic()
         w.end("lbd-drawn")
         thread.join(30)

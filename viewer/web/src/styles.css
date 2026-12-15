@@ -351,7 +351,10 @@ legend { padding: 0 4px; font-weight: 600; font-size: 12px; color: var(--muted);
 .figure img, .styles-preview .sticky-picture img { box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.18); }
 /* while a figure is drawn: a badge on it, so nothing around it moves (F-002) */
 .drawing-badge { position: absolute; top: 6px; right: 6px; z-index: 1; padding: 2px 8px; font-size: 12px; color: var(--muted); background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); pointer-events: none; }
-.figure-size { min-width: 11ch; font-variant-numeric: tabular-nums; }
+/* the figure's size takes the room left on the line, and gives it up first (cut short, the whole in
+   its tooltip), so Zoom and Export stay on one line with wider system fonts (macOS, Linux) */
+.figure-size { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.figure-toolbar > .spacer { flex: 0 0 0; }
 .export-group { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .figure-notes { margin-top: 8px; flex: none; }
 .figure-problem { margin: 0 0 8px; }

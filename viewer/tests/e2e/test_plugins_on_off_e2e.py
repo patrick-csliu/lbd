@@ -96,6 +96,7 @@ def test_an_explore_panel_of_a_plugins_type_follows_the_plugin(demo_viewer, pola
     expect(problem).to_have_count(0, timeout=CALL_MS)
     turn(demo_viewer, page, False)
     expect(kind.locator("option:checked")).to_have_text(re.compile("LBD Demo is off"), timeout=CALL_MS)
+    expect(problem).to_contain_text("which is off", timeout=CALL_MS)       # the panel has taken it in: then choose
     kind.select_option("curve")
     expect(kind).to_have_value("curve")
     expect(problem).to_have_count(0, timeout=CALL_MS)

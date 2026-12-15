@@ -70,6 +70,7 @@ end
 
 @testset "file safety (plan 24)" begin
     mktempdir() do dir
+        dir = realpath(dir)                                  # (the file names LBD forces are real paths: /private/var on macOS)
         @testset "B1: every rename's new file is forced to the disk first; a change in place after it" begin
             empty!(LBD.FORCED)
             p = joinpath(dir, "durable.lbd")

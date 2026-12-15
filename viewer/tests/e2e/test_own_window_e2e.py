@@ -26,8 +26,11 @@ from lbd_viewer.config import Config
 
 from pageui import menu, open_settings, tab, toast
 
+# skipped on a computer without the window's engine; never on GitHub's (CI is set there), where every
+# system's own window must be tried (tests.yml installs WebKitGTK and PyGObject on Linux)
 pytestmark = [pytest.mark.serial,
-              pytest.mark.skipif(opening.window_problem() is not None, reason=f"no own window here: {opening.window_problem()}")]
+              pytest.mark.skipif(opening.window_problem() is not None and not os.environ.get("CI"),
+                                 reason=f"no own window here: {opening.window_problem()}")]
 
 HERE = Path(__file__).parent
 EXAMPLE = HERE.parents[2] / "examples" / "data" / "rabi.lbd"

@@ -448,8 +448,8 @@ def test_max_min_peak_come_right_after_the_cursor_types(small_map, new_page):
     panel = explore(page).locator(".explore-inspector .cursor-panel")
     expect(panel.locator(".cursor-types-row + .cursor-find")).to_have_count(1)
     expect(panel.locator(".cursor-find ~ .cursor-numbers")).to_have_count(1)    # the numbers after it
-    a = cursor_answer(page, lambda: panel.get_by_role("button", name="Max").click())
-    assert a["cursors"][0]["at"] == [1, 3]                                       # its column, up to y = 40
+    cursor_answer_where(page, lambda: panel.get_by_role("button", name="Max").click(),
+                        lambda a: a["cursors"][0]["at"] == [1, 3])               # its column, up to y = 40
     expect(readout(page).first).to_contain_text("value = 16 at x = 2, y = 40")
 
 

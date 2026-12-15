@@ -240,8 +240,8 @@ class FolderLook:
                 with os.scandir(d) as it:
                     for e in it:
                         try:
-                            if e.is_dir(follow_symlinks=False):
-                                if is_link(e):
+                            if e.is_dir(follow_symlinks=False) or (e.is_symlink() and e.is_dir()):  # (a symbolic link
+                                if is_link(e):                                                     # to a folder too)
                                     first_error = first_error or f"{e.path}: a link to another folder, not looked through"
                                 elif not _skip_dir(e.name):
                                     subs.append(e.path)

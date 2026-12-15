@@ -249,8 +249,8 @@ the same three lists as in the [overview](index.md#what-a-plugin-may-do) and on 
   - code that writes files from C or another compiled language without Python's own functions:
     other libraries that open HDF5 files in C (PyTables, netCDF4), `sqlite3` (making or changing
     a database file in a data folder), `ctypes` calls, a compiled extension of the plugin;
-  - on macOS and Linux, a path given relative to an open folder (`dir_fd=`, e.g.
-    `os.mkdir(name, dir_fd=fd)`);
+  - on macOS and Linux, a file opened by a name relative to an open folder
+    (`os.open(name, flags, dir_fd=fd)`; deleting, renaming or making a folder that way is seen);
   - a hard link to a measurement file outside your data folders made before the plugin ran:
     writing it is writing that file, but under another name the watcher can't know (a file a call
     is given is known by its identity, so all its names are refused);

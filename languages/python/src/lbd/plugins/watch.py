@@ -78,6 +78,27 @@ def _full_path(path: str) -> str:
     return os.path.normpath(os.path.abspath(_plain(path)))
 
 
+def _at(path: Any, dir_fd: Any) -> Any:
+    """`path` given relative to an open folder (`os.remove(name, dir_fd=fd)`, as `shutil.rmtree`
+    deletes on macOS and Linux): the path from that folder. As given when there is no such folder,
+    or its place can't be found."""
+    if not isinstance(dir_fd, int) or dir_fd < 0 or not isinstance(path, (str, bytes)):
+        return path
+    name = os.fsdecode(path)
+    if os.path.isabs(name):
+        return path
+    try:
+        if sys.platform == "darwin":
+            import fcntl
+
+            folder = os.fsdecode(fcntl.fcntl(dir_fd, fcntl.F_GETPATH, bytes(1024)).split(b"\0", 1)[0])
+        else:
+            folder = os.readlink(f"/proc/self/fd/{dir_fd}")
+    except (OSError, AttributeError, ValueError):
+        return path
+    return os.path.join(folder, name) if os.path.isabs(folder) else path
+
+
 def _file_name(path: str) -> str:
     """The file's (or folder's) name, as a refusal says it."""
     full = _full_path(path)
@@ -624,26 +645,27 @@ class Watch:
         elif event in ("tempfile.mkstemp", "tempfile.mkdtemp"):   # before tempfile's own tries (review 30h #5)
             self._check(args[0], event, "write" if event == "tempfile.mkstemp" else "make folder", follow=False)
         elif event == "os.remove":                       # os.remove, os.unlink, Path.unlink
-            self._check(args[0], "os.remove", "delete", follow=False)
+            self._check(_at(args[0], args[1]), "os.remove", "delete", follow=False)
         elif event == "os.rename":                       # os.rename, os.replace, Path.rename/replace, shutil.move
-            self._check(args[0], "os.rename", "move", whole=True, follow=False)
-            self._check(args[1], "os.rename", "write", follow=False)    # over a measurement file, or into a data folder
+            self._check(_at(args[0], args[2]), "os.rename", "move", whole=True, follow=False)
+            self._check(_at(args[1], args[3]), "os.rename", "write", follow=False)    # over a measurement file, or into a data folder
         elif event == "os.truncate":                     # os.truncate (a path; an open file number was opened before)
             self._check(args[0], "os.truncate", "truncate")
         elif event in ("os.rmdir", "shutil.rmtree"):     # os.rmdir, os.removedirs, shutil.rmtree
-            self._check(args[0], event, "delete folder", whole=True, follow=False)
+            self._check(_at(args[0], args[1] if len(args) > 1 else None), event, "delete folder", whole=True, follow=False)
         elif event == "os.link":                         # a second name of a protected file: writing it changes the file
-            self._check(args[0], event, "link")
-            self._check(args[1], event, "write", follow=False)
+            self._check(_at(args[0], args[2]), event, "link")
+            self._check(_at(args[1], args[3]), event, "write", follow=False)
         elif event == "os.symlink":                      # a new name in a data folder, or over a measurement file
-            self._check(args[1], event, "write", follow=False)
-        elif event == "os.mkdir" and args[2] in (None, -1):    # a new folder in a data folder (dir_fd: see the gaps)
-            if not os.path.lexists(args[0]):             # one there already: mkdir fails by itself (makedirs' exist_ok)
-                self._check(args[0], event, "make folder", follow=False)
-        elif event == "os.chmod" and args[2] in (None, -1):    # read-only: LBD couldn't write its labels into it
-            self._check(args[0], event, "permissions")
-        elif event == "os.utime" and args[3] in (None, -1):    # dir_fd -1 (or None): a path of its own
-            self._check(args[0], event, "times")
+            self._check(_at(args[1], args[2]), event, "write", follow=False)
+        elif event == "os.mkdir":                        # a new folder in a data folder
+            path = _at(args[0], args[2])
+            if not isinstance(path, (str, bytes)) or not os.path.lexists(path):   # one there already: mkdir fails by itself
+                self._check(path, event, "make folder", follow=False)             # (makedirs' exist_ok)
+        elif event == "os.chmod":                        # read-only: LBD couldn't write its labels into it
+            self._check(_at(args[0], args[2]), event, "permissions")
+        elif event == "os.utime":
+            self._check(_at(args[0], args[3]), event, "times")
         elif event == "_winapi.CopyFile2":               # shutil.copy/copy2 on Windows (Python 3.12+)
             self._check(args[1], "shutil.copy (CopyFile2)", "write")
             if self.lbd:

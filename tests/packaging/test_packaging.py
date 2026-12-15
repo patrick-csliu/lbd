@@ -659,6 +659,7 @@ def test_the_app_holds_uv_and_the_list_of_lbds_own_packages(tmp_path, monkeypatc
     exe.write_bytes(b"")
     monkeypatch.setattr(plugin_install.sys, "frozen", True, raising=False)
     monkeypatch.setattr(plugin_install.sys, "_MEIPASS", str(tmp_path), raising=False)
+    monkeypatch.delenv("UV_PYTHON_INSTALL_DIR", raising=False)              # (one set by hand wins; CI sets one)
     assert plugin_install.find_uv() == str(exe)
     uv = plugin_install.Uv(str(exe), tmp_path / "tools")
     assert uv.python_args() == ["--python", f"{sys.version_info.major}.{sys.version_info.minor}", "--managed-python"]

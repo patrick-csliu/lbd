@@ -1108,7 +1108,9 @@ export default function FileView(props: Props) {
                     Calibrate
                   </button>
                 )}
-                <span className="muted small figure-size">{result ? `${result.size_mm[0]} × ${result.size_mm[1]} mm` : ""}</span>
+                <span className="muted small figure-size" title={result ? `Figure size: ${result.size_mm[0]} × ${result.size_mm[1]} mm` : undefined}>
+                  {result ? `${result.size_mm[0]} × ${result.size_mm[1]} mm` : ""}
+                </span>
                 {/* a plugin's plot type that isn't here: drawn as its fallback, marked (plan 35 §19a) */}
                 {result?.spec.drawn_as && (
                   <span className="warn small drawn-as" title={result.spec.drawn_as.words}>
