@@ -28,6 +28,9 @@ def index(tmp_path, monkeypatch):
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.setenv("UV_FIND_LINKS", str(folder))
+    # LBD's own numpy, for uv to resolve with offline (as its cache usually has it; GitHub's may not).
+    # It is never installed: LBD's own packages aren't (checked below)
+    package_wheel(folder, "numpy", NUMPY)
     return folder
 
 

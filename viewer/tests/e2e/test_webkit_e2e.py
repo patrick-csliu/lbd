@@ -21,14 +21,14 @@ from test_tab_bar_e2e import test_move_all_tabs_to_another_page as test_webkit_m
 
 
 @pytest.fixture(scope="module")
-def webkit():
-    with sync_api.sync_playwright() as p:
-        try:
-            b = p.webkit.launch()
-        except sync_api.Error as e:
-            pytest.skip(f"WebKit for Playwright is missing (uv run playwright install webkit): {e}")
-        yield b
-        b.close()
+def webkit(playwright):
+    """WebKit from the run's one Playwright (conftest)."""
+    try:
+        b = playwright.webkit.launch()
+    except sync_api.Error as e:
+        pytest.skip(f"WebKit for Playwright is missing (uv run playwright install webkit): {e}")
+    yield b
+    b.close()
 
 
 @pytest.fixture

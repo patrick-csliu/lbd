@@ -12,6 +12,7 @@ each finding's test, the reviewer's probe scripts made into tests.
 
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -483,7 +484,7 @@ def test_the_proof_is_written_into_the_first_html_of_an_opening_only(viewer):
     client, _ = viewer
     opening = client.post("/api/plugins/lbd-demo/screen-opening").json()
     first = client.get(opening["screen"] + "ui/index.html").text
-    assert first.startswith(f'<!DOCTYPE html><meta name="lbd-proof" content="{opening["proof"]}">\n<html')
+    assert re.match(f'<!DOCTYPE html><meta name="lbd-proof" content="{opening["proof"]}">\r?\n<html', first)  # (\r\n: git on Windows)
     again = client.get(opening["screen"] + "ui/index.html").text
     assert "lbd-proof" not in again and opening["proof"] not in again
     assert opening["proof"] not in client.get(opening["screen"] + "ui/screen.js").text

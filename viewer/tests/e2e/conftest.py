@@ -32,16 +32,23 @@ TIMEOUT_MS = 10_000   # the longest any single step may take before the test fai
 
 
 @pytest.fixture(scope="session")
-def browser():
+def playwright():
+    """The one Playwright of the test run (a second one can't run in the same thread): Chromium's
+    `browser` and test_webkit_e2e.py's WebKit come from it."""
     if not (server.STATIC_DIR / "index.html").is_file():
         pytest.skip("the web UI is not built: npm run build in viewer/web")
     with sync_api.sync_playwright() as p:
-        try:
-            b = p.chromium.launch()
-        except sync_api.Error as e:
-            pytest.skip(f"Chromium for Playwright is missing (uv run playwright install chromium): {e}")
-        yield b
-        b.close()
+        yield p
+
+
+@pytest.fixture(scope="session")
+def browser(playwright):
+    try:
+        b = playwright.chromium.launch()
+    except sync_api.Error as e:
+        pytest.skip(f"Chromium for Playwright is missing (uv run playwright install chromium): {e}")
+    yield b
+    b.close()
 
 
 def _listening_socket() -> socket.socket:
