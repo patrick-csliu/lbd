@@ -162,12 +162,13 @@ def _thinned(locator: mticker.MaxNLocator, vmin: float, vmax: float,
              ticks: Callable[[float, float], np.ndarray], keep: Callable[[np.ndarray], np.ndarray]) -> np.ndarray:
     """`ticks(vmin, vmax)` as matplotlib chooses them, or, when their labels would overlap,
     with fewer intervals (MaxNLocator's `nbins`) until they don't (item 16)."""
-    locs = keep(np.asarray(ticks(vmin, vmax), dtype=float))
     axis = locator.axis
     if axis is None or axis.axes is None:
-        return locs
+        return keep(np.asarray(ticks(vmin, vmax), dtype=float))
     formatter = axis.get_major_formatter()
-    # matplotlib asks several times per drawing; the answer only changes with these
+    # matplotlib asks some 50 times per axis and drawing, and choosing ticks is the slow part: so
+    # look for the kept answer first. It only changes with these (all quick to read; the label's
+    # font and rotation too, which can change while the view stays)
     first = axis.get_major_ticks(1)
     key = (float(vmin), float(vmax), tuple(axis.get_view_interval()), tuple(axis.axes.bbox.bounds),
            axis.axes.get_figure(root=True).dpi, id(formatter), _formatter_state(formatter),
@@ -181,6 +182,7 @@ def _thinned(locator: mticker.MaxNLocator, vmin: float, vmax: float,
         shown = _in_view(axis, at)
         return labels_overlap(axis, shown, formatter.format_ticks(list(shown)))
 
+    locs = keep(np.asarray(ticks(vmin, vmax), dtype=float))
     locs = _fewer_if_overlapping(locator, vmin, vmax, ticks, keep, locs, overlap)
     locator._lbd_kept = (key, locs.copy())
     return locs

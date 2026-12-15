@@ -138,3 +138,28 @@ def test_zooming_out_past_a_decade_gives_log_ticks():
     ax.set_xlim(0.5, 50)
     _, labels = shown(ax.xaxis)
     assert labels and all("10^{" in s for s in labels)
+
+
+def test_the_ticks_are_not_chosen_again_at_every_question(monkeypatch):
+    """matplotlib asks for an axis' ticks some 50 times per drawing: LBD answers from what it kept
+    instead of having matplotlib choose them again each time (plan 41, A7)."""
+    asked, chosen = [], []
+    ask, choose = ticks.ThinnedLocator.tick_values, matplotlib.ticker.MaxNLocator.tick_values
+    monkeypatch.setattr(ticks.ThinnedLocator, "tick_values", lambda self, a, b: asked.append(1) or ask(self, a, b))
+    monkeypatch.setattr(matplotlib.ticker.MaxNLocator, "tick_values",
+                        lambda self, a, b: chosen.append(1) or choose(self, a, b))
+    fig = lp.plot(counts(0, 10), "curve", "v")
+    fig.canvas.draw()
+    asked.clear(), chosen.clear()
+    fig.canvas.draw()
+    # two axes, each chosen again only where the layout changes the axes' size while drawing
+    assert len(asked) > 20 and 0 < len(chosen) <= 6
+
+
+def test_larger_tick_labels_are_thinned_again_in_the_same_view():
+    """The kept ticks are not used once the labels' font changed, though the view did not."""
+    axis = lp.plot(counts(123000, 129000), "curve", "v").axes[0].xaxis
+    before, _ = shown(axis)
+    axis.axes.tick_params(axis="x", labelsize=20)
+    at, labels = shown(axis)
+    assert len(at) < len(before) and not ticks.labels_overlap(axis, at, labels)
