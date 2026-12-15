@@ -172,27 +172,33 @@ def test_windows_own_open_and_junctions_are_watched(tmp_path):
 
 
 def test_the_identity_check_costs_little(tmp_path):
-    """Every existing folder above a write is looked at (os.stat, some microseconds each)."""
+    """Every existing folder above a write is looked at (os.stat, some microseconds each). The
+    watcher's own check is timed, beside the open it is for (a virus scanner changes the time of
+    opens with and without it by more than that)."""
     seen = run_watch("""
         import tempfile, time
         folder = tempfile.mkdtemp()
         target = os.path.join(tempfile.mkdtemp(), "a", "b", "c")
         os.makedirs(target)
         target = os.path.join(target, "out.bin")
-        def best():
+        def best(f):
             times = []
             for _ in range(5):
                 t = time.perf_counter()
                 for _ in range(200):
-                    with open(target, "wb") as f:
-                        f.write(b"x")
+                    f()
                 times.append((time.perf_counter() - t) / 200)
             return min(times)
-        before = best()
-        Watch("test", folders=[folder, os.path.join(folder, "x")]).install()
-        print(json.dumps({"before": before, "after": best()}))
+        def write():
+            with open(target, "wb") as f:
+                f.write(b"x")
+        opening = best(write)
+        watch = Watch("test", folders=[folder, os.path.join(folder, "x")])
+        watch.install()
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+        print(json.dumps({"open": opening, "check": best(lambda: watch.audit("open", (target, "wb", flags)))}))
     """)
-    assert seen["after"] < seen["before"] * 2 + 300e-6, seen
+    assert seen["check"] < seen["open"] + 300e-6, seen
 
 
 # ---- #5, #6: internet use seen, this computer not said --------------------------------------------

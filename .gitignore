@@ -63,3 +63,6 @@ examples/data/
 # a Java crash dump of a MATLAB halted on purpose (the kill tests)
 replay_pid*.log
 hs_err_pid*.log
+
+# test_all.py on GitHub: the failed suites' whole output (kept by the workflow)
+test-output/

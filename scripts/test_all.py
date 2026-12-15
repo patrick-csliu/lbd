@@ -581,6 +581,10 @@ def main(argv=None) -> int:
         print(f"\n===== {suite} output (last 40 lines) =====")
         print(tail)
         if os.environ.get("GITHUB_ACTIONS") == "true":
+            # the whole output, kept by the workflow as a file to download (the log shows its end)
+            kept = REPO / "test-output" / ("".join(c if c.isalnum() else "-" for c in suite).strip("-") + ".txt")
+            kept.parent.mkdir(exist_ok=True)
+            kept.write_text(out, encoding="utf-8")
             # A GitHub annotation: shown on the run's page and readable without signing in. It
             # starts with pytest's list of failed tests (the end of the output may be a long page
             # snapshot that hides which test failed).
