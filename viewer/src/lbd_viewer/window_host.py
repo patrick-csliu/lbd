@@ -46,6 +46,28 @@ def _end_loop() -> None:
             pass
 
 
+def _to_front(w: Any) -> None:
+    """The systems don't let a program simply take the front; "always on top" for a moment does it.
+
+    On Windows asked of the system itself (`SetWindowPos`), not through pywebview's `on_top`: that
+    sets a .NET property from this thread while holding Python's lock and waits for the window's
+    thread, which may be waiting for that lock: LBD froze for good when it was started again on a
+    busy computer (plan 41). ctypes lets go of the lock, and the system doesn't wait for the window."""
+    if sys.platform != "win32":
+        w.on_top = True
+        w.on_top = False
+        return
+    import ctypes
+    from ctypes import wintypes
+
+    place = ctypes.WinDLL("user32").SetWindowPos
+    place.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT]
+    hwnd = wintypes.HWND(w.native.Handle.ToInt64())
+    flags = 0x0001 | 0x0002 | 0x4000           # keep its size, keep its place, don't wait for its thread
+    for where in (-1, -2):                     # HWND_TOPMOST, then HWND_NOTOPMOST
+        place(hwnd, wintypes.HWND(where), 0, 0, 0, 0, flags)
+
+
 class WindowHost:
     """Opens, brings forward and closes LBD's windows. `open` and `focus` may be called from any
     thread (the server's requests); `run` runs the loop on the main thread until `stop`."""
@@ -161,8 +183,7 @@ class WindowHost:
         try:
             w.restore()                        # from the taskbar or the Dock, if it was minimized
             w.show()
-            w.on_top = True                    # the systems don't let a program simply take the front;
-            w.on_top = False                   # "always on top" for a moment does it on all three
+            _to_front(w)
         except Exception:                      # noqa: BLE001 - a window closing meanwhile: open a new one
             return False
         return True

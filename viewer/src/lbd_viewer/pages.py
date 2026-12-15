@@ -48,6 +48,7 @@ waits (`wait_for_command`, `wait_for_ack`) use real time.
 from __future__ import annotations
 
 import itertools
+import math
 import secrets
 import threading
 import time
@@ -55,6 +56,9 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import lbd.io
+
+PAGE_COMING = 10.0       # seconds a page being opened is waited for before another is opened (a window's web
+                         # engine and the page take one or two, more on a busy computer)
 
 
 class PageError(Exception):
@@ -157,9 +161,27 @@ class Pages:
         self._listed: Optional[list] = None         # the page list last sent (pages_changed)
         self._command_ids = itertools.count(1)
         self._changed = threading.Condition(threading.RLock())
+        self._coming = -math.inf                    # until when a page being opened is waited for (real time)
         self.closed = False                         # the viewer is stopping: no poll waits any more (close)
 
     # ---- pages ----------------------------------------------------------------------------------
+
+    def expect_page(self, within: float = PAGE_COMING) -> None:
+        """A page is being opened now (LBD starts, or opens a window for a file): files handed over
+        meanwhile wait for it (`wait_for_page`) instead of getting a window each."""
+        with self._changed:
+            self._coming = time.monotonic() + within
+
+    def wait_for_page(self) -> bool:
+        """While a page is on its way (`expect_page`), wait until it can take files. Real seconds,
+        as `wait_for_ack`. Returns whether there is a page."""
+        with self._changed:
+            while not self.live_pages():
+                left = self._coming - time.monotonic()
+                if left <= 0:
+                    return False
+                self._changed.wait(min(left, 0.1))
+            return True
 
     def register(self) -> Page:
         with self._changed:

@@ -5,7 +5,12 @@ import os
 import sys
 from pathlib import Path
 
-from lbd_viewer import cli, server
+from hidden_desktop import run_hidden
+
+if __name__ == "__main__":
+    run_hidden()                             # no test window on the screen of whoever runs the tests (Windows)
+
+from lbd_viewer import cli, server  # noqa: E402 - after it: that first run only starts the second
 
 
 def chosen(folder, name, fmt, title="", fallback=""):

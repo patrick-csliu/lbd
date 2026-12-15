@@ -779,3 +779,22 @@ def test_only_a_package_the_app_holds_whole_is_pinned(load_module):
     assert {"yaml", "_yaml"} <= set(holds.required_modules({"pyyaml": "x"}))
     spec = (Path(__file__).resolve().parents[2] / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
     assert "app_holds.required_modules(LBD_PACKAGES)" in spec
+
+
+def test_the_app_holds_every_data_file_of_the_lbd_package(load_module):
+    """The packaging took two of the package's files by name and forgot lbd/view-names.json: in the
+    installed app (3.1.1 too) Explore couldn't open a file whose saved view has an unknown setting."""
+    import subprocess
+    from pathlib import Path
+
+    repo = Path(__file__).resolve().parents[2]
+    src = repo / "languages" / "python" / "src"
+    taken = {Path(f).resolve(): folder for f, folder in load_module("packaging/app_holds.py").data_files(src / "lbd")}
+    names = subprocess.run(["git", "ls-files", "lbd"], cwd=src, capture_output=True, text=True, check=True).stdout.splitlines()
+    data = [n for n in names if not n.endswith(".py")]
+    assert "lbd/view-names.json" in data and "lbd/plot/view_paths.json" in data
+    for n in data:
+        assert taken.get((src / n).resolve()) == n.rpartition("/")[0], f"{n} isn't in the app"
+    assert not any(str(f).endswith((".py", ".pyc")) for f in taken)
+    spec = (repo / "packaging" / "lbd-view.spec").read_text(encoding="utf-8")
+    assert 'app_holds.data_files(LBD_SRC / "lbd")' in spec

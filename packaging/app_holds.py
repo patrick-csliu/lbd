@@ -177,3 +177,10 @@ def write(folder: Path, pure: Iterable[Sequence], binaries: Iterable[Sequence],
         (folder / name).write_text(text, encoding="utf-8")
         out.append((f"lbd_viewer/{name}", str(folder / name), "DATA"))
     return out
+
+
+def data_files(package: Path) -> List[Tuple[str, str]]:
+    """Every file of the package folder `package` that isn't Python code, as PyInstaller's `datas`:
+    [(the file, its folder in the app)]. The code itself is collected by its imports."""
+    return [(str(f), f.relative_to(package.parent).parent.as_posix()) for f in sorted(package.rglob("*"))
+            if f.is_file() and f.suffix not in (".py", ".pyc", ".pyo", ".pyi") and "__pycache__" not in f.parts]

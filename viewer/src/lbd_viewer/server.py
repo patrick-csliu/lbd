@@ -1714,6 +1714,9 @@ def deliver_files(state: AppState, files: List[str], dirs: List[str]) -> Dict[st
     if dirs:
         state.pages.broadcast("roots_changed")
     live = [p for p in opened if scan.is_writing(Path(p).name)]
+    # two files opened together start LBD twice: the second waits for the first one's window
+    if opened and not state.pages.wait_for_page():
+        state.pages.expect_page()                    # none: the caller opens one now; the next file waits for it
     offer = state.pages.offer([p for p in opened if p not in live], explore=live)
     unplaced = list(offer.unplaced)
     if offer.delivery is not None and not state.pages.wait_for_ack(offer.delivery):

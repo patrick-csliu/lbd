@@ -95,10 +95,10 @@ LBD_PACKAGES = lbd_packages()
 a = Analysis(
     [str(ROOT / "packaging" / "entry.py")],
     pathex=[str(VIEWER_SRC), str(LBD_SRC)],
-    # lbd.plot.view_paths.json: the leave-out rule of a saved view; rcparams_help.json: LBD's help
-    # words for the rcParams matplotlib has none for (the Styles form). Both read at run time.
-    datas=[(str(STATIC), "lbd_viewer/static"), (str(LBD_SRC / "lbd" / "plot" / "view_paths.json"), "lbd/plot"),
-           (str(LBD_SRC / "lbd" / "plot" / "rcparams_help.json"), "lbd/plot")],
+    # every file of the lbd package that isn't code is read at run time (the names of a saved view, the
+    # help words of the Styles form, the template of a new plugin ...): all of them, not a list kept
+    # by hand (view-names.json was forgotten: Explore couldn't open a file with an unknown setting)
+    datas=[(str(STATIC), "lbd_viewer/static")] + app_holds.data_files(LBD_SRC / "lbd"),
     binaries=[(UV, "uv")],
     # matplotlib picks its output backends by name at savefig() time, so list them explicitly.
     # watchdog picks its observer per system (Windows, macOS FSEvents, Linux inotify) at import time.

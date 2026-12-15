@@ -29,6 +29,7 @@ import tempfile
 import threading
 import time
 import tomllib
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -246,6 +247,16 @@ def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[
         assert svg.lstrip().startswith(("<?xml", "<svg")), svg[:80]
         return f"SVG, {len(svg) // 1024} KB"
 
+    def view_names():
+        """A wrong name in a view is answered with the right one, read from a data file of the lbd package."""
+        try:
+            app.request("PUT", "/api/file/plot", {"path": rabi, "spec": {"kind": "curve", "y_label": "x"}})
+        except urllib.error.HTTPError as e:
+            said = e.read().decode("utf-8", "replace")
+            assert "axes.ylabel" in said, f"the app lacks a file of the lbd package: {said[:300]}"
+            return "y_label: did you mean axes.ylabel"
+        raise AssertionError("a view with an unknown setting was saved")
+
     def export(fmt: str, magic: bytes):
         def check():
             out = app.request("POST", "/api/export", {"path": rabi, "format": fmt})
@@ -294,7 +305,7 @@ def checks(app: App, data: Path, version: str, release: bool) -> List[Callable[[
         assert value["result"]["value"] == expected, value
         return "added from a bundle; its command ran in its own process"
 
-    found = [state, listing, render, export("pdf", b"%PDF"), export("png", b"\x89PNG"), plugin]
+    found = [state, listing, render, view_names, export("pdf", b"%PDF"), export("png", b"\x89PNG"), plugin]
     return found + ([docs, sdk] if release else [])
 
 

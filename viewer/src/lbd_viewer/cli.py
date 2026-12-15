@@ -221,7 +221,7 @@ def _deliver(port: int, token: str, files: List[str], dirs: List[str]) -> Option
     """Hand files and folders to the running viewer's open page (server.deliver_files).
     None if that failed: then the caller opens browser tabs as before."""
     try:
-        return _api(port, token, "POST", "/api/deliver", {"files": files, "dirs": dirs}, timeout=15)
+        return _api(port, token, "POST", "/api/deliver", {"files": files, "dirs": dirs}, timeout=30)
     except urllib.error.HTTPError as e:
         try:
             detail = json.loads(e.read().decode() or "{}").get("detail", e.reason)
@@ -522,6 +522,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                 if result is not None:
                     unplaced = list(result["unplaced"]) if not result["delivered"] else []
                     unplaced += _deliver_when_moved(port, token, result["busy"])
+                    if len(unplaced) > 1:        # no page open: one for the first file, which takes the others
+                        _open_tabs(port, token, unplaced[:1], no_browser=False, way=args.open_in)
+                        others = _deliver(port, token, unplaced[1:], [])
+                        unplaced = unplaced[1:] if others is None else [] if others["delivered"] else list(others["unplaced"])
                     if unplaced:
                         _open_tabs(port, token, unplaced, no_browser=False, way=args.open_in)
                     else:                        # LBD's own window holding them comes forward
@@ -683,7 +687,7 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
 
     from . import workers
     from .config import Config, ConfigError
-    from .server import AppState, create_app
+    from .server import AppState, create_app, deliver_files as server_deliver
 
     cfg = Config()
     for d in dirs:
@@ -739,6 +743,8 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             if server.should_exit:
                 return
             time.sleep(0.05)
+        if not (args.dev or args.no_browser):
+            state.pages.expect_page()            # the first page opens now: a file opened meanwhile waits for it
         if start_lock is not None:
             start_lock.release()                 # the record names a viewer that answers: others may come
         _write_address(port, state.token)
@@ -750,7 +756,14 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
             for u in [running.url(f) for f in files] or [running.url()]:
                 print(u, flush=True)
         else:
-            state.opener.show([running.url(f) for f in files], running.url())
+            first, rest = files[:1], files[1:]
+            if rest and state.config.settings()["open_files_in"] != "viewer":
+                first, rest = files, []          # (the setting: each file in a page of its own)
+            state.opener.show([running.url(f) for f in first], running.url())
+            if rest:                             # into the page just opened; a page for each it doesn't take
+                unplaced = server_deliver(state, rest, [])["unplaced"]
+                if unplaced:
+                    state.opener.show([running.url(f) for f in unplaced], running.url())
 
     def watchdog():
         watch = IdleWatch(0 if args.dev else args.idle_exit)

@@ -3,6 +3,7 @@
 import json
 import sys
 import threading
+import types
 
 import pytest
 from fastapi.testclient import TestClient
@@ -214,6 +215,7 @@ class _FakeWindow:
         self.events = type("Events", (), {})()
         for name in ("resized", "moved", "closing", "closed", "loaded"):
             setattr(self.events, name, _Event())
+        self.native = types.SimpleNamespace(Handle=types.SimpleNamespace(ToInt64=lambda: 0))   # (Windows: no real window)
         self.events.shown = threading.Event()
         self.events.shown.set()
 

@@ -45,7 +45,8 @@ def _free_port() -> int:
 class OwnWindow:
     """`lbd-view --open-in window` with scratch settings and a data folder holding one file."""
 
-    def __init__(self, tmp_path: Path):
+    def __init__(self, tmp_path: Path, files: int = 0):
+        """`files`: open so many files as the system does for a selection, one `lbd-view` each at once."""
         self.data = tmp_path / "data"
         self.data.mkdir()
         d = lbd.Dataset(title="Rabi")                 # a small file of its own (examples/data is made, not kept in git)
@@ -67,12 +68,18 @@ class OwnWindow:
         if self.debug:
             self.env["LBD_WINDOW_DEBUG_PORT"] = str(self.debug)
         self.log = open(tmp_path / "viewer.log", "w", encoding="utf-8")   # noqa: SIM115 - closed in stop()
-        self.process = subprocess.Popen(self.command("--new", "--open-in", "window", "--idle-exit", "0"), env=self.env,
-                                        stdout=self.log, stderr=subprocess.STDOUT, cwd=HERE)
+        options = ["--open-in", "window", "--idle-exit", "0"]
+        chosen = []
+        for i in range(files):
+            chosen.append(str(self.data / f"file {i}.lbd"))
+            d.save(chosen[-1])
+        self.process, *self.others = [subprocess.Popen(self.command(*options, *more), env=self.env, stdout=self.log,
+                                                       stderr=subprocess.STDOUT, cwd=HERE)
+                                      for more in ([[f] for f in chosen] or [["--new"]])]
         record = tmp_path / "rt" / "server.json"
         deadline = time.monotonic() + 60
         while not record.exists():
-            assert self.process.poll() is None, f"the viewer ended: {(tmp_path / 'viewer.log').read_text(encoding='utf-8')}"
+            assert files or self.process.poll() is None, f"the viewer ended: {(tmp_path / 'viewer.log').read_text(encoding='utf-8')}"
             assert time.monotonic() < deadline, "the viewer didn't start"
             time.sleep(0.2)
         info = json.loads(record.read_text(encoding="utf-8"))
@@ -162,6 +169,25 @@ def test_the_viewer_opens_in_its_window_and_comes_forward_when_started_again(own
     own_window.again("--stop")
     own_window.wait_stopped(40)                                  # the windows closed, LBD stopped
     assert own_window.process.returncode == 0
+
+
+def test_files_opened_together_share_the_first_window(tmp_path):
+    """Two or more files chosen and opened: the system starts LBD once for each. The ones after the
+    first hand theirs over while its window is still on its way: they wait for it (each got a window
+    of its own)."""
+    w = OwnWindow(tmp_path, files=3)
+    try:
+        for p in [w.process, *w.others]:             # all but the one that became the viewer end by themselves
+            try:
+                p.wait(timeout=25)
+            except subprocess.TimeoutExpired:
+                w.process = p
+        w.wait_for_pages(1)
+        time.sleep(3)                                # ... and no second one comes later
+        (page,) = w.api("GET", "/api/pages")["pages"]
+        assert {Path(f if isinstance(f, str) else f["path"]).name for f in page["files"]} == {"file 0.lbd", "file 1.lbd", "file 2.lbd"}
+    finally:
+        w.stop()
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Playwright drives WebView2 (Windows) over its debugging port")

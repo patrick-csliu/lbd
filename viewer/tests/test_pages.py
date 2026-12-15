@@ -566,3 +566,22 @@ def test_a_dropped_poll_takes_all_its_pages_offline(pages, clock):
     clock.now = pages.offline_grace + 1
     pages.expire()
     assert pages.pages == {}
+
+
+def test_files_handed_over_wait_for_the_page_on_its_way(pages):
+    """Two files opened together start LBD twice; the second must not get a window of its own while
+    the first one's page is still loading."""
+    import threading
+    import time
+
+    assert pages.wait_for_page() is False                     # nobody opens one: said at once
+    pages.expect_page(within=5)
+    threading.Timer(0.4, lambda: listening(pages)).start()
+    start = time.monotonic()
+    assert pages.wait_for_page() is True and 0.2 < time.monotonic() - start < 4
+    assert pages.wait_for_page() is True                      # there: no waiting any more
+
+
+def test_a_page_that_never_comes_is_waited_for_only_so_long(pages):
+    pages.expect_page(within=0.3)
+    assert pages.wait_for_page() is False
