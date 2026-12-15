@@ -5,7 +5,7 @@ import numpy as np
 from playwright.sync_api import expect
 
 import lbd
-from pageui import row, section
+from pageui import row, save_view, section
 from test_histogram_e2e import rendered
 
 
@@ -42,6 +42,4 @@ def test_a_row_per_curve_and_a_change_goes_to_that_curve(viewer, new_page):
     expect(fig.locator("details.fold-card summary", has_text="Curves")).to_contain_text("1 changed")
     answer = rendered(page, lambda: middle.get_by_label("Line of Power = −30 dBm").select_option(""))
     assert answer["spec"]["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
-    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
-    page.wait_for_timeout(500)
-    assert lbd.load(path).plot["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]
+    assert save_view(page, path)["lines"] == [{"value": "v", "index": 1, "label": "at -30", "color": "tab:red"}]

@@ -6,7 +6,7 @@ import numpy as np
 from playwright.sync_api import expect
 
 import lbd
-from pageui import row, section
+from pageui import row, save_view, section
 from test_histogram_e2e import rendered
 
 
@@ -41,9 +41,7 @@ def test_limits_are_typed_in_shown_units_and_stored_in_base_units(viewer, new_pa
     assert answer["spec"]["axes"]["xlim"] == [6.995e9, 7.005e9]
     expect(x.locator(".src-chip")).to_have_text("this plot")
     expect(x.get_by_label("x from")).to_have_value("6.995")
-    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
-    page.wait_for_timeout(500)
-    assert lbd.load(path).plot["axes"]["xlim"] == [6.995e9, 7.005e9]
+    assert save_view(page, path)["axes"]["xlim"] == [6.995e9, 7.005e9]
 
 
 def test_ticks_at_chosen_values_and_a_bad_number_is_refused(viewer, new_page):

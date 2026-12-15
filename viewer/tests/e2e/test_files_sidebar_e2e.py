@@ -103,7 +103,8 @@ def test_a_new_browser_tab_starts_with_the_same_filters(viewer, library_files, n
     sidebar(other).get_by_label("Files listed").select_option("library")
     expect(sidebar(other).locator(".files-filters .search-chip")).to_have_text("fridge")
     assert "library=" not in other.url                      # taken from the address, then hidden
-    # from then on, each tab has its own
+    # from then on, each tab has its own (once the new page has its file: it shows Figure then)
+    expect(other.locator("main:not([hidden]) .tab")).to_have_count(1)
     library_search(other, "rabi")
     page.get_by_role("tab", name="Library", exact=True).click()
     expect(page.get_by_label("Search the files")).to_have_value("fridge")

@@ -4,9 +4,8 @@ shown" does, and the choice is the plot setting `select`, kept by Save view."""
 
 from playwright.sync_api import expect
 
-import lbd
 import mock_values as mock
-from pageui import row, section
+from pageui import row, save_view, section
 from test_histogram_e2e import rendered
 
 
@@ -33,9 +32,7 @@ def test_a_matrix_drawn_as_curves_lists_its_entries(viewer, new_page):
     expect(section(fig, "Curves").locator(".curve-row")).to_have_count(2)   # the Curves section: the two drawn
     expect(fig.locator(".msg-problem")).to_have_count(0)
 
-    page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
-    page.wait_for_timeout(500)
-    assert lbd.load(path).plot["select"] == {"cov[1·2]": [0, 3]}
+    assert save_view(page, path)["select"] == {"cov[1·2]": [0, 3]}
     expect(shown.locator("legend")).to_contain_text("2 of 4")       # the saved view shows the choice
 
     answer = rendered(page, lambda: shown.get_by_role("button", name="All").click())

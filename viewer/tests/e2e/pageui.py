@@ -76,6 +76,27 @@ def plot_type(page: Page):
     return page.locator(".tab-body:not([hidden])").get_by_label("Plot type")
 
 
+def save_view(page: Page, path) -> dict:
+    """Press Save view, wait until the viewer answered that it is saved, and return the file's saved
+    view. (A fixed wait read the file too early on a busy computer: a save waits for whoever has
+    the file open.)"""
+    with page.expect_response(lambda r: r.url.endswith("/api/file/plot") and r.request.method == "PUT") as answer:
+        page.get_by_role("group", name="View").get_by_role("button", name="Save view").click()
+    assert answer.value.ok, answer.value.text()
+    return as_another_program(lambda: _plot_of(path))
+
+
+def _plot_of(path) -> dict:
+    import lbd
+
+    try:
+        return lbd.load(path).plot
+    except PermissionError:
+        raise
+    except OSError as e:                           # Windows: held by the viewer for a moment (a preview, the Library)
+        raise PermissionError(str(e)) from e
+
+
 def toast(page: Page, text: str):
     return page.locator(".toast", has_text=text)
 
