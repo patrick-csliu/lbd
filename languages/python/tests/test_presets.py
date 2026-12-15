@@ -398,3 +398,80 @@ def test_import_with_overwrite_replaces_the_old_kept_part(store):
     _write_newer(store)
     store.import_file("newer", {"lbd_style": 4, "rcparams": {"font.size": 7}}, overwrite=True)
     assert store.kept("newer") == {}
+
+
+# ---- read once until a file changes (plan 41, A4) ----------------------------------------------
+
+
+def _older(store, *names, age=60.0):
+    """The preset files as written `age` seconds ago (one written just now is read each time)."""
+    import os
+    import time
+
+    for n in names:
+        os.utime(store.dir / f"{n}.lbd.json", (time.time() - age,) * 2)
+
+
+def test_the_preset_files_are_read_once_until_one_changes(store, monkeypatch):
+    from lbd.plot import presets
+
+    real, read = presets._read_older, []
+    monkeypatch.setattr(presets, "_read_older", lambda p: read.append(p.name) or real(p))
+    store.save("paper", {"rcparams": {"font.size": 9}})
+    store.save("talk", {})
+    _older(store, "paper", "talk")
+    for _ in range(5):
+        assert store.names() == ["default", "paper", "talk"] and store.older_names() == []
+    assert sorted(read[-2:]) == ["paper.lbd.json", "talk.lbd.json"]
+    n = len(read)
+    store.names()
+    assert len(read) == n
+    # another program: a preset made by an older LBD, one more, one gone
+    (store.dir / "paper.lbd.json").write_text(json.dumps({"lbd_style": 3}), encoding="utf-8")
+    _older(store, "paper", age=30)
+    assert store.names() == ["default", "talk"] and store.older_names() == ["paper"]
+    (store.dir / "thesis.lbd.json").write_text(json.dumps({"lbd_style": 4}), encoding="utf-8")
+    _older(store, "thesis")
+    (store.dir / "talk.lbd.json").unlink()
+    assert store.names() == ["default", "thesis"]
+
+
+def test_a_stores_own_changes_are_seen_at_once(store):
+    store.save("paper", {})
+    _older(store, "paper")
+    assert store.names() == ["default", "paper"]
+    store.rename("paper", "Paper")                             # only the case: the same time and size
+    assert store.names() == ["default", "Paper"]
+    store.rename("Paper", "thesis")
+    assert store.names() == ["default", "thesis"]
+    store.delete("thesis")
+    assert store.names() == ["default"]
+
+
+def test_files_that_arent_presets_are_said_each_time(store):
+    store.save("paper", {})
+    (store.dir / "notes.json").write_text("{}", encoding="utf-8")
+    _older(store, "paper")
+    import os
+    os.utime(store.dir / "notes.json", (1e9, 1e9))
+    for _ in range(3):
+        with pytest.warns(StyleWarning, match="notes.json"):
+            assert store.names() == ["default", "paper"]
+
+
+def test_a_preset_held_by_another_program_is_read_again_next_time(store, monkeypatch):
+    from pathlib import Path
+
+    store.save("old", {})
+    (store.dir / "old.lbd.json").write_text(json.dumps({"lbd_style": 3}), encoding="utf-8")
+    _older(store, "old")
+    real = Path.read_text
+
+    def held(self, *args, **kw):
+        if self.name == "old.lbd.json":
+            raise PermissionError(13, "used by another process", str(self))
+        return real(self, *args, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(Path, "read_text", held)
+        assert store.names() == ["default", "old"]             # not known to be older
+    assert store.names() == ["default"] and store.older_names() == ["old"]

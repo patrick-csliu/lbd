@@ -9,11 +9,13 @@ Styles themselves (schema, presets, resolution) live in lbd.plot.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import math
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -173,6 +175,11 @@ def previews_mode(library: Dict[str, Any]) -> str:
     return "nearby" if mode == "all" and not library.get("read_headers") else mode
 
 
+# A settings file changed less than this many seconds ago is read each time (Config._file): some
+# file systems keep times only to 2 s.
+SETTLED_AFTER = 2.5
+
+
 class ConfigError(ValueError):
     """The viewer's settings are invalid (e.g. a broken settings.json, an unknown style)."""
 
@@ -187,6 +194,10 @@ class Config:
         self.styles_dir = self.dir / "styles"
         self.store = PresetStore(self.styles_dir)
         self._lock = threading.RLock()
+        # settings.json as last read, until the file changes (plan 41, A4): (its time, size and id,
+        # what it holds, why it can't be read); and the same checked (`_stored`)
+        self._read: Optional[Tuple[Any, Any, Optional[ConfigError]]] = None
+        self._checked: Optional[Dict[str, Any]] = None
         self.styles_dir.mkdir(parents=True, exist_ok=True)
 
     # settings
@@ -195,12 +206,60 @@ class Config:
     def settings_path(self) -> Path:
         return self.dir / "settings.json"
 
+    def _file(self) -> Any:
+        """What settings.json holds (None: there is none), read again only when the file changed
+        (another LBD or program wrote it, a save here). ConfigError when it isn't valid JSON. Not a
+        copy: callers don't change it (`_stored`, `_part` give copies). Called with the lock held."""
+        try:
+            st = os.stat(self.settings_path)
+            key: Any = (st.st_mtime_ns, st.st_size, st.st_ino)
+            # written a moment ago: another write in the same tick of the file system's clock would
+            # look the same, so it isn't kept yet
+            settled = time.time() - st.st_mtime > SETTLED_AFTER
+        except FileNotFoundError:
+            key, settled = "missing", True
+        if self._read is None or self._read[0] != key:
+            self._read = self._checked = None
+            data, error = None, None
+            try:
+                data = _read_json(self.settings_path)
+            except ConfigError as e:
+                error = e
+            if not settled:
+                if error is not None:
+                    raise error
+                return data
+            self._read = (key, data, error)
+        _, data, error = self._read
+        if error is not None:
+            raise ConfigError(str(error)) from error.__cause__       # a new one: each raise adds its traceback
+        return data
+
+    def _part(self, group: str, name: Optional[str] = None) -> Any:
+        """A copy of one group of settings.json as stored, not checked (with `name`: that setting in
+        it); None when it isn't there, or the file can't be read (it is refused elsewhere, and said there)."""
+        with self._lock:
+            try:
+                data = self._file()
+            except ConfigError:
+                return None
+            for key in (group,) if name is None else (group, name):
+                data = data.get(key) if isinstance(data, dict) else None
+            return copy.deepcopy(data)
+
     def _stored(self) -> Dict[str, Any]:
-        """settings.json as stored, checked:
+        """settings.json as stored, checked (a copy, the caller's to change):
         {"roots": [...], "default_style": str or None, "open_files_in": one of OPEN_FILES_IN,
          "open_data_in": one of OPEN_DATA_IN, "theme": one of THEMES}."""
         with self._lock:
-            data = _read_json(self.settings_path)
+            data = self._file()                   # (forgets `_checked` when the file changed)
+            checked = self._checked or self._check(data)
+            if self._read is not None:
+                self._checked = checked
+            return copy.deepcopy(checked)
+
+    def _check(self, data: Any) -> Dict[str, Any]:
+        """What settings.json holds (None: no file), checked and with its defaults filled in."""
         if data is None:
             return {"roots": [], "folder_kinds": [], "default_style": None, "open_files_in": "viewer", "open_data_in": "explore",
                     "theme": "light", "library": dict(LIBRARY_DEFAULTS), "memory": dict(MEMORY_DEFAULTS),
@@ -306,12 +365,7 @@ class Config:
 
     def _plugins_group(self) -> tuple:
         """(the group `plugins`, checked; a note when it was set aside for its defaults, else None)."""
-        with self._lock:
-            try:
-                data = _read_json(self.settings_path)
-            except ConfigError:
-                data = None                       # the whole file is refused elsewhere, and said there
-        value = data.get("plugins") if isinstance(data, dict) else None
+        value = self._part("plugins")
         if value is None:
             return dict(PLUGINS_DEFAULTS, debug=[]), None
         try:
@@ -343,13 +397,7 @@ class Config:
 
     def _plugin_automations(self) -> tuple:
         """(the automations turned on, checked; a note when they were set aside, else None)."""
-        with self._lock:
-            try:
-                data = _read_json(self.settings_path)
-            except ConfigError:
-                data = None
-        group = data.get("plugins") if isinstance(data, dict) else None
-        value = group.get("automations") if isinstance(group, dict) else None
+        value = self._part("plugins", "automations")
         if value is None:
             return [], None
         try:
@@ -372,13 +420,7 @@ class Config:
 
     def _plugin_keys(self) -> tuple:
         """(the keys given to plugins' functions, checked; a note when they were set aside, else None)."""
-        with self._lock:
-            try:
-                data = _read_json(self.settings_path)
-            except ConfigError:
-                data = None
-        group = data.get("plugins") if isinstance(data, dict) else None
-        value = group.get("keys") if isinstance(group, dict) else None
+        value = self._part("plugins", "keys")
         if value is None:
             return [], None
         try:
@@ -404,13 +446,7 @@ class Config:
 
     def _plugin_columns(self) -> tuple:
         """(the chosen plugin columns, checked; a note when they were set aside, else None)."""
-        with self._lock:
-            try:
-                data = _read_json(self.settings_path)
-            except ConfigError:
-                data = None                       # the whole file is refused elsewhere, and said there
-        library = data.get("library") if isinstance(data, dict) else None
-        value = library.get("plugin_columns") if isinstance(library, dict) else None
+        value = self._part("library", "plugin_columns")
         if value is None:
             return [], None
         try:
@@ -449,8 +485,10 @@ class Config:
             out.append(note)
         if stored["default_style"] and stored["default_style"] not in self.style_names():
             out.append(f"The default style {stored['default_style']!r} no longer exists; 'default' is used.")
-        for r in stored["roots"]:
-            if not Path(r).is_dir():
+        from .library import REACHABLE            # (only here: the library's modules aren't needed for settings)
+
+        for r, look in REACHABLE.look(stored["roots"]).items():      # never waits for a share that doesn't answer
+            if not look.exists:
                 out.append(f"The folder {r} no longer exists (or isn't reachable); remove it from the list "
                            "or reconnect the drive.")
         return out
@@ -470,7 +508,10 @@ class Config:
                     # a group (library, memory, ...): its unknown keys stay too
                     merged[key] = {**old, **new} if isinstance(old, dict) and isinstance(new, dict) else new
                 settings = merged
-            _write_json(self.settings_path, settings)
+            try:
+                _write_json(self.settings_path, settings)
+            finally:
+                self._read = self._checked = None        # read again at the next look
 
     def note_version(self, version: str) -> Optional[str]:
         """Record `version` as the viewer that used these settings last (at each real start);
@@ -753,13 +794,7 @@ class Config:
     def plugin_theme(self) -> Tuple[Optional[str], Optional[str]]:
         """(`display.plugin_theme`: "<plugin id>/<theme name>" or None; a note when the stored value
         is wrong and LBD's own colours are used instead, else None)."""
-        with self._lock:
-            try:
-                data = _read_json(self.settings_path)
-            except ConfigError:
-                return None, None                 # the whole file is refused elsewhere, and said there
-        display = data.get("display") if isinstance(data, dict) else None
-        value = display.get("plugin_theme") if isinstance(display, dict) else None
+        value = self._part("display", "plugin_theme")
         if value is None or (isinstance(value, str) and PLUGIN_THEME.match(value)):
             return value, None
         return None, (f"{self.settings_path}: display setting 'plugin_theme' must be \"<plugin id>/<theme name>\" "

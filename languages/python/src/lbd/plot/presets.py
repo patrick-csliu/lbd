@@ -11,12 +11,14 @@ listed by `older_names()`, to delete or make again (plan 28a, D3); nothing is co
 from __future__ import annotations
 
 import copy
+import fnmatch
 import json
 import os
 import re
 import threading
+import time
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Mapping, Optional, Union
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple, Union
 
 from lbd import _durable
 from lbd.io import THE_COMPUTER, YOUR_FILE, _warn
@@ -44,6 +46,10 @@ def _given() -> Dict[str, Dict[str, Any]]:
 
 # A preset file's list of the names the preset had before (Rename), beside "name": not a style setting.
 RENAMED_FROM = "renamed_from"
+
+# A preset file changed less than this many seconds ago is read each time (PresetStore._stored): some
+# file systems keep times only to 2 s, so two changes in a row could look like one.
+SETTLED_AFTER = 2.5
 
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.-]{0,63}$")
 # File names Windows reserves (also with an extension), so no preset may be called that.
@@ -151,6 +157,9 @@ class PresetStore:
             raise ValueError("directory must not be empty; pass None for the LBD settings folder")
         self.dir = Path(directory) if directory is not None else config_dir() / "styles"
         self._lock = threading.RLock()
+        # what `_stored` found, until a preset file changes: (every file's name, time and size,
+        # {name: made by an older LBD}, the files that aren't presets)
+        self._seen: Optional[Tuple[Any, Dict[str, bool], List[str]]] = None
 
     # -- files
 
@@ -201,22 +210,41 @@ class PresetStore:
         return self._stored().get(check_name(name), False)
 
     def _stored(self) -> Dict[str, bool]:
-        """Each preset file's name → whether it was made by an older LBD."""
-        found: Dict[str, bool] = {}
-        skipped = []
-        if self.dir.is_dir():
-            for p in self.dir.glob("*.json"):
-                if not p.is_file():
-                    continue
-                if not p.name.endswith(STYLE_SUFFIX):
-                    skipped.append(p.name)
+        """Each preset file's name → whether it was made by an older LBD. The files are read again
+        only when one of them changed (its time or size), came or went: the names are asked for
+        on almost every request of LBD Viewer (plan 41, A4)."""
+        files = []
+        try:
+            with os.scandir(self.dir) as entries:
+                for e in entries:
+                    if fnmatch.fnmatch(e.name, "*.json") and e.is_file():
+                        st = e.stat()
+                        files.append((e.name, st.st_mtime_ns, st.st_size))
+        except OSError:                              # no styles folder (yet): no preset files
+            files = []
+        key = sorted(files)
+        with self._lock:
+            seen = self._seen
+        if seen is None or seen[0] != key:
+            found: Dict[str, bool] = {}
+            skipped = []
+            keep = all(time.time() - mtime / 1e9 > SETTLED_AFTER for _, mtime, _ in key)
+            for file_name, _, _ in key:
+                if not file_name.endswith(STYLE_SUFFIX):
+                    skipped.append(file_name)
                     continue
                 try:
-                    name = check_name(p.name[: -len(STYLE_SUFFIX)])
+                    name = check_name(file_name[: -len(STYLE_SUFFIX)])
                 except StyleError:
-                    skipped.append(p.name)
+                    skipped.append(file_name)
                     continue
-                found[name] = _older_file(p)
+                older = _read_older(self.dir / file_name)
+                keep = keep and older is not None     # held by another program now: read again next time
+                found[name] = bool(older)
+            seen = (key, found, skipped)
+            with self._lock:
+                self._seen = seen if keep else None
+        found, skipped = dict(seen[1]), seen[2]
         if skipped:
             _warn(f"{self.dir}: these files are not listed as presets (a preset file is <name>{STYLE_SUFFIX} "
                   f"with a valid name): {', '.join(sorted(skipped))}", StyleWarning, cause=THE_COMPUTER)
@@ -433,6 +461,7 @@ class PresetStore:
             if old.lower() == new.lower():           # only the case: one file, renamed
                 self._write(old, data)
                 _durable.replace(path, self._path(new))
+                self._seen = None
                 if on_written:
                     on_written()
                 return
@@ -440,12 +469,14 @@ class PresetStore:
             if on_written:
                 on_written()
             path.unlink()
+            self._seen = None
 
     def _write(self, name: str, stored: Dict[str, Any]) -> None:
         self.dir.mkdir(parents=True, exist_ok=True)
         tmp = self._path(name).with_name(f"{name}{STYLE_SUFFIX}.tmp-{os.getpid()}-{threading.get_ident()}")
         tmp.write_text(json.dumps(stored, indent=2, ensure_ascii=False), encoding="utf-8")
         _durable.replace(tmp, self._path(name))
+        self._seen = None
 
     def version(self, name: str) -> Optional[str]:
         """A text that changes whenever the preset's file changes (None: not stored, e.g. an
@@ -505,6 +536,7 @@ class PresetStore:
             raise KeyError(f"no style preset named {name!r}")
         with self._lock:
             path.unlink()
+            self._seen = None
 
     def import_file(self, name: str, data: Mapping[str, Any], overwrite: bool = False) -> Dict[str, Any]:
         """Add a style (e.g. the content of a `.lbd.json` file) as a preset.
@@ -673,9 +705,15 @@ def _file_version(path: Path) -> Any:
 def _older_file(path: Path) -> bool:
     """Whether a preset file was made by an older LBD (style version 3 or before). A file that
     can't be read isn't older: reading it says what is wrong."""
+    return bool(_read_older(path))
+
+
+def _read_older(path: Path) -> Optional[bool]:
+    """`_older_file`, or None when the file can't be opened now (another program holds it)."""
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except OSError:
+        return None
+    except ValueError:
         return False
     return isinstance(data, dict) and is_older(data)
-

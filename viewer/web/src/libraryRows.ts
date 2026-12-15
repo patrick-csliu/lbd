@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, LibraryQuery, LibraryRow, LibraryStatus, SearchProblem } from "./api";
 import { keepRows, keptRows } from "./libraryPlace";
+import { sharedPoll } from "./sharedPoll";
 import { useToast } from "./toast";
 
 /** Rows asked for at a time. */
@@ -11,8 +12,12 @@ export const PAGE = 100;
 // index says something changed (plan 32, item 7).
 let lastStatus: LibraryStatus | null = null;
 
+// One check for the whole page, however many lists show the Library (its page, the Files view).
+const statusPoll = sharedPoll(() => api.libraryStatus(), 2000);
+
 /**
- * The index's state, asked for every 2 s: `generation` changes when the listed files changed
+ * The index's state, asked for every 2 s while the page is visible, and at once when it becomes
+ * visible again (sharedPoll.ts): `generation` changes when the listed files changed
  * (the lists then ask for their rows again, keeping the selection and the scroll position).
  * `notify`: show the index's notes about labels (once; only the Library page does).
  */
@@ -20,36 +25,19 @@ export function useLibraryStatus(notify: boolean): { status: LibraryStatus | nul
   const toast = useToast();
   const [status, setStatus] = useState<LibraryStatus | null>(lastStatus);
   const [generation, setGeneration] = useState(lastStatus?.generation ?? 0);
-  useEffect(() => {
-    let live = true;
-    const ask = () =>
-      api
-        .libraryStatus()
-        .then((s) => {
-          lastStatus = s;
-          if (!live) return;
-          setStatus(s);
-          setGeneration(s.generation);
-          if (notify) for (const n of s.notes ?? []) toast(n, "info"); // about labels: told once
-        })
-        .catch(() => undefined); // the next try reports nothing new; the list keeps what it shows
-    ask();
-    const id = window.setInterval(ask, 2000);
-    return () => {
-      live = false;
-      window.clearInterval(id);
-    };
-  }, [toast, notify]);
+  useEffect(
+    () =>
+      statusPoll.listen((s) => {
+        lastStatus = s;
+        setStatus(s);
+        setGeneration(s.generation);
+        if (notify) for (const n of s.notes ?? []) toast(n, "info"); // about labels: told once
+      }),
+    [toast, notify],
+  );
 
   /** The index changed because of something done here: show it now, not at the next check. */
-  const refresh = useCallback(
-    () =>
-      void api
-        .libraryStatus()
-        .then((s) => setGeneration(s.generation))
-        .catch(() => undefined),
-    [],
-  );
+  const refresh = useCallback(() => statusPoll.askNow(), []);
   return { status, generation, refresh };
 }
 

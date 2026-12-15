@@ -392,9 +392,95 @@ def may_pass(e: BaseException) -> bool:
     return isinstance(e, OSError) and (e.errno in _PASSING_ERRNO or getattr(e, "winerror", None) in _PASSING_WINERROR)
 
 
-def outermost(roots: Iterable[str]) -> List[str]:
-    """The roots, without those inside another (a folder opened twice is indexed once)."""
-    resolved = sorted({str(Path(r).resolve()) for r in roots}, key=len)
+@dataclass
+class FolderLook:
+    """What is known of a folder now, without waiting for it (`Reachability.look`)."""
+
+    exists: bool         # there, at the last answer; False too when it hasn't answered for `timeout`
+    answering: bool      # no check of it is hanging: asking its disk something returns soon
+    resolved: str        # its path, resolved at the last answer (before any: as given, made absolute)
+
+
+class _Checked:
+    """A folder in `Reachability`: its last answer, and the check of it on its way."""
+
+    def __init__(self) -> None:
+        self.exists: Optional[bool] = None       # None: never answered
+        self.resolved: Optional[str] = None
+        self.answered = -math.inf
+        self.asked: Optional[float] = None       # since when the check on its way runs
+        self.slow = False                        # its last check was slow: nobody waits for the next
+        self.done = threading.Event()
+
+
+class Reachability:
+    """Whether folders are there, for code that must answer at once (the pages' requests; plan 41, A5).
+
+    Windows can take 10 to 30 s to say that a folder on an unreachable network share isn't there,
+    and that call can't be stopped. So each check runs in a daemon thread of its own, at most one
+    per folder at a time: a folder that hangs holds up neither the others nor the caller. `look`
+    waits at most `patience` seconds for checks that usually answer at once (a folder on a disk does
+    in under a millisecond), and not at all for a folder whose last check was slow. A folder that
+    hasn't answered for `timeout` seconds counts as not there until it answers."""
+
+    def __init__(self, every: float = 1.0, patience: float = 0.25, timeout: float = 5.0):
+        self.every, self.patience, self.timeout = every, patience, timeout
+        self._lock = threading.Lock()
+        self._folders: Dict[str, _Checked] = {}
+
+    def look(self, folders: Iterable[str]) -> Dict[str, FolderLook]:
+        """What is known of each folder; those last checked over `every` seconds ago are checked."""
+        wanted, waiting, start = list(dict.fromkeys(folders)), [], time.monotonic()
+        with self._lock:
+            for f in wanted:
+                c = self._folders.setdefault(f, _Checked())
+                if c.asked is None and start - c.answered >= self.every:
+                    c.asked, c.done = start, threading.Event()
+                    threading.Thread(target=self._check, args=(f, c), name="folder-check", daemon=True).start()
+                if c.asked is not None and not c.slow and start - c.asked < self.patience:
+                    waiting.append(c.done)
+        for done in waiting:
+            done.wait(max(0.0, start + self.patience - time.monotonic()))
+        now = time.monotonic()
+        with self._lock:
+            return {f: self._known(f, self._folders[f], now) for f in wanted}
+
+    def _known(self, folder: str, c: _Checked, now: float) -> FolderLook:
+        hanging = 0.0 if c.asked is None else now - c.asked
+        return FolderLook(exists=c.exists is not False and hanging < self.timeout, answering=hanging < self.patience,
+                          resolved=c.resolved or os.path.abspath(folder))
+
+    def _check(self, folder: str, c: _Checked) -> None:
+        try:
+            exists, resolved = os.path.isdir(folder), str(Path(folder).resolve())
+        except (OSError, ValueError, RuntimeError):      # (RuntimeError: a loop of symbolic links)
+            exists, resolved = False, None
+        with self._lock:
+            now = time.monotonic()
+            c.slow = now - (c.asked or now) >= self.patience
+            c.exists, c.resolved = exists, resolved or c.resolved
+            c.answered, c.asked = now, None
+            c.done.set()
+
+    def resolved(self, folder: str) -> str:
+        """Resolve `folder` now (this may wait for its disk), and keep the answer for `look`."""
+        path = str(Path(folder).resolve())
+        with self._lock:
+            self._folders.setdefault(folder, _Checked()).resolved = path
+        return path
+
+
+# The open folders, shared by the Library and the settings (Config.problems).
+REACHABLE = Reachability()
+
+
+def outermost(roots: Iterable[str], wait: bool = True) -> List[str]:
+    """The roots, without those inside another (a folder opened twice is indexed once). `wait`
+    False, for a page's request: from what is known of them, without waiting for their disks."""
+    if wait:
+        resolved = sorted({REACHABLE.resolved(r) for r in roots}, key=len)
+    else:
+        resolved = sorted({look.resolved for look in REACHABLE.look(roots).values()}, key=len)
     out: List[str] = []
     for r in resolved:
         if not any(os.path.normcase(r).startswith(os.path.normcase(o).rstrip("\\/") + os.sep) or
@@ -409,7 +495,7 @@ def in_open_folders(folders: Iterable[str], roots: Iterable[str]) -> List[str]:
     read; a folder removed from the Library isn't one of them any more: its files leave the list,
     its label file is neither read nor written, and nothing in it is listed as missing (plan 29,
     item 4)."""
-    open_ = outermost(roots)
+    open_ = outermost(roots, wait=False)         # (asked with the index's lock held)
     return [f for f in folders if any(is_inside(f, r) for r in open_)]
 
 
@@ -936,7 +1022,7 @@ class LibraryIndex:
         (plan 24 decision 14): {count, bytes, files: [{path, folder, size}], folders: [{folder,
         count, bytes}]}. Only listed: they are moved to the Recycle Bin when the user says so."""
         cutoff = time.time() - LEFT_BEHIND_AGE
-        roots = {os.path.normcase(r): r for r in outermost(self.roots())}
+        roots = {os.path.normcase(r): r for r in outermost(self.roots(), wait=False)}
         found = sorted((p, roots[os.path.normcase(root)], size) for p, (root, size, mtime, alone) in self._left.items()
                        if mtime <= cutoff and alone and os.path.normcase(root) in roots)
         folders: Dict[str, Dict[str, Any]] = {}
@@ -986,12 +1072,20 @@ class LibraryIndex:
         {count, plugins: [{id, name, count}], files: [{path, folder, converters: ["<plugin id>:<name>",
         ...], plugins: [name, ...]}]} (at most `CONVERTIBLE_SHOWN` files listed; `plugins` counts
         them all, so the note can name them, plan 35 §13). A file an indexed `.lbd` beside it was
-        converted from (its note names the file) is left out. Without plugins: none."""
+        converted from (its note names the file) is left out, and so is one in a folder that can't be
+        reached now. Without plugins: none."""
         converters = self._converters_now()
         if not converters:
             return {"count": 0, "files": []}
         who = {c.ref: (c.plugin.id, c.plugin.name) for c in converters}
-        roots = {os.path.normcase(r): r for r in outermost(self.roots())}
+        roots = {os.path.normcase(r): r for r in outermost(self.roots(), wait=False)}
+        looks = {os.path.normcase(r): look for r, look in REACHABLE.look(roots.values()).items()}
+
+        def there(p: str, root: str) -> bool:
+            look = looks[os.path.normcase(root)]
+            if not look.exists or self._away_of(p) is not None:
+                return False
+            return not look.answering or os.path.exists(p)       # not answering: as the scan saw it
         with self._lock:
             # a converted file's note (derived_from with a SHA-256: its source isn't an .lbd file) names one source
             notes = self._connect().execute(
@@ -999,7 +1093,7 @@ class LibraryIndex:
                 "(SELECT path FROM meta WHERE key = 'derived_from.sha256')").fetchall()
         done = {(os.path.normcase(os.path.dirname(p)), name) for p, name in notes}
         found = sorted((p, roots[os.path.normcase(root)], refs) for p, (root, refs) in self._convertible.items()
-                       if os.path.normcase(root) in roots and os.path.exists(p)
+                       if os.path.normcase(root) in roots and there(p, root)
                        and (os.path.normcase(os.path.dirname(p)), os.path.basename(p)) not in done)
         plugins: Dict[str, Dict[str, Any]] = {}
         for _, _, refs in found:
@@ -1371,6 +1465,8 @@ class LibraryIndex:
     def _remember_away(self, lost: List[str], errors: List[Dict[str, str]], scope: "_Scope", roots: List[str]) -> None:
         """The folders that can't be reached or listed now (`self.away`), each with since when
         (stored in the index, so a restart doesn't make it "since now"), why, and its open folder."""
+        # asked before the index is locked: a share that doesn't answer would hold up every request
+        there = {f: os.path.isdir(f) for f in lost}
         with self._lock:
             db = self._connect()
             if not self._away_read:
@@ -1381,7 +1477,7 @@ class LibraryIndex:
             kept = {f: a for f, a in self.away.items() if not scope.has_folder(f) and any(is_inside(f, o) for o in roots)}
             for f in lost:
                 why = next((e["error"] for e in errors if os.path.normcase(e["path"]) == os.path.normcase(f)), "")
-                why = why.split("; its files stay listed")[0] or ("can't be found" if not os.path.isdir(f) else "can't be listed")
+                why = why.split("; its files stay listed")[0] or ("can't be found" if not there[f] else "can't be listed")
                 kept[f] = {"since": self.away.get(f, {}).get("since") or now, "reason": why}
             if kept != self.away:
                 db.execute("BEGIN")
@@ -1404,9 +1500,9 @@ class LibraryIndex:
                 like = _escape_like(f.rstrip("\\/") + os.sep) + "%"
                 n = db.execute("SELECT COUNT(*) FROM files WHERE path LIKE ? ESCAPE '\\'", [like]).fetchone()[0]
                 out.append({"folder": f, "since": a["since"], "reason": a["reason"], "root": a.get("root", f),
-                            "open": os.path.normcase(a.get("root", f)) == os.path.normcase(f), "files": n,
-                            "exists": os.path.isdir(f)})
-        return out
+                            "open": os.path.normcase(a.get("root", f)) == os.path.normcase(f), "files": n})
+        looks = REACHABLE.look(a["folder"] for a in out)         # never waits for a share that doesn't answer
+        return [{**a, "exists": looks[a["folder"]].exists} for a in out]
 
     def _away_of(self, path: str) -> Optional[str]:
         """The folder that can't be reached now that `path` is in, or None."""
@@ -1438,15 +1534,19 @@ class LibraryIndex:
         into the index (`live`), so `is:stopped` / `is:silent` and their counts are one query.
         They change without the file changing (a measurement goes silent), so the Library's
         status asks too, at most every `every` seconds; a change is a new generation (the list and
-        its counts are asked again). Returns whether any changed."""
+        its counts are asked again). A page's request (`every` > 0) leaves out files in a folder that
+        can't be reached now: it never waits for one. Returns whether any changed."""
         now = time.monotonic()
         if every and now - self._states_at < every:
             return False
         self._states_at = now
         with self._lock:
             rows = self._connect().execute(
-                "SELECT path, live FROM files WHERE lower(name) LIKE '%.lbd.writing'").fetchall()
-        changes = [(state, path) for path, old in rows if (state := writing_status(path)) != old]
+                "SELECT path, live, root FROM files WHERE lower(name) LIKE '%.lbd.writing'").fetchall()
+        if every:
+            looks = REACHABLE.look(root for _, _, root in rows)
+            rows = [r for r in rows if looks[r[2]].exists and looks[r[2]].answering]
+        changes = [(state, path) for path, old, _ in rows if (state := writing_status(path)) != old]
         if not changes:
             return False
         with self._lock:
@@ -2230,8 +2330,10 @@ class LibraryIndex:
 
     def _folder_tree(self, counts: List[Tuple[str, str, int]]) -> List[Dict[str, Any]]:
         trees = []
-        indexed = outermost(self.roots())
-        for root in [str(Path(r).resolve()) for r in self.roots()]:
+        roots = self.roots()
+        indexed = outermost(roots, wait=False)
+        looks = REACHABLE.look(roots)
+        for root in [looks[r].resolved for r in roots]:
             node = {"path": root, "name": Path(root).name or root, "count": 0, "children": []}
             trees.append(node)
             base = next((o for o in indexed if os.path.normcase(root) == os.path.normcase(o)
