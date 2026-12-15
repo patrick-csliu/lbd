@@ -105,6 +105,20 @@ class OwnWindow:
         self.log.close()
 
 
+def _attach(browser, port: int):
+    """Playwright on the window's WebView2, over its debugging port (which opens a moment after the page)."""
+    from playwright.sync_api import Error
+
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return browser.browser_type.connect_over_cdp(f"http://127.0.0.1:{port}")
+        except Error:
+            if time.monotonic() > deadline:
+                raise
+            time.sleep(0.5)
+
+
 @pytest.fixture()
 def own_window(tmp_path):
     w = OwnWindow(tmp_path)
@@ -131,12 +145,12 @@ def test_the_viewer_opens_in_its_window_and_comes_forward_when_started_again(own
 @pytest.mark.skipif(sys.platform != "win32", reason="Playwright drives WebView2 (Windows) over its debugging port")
 def test_new_pages_moves_settings_and_saving_in_the_window(own_window, browser):
     own_window.wait_for_pages(1)
-    connection = {"cdp": browser.browser_type.connect_over_cdp(f"http://127.0.0.1:{own_window.debug}")}
+    connection = {"cdp": _attach(browser, own_window.debug)}
     try:
         def windows(again=False):
             """The windows' pages; `again`: connect anew, to see a window opened since."""
             if again:
-                connection["cdp"] = browser.browser_type.connect_over_cdp(f"http://127.0.0.1:{own_window.debug}")
+                connection["cdp"] = _attach(browser, own_window.debug)
             return [p for c in connection["cdp"].contexts for p in c.pages if p.url.startswith("http://127.0.0.1")]
 
         page = windows()[0]

@@ -31,11 +31,11 @@ def cursor_answer_where(page: Page, action, ok, timeout_ms: int = 10_000):
         action()
         checked, waited = 0, 0
         while waited < timeout_ms:
-            for r in seen[checked:]:
-                answer = r.json()
+            while checked < len(seen):                   # (an answer may come while one is read: none is skipped)
+                answer = seen[checked].json()
+                checked += 1
                 if ok(answer):
                     return answer
-            checked = len(seen)
             page.wait_for_timeout(50)
             waited += 50
         raise AssertionError(f"no cursors answer as expected among {[r.json()['cursors'] for r in seen]}")

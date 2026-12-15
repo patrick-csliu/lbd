@@ -355,10 +355,10 @@ def test_a_modules_first_import_has_its_own_limit(tmp_path, monkeypatch):
         name = "a"
         title = "A"
         function = "lbd_slowimport.calls:a"
-        """), name="lbd-slowimport", modules={"calls.py": "import time\ntime.sleep(2)\ndef a():\n    return 'ok'\n"})
+        """), name="lbd-slowimport", modules={"calls.py": "import time\ntime.sleep(5)\ndef a():\n    return 'ok'\n"})
     with Plugin(project) as plugin:
-        called = plugin.call("views/a", limit=1)                         # the import isn't the call's time
-        assert called.value == "ok" and called.seconds < 1
+        called = plugin.call("views/a", limit=3)                         # the import isn't the call's time
+        assert called.value == "ok" and called.seconds < 3
     monkeypatch.setattr(testing, "IMPORT_LIMIT", 1.0)
     with Plugin(project) as plugin, pytest.raises(CallFailed, match="importing its module took longer than 1 s") as e:
         plugin.call("views/a")

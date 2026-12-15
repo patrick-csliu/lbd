@@ -154,7 +154,10 @@ def test_the_viewers_address_is_written_where_lbd_plugin_dev_asks(tmp_path, monk
 def _wait_for(check, what, timeout=90.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        found = check()
+        try:
+            found = check()
+        except OSError:                                  # (the record is written as the server starts listening)
+            found = None
         if found:
             return found
         time.sleep(0.2)

@@ -23,6 +23,18 @@ from typing import Any, Callable, List, Optional
 TITLE = "LBD Viewer"
 DEFAULT_SIZE = (1280, 860)
 MIN_SIZE = (640, 420)
+STOP_WAIT = 5.0          # seconds the loop may take to end after its windows were closed
+
+
+def _end_loop() -> None:
+    """End the windows' loop itself, when closing every window didn't (GTK's main loop)."""
+    if sys.platform.startswith("linux"):
+        try:
+            from gi.repository import GLib, Gtk
+
+            GLib.idle_add(Gtk.main_quit)
+        except Exception:                      # noqa: BLE001 - not GTK: nothing more to do
+            pass
 
 
 class WindowHost:
@@ -40,6 +52,7 @@ class WindowHost:
         self._windows: List[Any] = []         # the visible windows, last opened or focused last
         self._keeper = None
         self._stopping = False
+        self._running = False                 # the loop runs (webview.start hasn't returned)
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # Help and other links: the default browser
         webview.settings["ALLOW_DOWNLOADS"] = False                 # saving goes through the Save dialog (api.ts)
 
@@ -95,6 +108,11 @@ class WindowHost:
             while not should_stop():
                 time.sleep(0.2)
             self.stop()
+            deadline = time.monotonic() + STOP_WAIT
+            while self._running and time.monotonic() < deadline:
+                time.sleep(0.2)
+            if self._running:                  # the loop didn't end with its windows (seen with GTK on Linux)
+                _end_loop()
 
         threading.Thread(target=watch, daemon=True, name="LBD windows' watch").start()
         kw: dict = {"private_mode": storage is None}
@@ -104,7 +122,11 @@ class WindowHost:
         icon = _icon()
         if icon and sys.platform.startswith("linux"):
             kw["icon"] = icon                  # Windows and macOS take the program's own icon
-        self.webview.start(**kw)
+        self._running = True
+        try:
+            self.webview.start(**kw)
+        finally:
+            self._running = False
 
     def stop(self) -> None:
         """Close every window and end the loop."""
@@ -113,11 +135,14 @@ class WindowHost:
         self._stopping = True
         with self._lock:
             windows = list(self._windows)
-        for w in windows + ([self._keeper] if self._keeper else []):
+        def destroy(w):
             try:
                 w.destroy()
             except Exception:                  # noqa: BLE001 - already gone
                 pass
+
+        for w in windows + ([self._keeper] if self._keeper else []):   # each on its own: one that waits for
+            threading.Thread(target=destroy, args=(w,), daemon=True).start()   # its window doesn't hold the rest
 
     # -- size and place
 
