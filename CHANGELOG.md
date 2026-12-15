@@ -5,7 +5,7 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
-## Unreleased
+## 3.2.0 (2026-12-16)
 
 **Faster, and figures that don't jump** (plan 41)
 

@@ -4,6 +4,21 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
+## 3.2.0 (2026-12-16)
+
+- LBD Viewer opens in a window of its own (on Linux the installed package still uses the browser);
+  Settings → General → **Open LBD Viewer in** chooses. The window is there at once, and starting LBD
+  again or double-clicking a file brings it forward ([Settings](viewer/settings.md#general)).
+- [Plugins](viewer/plugins.md): add-ons for plot types, operations, analyses (a fit), converters for
+  other programs' files, Library columns and more, added under Settings → Plugins.
+- Data safety: a change of a data file is made completely or not at all; **Earlier versions** brings
+  back what LBD replaced; copies that differ say whether the measured data is the same; each folder
+  says whether it is synced or online only ([Copies and missing files](viewer/copies.md)).
+- Explore: zoom or move one axis with the mouse over its numbers; a new operation **Scale 0 to 1**.
+- [Messages and the Output panel](viewer/output.md): every problem says its cause and what to do.
+- Faster, with steadier plots: files and figures open sooner, and opening or closing a side bar
+  changes the plot's size once, with no jump.
+
 ## 3.1.1 (2026-12-03)
 
 - The Library: **Needs attention** lists files that can't be read (and why), copies that differ
