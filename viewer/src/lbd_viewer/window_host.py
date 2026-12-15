@@ -53,6 +53,7 @@ class WindowHost:
         self._keeper = None
         self._stopping = False
         self._running = False                 # the loop runs (webview.start hasn't returned)
+        self._engine_said = False
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # Help and other links: the default browser
         webview.settings["ALLOW_DOWNLOADS"] = False                 # saving goes through the Save dialog (api.ts)
 
@@ -70,6 +71,7 @@ class WindowHost:
             self._windows.append(w)
         w.events.closing += lambda: self._remember(w)
         w.events.closed += lambda: self._closed(w)
+        w.events.loaded += self._said_engine
 
     def focus(self) -> bool:
         """Bring the last window to the front; False when there is no window to bring."""
@@ -94,6 +96,14 @@ class WindowHost:
         with self._lock:
             if w in self._windows:
                 self._windows.remove(w)
+
+    def _said_engine(self) -> None:
+        """Once, in the log: the web engine the windows use (pywebview's renderer)."""
+        if not self._engine_said:
+            self._engine_said = True
+            from . import log
+
+            log.write("Info", f"LBD's own window shows the pages with {getattr(self.webview, 'renderer', None) or 'the system web engine'}")
 
     # -- the loop
 

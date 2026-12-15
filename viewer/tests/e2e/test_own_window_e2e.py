@@ -10,6 +10,7 @@ port. The test windows open minimized.
 import json
 import os
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -94,6 +95,21 @@ class OwnWindow:
         """`lbd-view` once more, as the Start menu or a double-clicked file runs it."""
         return subprocess.run(self.command(*args), env=self.env, capture_output=True, text=True, timeout=60, cwd=HERE)
 
+    def log_text(self) -> str:
+        self.log.flush()
+        return (self.data.parent / "viewer.log").read_text(encoding="utf-8", errors="replace")
+
+    def wait_stopped(self, seconds: float):
+        """Wait for the viewer to end; else fail with its log (and, on macOS and Linux, where each of
+        its threads is)."""
+        try:
+            self.process.wait(timeout=seconds)
+        except subprocess.TimeoutExpired:
+            if hasattr(signal, "SIGUSR1"):
+                self.process.send_signal(signal.SIGUSR1)
+                time.sleep(1)
+            pytest.fail(f"the viewer didn't stop in {seconds:g} s; its log:\n{_ends(self.log_text())}")
+
     def stop(self):
         if self.process.poll() is None:
             self.again("--stop")
@@ -103,6 +119,11 @@ class OwnWindow:
                 self.process.kill()
                 self.process.wait()
         self.log.close()
+
+
+def _ends(text: str, keep: int = 6000) -> str:
+    """The start and the end of a long log."""
+    return text if len(text) <= 2 * keep else f"{text[:keep]}\n[…]\n{text[-keep:]}"
 
 
 def _attach(browser, port: int):
@@ -126,6 +147,8 @@ def own_window(tmp_path):
         yield w
     finally:
         w.stop()
+        print(f"---- the viewer's log ----\n{_ends((tmp_path / 'viewer.log').read_text(encoding='utf-8', errors='replace'))}")
+        # (pytest shows it with a failed test only)
 
 
 def test_the_viewer_opens_in_its_window_and_comes_forward_when_started_again(own_window):
@@ -138,7 +161,7 @@ def test_the_viewer_opens_in_its_window_and_comes_forward_when_started_again(own
     assert own_window.api("POST", "/api/show", {"urls": [url]}) == {"shown": True, "way": "window"}
     own_window.wait_for_pages(2)                                 # "a new page" is a second window
     own_window.again("--stop")
-    own_window.process.wait(timeout=40)                          # the windows closed, LBD stopped
+    own_window.wait_stopped(40)                                  # the windows closed, LBD stopped
     assert own_window.process.returncode == 0
 
 

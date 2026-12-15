@@ -13,5 +13,13 @@ def chosen(folder, name, fmt, title="", fallback=""):
 
 
 if __name__ == "__main__":
+    import faulthandler
+    import logging
+    import signal
+
+    if hasattr(signal, "SIGUSR1"):                # the test asks where each thread is when the viewer hangs
+        faulthandler.register(signal.SIGUSR1, all_threads=True)
+    logging.basicConfig()
+    logging.getLogger("pywebview").setLevel(logging.DEBUG)   # which web engine it chose, in the test's log
     server.native_save_dialog = chosen
     sys.exit(cli.main(sys.argv[1:]))
