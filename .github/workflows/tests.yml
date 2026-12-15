@@ -91,7 +91,7 @@ jobs:
           name: web-ui
           path: viewer/src/lbd_viewer/static
       - name: Run the suites (all but the browser tests and the cross-language matrix)
-        run: uv run python scripts/test_all.py --fast --suite-limit 30
+        run: uv run python scripts/test_all.py --fast --suite-limit 45   # Julia's suite takes 15-30 min there
         env:
           LBD_TEST_OUTPUT: test-output   # each failed suite's whole output, kept below
       - name: Keep the failed suites' whole output

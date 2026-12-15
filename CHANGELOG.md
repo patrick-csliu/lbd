@@ -17,6 +17,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **A link to another folder is marked in the Files list on macOS and Linux**, as a Windows junction already was ("a link to another folder, not looked through"), instead of the folder being shown as holding no data files.
 - **Turning a plugin off while it draws a figure stops that figure at once on macOS too**: the figure waited for its drawing process, which LBD had already ended, until its time limit.
 - **Stopping LBD Viewer ends it on Linux when it shows its own window**: the window closed, but the program could keep running.
+- **Closing LBD's own window on Linux no longer leaves LBD Viewer hanging**: remembering the window's size asked the window while it closed, which waited for itself.
+- **A press in a plugin's window brings it to the front also straight after a press in another plugin's window** (it did only when coming from LBD's own page).
 - **Figure's toolbar stays on one line at 1440 px with the Files list beside it** with macOS's and Linux's wider system fonts: the figure's size gives way first (cut short, the whole in its tooltip).
 
 **Plugins from a folder**

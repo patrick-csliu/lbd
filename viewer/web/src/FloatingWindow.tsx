@@ -136,14 +136,30 @@ export function FloatingWindow({ id, title, onClose, children, width = 560, heig
     if (raise !== raised.current) setZ(++topZ);
     raised.current = raise;
   }, [raise]);
-  // a click inside a frame (a plugin's screen) never reaches this page: the focus going into it does
+  // a click inside a frame (a plugin's screen) never reaches this page: the focus going into it does.
+  // From one frame straight to another this page gets no event (its window has no focus to lose),
+  // so while the focus is in a frame, which frame has it is looked at every 200 ms.
   useEffect(() => {
-    const blur = () => window.setTimeout(() => {
+    let timer: number | undefined;
+    const check = () => {
       const el = document.activeElement;
       if (el instanceof HTMLIFrameElement && box.current?.contains(el)) setZ((now) => (now === topZ ? now : ++topZ));
-    }, 0);
+    };
+    const blur = () => {
+      window.setTimeout(check, 0);
+      if (timer === undefined) timer = window.setInterval(check, 200);
+    };
+    const focus = () => {
+      if (timer !== undefined) window.clearInterval(timer);
+      timer = undefined;
+    };
     window.addEventListener("blur", blur);
-    return () => window.removeEventListener("blur", blur);
+    window.addEventListener("focus", focus);
+    return () => {
+      window.removeEventListener("blur", blur);
+      window.removeEventListener("focus", focus);
+      focus();
+    };
   }, []);
 
   // kept whole on screen when the browser window shrinks (F-1809: before, only its title bar)

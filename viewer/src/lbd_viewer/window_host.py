@@ -69,7 +69,19 @@ class WindowHost:
                                            x=place[0] if place else None, y=place[1] if place else None,
                                            min_size=MIN_SIZE, text_select=True, minimized=bool(self.debug_port))
             self._windows.append(w)
-        w.events.closing += lambda: self._remember(w)
+        # its size and place as they change (pywebview's events), written when it closes: asking the
+        # window then would wait for the loop's own thread, where GTK (Linux) runs `closing`
+        known = {"width": size[0], "height": size[1], **({"x": place[0], "y": place[1]} if place else {})}
+
+        def resized(width, height):
+            known.update(width=width, height=height)
+
+        def moved(x, y):
+            known.update(x=x, y=y)
+
+        w.events.resized += resized
+        w.events.moved += moved
+        w.events.closing += lambda: self._remember(known)
         w.events.closed += lambda: self._closed(w)
         w.events.loaded += self._said_engine
 
@@ -164,11 +176,12 @@ class WindowHost:
         except (OSError, ValueError, KeyError, TypeError):
             return DEFAULT_SIZE, None
 
-    def _remember(self, w) -> None:
+    def _remember(self, known: dict) -> None:
+        """Write a closing window's last size and place (`known`), for the next window."""
         if not self.place_file:
             return
         try:
-            data = {"width": int(w.width), "height": int(w.height), "x": int(w.x), "y": int(w.y)}
+            data = {k: int(v) for k, v in known.items() if v is not None}
             if data["width"] < MIN_SIZE[0] or data["height"] < MIN_SIZE[1]:
                 return                        # minimized: keep the size it had
             self.place_file.parent.mkdir(parents=True, exist_ok=True)
