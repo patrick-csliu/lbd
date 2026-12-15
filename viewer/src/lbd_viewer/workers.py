@@ -47,6 +47,7 @@ import lbd.io
 SIZE = 2                 # worker processes of the viewer's pool (decision 7)
 LANES = {"draw": SIZE, "long": 1}   # the shared pools: drawing, and long work (plan 30, 0d2)
 POLL_STEP = 0.2          # seconds between the checks of `stop` while a task runs
+ENDED_STEP = 1.0         # seconds between the checks of whether LBD ended the worker (close(end_busy))
 STOP = "stop"            # the message asking a worker's task to stop
 PARENT_CHECK = 2.0       # seconds between a worker's checks that the viewer still runs
 END_WAIT = 5.0           # seconds a worker being ended may take before it is killed
@@ -220,9 +221,11 @@ class _Worker:
         self.process = ctx.Process(target=_serve, args=(child, os.getpid(), warm), name="lbd-worker", daemon=True)
         self.process.start()
         child.close()
+        self.ended = False                            # end() was called: a task waiting on it stops waiting
 
     def end(self) -> None:
         """Stop the process now (also in the middle of a task: workers only read files)."""
+        self.ended = True
         try:
             self.process.terminate()
             self.process.join(END_WAIT)
@@ -330,10 +333,11 @@ class Pool:
             if left is not None and left <= 0:
                 self._replace(w)
                 raise TaskTimeout(what, limit or 0.0)
-            wait = left if stop is None else (POLL_STEP if left is None else min(left, POLL_STEP))
+            step = ENDED_STEP if stop is None else POLL_STEP
+            wait = step if left is None else min(left, step)
             try:
-                ready = w.conn.poll(wait)
-            except (EOFError, OSError):
+                ready = w.conn.poll(wait) or w.ended  # (ended by LBD: on macOS a pipe closed meanwhile may
+            except (EOFError, OSError):               # never wake the wait)
                 ready = True                          # gone: recv says so below
             if stop is not None and stop():
                 self._stop(w)

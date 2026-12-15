@@ -10,7 +10,6 @@ port. The test windows open minimized.
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -18,6 +17,8 @@ import time
 from pathlib import Path
 
 import httpx
+import lbd
+import numpy as np
 import pytest
 from playwright.sync_api import expect
 
@@ -33,7 +34,6 @@ pytestmark = [pytest.mark.serial,
                                  reason=f"no own window here: {opening.window_problem()}")]
 
 HERE = Path(__file__).parent
-EXAMPLE = HERE.parents[2] / "examples" / "data" / "rabi.lbd"
 
 
 def _free_port() -> int:
@@ -48,7 +48,10 @@ class OwnWindow:
     def __init__(self, tmp_path: Path):
         self.data = tmp_path / "data"
         self.data.mkdir()
-        shutil.copy(EXAMPLE, self.data / "rabi.lbd")
+        d = lbd.Dataset(title="Rabi")                 # a small file of its own (examples/data is made, not kept in git)
+        d.add_axis("t", np.linspace(0, 1, 50), unit="s")
+        d.add_value("p", np.sin(np.linspace(0, 6, 50)) ** 2, axes="t")
+        d.save(self.data / "rabi.lbd")
         self.saved = tmp_path / "saved"
         self.saved.mkdir()
         cfg = Config(tmp_path / "cfg")

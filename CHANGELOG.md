@@ -15,6 +15,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **A plugin's temporary files are deleted after each call on macOS and Linux too.** LBD's own cleanup was refused by the plugin's file watcher there ("couldn't remove all of … temporary files"), so they stayed until the next start of the plugin. The watcher now judges a name given relative to an open folder (`dir_fd`) by the folder it is in, so a plugin can't change a data folder's files that way either.
 - **A link to another folder is marked in the Files list on macOS and Linux**, as a Windows junction already was ("a link to another folder, not looked through"), instead of the folder being shown as holding no data files.
+- **Turning a plugin off while it draws a figure stops that figure at once on macOS too**: the figure waited for its drawing process, which LBD had already ended, until its time limit.
 - **Figure's toolbar stays on one line at 1440 px with the Files list beside it** with macOS's and Linux's wider system fonts: the figure's size gives way first (cut short, the whole in its tooltip).
 
 **Plugins from a folder**

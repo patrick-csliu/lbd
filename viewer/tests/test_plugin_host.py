@@ -626,34 +626,37 @@ path = os.path.join(folder, "data.bin")
 with open(path, "wb") as f:
     f.write(b"x" * 4096)
 written = os.path.join(tempfile.mkdtemp(), "out.bin")     # not in a data folder: checked, allowed
-def best(mode, where):
+def best(f):
     times = []
     for _ in range(7):
         t = time.perf_counter()
         for _ in range(500):
-            with open(where, mode) as f:
-                f.read() if mode == "rb" else f.write(b"x")
+            f()
         times.append((time.perf_counter() - t) / 500)
     return min(times)
-if sys.argv[1] == "watched":
-    Watch("test", folders=[folder]).install()
-print(best("rb", path), best("wb", written))
+def opened(where, mode):
+    with open(where, mode) as f:
+        f.read() if mode == "rb" else f.write(b"x")
+read, write = best(lambda: opened(path, "rb")), best(lambda: opened(written, "wb"))
+watch = Watch("test", folders=[folder])
+watch.install()
+flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+check_read = best(lambda: watch.audit("open", (path, "rb", os.O_RDONLY)))
+check_write = best(lambda: watch.audit("open", (written, "wb", flags)))
+print(read, write, check_read, check_write)
 """
 
 
 @pytest.mark.serial
 def test_the_file_watcher_costs_nothing_you_can_see_on_open_and_read():
     """Reading isn't checked at all; opening for writing is (`protected()`: the path as written and
-    as it really is), and costs little beside the open itself."""
-    runs = {"plain": [], "watched": []}
-    for _ in range(3):                                   # in turn, so a busy moment of the computer counts for both
-        for kind in runs:
-            out = subprocess.run([sys.executable, "-c", WATCH_COST, kind], capture_output=True, text=True, timeout=120)
-            runs[kind].append(tuple(map(float, out.stdout.split())))
-    (read_before, write_before), (read_after, write_after) = (
-        (min(r for r, _ in runs[k]), min(w for _, w in runs[k])) for k in ("plain", "watched"))
-    assert read_after < read_before * 1.5 + 10e-6, (read_before, read_after)
-    assert write_after < write_before * 2 + 100e-6, (write_before, write_after)
+    as it really is), and costs little beside the open itself. The watcher's own check is timed
+    (what it adds to each open), not opens with and without it: other programs (a virus scanner)
+    change the time of an open by more than that."""
+    out = subprocess.run([sys.executable, "-c", WATCH_COST], capture_output=True, text=True, timeout=120)
+    read, write, check_read, check_write = map(float, out.stdout.split())
+    assert check_read < read * 0.5 + 5e-6, (read, check_read)
+    assert check_write < write + 100e-6, (write, check_write)
 
 
 

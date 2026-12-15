@@ -226,9 +226,13 @@ def test_a_press_anywhere_in_a_window_brings_it_to_the_front(demo_viewer, new_pa
         screen = windows(page).nth(i).frame_locator("iframe")
         b = box(windows(page).nth(i).locator("iframe"))
         other = box(windows(page).nth(1 - i))
-        # a place of this window that the other doesn't cover: its left or right edge
-        x = b["x"] + 6 if b["x"] < other["x"] else b["x"] + b["width"] - 6
-        page.mouse.click(x, b["y"] + b["height"] - 10)
+        # a place of this window's page that the other window doesn't cover (a corner of it)
+        corners = [(b["x"] + dx, b["y"] + dy) for dx in (6, b["width"] - 6) for dy in (b["height"] - 10, 10)]
+        x, y = next(((cx, cy) for cx, cy in corners
+                     if not (other["x"] <= cx <= other["x"] + other["width"] and other["y"] <= cy <= other["y"] + other["height"])),
+                    (None, None))
+        assert x is not None, (b, other)                   # the other covers it all: the windows didn't cascade
+        page.mouse.click(x, y)
         page.wait_for_function("([i]) => { const w = [...document.querySelectorAll('.plugin-window')].map(e => +getComputedStyle(e).zIndex);"
                                " return w[i] > w[1 - i] }", arg=[i])
         assert z(i) > z(1 - i)

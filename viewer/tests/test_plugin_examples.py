@@ -27,12 +27,13 @@ def scipy_wheel(tmp_path_factory):
 
 
 @pytest.fixture()
-def viewer(cfg, monkeypatch):
+def viewer(cfg, monkeypatch, tmp_path):
     """A viewer whose plugins run in their own processes, offline. LBD's own packages are this
     Python's but scipy, as in the installed app, so lbd-fit's scipy is installed beside it."""
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache"))   # its own: see test_plugin_packages.py's index
     pins = {k: v for k, v in plugin_install.lbd_pins().items() if k != "scipy"}
     monkeypatch.setattr(plugin_install, "lbd_pins", lambda: dict(pins))
     modules = plugin_install.lbd_modules() - {"scipy"}

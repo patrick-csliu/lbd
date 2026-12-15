@@ -38,7 +38,8 @@ def test_a_file_shows_its_packages_first_cancel_installs_nothing_and_add_leaves_
                                                                                       monkeypatch):
     index = tmp_path / "index"
     package_wheel(index, "lbd-test-dep", "1.0")
-    for name, value in (("UV_NO_INDEX", "1"), ("UV_OFFLINE", "1"), ("UV_FIND_LINKS", str(index))):
+    for name, value in (("UV_NO_INDEX", "1"), ("UV_OFFLINE", "1"), ("UV_FIND_LINKS", str(index)),
+                        ("UV_CACHE_DIR", str(tmp_path / "uv-cache"))):   # its own: see test_plugin_packages.py's index
         monkeypatch.setenv(name, value)
     wheel = plugin_wheel(HELLO, tmp_path / "wheels", requires=["lbd-test-dep"])
     folder = viewer.state.plugins.folder / "lbd-hello"
@@ -161,7 +162,8 @@ def test_a_project_folder_shows_and_gets_its_packages_too(viewer, new_page, tmp_
     """Fit added from its folder in the installed app had no scipy, and nothing said so."""
     index = tmp_path / "index"
     package_wheel(index, "lbd-test-dep", "1.0")
-    for name, value in (("UV_NO_INDEX", "1"), ("UV_OFFLINE", "1"), ("UV_FIND_LINKS", str(index))):
+    for name, value in (("UV_NO_INDEX", "1"), ("UV_OFFLINE", "1"), ("UV_FIND_LINKS", str(index)),
+                        ("UV_CACHE_DIR", str(tmp_path / "uv-cache"))):   # its own: see test_plugin_packages.py's index
         monkeypatch.setenv(name, value)
     folder = make_plugin(tmp_path / "projects", "lbd-needs", "def value():\n    return 1\n", commands("value"), name="Needs")
     project = folder / "pyproject.toml"

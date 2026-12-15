@@ -19,11 +19,12 @@ from test_plugin_routes import _plugin
 
 
 @pytest.fixture()
-def offline(monkeypatch):
+def offline(monkeypatch, tmp_path):
     """No index and no network: what a bundle needs must be in it."""
     monkeypatch.setenv("UV_NO_INDEX", "1")
     monkeypatch.setenv("UV_OFFLINE", "1")
     monkeypatch.delenv("UV_FIND_LINKS", raising=False)
+    monkeypatch.setenv("UV_CACHE_DIR", str(tmp_path / "uv-cache"))   # its own: see test_plugin_packages.py's index
 
 
 @pytest.fixture()
