@@ -13,7 +13,9 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
-from lbd.plot.style import STYLE_SUFFIX
+# a style file's name ends so (lbd.plot.style.STYLE_SUFFIX, a test keeps them equal): written here,
+# so listing files doesn't load the drawing code (plan 41, A2)
+STYLE_SUFFIX = ".lbd.json"
 
 from .images import is_image
 

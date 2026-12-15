@@ -53,6 +53,13 @@ class PluginWarning(UserWarning):
     cause = A_PLUGIN
 
 
+class PluginNote(PluginWarning):
+    """A plain note about one drawing addition, not a warning about the figure: the Figure page
+    shows it in that drawing's own box, e.g. "made along y: drawn when y is the horizontal axis".
+    Raised with `warnings.warn(text, PluginNote)` while drawing. Elsewhere (an export, an older
+    LBD) it is shown as a PluginWarning, which it is too."""
+
+
 class Cancelled(BaseException):
     """Raised by `Context.progress` and `Context.check_cancel` after the user pressed **Stop**.
     Let it pass: it is a BaseException (as KeyboardInterrupt), so `except Exception` in a plugin

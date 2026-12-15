@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { PluginExportButtons } from "./plugins/PluginParts";
 import { FilePluginResults } from "./plugins/FilePluginResults";
 import { FileEarlier } from "./FileEarlier";
@@ -162,21 +163,28 @@ export default function FileView(props: Props) {
   const [figBox, setFigBox] = useState({ w: 0, h: 0 });
   useEffect(() => {
     if (!figEl) return;
-    const measure = () => {
+    const measure = (now: boolean) => {
       if (!figEl.clientWidth) return; // a hidden tab: keep the last size
       const cs = getComputedStyle(figEl);
       const w = figEl.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight) - 2;
       const h = figEl.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - 2;
-      setFigBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+      const set = () => setFigBox((b) => (b.w === w && b.h === h ? b : { w, h }));
+      // A new room (a side bar, the Inspector, the window): the figure's new width is set before
+      // the browser paints, so it moves and takes its new size in one step. Set in the next
+      // render, it showed a frame at the old width in the new place first (a quick double jump).
+      if (now) flushSync(set);
+      else set();
     };
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(() => measure(true));
     ro.observe(figEl);
-    measure();
+    measure(false);
     return () => ro.disconnect();
   }, [figEl]);
   const [bodyEl, setBodyEl] = useState<HTMLDivElement | null>(null);
   const { place, short } = usePanelPlace(bodyEl);
   const renderSeq = useRef(0);
+  // this tab's name for its figures (the server drops an older one still waiting: plan 41, A1)
+  const figureKey = useRef(`figure-${Math.random().toString(36).slice(2)}`);
   const [placing, setPlacing] = useState<Placing | null>(null);
   const [showDiffers, setShowDiffers] = useState(false);
   // View as JSON… (plan 35 §10: at the View line's end)
@@ -297,10 +305,13 @@ export default function FileView(props: Props) {
   // the saved view as drawn (its settings with what it leaves automatic filled in), for F-1225
   const savedDrawn = useRef<{ version: string | null; spec: PlotSpec } | null>(null);
   // a tab that starts with changes (Open in Figure, a moved tab) draws the saved view once, unseen,
-  // to know it (F-1225: a figure from Explore that is the saved view says so)
+  // to know it (F-1225: a figure from Explore that is the saved view says so), after the figure on
+  // show: both at once would each take the other's time (two drawings side by side), and only the
+  // figure is waited for
   const [, setSavedKnown] = useState(0);
+  const figureShown = !!result;
   useEffect(() => {
-    if (!info || !plotted || savedDrawn.current?.version === info.version || !initialState?.spec || !Object.keys(initialState.spec).length) return;
+    if (!info || !plotted || !figureShown || savedDrawn.current?.version === info.version || !initialState?.spec || !Object.keys(initialState.spec).length) return;
     let gone = false;
     api.renderSaved(path, (info.plot ?? {}) as PlotSpec, (info.style ?? {}) as JsonObject).then(
       (r) => {
@@ -313,7 +324,7 @@ export default function FileView(props: Props) {
     return () => {
       gone = true;
     };
-  }, [info?.version, plotted]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [info?.version, plotted, figureShown]); // eslint-disable-line react-hooks/exhaustive-deps
   const out = leftOut(savedSpec, changes.spec, savedX.current);
   const otherPlot = !!info?.plot && out.otherPlot;
   // the note and Save view's question name what was made for that plot (not its data choices)
@@ -322,7 +333,8 @@ export default function FileView(props: Props) {
   const wholeSpec = useMemo(() => shownOf(changes.spec), [info, changes.spec, JSON.stringify(out)]); // eslint-disable-line react-hooks/exhaustive-deps
   const wholeStyle = useMemo(() => styleWith(savedStyle, changes.override), [info, changes.override]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Re-render whenever the view settings change (debounced; stale responses are dropped).
+  // Re-render whenever the view settings change (debounced; stale responses are dropped). The first
+  // figure of a tab is asked for at once: there is nothing yet to wait for more changes on.
   // Single numbers (values without axes) aren't plotted; a file with nothing else shows a list,
   // unless its saved view draws them (bars of single numbers, as lbd.plot draws it: F-1417). Its
   // numbers are listed in Data then.
@@ -347,7 +359,7 @@ export default function FileView(props: Props) {
     const id = window.setTimeout(async () => {
       setBusy(true);
       try {
-        const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal);
+        const r = await api.render(path, wholeSpec, changes.preset, wholeStyle, null, true, false, cancel.signal, { key: figureKey.current, n: seq });
         if (seq === renderSeq.current) {
           if (!("kind" in sent.spec) && !("x" in sent.spec) && !("values" in sent.spec) && typeof r.spec.x === "string") savedX.current = r.spec.x;
           if (!Object.keys(sent.spec).length && sent.preset === null && isEmptyObject(sent.override)) savedDrawn.current = { version: info.version, spec: r.spec };
@@ -383,7 +395,7 @@ export default function FileView(props: Props) {
       } finally {
         if (seq === renderSeq.current) setBusy(false);
       }
-    }, 120);
+    }, result ? 120 : 0);
     return () => {
       window.clearTimeout(id);
       cancel.abort();

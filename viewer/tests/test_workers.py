@@ -177,3 +177,36 @@ def test_closing_with_end_busy_ends_a_running_task_at_once():
     thread.join(30)
     assert not thread.is_alive() and time.monotonic() - started < 20
     assert isinstance(failed[0], workers.WorkerCrashed) and p.ended_busy
+
+
+def test_a_task_no_longer_wanted_is_dropped_while_it_waits_but_never_once_started():
+    """Plan 41, A1: a figure replaced by a newer one of the same page isn't drawn when it is still
+    waiting for a worker; one already running finishes (stopping it would end its worker)."""
+    p = workers.Pool(size=1, warm=False)
+    try:
+        wanted = {"first": True, "second": True}
+        done = {}
+        first = threading.Thread(target=lambda: done.setdefault(
+            "first", p.run(sleep, 1.0, limit=30, drop_if=lambda: not wanted["first"]).value))
+        first.start()
+        time.sleep(0.5)                                   # the first is running on the only worker
+        wanted["first"] = False                           # ... and is replaced: it runs on all the same
+        second = threading.Thread(target=lambda: done.setdefault("second", _outcome(
+            lambda: p.run(sleep, 0.1, limit=30, drop_if=lambda: not wanted["second"]))))
+        second.start()
+        time.sleep(0.2)                                   # the second waits for the worker
+        wanted["second"] = False                          # replaced while it waits: dropped
+        first.join(10)
+        second.join(10)
+        assert done["first"] == 1.0
+        assert done["second"] == "stopped"
+        assert p.run(add, 1, 2, limit=10).value == 3      # the worker is still there, ready
+    finally:
+        p.close()
+
+
+def _outcome(run):
+    try:
+        return run().value
+    except workers.TaskStopped:
+        return "stopped"

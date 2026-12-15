@@ -1,6 +1,8 @@
 """How the viewer's pages open (plan 40): LBD's own window, a Chrome or Edge window, a browser tab."""
 
 import json
+import sys
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
@@ -178,3 +180,119 @@ def test_the_setting_over_http(viewer, monkeypatch):
     assert c.put("/api/open-in", json={"open_in": "tab"}).json()["open_in"] == "tab"
     assert c.put("/api/open-in", json={"open_in": "kiosk"}).status_code == 400
     assert c.get("/api/state").json()["opened_in"] == "tab"
+
+
+# ---- plan 41, A2: the window before the viewer's modules -------------------------------------------
+
+def test_the_light_settings_reader_agrees_with_config(tmp_path, monkeypatch):
+    """where.py finds the folders and reads "open in" as Config does, without loading the viewer."""
+    from lbd.plot.presets import config_dir as presets_config_dir
+    from lbd_viewer import where
+    from lbd_viewer.catalog import catalog_dir
+
+    monkeypatch.delenv("LBD_CONFIG_DIR", raising=False)
+    assert where.config_dir() == presets_config_dir()
+    assert where.local_dir() == catalog_dir(presets_config_dir())
+    monkeypatch.setenv("LBD_CONFIG_DIR", str(tmp_path / "settings"))
+    assert where.config_dir() == presets_config_dir() == tmp_path / "settings"
+    cfg = Config()
+    assert where.local_dir() == cfg.local_path.parent
+    assert where.open_in(opening.WAYS, opening.DEFAULT) == cfg.open_in() == "window"
+    cfg.set_open_in("tab")
+    assert where.open_in(opening.WAYS, opening.DEFAULT) == cfg.open_in() == "tab"
+    cfg.local_path.write_text("{not json", encoding="utf-8")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        where.open_in(opening.WAYS, opening.DEFAULT)
+    cfg.local_path.write_text(json.dumps({"open_in": "kiosk"}), encoding="utf-8")
+    with pytest.raises(ValueError, match="must be one of"):
+        where.open_in(opening.WAYS, opening.DEFAULT)
+
+
+class _FakeWindow:
+    def __init__(self, url, html):
+        self.url, self.html, self.loaded = url, html, []
+        self.events = type("Events", (), {})()
+        for name in ("resized", "moved", "closing", "closed", "loaded"):
+            setattr(self.events, name, _Event())
+        self.events.shown = threading.Event()
+        self.events.shown.set()
+
+    def load_url(self, url):
+        self.loaded.append(url)
+
+    def restore(self):
+        pass
+
+    def show(self):
+        pass
+
+
+class _Event(list):
+    def __iadd__(self, f):
+        self.append(f)
+        return self
+
+    def fire(self, *a):
+        for f in self:
+            f(*a)
+
+
+@pytest.fixture
+def fake_webview(monkeypatch):
+    made = []
+    module = type(sys)("webview")
+    module.settings = {}
+
+    def create_window(title, url=None, html=None, **kw):
+        made.append(_FakeWindow(url, html))
+        return made[-1]
+
+    module.create_window = create_window
+    monkeypatch.setitem(sys.modules, "webview", module)
+    return made
+
+
+def _host_with_its_starting_window(made):
+    """A host whose loop has begun: its hidden window, then the "Starting" one."""
+    from lbd_viewer.window_host import WindowHost
+
+    host = WindowHost()
+    host.open_starting()
+    assert made == []                                # nothing before the loop: the first window made runs it
+    host.webview.start = lambda **kw: host._starting_made.wait(5)
+    host.run(should_stop=lambda: False)
+    hidden, starting = made                          # the hidden window first (it lives as long as LBD)
+    assert "Starting" not in hidden.html
+    return host, starting
+
+
+def test_the_first_page_is_shown_in_the_starting_window(fake_webview):
+    host, starting = _host_with_its_starting_window(fake_webview)
+    assert "Starting LBD Viewer" in starting.html
+    assert not host.ready.is_set()                   # the viewer doesn't load its modules yet ...
+    starting.events.loaded.fire()
+    assert host.ready.is_set()                       # ... only once the window shows its words
+    assert host.focus() is False                     # still starting: nothing to bring forward yet
+    host.open("http://127.0.0.1:1/?token=t")
+    assert starting.loaded == ["http://127.0.0.1:1/?token=t"] and len(fake_webview) == 2
+    assert host.focus() is True
+    host.open("http://127.0.0.1:1/?token=t&open=a.lbd")   # a second page: a window of its own
+    assert len(fake_webview) == 3 and fake_webview[2].url.endswith("open=a.lbd")
+
+
+def test_a_starting_window_closed_by_the_user_gets_no_page(fake_webview):
+    host, starting = _host_with_its_starting_window(fake_webview)
+    starting.events.closed.fire()                    # closed before the viewer answered
+    assert host.ready.is_set()                       # (the viewer doesn't wait for it)
+    host.open("http://127.0.0.1:1/?token=t")         # the viewer's first page: not shown
+    assert len(fake_webview) == 2 and starting.loaded == []
+    host.open("http://127.0.0.1:1/?token=t")         # asked for later (LBD started again): a window
+    assert len(fake_webview) == 3
+
+
+def test_listing_files_names_style_files_as_lbd_plot_does():
+    """scan.py writes the style files' suffix itself, so listing doesn't load the drawing code."""
+    from lbd.plot.style import STYLE_SUFFIX
+    from lbd_viewer import scan
+
+    assert scan.STYLE_SUFFIX == STYLE_SUFFIX

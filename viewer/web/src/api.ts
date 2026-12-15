@@ -1687,6 +1687,9 @@ export interface RenderResult {
   style_differences: { setting: string; file: unknown; computer: unknown }[];
   /** The version of the preset drawn with (none for a built-in or the file's saved style): Save view sends it (F-2004). */
   preset_version?: string | null;
+  /** A plugin drawing's plain notes (what it doesn't draw here, and why), by its place in the view's
+   *  `drawings`: shown in that drawing's box (plan 41); absent from an older viewer */
+  drawing_notes?: { index: number; text: string }[];
 }
 
 /** A built-in sample figure for checking a style: `title` as the button says it, what it `shows`. */
@@ -2753,8 +2756,10 @@ export const api = {
   /** `whole`: spec and style are the whole plot settings and the file's own style as shown (the
    *  Figure page), not changes over the file's saved ones. `complete`: `style` is a complete style
    *  that replaces the preset and the file's own (the Styles page's preview). */
-  render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal) =>
-    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}) }, undefined, signal, permitted(`figure:${path}`))).json()) as RenderResult,
+  /** `newest`: which figure of a page this is (its key and a number counting up): one still waiting
+   *  for a drawing worker when a newer one of that key comes isn't drawn (409; plan 41, A1) */
+  render: async (path: string, spec: PlotSpec | null, preset: string | null, style: JsonObject | null, styleFile?: string | null, whole = false, complete = false, signal?: AbortSignal, newest?: { key: string; n: number }) =>
+    (await (await send("POST", "/api/render", { path, spec, preset, style, style_file: styleFile ?? null, whole, ...(complete ? { style_complete: true } : {}), ...(newest ? { newest_key: newest.key, newest: newest.n } : {}) }, undefined, signal, permitted(`figure:${path}`))).json()) as RenderResult,
   /** The file's saved view drawn unseen, to compare a figure with it (F-1225); its own address, so
    *  it is never taken for the figure on show. */
   renderSaved: async (path: string, spec: PlotSpec, style: JsonObject) =>
@@ -2795,8 +2800,8 @@ export const api = {
   styleSamples: () => call<{ samples: StyleSample[] }>("GET", "/api/style-preview"),
   /** A sample figure drawn with `style` (complete, as edited): answered as `render` answers. */
   /** `view`: parts of a view drawn too (a plugin's drawing in Show every part, plan 30); left out without. */
-  stylePreview: (sample: string, style: JsonObject, view: JsonObject | null = null) =>
-    call<{ svg: string; spec: PlotSpec; size_mm: [number, number]; warnings: string[] }>("POST", "/api/style-preview", { sample, style, ...(view ? { view } : {}) }),
+  stylePreview: async (sample: string, style: JsonObject, view: JsonObject | null = null, signal?: AbortSignal) =>
+    (await (await send("POST", "/api/style-preview", { sample, style, ...(view ? { view } : {}) }, undefined, signal)).json()) as { svg: string; spec: PlotSpec; size_mm: [number, number]; warnings: string[] },
   /** The Library's files saved with a preset, and updating them to it (plan 20a §11.11). */
   styleFiles: (name: string) => call<{ files: StyleUser[] }>("GET", `/api/styles/${encodeURIComponent(name)}/files`),
   /** The same files grouped by what updating them to the preset changes (plan 30 §3c). */

@@ -7,6 +7,26 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Faster, and figures that don't jump** (plan 41)
+
+- **Double-clicking a file while LBD Viewer runs hands it over in a fraction of the time**: the second program sent the file only after loading the whole viewer (about a second).
+- **Figures draw about 6 % faster**, looking exactly the same: LBD chooses an axis' ticks once per drawing, not each time matplotlib asks.
+- **LBD Viewer answers faster**: its settings and the style presets are read again only when their files change.
+- **A folder on a network share that can't be reached no longer holds up the viewer**: not its start page, the Library or the files in your other folders. It is checked in the background.
+- **The Library doesn't ask for changes while its page is hidden**, and asks at once when you come back to it.
+- **A figure opened in the Figure page comes about 0.2 s sooner**: the first figure of a tab is drawn at once, and a figure opened from Explore no longer shares its drawing time with the saved view it is compared with.
+- **Explore draws the picture for the new room as soon as a side bar or the Inspector opens or closes** (0.15 s instead of 0.4 s); while a window or divider is dragged it still waits for the size to settle.
+- **The page starts with less to load**: the JSON editor is loaded the first time a JSON window opens.
+- **The Figure page's figure moves and takes its new size in one step** when the Files side bar or the Inspector opens or closes, or the window changes size: it showed for a moment at the old size in the new place first. In Explore, a new picture no longer shows for a moment at the old one's size.
+- **Explore's plot changes size once when a side bar or the Inspector opens or closes**: until the picture for the new room comes (about 0.15 s), the old one is stretched to that room, so the plot no longer moves first and resizes later.
+- **The Inspector keeps one width whatever tab it shows**: the width its widest tab needs (Fit's), so switching between Fit and the other tabs no longer narrows and widens the plot and draws it again.
+- **LBD's own window opens at once**, saying "Starting LBD Viewer…", and shows the viewer in it when it is ready, instead of appearing only after the viewer had loaded (on the computer measured: after 1 s instead of 3 s, and the viewer itself after 2 s). Closing it before that leaves LBD without a window.
+- **A figure you change quickly draws only the newest**: a figure replaced by a newer one of the same tab (or of the Styles preview) while it waits for a drawing process isn't drawn any more.
+- **The Fit plugin's words about a saved fit it can't draw are in the Saved fit box, not a warning on the figure**: e.g. "The saved fit of temperature isn't drawn: it was made along y, and the figure shows x" shows in that drawing's own box. A fit drawn over data that changed since it was saved is still a warning. Plugins say such notes with the new `lbd.plugins.PluginNote`.
+- **3D bars no longer stop with "This is a bug" when Log x or Log y was on** for the plot type before: the bars stand at the cells' places, so their axes stay linear.
+- **The Styles page knows a plugin's plot type turned on after it first opened** (what that type sets itself was missing until LBD started again).
+- **A Figure tab's title shows also when another tab opened while it was being read** (it showed only after something else changed on the page).
+
 **LBD in its own window** (plan 40)
 
 - **LBD Viewer opens in a window of its own**, with its name and icon and no address bar or tabs, made by the web engine your system already has (nothing of a browser is added to LBD). Starting LBD again (the Start menu, a double-clicked file) brings that window to the front instead of opening another browser tab. Settings → General → **Open LBD Viewer in** chooses between LBD's own window, a Chrome or Edge window and a browser tab, for this computer; `lbd-view --open-in` for one start. When a way isn't possible here, LBD uses the next one and says why. "Open in a new browser tab" is now **Open in a new page**: a new window, or a new tab. On Linux the installed app opens in a Chrome or Edge window, or a tab, for now.

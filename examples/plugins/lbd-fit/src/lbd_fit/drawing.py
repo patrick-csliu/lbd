@@ -11,6 +11,11 @@ import numpy as np
 
 from lbd.plugins import PluginError, PluginWarning
 
+try:
+    from lbd.plugins import PluginNote   # a note shown in the drawing's own box (LBD 3.2)
+except ImportError:                      # an older LBD: said as a warning
+    PluginNote = PluginWarning
+
 from . import forms, models
 from .engine import FitError, curve
 
@@ -62,7 +67,12 @@ def saved_fit(ax, data, *, label="Fit", colour="auto", show_data=True):
     drawn, k, without, said = 0, 0, [], False
 
     def say(text):
+        """A warning about the figure: something drawn may mislead (an old fit over new data)."""
         warnings.warn(text, PluginWarning, stacklevel=3)
+
+    def note(text):
+        """Plain words in this drawing's box on the Figure page: what it doesn't draw here, and why."""
+        warnings.warn(text, PluginNote, stacklevel=3)
 
     for name, grid in data.values.items():
         left = name not in data.right
@@ -77,7 +87,7 @@ def saved_fit(ax, data, *, label="Fit", colour="auto", show_data=True):
         made = fit["from"]
         why = cant_draw(data, name, grid, made)
         if why:
-            say(f"the saved fit of {name} isn't drawn: {why}")
+            note(f"The saved fit of {name} isn't drawn: {why}")
             continue
         if data.changed(key):
             say(f"the data of {name} changed since its fit was saved: the fit drawn is the old one. Fit it again in Explore.")
@@ -117,13 +127,13 @@ def saved_fit(ax, data, *, label="Fit", colour="auto", show_data=True):
                 artist.set_visible(False)
                 artist.set_label("_hidden")   # (nor in the legend)
             if not (mine or maps):
-                say(f"the data of {name} stays: which of the curves drawn are its own isn't known here")
+                note(f"The data of {name} stays: which of the curves drawn are its own isn't known here")
             if failed:
-                say(f"{failed} of the curves of {name} shown have no result, so nothing of them is drawn")
+                note(f"{failed} of the curves of {name} shown have no result, so nothing of them is drawn")
         if new:
-            say(f"the saved fit of {name} has no result for {new} of the curves shown, added since: fit it again in Explore")
+            note(f"The saved fit of {name} has no result for {new} of the curves shown, added since: fit it again in Explore")
     if without and not said:
-        say(f"this file has no saved fit of {', '.join(without)}: fit it in Explore (the Fit tab) and choose Save in file")
+        note(f"This file has no saved fit of {', '.join(without)}: fit it in Explore (the Fit tab) and choose Save in file")
 
 
 def saved_of(data, name):

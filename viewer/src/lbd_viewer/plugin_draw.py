@@ -184,7 +184,7 @@ def _said_again(caught: List[Any]) -> None:
             f = _loaded.get(owner) if owner is not None else None
             prefix = f"{f.name} {f.version}: " if f is not None else ""
             text = text if text.startswith(prefix) else prefix + text
-            category = PluginWarning
+            category = category if issubclass(category, PluginWarning) else PluginWarning    # (a PluginNote stays one)
         warnings.warn_explicit(text, category, w.filename, w.lineno)
 
 
@@ -333,7 +333,8 @@ class DrawWorkers:
         return tuple(sorted((f.id, f.version, str(f.path_entry)) for f in plugins))
 
     def run(self, plugins: Sequence[Any], task: Callable[..., Any], *args: Any, limit: Optional[float],
-            what: str = "the figure", on_progress: Any = None, stop: Any = None, **kwargs: Any) -> workers.Result:
+            what: str = "the figure", on_progress: Any = None, stop: Any = None, drop_if: Any = None,
+            **kwargs: Any) -> workers.Result:
         """Run `task(*args, **kwargs)` in the drawing worker of exactly `plugins` (lbd.plugins'
         `Found`s, usable). Its value and warnings, or its error: a crash or time limit is a
         PluginCrashed / PluginTimeout naming every plugin loaded."""
@@ -360,7 +361,7 @@ class DrawWorkers:
 
         try:
             r = pool.run(run_task, list(plugins), [str(p) for p in self.data_folders()], task, args, kwargs,
-                         limit=limit, what=what, on_progress=on_progress, stop=stop)
+                         limit=limit, what=what, on_progress=on_progress, stop=stop, drop_if=drop_if)
         except workers.TaskTimeout as e:
             q = self._ask(plugins, f"drawing {what} took longer than {e.limit:g} s")
             logged = self._line(plugins, call_id, "Error", f"failed (timeout): stopped after {e.limit:g} s")
@@ -394,13 +395,15 @@ class DrawWorkers:
 
     def drawing_lines(self, plugins: Sequence[Any], call_id: Optional[int], said: Sequence[Tuple[type, str]]) -> None:
         """The plugins' warnings of a drawing (run_task's PluginWarnings) in their logs: in the log of
-        the plugin a warning starts with the name of, else in every loaded plugin's."""
-        from lbd.plugins import PluginWarning
+        the plugin a warning starts with the name of, else in every loaded plugin's. A note about a
+        drawing (PluginNote) is information there, not a warning: it doesn't count in Output's ⚠."""
+        from lbd.plugins import PluginNote, PluginWarning
 
         for category, text in said:
             if issubclass(category, PluginWarning):
                 whose = [f for f in plugins if text.startswith(f"{f.name} {f.version}: ")] or list(plugins)
-                self._line(whose, call_id, "Warning", f"warned: {text}")
+                note = issubclass(category, PluginNote)
+                self._line(whose, call_id, "Info" if note else "Warning", f"{'noted' if note else 'warned'}: {text}")
 
     def _call_id(self) -> Optional[int]:
         try:

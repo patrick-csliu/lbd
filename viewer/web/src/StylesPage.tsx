@@ -376,18 +376,23 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   // The preview: the preset as edited, complete (removals show, bug 4), drawn on a sample figure,
   // or on the Figure page's file, alone or with that file's own style
   const olderSelected = isOlderOnly(list.find((s) => s.name === selected));
+  const previewSeq = useRef(0);
+  const previewKey = useRef(`styles-${Math.random().toString(36).slice(2)}`);
   useEffect(() => {
     if (!working || !defaults || olderSelected) return;
     let cancelled = false;
+    // a newer preview cancels the one on its way (and the server drops it while it waits: plan 41, A1)
+    const cancel = new AbortController();
+    const n = ++previewSeq.current;
     const id = window.setTimeout(async () => {
       try {
         const complete = deepMerge(defaults, working);
         let r: { svg: string; size_mm: [number, number]; spec?: PlotSpec };
         if (shown === FILE_PICK && previewPath) {
           const style = withFile && fileStyle ? deepMerge(complete, fileStyle) : complete;
-          r = await api.render(previewPath, previewView as PlotSpec | null, null, withParts(style, parts), null, false, true);
+          r = await api.render(previewPath, previewView as PlotSpec | null, null, withParts(style, parts), null, false, true, cancel.signal, { key: previewKey.current, n });
         } else {
-          r = await api.stylePreview(shown, withParts(complete, parts), previewView);
+          r = await api.stylePreview(shown, withParts(complete, parts), previewView, cancel.signal);
         }
         if (!cancelled) {
           setPreviewKind(typeof r.spec?.kind === "string" ? r.spec.kind : null);
@@ -401,6 +406,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     return () => {
       cancelled = true;
       window.clearTimeout(id);
+      cancel.abort();
     };
   }, [shown, previewPath, working, defaults, withFile, fileStyle, olderSelected, parts, previewViewKey]);
   useEffect(() => () => {

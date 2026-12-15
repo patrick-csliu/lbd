@@ -91,6 +91,10 @@ need the extra `plugins`: the `lbd` wheel installed with it ([Installing
     options:
       heading_level: 3
 
+::: lbd.plugins.PluginNote
+    options:
+      heading_level: 3
+
 ::: lbd.plugins.Cancelled
     options:
       heading_level: 3

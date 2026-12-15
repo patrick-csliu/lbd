@@ -1699,6 +1699,7 @@ button.link.warn-link { color: #9a6700; font-size: 12px; }
 .plugin-view-options { display: flex; flex-direction: column; gap: 6px; border-top: 1px dashed var(--border); padding-top: 8px; }
 .plugin-view-part { display: flex; flex-direction: column; gap: 2px; }
 .plugin-view-part .row { display: flex; align-items: center; gap: 6px; }
+.plugin-view-part .drawing-note { margin: 0; }
 
 /* ---- ☰ → Keyboard shortcuts… (KeyboardShortcuts.tsx; plan 35 §1) ---- */
 .keys-dialog { width: min(760px, calc(100vw - 32px)); max-height: calc(100vh - 48px); flex-direction: column; }

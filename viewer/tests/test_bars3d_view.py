@@ -160,3 +160,13 @@ def test_a_preview_of_a_3d_view_is_drawn(tmp_path):
     body, meta = s.render(None, None)
     assert len(s.fig.axes) == 2 and not s.fig.axes[0].axison
     assert meta["width"] == 800
+
+
+def test_a_log_scale_left_on_from_another_plot_type_is_not_used(tmp_path):
+    """Plan 41, B1: Log x / Log y set on a map, then Plot → 3D bars: the bars stand at the cells'
+    places, so both axes stay linear (it stopped the picture: "Data cannot be log-scaled")."""
+    s = session(tmp_path, mock.assignment_matrix, {})
+    s.apply({"xscale": "log", "yscale": "log"})
+    body, meta = s.render(None, None)
+    assert len(body) == meta["width"] * meta["height"] * 4
+    assert (s.ax.get_xscale(), s.ax.get_yscale()) == ("linear", "linear")

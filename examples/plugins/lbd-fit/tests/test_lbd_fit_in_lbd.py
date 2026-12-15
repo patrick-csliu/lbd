@@ -600,7 +600,13 @@ def picture(client, path, **spec):
     r = client.post("/api/render", json={"path": str(path), "spec": {
         "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}], **spec}})
     assert r.status_code == 200, r.text
-    return r.json()["svg"].count('<g id="lbd-fit-saved-fit'), " ".join(r.json()["warnings"])
+    return r.json()["svg"].count('<g id="lbd-fit-saved-fit'), said_of(r.json())
+
+
+def said_of(answer) -> str:
+    """What a figure says: its warnings, and the saved fit drawing's notes (shown in its own box on
+    the Figure page: plan 41)."""
+    return " ".join(answer["warnings"] + [n["text"] for n in answer["drawing_notes"] if n["index"] == 0])
 
 
 def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
@@ -626,6 +632,12 @@ def test_a_figure_draws_the_fit_saved_in_the_file(viewer):
 
     drawn, said = picture(client, path, **curves)
     assert drawn == 0 and "has no saved fit" in said
+    answer = client.post("/api/render", json={"path": str(path), "spec": {
+        "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}], **curves}}).json()
+    assert not any("saved fit" in w for w in answer["warnings"])          # a note in the drawing's box, not a warning
+    assert answer["drawing_notes"][0]["text"].startswith("This file has no saved fit of signal")
+    lines = [e for e in client.get("/api/output", params={"view": "all"}).json()["lines"] if "has no saved fit" in json.dumps(e)]
+    assert lines and {e["level"] for e in lines} == {"Info"}              # nor in Output: it doesn't count in its ⚠
     save_fit(client, path, {"kind": "curve", "x": "time"}, "fit_curve", {"model": "gaussian"})
     drawn, said = picture(client, path, **curves)
     assert drawn == 3 and "saved fit" not in said, said
@@ -695,7 +707,7 @@ def test_a_figure_shows_the_fits_without_the_data(viewer):
         r = client.post("/api/render", json={"path": str(path), "spec": {**view, "values": ["signal"], "plugins": {"lbd-fit": "0.1.0"},
                                                                          "drawings": [{"type": "lbd-fit:saved_fit", "options": options}]}})
         assert r.status_code == 200, r.text
-        return r.json()["svg"], " ".join(r.json()["warnings"])
+        return r.json()["svg"], said_of(r.json())
 
     (with_data, _), (alone, said) = svg(), svg(show_data=False)
     assert alone.count('<g id="lbd-fit-saved-fit') == with_data.count('<g id="lbd-fit-saved-fit') == 2
@@ -705,7 +717,7 @@ def test_a_figure_shows_the_fits_without_the_data(viewer):
     # a map shows no fit of curves: its data stays, and it is said
     r = client.post("/api/render", json={"path": str(path), "spec": {"kind": "heatmap", "values": ["signal"], "x": "time", "y": "power",
                     "plugins": {"lbd-fit": "0.1.0"}, "drawings": [{"type": "lbd-fit:saved_fit", "options": {"show_data": False}}]}}).json()
-    assert "isn't drawn" in " ".join(r["warnings"]) and ("<image" in r["svg"] or "QuadMesh" in r["svg"])
+    assert "isn't drawn" in said_of(r) and ("<image" in r["svg"] or "QuadMesh" in r["svg"])
 
 
 def test_a_figure_draws_the_fit_of_its_own_direction(viewer):
@@ -767,7 +779,7 @@ def test_a_figure_draws_a_map_model_only_over_its_own_axes(viewer):
         r = client.post("/api/render", json={"path": str(path), "spec": {
             "kind": "heatmap", "values": ["signal"], "x": "t", "y": y, "index": index, "plugins": {"lbd-fit": "0.1.0"},
             "drawings": [{"type": "lbd-fit:saved_fit", "options": {}}]}})
-        return r.json()["svg"].count("stroke-dasharray"), " ".join(r.json()["warnings"])
+        return r.json()["svg"].count("stroke-dasharray"), said_of(r.json())
 
     lines, said = drawn("B", {"A": 10})
     assert lines and "isn't drawn" not in said, said

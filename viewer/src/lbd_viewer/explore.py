@@ -1239,8 +1239,8 @@ class ExploreSession:
             for key, which, base in (("xscale", "horizontal", self.base_scales[0]),
                                      ("yscale", "vertical", self.base_scales[1])):
                 want = settings.get(key, base)
-                if key == "xscale" and not self.view.log_x:
-                    want = "linear"
+                if not (self.view.log_x if key == "xscale" else self.view.log_y):
+                    want = "linear"                      # the plot type offers no log scale there
                 if want == "log" and not self._has_positive(which):
                     want = "linear"                      # nothing could be drawn on a log axis
                     self.log_refused.append(f"The {which} axis has no value above 0, so it stays linear.")

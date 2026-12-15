@@ -1,7 +1,8 @@
-"""Plan 29, item 12b: when a panel gets smaller (a second panel added), its old picture is shown
-shrunk to fit the new box, its proportions kept, until the picture for the new size comes: never
-taller or wider than the box (cut off), and the drag area follows the picture as shown. Every
-panel kind shows its pictures this way (2D ones too); a 3D one is slowest to draw."""
+"""Plan 41 (was plan 29, item 12b): when a panel's box changes (a second panel added), its old
+picture is shown stretched to the new box until the picture for the new size comes, so the plot
+changes size once: never cut off, never left at its old size and place, and the drag area follows
+the picture as shown. Every panel kind shows its pictures this way (2D ones too); a 3D one is
+slowest to draw."""
 
 import threading
 import time
@@ -38,6 +39,10 @@ def slow(monkeypatch):
     return state
 
 
+def fills(box) -> bool:
+    return all(abs(a - b) <= 1.5 for a, b in zip(box["pic"], box["host"]))
+
+
 def fits(box) -> bool:
     hx, hy, hw, hh = box["host"]
     px, py, pw, ph = box["pic"]
@@ -45,7 +50,7 @@ def fits(box) -> bool:
 
 
 @pytest.mark.parametrize("kind", ["bars3d", "heatmap"])
-def test_the_old_picture_is_shrunk_to_fit_while_the_new_one_comes(viewer, new_page, slow, kind):
+def test_the_old_picture_is_stretched_to_the_new_box_while_the_new_one_comes(viewer, new_page, slow, kind):
     files(viewer)
     page = new_page("Explore")
     if kind == "bars3d":
@@ -62,9 +67,7 @@ def test_the_old_picture_is_shrunk_to_fit_while_the_new_one_comes(viewer, new_pa
     page.wait_for_timeout(600)                                 # laid out; the new pictures are on their way
     during = page.evaluate(BOXES)[0]
     assert during["host"] != before["host"]                    # the first panel's box changed
-    assert fits(during), during                                # its old picture fits the box, not cut off
-    ratio = before["pic"][2] / before["pic"][3]
-    assert during["pic"][2] / during["pic"][3] == pytest.approx(ratio, rel=0.02)   # proportions kept
+    assert fills(during), during                               # its old picture fills the new box
     assert during["overlay"] == during["pic"]                  # the drag area follows the picture
     slow["on"].clear()
     page.wait_for_function(

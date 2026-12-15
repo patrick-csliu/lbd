@@ -181,7 +181,7 @@ A plugin imports only `lbd.plugins` (and the public names of `lbd` and `lbd.plot
 | `Count` | a counting rule a status item's function hands back: a title and a Library search, counted by LBD |
 | `Context` | a call's settings (read-only), temporary and cache folders, progress, Stop, warnings, the seed |
 | `PluginError` | a failure for the user to read; any other exception is a fault in the plugin |
-| `PluginWarning`, `Cancelled` | a warning with the plugin's name; raised after Stop |
+| `PluginWarning`, `PluginNote`, `Cancelled` | a warning with the plugin's name; a plain note about one drawing, shown in its box; raised after Stop |
 | `log` (a `PluginLog`) | the plugin's own lines in its log: `log.info(...)`, Trace to Error |
 
 Every name, with its fields and methods: the [`lbd.plugins` reference](reference.md).

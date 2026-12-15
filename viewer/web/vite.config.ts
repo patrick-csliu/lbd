@@ -19,8 +19,9 @@ export default defineConfig({
   build: {
     outDir: "../src/lbd_viewer/static",
     emptyOutDir: true,
-    // One script for the whole page (about 600 kB, 190 kB compressed) is right here: the page is
-    // loaded from this computer, so Vite's 500 kB hint for websites doesn't apply.
-    chunkSizeWarningLimit: 1000,
+    // One script for the page (about 1.1 MB, 360 kB compressed) and one for the JSON editor, loaded
+    // when a JSON window first opens (JsonWindow.tsx): the page is loaded from this computer, so
+    // Vite's 500 kB hint for websites doesn't apply; the editor is split off for the start's sake.
+    chunkSizeWarningLimit: 1500,
   },
 });

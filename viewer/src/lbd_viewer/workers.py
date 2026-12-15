@@ -313,13 +313,18 @@ class Pool:
 
     def run(self, task: Callable[..., Any], *args: Any, limit: Optional[float], what: str = "the task",
             on_progress: Optional[Callable[[Optional[float], Optional[str]], None]] = None,
-            stop: Optional[Callable[[], bool]] = None, **kwargs: Any) -> Result:
+            stop: Optional[Callable[[], bool]] = None, drop_if: Optional[Callable[[], bool]] = None,
+            **kwargs: Any) -> Result:
         """Run `task(*args, **kwargs)` in a worker: its value and warnings, or its exception
         raised here. `what` names the work in messages ("drawing the figure of a.lbd").
         `limit`: seconds it may wait for a worker and then run (None: no limit, for long work that
         can be stopped). `on_progress(fraction, text)`: each report of the task's `progress`.
-        `stop()`: True once the task is to stop (TaskStopped)."""
-        w = self._take(what, limit, stop)
+        `stop()`: True once the task is to stop (TaskStopped). `drop_if()`: True once the task is
+        no longer wanted (a newer figure of the same page replaced it): asked only while it waits
+        for a free worker (TaskStopped); once started it runs to its end, as stopping a drawing
+        that doesn't ask ends its worker, and a new one takes a second or two to start."""
+        waiting = stop if drop_if is None else (drop_if if stop is None else (lambda: stop() or drop_if()))
+        w = self._take(what, limit, waiting)
         with self._cond:
             self._busy.add(w)
         try:

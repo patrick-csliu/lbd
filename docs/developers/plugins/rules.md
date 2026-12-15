@@ -137,7 +137,10 @@ are kept with that call and shown with the plugin's name where its result is sho
 Drawing parts (plot types, drawing additions, axis formats, plot options) are said the same way:
 a `PluginError` in its words ("Fit 0.1.0: give centre, sigma, offset too …"), another
 exception as "… failed while drawing: ValueError: … It is a problem in the plugin, not in LBD or
-your data", and their warnings beside the figure. Every picture or export drawn with a plugin's
+your data", and their warnings beside the figure. A drawing addition that has nothing to draw here
+(no saved result, made along another axis) says so with `warnings.warn(text, PluginNote)`: the
+Figure page shows those words in that drawing's own box, as a plain note, not as a warning about
+the figure. Every picture or export drawn with a plugin's
 part is a call in that plugin's log (asked, warnings, worked or failed with the traceback); when a
 figure uses parts of several plugins, it is in each of their logs.
 

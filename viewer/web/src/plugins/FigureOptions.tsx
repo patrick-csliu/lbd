@@ -31,7 +31,18 @@ function optionsPatch(key: string, before: JsonObject, after: JsonObject): PlotS
   return { lbd: { [key]: writes } } as PlotSpec;
 }
 
-export function FigurePluginOptions({ kind, spec, update }: { kind: string; spec: PlotSpec; update: (p: PlotSpec) => void }) {
+export function FigurePluginOptions({
+  kind,
+  spec,
+  update,
+  notes = [],
+}: {
+  kind: string;
+  spec: PlotSpec;
+  update: (p: PlotSpec) => void;
+  /** the drawings' notes from the last figure (RenderResult.drawing_notes): in each drawing's box */
+  notes?: { index: number; text: string }[];
+}) {
   const { on } = usePlugins();
   const lbd = (isObj((spec as JsonObject).lbd) ? (spec as JsonObject).lbd : {}) as JsonObject;
   const own = (key: string): JsonObject => (isObj(lbd[key]) ? lbd[key] : {});
@@ -95,6 +106,14 @@ export function FigurePluginOptions({ kind, spec, update }: { kind: string; spec
               <span className="spacer" />
               <RemoveButton what={`the drawing ${title}`} onClick={() => setDrawings(drawings.filter((_, j) => j !== i))} />
             </div>
+            {/* what it doesn't draw here, and why: plain words, not a warning about the figure (plan 41) */}
+            {notes
+              .filter((n) => n.index === i)
+              .map((n) => (
+                <p key={n.text} className="muted small drawing-note" role="status">
+                  {n.text}
+                </p>
+              ))}
             {known && has(known.part.options) && (
               <SchemaForm
                 schema={schemaOf(known.part.options)}

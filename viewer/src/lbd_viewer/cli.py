@@ -21,17 +21,18 @@ import urllib.parse
 import urllib.request
 import webbrowser
 from pathlib import Path
-from typing import Any, Callable, List, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, List, Optional, Sequence
 
 import platformdirs
 
-import lbd
-from lbd.plugins import cli as plugin_cli
+from . import VERSION, VERSION_SHOWN, opening
 
-from . import VERSION, VERSION_SHOWN
-from . import library, opening, plugin_draw, plugin_state, scan, updates, workers
-from .config import Config, ConfigError
-from .server import AppState, create_app
+# Only the standard library and opening.py at the top: a second `lbd-view` (a double-clicked file
+# while LBD runs) only hands its files to the running viewer, so it doesn't wait for the server's
+# modules (matplotlib, h5py, ...: over a second). Each function imports what else it needs.
+if TYPE_CHECKING:
+    from .config import Config
+    from .server import AppState
 
 
 def lock_path() -> Path:
@@ -65,6 +66,8 @@ def _running_server() -> Optional[dict]:
         info = None
     if _answering(info):
         return info
+    from lbd.plugins import cli as plugin_cli
+
     try:
         marks = plugin_cli.viewers_on(plugin_cli.settings_folder())
     except OSError:
@@ -155,6 +158,8 @@ def _check_port(port: int, chosen: bool) -> None:
 
 
 def viewer_url(port: int, token: str, open_path: Optional[str] = None) -> str:
+    from . import scan
+
     q = {"token": token}
     if open_path:
         q["open"] = open_path
@@ -282,6 +287,8 @@ def _plugin_options(args: argparse.Namespace, data_folders: Sequence[str] = ()) 
     one has its own plugins). --no-plugins also turns plugins off for the viewer's processes and
     scripts it starts (LBD_NO_PLUGINS=1). A --plugin-dev folder in one of `data_folders` is
     refused: LBD never loads a plugin from a data folder. Returns what is wrong, or None."""
+    from . import plugin_state
+
     if args.no_plugins and args.plugin_dev:
         return ("--no-plugins and --plugin-dev can't be used together: leave out --no-plugins to load the plugin, "
                 "or --plugin-dev to start without plugins")
@@ -300,6 +307,8 @@ def _plugin_options(args: argparse.Namespace, data_folders: Sequence[str] = ()) 
 
 def _data_folders(dirs: Sequence[str]) -> List[str]:
     """The data folders a new viewer will have: the settings' folders and those given now."""
+    from .config import Config
+
     try:
         roots = list(Config().settings()["roots"])
     except Exception:  # noqa: BLE001 - settings that can't be read: the viewer says so when it starts
@@ -351,6 +360,10 @@ class Running:
         return self.server.should_exit
 
     def run(self) -> None:
+        from lbd.plugins import cli as plugin_cli
+
+        from . import library, plugin_draw, workers
+
         mark = plugin_cli.SettingsMark(self.state.config.dir)    # so a --plugin-dev viewer finds this one
         try:
             mark.hold(self.port, self.state.token)
@@ -484,6 +497,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     if problem:
         print(f"lbd-view: {problem}", file=sys.stderr)
         return 2
+    if args.plugin_dev or args.no_plugins:
+        from lbd.plugins import cli as plugin_cli
     if args.plugin_dev and plugin_cli.viewer_on_same_settings("lbd-view"):
         return 1                                 # two viewers on one Library: said, as `lbd plugin dev` says it
     if args.no_plugins and plugin_cli.viewer_on_same_settings("lbd-view", "the --no-plugins viewer"):
@@ -521,11 +536,10 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     choice, host = _how_to_open(args)
     try:
-        running = start(args, files, dirs, start_lock=start_lock, choice=choice, host=host)
         if host is not None:
-            _run_with_windows(running, host)
+            _start_in_window(args, files, dirs, start_lock, choice, host)
         else:
-            running.run()
+            start(args, files, dirs, start_lock=start_lock, choice=choice, host=host).run()
     except KeyboardInterrupt:                    # Ctrl+C while starting: a normal stop too
         pass
     except PortInUse as e:
@@ -541,12 +555,17 @@ def main(argv: Optional[List[str]] = None) -> int:
 def _how_to_open(args: argparse.Namespace):
     """(opening.Choice, WindowHost or None): how this new viewer shows its pages. `--open-in`
     first, then a browser tab for `--dev` and `--no-browser`, else the setting of this computer.
-    LBD's own window needs the window host, made here on the main thread."""
+    LBD's own window needs the window host, made here on the main thread. Read with the standard
+    library only (where.py), so the window can show before the viewer's modules are loaded."""
+    from . import where
+
     try:
-        wanted = args.open_in or ("tab" if args.dev or args.no_browser else Config().open_in())
-        choice = opening.pick(wanted)
-    except ConfigError as e:
-        choice = opening.Choice("tab", None, f"{e}. LBD opens in a browser tab.")
+        wanted = args.open_in or ("tab" if args.dev or args.no_browser else where.open_in(opening.WAYS, opening.DEFAULT))
+    except ValueError as e:                                  # this-computer.json can't be read
+        wanted, problem = "tab", f"{e}. LBD opens in a browser tab."
+    else:
+        problem = None
+    choice = opening.pick(wanted) if problem is None else opening.Choice("tab", None, problem)
     if choice.note:
         print(f"lbd-view: {choice.note}", file=sys.stderr)
     if choice.way != "window":
@@ -554,7 +573,7 @@ def _how_to_open(args: argparse.Namespace):
     from . import window_host
 
     try:
-        local = Config().local_path.parent
+        local = where.local_dir()
         debug = os.environ.get("LBD_WINDOW_DEBUG_PORT")      # tests drive the window with Playwright
         return choice, window_host.WindowHost(place_file=local / "window.json",
                                               debug_port=int(debug) if debug else None)
@@ -567,6 +586,65 @@ def _without_window(problem: str) -> "opening.Choice":
     choice = opening.choose("window", problem, opening.find_browser())
     print(f"lbd-view: {choice.note}", file=sys.stderr)
     return choice
+
+
+WINDOW_FIRST = 15.0      # seconds the viewer waits for its window before it starts loading all the same
+
+
+def _start_in_window(args: argparse.Namespace, files: List[str], dirs: List[str], start_lock: Optional[StartLock],
+                     choice: "opening.Choice", host) -> None:
+    """LBD's own window at once ("Starting LBD Viewer…"), then the viewer started in a thread while
+    the windows' loop runs on this (main) thread; the first page is shown in that window (plan 41,
+    A2: the window came only after the viewer's modules were loaded, two seconds or more). The viewer
+    waits for that window to be there: loaded at the same time, the two could lock each other for
+    good (WindowHost.open_starting). A start
+    that fails (the port is taken, the settings can't be read) is raised here once the window
+    closed. If the windows can't be shown, the pages open the next way once the viewer answers."""
+    from . import where
+
+    host.open_starting()
+    started: dict = {}
+
+    def boot():
+        host.ready.wait(WINDOW_FIRST)
+        try:
+            started["running"] = start(args, files, dirs, start_lock=start_lock, choice=choice, host=host)
+        except BaseException as e:                           # noqa: BLE001 - raised on the main thread below
+            started["error"] = e
+            return
+        started["running"].run()
+
+    server = threading.Thread(target=boot, name="LBD Viewer server")
+    server.start()
+
+    def stopped() -> bool:
+        running = started.get("running")
+        return (running is not None and running.stopped) or not server.is_alive()
+
+    try:
+        host.run(should_stop=stopped, storage=where.local_dir() / "window")
+    except Exception as e:                                   # noqa: BLE001 - the pages open another way
+        host.ready.set()                                     # no window to wait for
+        while server.is_alive() and not started:
+            time.sleep(0.05)                                 # the viewer still starting
+        running = started.get("running")
+        if running is not None:
+            choice = _without_window(f"LBD's own window couldn't be shown ({e})")
+            running.state.opener = opening.Opener(choice)
+            running.state.say_once(choice.note)
+            running.state.opener.show([], running.url())
+    else:
+        if started.get("running") is not None:
+            started["running"].stop()                        # the loop ended: `stop`, or every window closed
+    try:
+        while server.is_alive():
+            server.join(0.5)
+    except KeyboardInterrupt:
+        if started.get("running") is not None:
+            started["running"].stop()
+        server.join()
+    if "error" in started:
+        raise started["error"]
 
 
 def _run_with_windows(running: Running, host) -> None:
@@ -601,6 +679,12 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     on_started runs once the server answers; by default it opens the browser tabs (or prints the
     URLs with --no-browser). The macOS app passes its own (see macapp.py).
     """
+    from lbd import _durable
+
+    from . import workers
+    from .config import Config, ConfigError
+    from .server import AppState, create_app
+
     cfg = Config()
     for d in dirs:
         try:
@@ -638,8 +722,12 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
     lock = None
     if not args.dev and not _leave_record_alone(args, port, state.token):
         lock = lock_path()
-        lock.write_text(json.dumps({"port": port, "token": state.token, "pid": os.getpid(),
+        # in one step: another `lbd-view` (a double-clicked file) reading it half written would find
+        # no running viewer
+        part = lock.with_name(f"{lock.name}.tmp-{os.getpid()}")
+        part.write_text(json.dumps({"port": port, "token": state.token, "pid": os.getpid(),
                                     "settings": str(cfg.dir)}), encoding="utf-8")
+        _durable.replace(part, lock)
     running = Running(state, server, port, lock)
     state.on_stop = running.stop                 # POST /api/stop (lbd-view --stop)
     if not args.dev:
@@ -757,6 +845,8 @@ def _start_update_check(state: AppState) -> None:
     """A real start (not --dev): the check for a new version, in the background, once a day; and
     the reminder for the first page that asks (updates.py). LBD_NO_UPDATE_CHECK=1 skips it (tests
     that start a real viewer, so they never ask GitHub)."""
+    from .config import ConfigError
+
     if os.environ.get("LBD_NO_UPDATE_CHECK") == "1":
         return
     try:
@@ -774,6 +864,9 @@ def _start_update_check(state: AppState) -> None:
 def _note_version(cfg: Config) -> Optional[str]:
     """Record this version as the one using the settings; the message for the user if the one
     used before was newer (an older version installed over it), else None."""
+    from . import updates
+    from .config import ConfigError
+
     try:
         notice = updates.older_than_before(cfg.note_version(VERSION))
     except ConfigError as e:                     # unreadable settings: the viewer's page says so too

@@ -115,7 +115,7 @@ export function FigureControls({ info, resolved, update, view, styles, defaultSt
           </div>
         )}
         {/* what plugins add to this view: a plot type's options, plot options, drawings (plan 30h) */}
-        <FigurePluginOptions kind={kind} spec={view} update={update} />
+        <FigurePluginOptions kind={kind} spec={view} update={update} notes={result?.drawing_notes} />
       </Fold>
 
       <Fold kind="card" name="axes" title="Axes" badge="labels · limits · ticks" open={!!open.axes} onToggle={setOpen}>

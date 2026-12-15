@@ -2,14 +2,17 @@
 // first. The suggestions' lists (style schema, matplotlib's names, the style catalogue) are
 // fetched once per page.
 
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 
 import { api } from "./api";
 import type { EditorWords, StyleCatalogue } from "./api";
 import { FloatingWindow } from "./FloatingWindow";
-import { JsonEditor } from "./JsonEditor";
 import { callSuggestions, styleSuggestions } from "./jsonTools";
 import type { SchemaNode, Suggestion } from "./jsonTools";
+
+// The editor (CodeMirror, a third of the page's script) is loaded the first time a JSON window
+// opens, not with the page: most uses of LBD never open one, and the page starts sooner without it.
+const JsonEditor = lazy(() => import("./JsonEditor").then((m) => ({ default: m.JsonEditor })));
 
 let words: Promise<{ words: EditorWords; schema: SchemaNode }> | null = null;
 
@@ -109,18 +112,20 @@ export function JsonWindow({ id, title, value, check, onApply, onClose, holds, h
           </button>
         </div>
       )}
-      <JsonEditor
-        value={value}
-        check={check}
-        onApply={(v) => {
-          setAsking(false);
-          onApply(v);
-        }}
-        pathPrefix={holds === "calls" ? "calls" : ""}
-        suggest={suggest}
-        onDirtyChange={setDirty}
-        hint={hint}
-      />
+      <Suspense fallback={<div className="muted pad">Loading the editor…</div>}>
+        <JsonEditor
+          value={value}
+          check={check}
+          onApply={(v) => {
+            setAsking(false);
+            onApply(v);
+          }}
+          pathPrefix={holds === "calls" ? "calls" : ""}
+          suggest={suggest}
+          onDirtyChange={setDirty}
+          hint={hint}
+        />
+      </Suspense>
     </FloatingWindow>
   );
 }

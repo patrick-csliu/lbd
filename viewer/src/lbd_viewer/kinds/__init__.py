@@ -32,6 +32,7 @@ class Interaction:
     strips: Optional[str] = None  # None, "cuts" or "histograms"
     syncs = True                  # False: a panel without x and y to share (`meta.sync` is empty)
     log_x = True                  # False: the horizontal axis stays linear
+    log_y = True                  # False: the vertical axis stays linear too
 
     def __init__(self, session: Any):
         self.s = session
@@ -203,7 +204,7 @@ def page_row(name: str) -> Optional[Dict[str, Any]]:
     kind = plot_kinds.KINDS.get(name)
     return {"cursor_types": list(c.cursor_types), "strips": c.strips, "syncs": c.syncs,
             "axes": "3d" if kind is not None and kind.three_d else "2d",
-            "scales": ["x", "y"] if c.log_x else ["y"], "find": c.find is not Interaction.find}
+            "scales": [a for a, on in (("x", c.log_x), ("y", c.log_y)) if on], "find": c.find is not Interaction.find}
 
 
 def for_session(s: Any) -> Interaction:

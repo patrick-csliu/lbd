@@ -24,6 +24,15 @@ TITLE = "LBD Viewer"
 DEFAULT_SIZE = (1280, 860)
 MIN_SIZE = (640, 420)
 STOP_WAIT = 5.0          # seconds the loop may take to end after its windows were closed
+STARTING_WAIT = 10.0     # seconds to wait for the windows' loop, or for the "Starting" window
+# What LBD's window shows while the viewer starts (plan 41, A2): the window comes at once, the page
+# about a second later, in the same window.
+STARTING_HTML = """<!doctype html><html><head><meta charset="utf-8"><title>LBD Viewer</title><style>
+html, body { height: 100%; margin: 0; }
+body { display: flex; align-items: center; justify-content: center; font: 15px system-ui, sans-serif;
+       color: #555; background: #f6f7f9; }
+@media (prefers-color-scheme: dark) { body { color: #bbb; background: #1e1f22; } }
+</style></head><body>Starting LBD Viewer…</body></html>"""
 
 
 def _end_loop() -> None:
@@ -51,21 +60,78 @@ class WindowHost:
         self._lock = threading.Lock()
         self._windows: List[Any] = []         # the visible windows, last opened or focused last
         self._keeper = None
+        self._starting_wanted = False         # `open_starting` was asked: `run` shows that window first
+        self._starting_made = threading.Event()   # ... and it is there (or couldn't be made)
+        self.ready = threading.Event()        # a window has shown its page, or none will come: see `open_starting`
+        self._starting = None                 # the window shown while the viewer starts, until its first page
+        self._starting_closed = False         # ... closed by the user before that: no first window then
         self._stopping = False
         self._running = False                 # the loop runs (webview.start hasn't returned)
         self._engine_said = False
+        self._page_asked = False              # a viewer page was opened (`open`)
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True   # Help and other links: the default browser
         webview.settings["ALLOW_DOWNLOADS"] = False                 # saving goes through the Save dialog (api.ts)
 
     # -- windows
 
+    def open_starting(self) -> None:
+        """Ask for the window shown while the viewer starts ("Starting LBD Viewer…"): `run` opens it
+        as soon as its loop runs, and the first page opened (`open`) is shown in it.
+
+        Not made here, before the loop: pywebview runs the whole loop in the first window made, which
+        must be the hidden one that lives as long as the program. With this one first, bringing it
+        forward (LBD started again) froze the program on Windows.
+
+        `ready` is set once it shows its words. Load nothing big in another thread before: the web
+        engine's own loading (.NET and WebView2 on Windows) at the same time as a compiled Python
+        module's (matplotlib's) locked Windows' loader for good in about one start in nine."""
+        self._starting_wanted = True
+
+    def _make_starting(self) -> None:
+        """Open the "Starting" window (in a thread of its own, once the hidden window is there)."""
+        try:
+            self._keeper.events.shown.wait(STARTING_WAIT)
+            with self._lock:
+                if self._stopping:
+                    return
+            w = self._new(html=STARTING_HTML)
+            with self._lock:
+                if w in self._windows:        # (else closed already)
+                    self._starting = w
+                else:
+                    self._starting_closed = True
+        except Exception as e:                # noqa: BLE001 - the first page then opens a window of its own
+            from . import log
+
+            log.write("Warning", f"the window shown while LBD Viewer starts couldn't be opened: {e}")
+            self.ready.set()
+        finally:
+            self._starting_made.set()
+
     def open(self, url: str) -> None:
-        """A new window showing `url`."""
+        """A window showing `url`: the "Starting" window when it is still waiting for its page, else
+        a new one. Nothing when the user closed the "Starting" window before the first page: they
+        didn't want LBD's window after all (LBD stops after its idle time, as with no page)."""
+        self._page_asked = True
+        if self._starting_wanted:
+            self._starting_made.wait(STARTING_WAIT)      # the viewer was ready before its window
+        with self._lock:
+            starting, self._starting = self._starting, None
+            closed, self._starting_closed = self._starting_closed, False
+        if closed:
+            return
+        if starting is not None:
+            starting.load_url(url)
+            return
+        self._new(url=url)
+
+    def _new(self, url: Optional[str] = None, html: Optional[str] = None):
+        """A new visible window (a page's address, or `html`), its size and place followed."""
         size, place = self._remembered()
         if self._windows:                     # a second window: a little below and right of the last
             place = None
         with self._lock:
-            w = self.webview.create_window(TITLE, url, width=size[0], height=size[1],
+            w = self.webview.create_window(TITLE, url, html=html, width=size[0], height=size[1],
                                            x=place[0] if place else None, y=place[1] if place else None,
                                            min_size=MIN_SIZE, text_select=True, minimized=bool(self.debug_port))
             self._windows.append(w)
@@ -84,12 +150,13 @@ class WindowHost:
         w.events.closing += lambda: self._remember(known)
         w.events.closed += lambda: self._closed(w)
         w.events.loaded += self._said_engine
+        return w
 
     def focus(self) -> bool:
         """Bring the last window to the front; False when there is no window to bring."""
         with self._lock:
             w = self._windows[-1] if self._windows else None
-        if w is None:
+        if w is None or w is self._starting:   # (still "Starting": its page comes with `open`)
             return False
         try:
             w.restore()                        # from the taskbar or the Dock, if it was minimized
@@ -108,10 +175,16 @@ class WindowHost:
         with self._lock:
             if w in self._windows:
                 self._windows.remove(w)
+            if w is self._starting:
+                self._starting = None
+                self._starting_closed = True
+                self.ready.set()
 
     def _said_engine(self) -> None:
-        """Once, in the log: the web engine the windows use (pywebview's renderer)."""
-        if not self._engine_said:
+        """A window shows its page. Once, in the log: the web engine the windows use (pywebview's renderer)."""
+        self.ready.set()
+        if self._page_asked and not self._engine_said:   # (not for the "Starting" words: the log loads the
+                                                         # viewer's modules, which are on their way then)
             self._engine_said = True
             from . import log
 
@@ -140,6 +213,8 @@ class WindowHost:
         if storage is not None:
             storage.mkdir(parents=True, exist_ok=True)
             kw["storage_path"] = str(storage)
+        if self._starting_wanted:
+            threading.Thread(target=self._make_starting, daemon=True, name="LBD's first window").start()
         icon = _icon()
         if icon and sys.platform.startswith("linux"):
             kw["icon"] = icon                  # Windows and macOS take the program's own icon

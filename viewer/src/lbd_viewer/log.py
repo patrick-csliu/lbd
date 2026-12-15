@@ -205,6 +205,11 @@ class Said(str):
         return out
 
 
+class DrawingNote(Said):
+    """A plugin's note about one of a figure's drawings (`lbd.plugins.PluginNote`): the Figure page
+    shows it in that drawing's box, not with the figure's warnings (plan 41)."""
+
+
 def causes_of(*lists: Iterable[str]) -> Dict[str, str]:
     """{message: cause} of the messages that know their cause (`Said`), for an answer's `causes`."""
     return {str(w): w.cause for each in lists for w in each if isinstance(w, Said)}

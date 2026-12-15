@@ -334,3 +334,19 @@ def test_a_preview_without_its_saved_view_says_which_plugin_it_needs(viewer, pol
         about = json.loads(r.headers["X-LBD-Preview"])
         assert about["source"] == "automatic" and about.get("needs") == needs
     assert no_demo_code()
+
+
+def test_the_style_catalogue_follows_the_plugins_plot_types(viewer):
+    """Plan 41, B2: the Styles forms' catalogue lists what each plot type sets itself, and a
+    plugin's plot type comes and goes with the plugin (it was made once: a type turned on later
+    was missing until LBD started again)."""
+    client, _ = viewer
+
+    def types():
+        return {k["name"] for k in client.get("/api/style-catalogue").json()["kinds"]}
+
+    assert "lbd-demo:polar" in types()
+    client.post("/api/plugins/lbd-demo/off").raise_for_status()
+    assert "lbd-demo:polar" not in types()
+    client.post("/api/plugins/lbd-demo/on").raise_for_status()
+    assert "lbd-demo:polar" in types()

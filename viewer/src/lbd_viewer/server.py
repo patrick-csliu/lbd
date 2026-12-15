@@ -15,6 +15,7 @@ import contextvars
 import dataclasses
 import functools
 import getpass
+import itertools
 import json
 import logging
 import math
@@ -405,11 +406,26 @@ class AppState:
         _seen_file(p)                       # for the log's line, if this request's answer is a message
         if _key(p) in self.opened:
             return p
-        for root in self.config.settings()["roots"]:
-            r = Path(root).resolve()
+        from .library import REACHABLE
+
+        roots = self.config.settings()["roots"]
+        # where each folder really is, as last found (never waits for a network share that doesn't
+        # answer: one such folder held up the files of all the others, plan 41, A5); then, before
+        # refusing, asked of the system itself
+        known = [Path(look.resolved) for look in REACHABLE.look(roots).values()]
+        for r in itertools.chain(known, (Path(root).resolve() for root in roots)):
             if p == r or _is_relative_to(p, r):
                 return p
         raise HTTPException(403, "this path is not inside one of your folders")
+
+    def gone_folder(self, path: str) -> bool:
+        """`path` is in an open folder that isn't there now, or hasn't answered for seconds: asking
+        its disk anything could wait as long again."""
+        from .library import REACHABLE
+
+        p = Path(path)
+        return any(not look.exists and (p == Path(root) or _is_relative_to(p, Path(root)))
+                   for root, look in REACHABLE.look(self.config.settings()["roots"]).items())
 
 
 def _key(p: Path) -> str:
@@ -665,6 +681,12 @@ class RenderBody(_Body):
     # The Styles page's preview (plan 20.21, bug 4): `style` is a complete style that replaces the
     # preset and the file's own, so a setting removed from the preset shows as removed
     style_complete: bool = False
+    # Which figure of a page this is (plan 41, A1): `newest_key` names the page's figure (one tab,
+    # or the Styles preview) and `newest` counts up with each one asked; an older one still waiting
+    # for a drawing worker is dropped once a newer one with the same key came (409), so the newest
+    # never waits behind figures nobody will see
+    newest_key: Optional[str] = Field(default=None, max_length=100)
+    newest: Optional[int] = None
 
 
 # ---- plan 30e, lane 3e: a plugin's exporter (plugin_outputs.py) ----
@@ -1156,18 +1178,26 @@ def style_file_style(p: Path) -> Style:
 
 
 @functools.lru_cache(maxsize=1)
-def _catalogue() -> Dict[str, Any]:
-    """The style forms' catalogue (lbd.plot.style.catalogue): the same for the viewer's whole run
-    (this matplotlib's rcParams, the built-in style), so it is made once. With `kinds`: what each
-    plot type sets itself (Kind.set_by_lbd: view paths; Kind.style_set_by_lbd: style paths, each
-    {path or group: why}), so the forms show such a field as "set by LBD for <type>: <why>"."""
+def _catalogue_fixed() -> Dict[str, Any]:
+    """The part of the catalogue that is the same for the viewer's whole run (this matplotlib's
+    rcParams, the built-in style, the cycle's properties), so it is made once."""
     from lbd.plot.rcparams import cycle_properties
     from lbd.plot.style import catalogue
 
+    # the properties a property cycle may set, with each one's input (plan 29 item 5)
+    return {**catalogue(), "cycle": cycle_properties()}
+
+
+def _catalogue() -> Dict[str, Any]:
+    """The style forms' catalogue (lbd.plot.style.catalogue). With `kinds`: what each plot type
+    sets itself (Kind.set_by_lbd: view paths; Kind.style_set_by_lbd: style paths, each {path or
+    group: why}), so the forms show such a field as "set by LBD for <type>: <why>". The types are
+    listed again on each call: a plugin turned on or off adds or takes away its own (plan 41, B2;
+    made once, a plugin's type turned on later was missing until LBD started again)."""
+    plugin_draw.declare()                              # the parts of the plugins that are on
     kinds = [{"name": k.name, "title": k.title, "set_by_lbd": dict(k.set_by_lbd),
               "style_set_by_lbd": dict(k.style_set_by_lbd)} for k in list(rnd.kinds.KINDS.values())]
-    # the properties a property cycle may set, with each one's input (plan 29 item 5)
-    return {**catalogue(), "kinds": kinds, "cycle": cycle_properties()}
+    return {**_catalogue_fixed(), "kinds": kinds}
 
 
 def axis_step(data: Any) -> Dict[str, Any]:
@@ -1442,8 +1472,8 @@ def _figure_values(p: Path, spec: Any, style: Style, saved: bool) -> List[str]:
     return []                                          # (render_file always reads its values first)
 
 
-def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved: bool
-                ) -> Tuple[bytes, Dict[str, Any], List[str]]:
+def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved: bool,
+                drop_if: Optional[Callable[[], bool]] = None) -> Tuple[bytes, Dict[str, Any], List[str]]:
     """A Figure-page picture or export (F-208, F-212): (bytes, resolved spec, LBD's warnings).
 
     - Drawn in a worker process (workers.py) with a time limit, RENDER_LIMIT: one figure that
@@ -1471,20 +1501,40 @@ def draw_figure(p: Path, spec: Any, style: Style, fmt: str, display: bool, saved
     try:
         if drawing:
             r = plugin_draw.shared().run(drawing, workers.draw_figure, str(p), spec, style, fmt, display, CREATOR,
-                                         saved, whole, budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+                                         saved, whole, budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}",
+                                         drop_if=drop_if)
         else:
             r = workers.shared().run(workers.draw_figure, str(p), spec, style, fmt, display, CREATOR, saved, whole,
-                                     budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}")
+                                     budget, off, limit=RENDER_LIMIT, what=f"the figure of {p.name}", drop_if=drop_if)
     except workers.MemoryRefused as e:
         if e.ask:
             raise AskFirst(str(e), e.need, e.free) from None
         raise ExploreError(str(e)) from None
     data, resolved = r.value
     said: List[str] = list(early)
+    from lbd.plugins import PluginNote
+
     for category, text in r.warnings:
         if plugin_draw.said(category) and "is still being written" not in text and text not in said:
-            said.append(log.Said(text, lbd.io.cause_of(category)))
+            kind = log.DrawingNote if issubclass(category, PluginNote) else log.Said
+            said.append(kind(text, lbd.io.cause_of(category)))
     return data, resolved, said
+
+
+def _drawing_notes(notes: List[str]) -> Tuple[List[Dict[str, Any]], List[str]]:
+    """A figure's drawing notes ("Fit 0.1.0: drawings[0] (Saved fit): made along y …",
+    lbd.plot.additions.NOTE_OF): ([{"index": i, "text": the words after the drawing's name}] for
+    their boxes, the notes that name no drawing, which stay with the figure's warnings)."""
+    from lbd.plot.additions import NOTE_OF
+
+    placed, unplaced = [], []
+    for note in notes:
+        m = NOTE_OF.search(note)
+        if m is None:
+            unplaced.append(note)
+        else:
+            placed.append({"index": int(m.group(1)), "text": note[m.end():]})
+    return placed, unplaced
 
 
 def _merged(*lists: List[str]) -> List[str]:
@@ -3087,6 +3137,9 @@ def create_app(state: AppState) -> FastAPI:
         for kind, paths in (("files", body.files), ("dirs", body.dirs)):
             for path in paths:
                 try:
+                    if state.gone_folder(path):
+                        out[kind][path] = None         # as when its disk says so, without waiting for it
+                        continue
                     p = state.check_allowed(path)
                     if kind == "files":
                         out[kind][path] = file_version(p) if p.is_file() else None
@@ -3673,6 +3726,21 @@ def create_app(state: AppState) -> FastAPI:
             return cfg.resolve(preset=preset, file_style=own), preset
         return cfg.resolve(preset=preset, file_style=own, ui_override=over), preset
 
+    # the newest figure asked for by each page's figure (RenderBody.newest_key, plan 41 A1)
+    newest: Dict[str, int] = {}
+    newest_lock = threading.Lock()
+
+    def _replaced(body: RenderBody) -> Optional[Callable[[], bool]]:
+        """For a figure that names its page: whether a newer one of that page came meanwhile."""
+        key, mine = body.newest_key, body.newest
+        if key is None or mine is None:
+            return None
+        with newest_lock:
+            if len(newest) > 1000:                      # pages long gone: forgotten
+                newest.clear()
+            newest[key] = max(newest.get(key, mine), mine)
+        return lambda: newest.get(key, mine) > mine
+
     @app.post("/api/render")
     def render_view(body: RenderBody):
         p = state.check_allowed(body.path)
@@ -3684,9 +3752,16 @@ def create_app(state: AppState) -> FastAPI:
             style, preset = _style_for(body, p, notes)
             # The UI only shows the controls that apply, so settings left over from another plot
             # type are expected here and not reported (warn_unused=False in the worker).
-            svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole)
+            try:
+                svg, spec, drawn = draw_figure(p, body.spec, style, "svg", True, saved=not body.whole,
+                                               drop_if=_replaced(body))
+            except workers.TaskStopped:
+                raise HTTPException(409, "a newer figure of this page was asked for, so this one wasn't drawn") from None
             header = lbd.info(p)
         warns = _merged(warns, drawn)
+        # a drawing's notes go to its box on the page (plan 41), not with the figure's warnings
+        drawing_notes, unplaced = _drawing_notes([w for w in warns if isinstance(w, log.DrawingNote)])
+        warns = [w for w in warns if not isinstance(w, log.DrawingNote) or w in unplaced]
         spec = {**spec, "style_grid": bool(style.rc("axes.grid"))}   # where the Grid tick starts (16.32)
         # drawn with the style saved in the file, and how that style differs from the preset of its
         # name here: whichever is drawn, so Figure's style choice reads the same either way (plan 35 §17)
@@ -3699,7 +3774,7 @@ def create_app(state: AppState) -> FastAPI:
         return {"svg": svg.decode("utf-8"), "spec": spec, "preset": preset, "preset_version": preset_version,
                 "size_mm": list(style.size_mm), "warnings": notes + warns, "causes": log.causes_of(warns),
                 "style_saved": from_file, "style_in_file": in_file,
-                "style_differences": differences}
+                "style_differences": differences, "drawing_notes": drawing_notes}
 
     # -- Explore view (explore.py): a session per Explore tab, pictures of its current view
 

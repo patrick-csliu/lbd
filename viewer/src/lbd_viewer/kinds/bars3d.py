@@ -23,6 +23,9 @@ class Bars3d(Matrix):
     name = kind = "bars3d"
     model = bars3d.Bars3dModel
     cursor_types: Tuple[str, ...] = ()
+    # the bars stand at the cells' places (bars3d.CELLS_WHY): no log scale on either axis, also not
+    # one left on from the plot type before (it stopped the picture: plan 41, B1)
+    log_x = log_y = False
     fixed_layout = True    # turning moves the tick labels, and no new layout helps: laid out once per size
 
     def setup(self) -> None:

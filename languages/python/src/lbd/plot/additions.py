@@ -11,6 +11,8 @@ not drawn; an entry with wrong options is refused when given, and left out with 
 comes from a saved view.
 """
 
+import re
+import warnings
 from dataclasses import dataclass
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 
@@ -87,12 +89,37 @@ def missing(items: List[Dict[str, Any]]) -> List[str]:
     return list(dict.fromkeys(item["type"] for item in items if item["type"] not in ADDITIONS))
 
 
+NOTE_OF = re.compile(r"drawings\[(\d+)\] \([^)]*\): ")
+"""Where a drawing's note (`lbd.plugins.PluginNote`) says which drawing it is about, as `draw`
+words it: "drawings[0] (Saved fit): …" (after the plugin's name, which the viewer puts first)."""
+
+
 def draw(fig: Any, ax: Any, model: Any, d: Any, spec: Dict[str, Any], style: Any) -> bool:
     """Draw the view's additions in list order (those whose type is registered). True when they
-    drew a labelled artist (the legend then shows it, as for a call's)."""
+    drew a labelled artist (the legend then shows it, as for a call's).
+
+    A drawing's notes (`lbd.plugins.PluginNote`: plain words about that drawing, e.g. why it draws
+    nothing here) are said again starting with "drawings[i] (title): ", so the Figure page shows
+    each in its drawing's box (`NOTE_OF`); its other warnings are said as they came."""
     before = len(ax.get_legend_handles_labels()[1])
-    for item in spec.get("drawings") or []:
+    for i, item in enumerate(spec.get("drawings") or []):
         a = ADDITIONS.get(item["type"])
-        if a is not None:
+        if a is None:
+            continue
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
             a.draw(fig, ax, model, d, spec, style, item["options"])
+        for w in caught:
+            text = str(w.message)
+            if _is_note(w.category):
+                text = f"drawings[{i}] ({a.title}): {text}"
+            warnings.warn_explicit(text, w.category, w.filename, w.lineno)
     return len(ax.get_legend_handles_labels()[1]) > before
+
+
+def _is_note(category: type) -> bool:
+    """A plugin's note about its drawing (lbd.plugins is only imported once a plugin's drawing
+    said something: `import lbd.plot` never imports it)."""
+    from lbd.plugins.api import PluginNote
+
+    return issubclass(category, PluginNote)
