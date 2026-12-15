@@ -1769,6 +1769,10 @@ class LibraryIndex:
         self.watcher.stop()
         self.status["watching"] = []
 
+    def wrote(self, path: Any) -> None:
+        """LBD wrote the new file `path` (a converted one): its folder is checked within a second or so."""
+        self.watcher.notice(str(Path(path).resolve().parent))
+
     def wake(self) -> None:
         """Check every open folder now (a folder added or removed, a setting changed)."""
         self._full_wanted = True

@@ -2128,7 +2128,7 @@ def add_plugin_routes(app: FastAPI, state: AppState) -> None:
         if to is not None and not to.is_dir():
             raise HTTPException(400, f"{to} isn't a folder; choose the folder for the new files")
         return plugin_files.convert(state.plugins, state.jobs, state.library, paths, body.converter,
-                                    body.parameters or {}, to, body.again)
+                                    body.parameters or {}, to, body.again, on_written=state.library.wrote)
 
     @app.post("/api/plugins/{plugin_id}/stop")
     def plugins_stop(plugin_id: str, body: PluginStopBody):

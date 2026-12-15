@@ -123,6 +123,18 @@ def test_the_full_check_finds_a_file_whose_notice_was_lost(running, folder, monk
     assert lost, "the notice wasn't suppressed: the test proves nothing"
 
 
+def test_a_file_lbd_wrote_itself_needs_no_notice(running, folder):
+    """A converted file shows in the Library at once, also when the system's notice is late or lost
+    (seen on GitHub's macOS: the second of two converted files wasn't listed)."""
+    ix = running(lambda ix: setattr(ix.watcher, "accept", lambda path: False))
+    _wait_for(lambda: ix.status["scans"])
+    _small_file(folder / "written.lbd", "written by LBD")
+    time.sleep(1.5)
+    assert not _listed(ix, "written by LBD")               # no notice: not known yet
+    ix.wrote(folder / "written.lbd")
+    _wait_for(lambda: _listed(ix, "written by LBD"))
+
+
 def test_a_network_drive_gets_timed_checks_only(running, folder, monkeypatch):
     monkeypatch.setattr(library_watch, "on_network_drive", lambda path: True)
 

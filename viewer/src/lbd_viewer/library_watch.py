@@ -194,6 +194,15 @@ class Watcher:
                 self._first_notice = time.monotonic()
         self.on_notice()
 
+    def notice(self, folder: str) -> None:
+        """LBD itself wrote a file into `folder`: check it soon, without relying on the system's
+        notice (one can come late or be lost)."""
+        with self._lock:
+            self._pending[folder] = self._pending.get(folder, False)
+            if self._first_notice is None:
+                self._first_notice = time.monotonic()
+        self.on_notice()
+
     def due(self, now: float) -> Dict[str, bool]:
         """The folders to check now ({folder: also its subfolders}): those notified at least
         DEBOUNCE seconds ago, and the timed ones whose time came. A folder whose observer stopped

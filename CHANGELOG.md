@@ -10,6 +10,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Faster, and figures that don't jump** (plan 41)
 
 - **Double-clicking a file while LBD Viewer runs hands it over in a fraction of the time**: the second program sent the file only after loading the whole viewer (about a second).
+- **A converted file shows in the Library right away**: LBD tells its Library about the files it converts, instead of waiting for the system to report them (a late or lost report could hide one for minutes).
 - **Figures draw about 6 % faster**, looking exactly the same: LBD chooses an axis' ticks once per drawing, not each time matplotlib asks.
 - **LBD Viewer answers faster**: its settings and the style presets are read again only when their files change.
 - **A folder on a network share that can't be reached no longer holds up the viewer**: not its start page, the Library or the files in your other folders. It is checked in the background.
