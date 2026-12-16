@@ -90,8 +90,9 @@ def numbers(m: models.Model, parameters: dict, units: dict, errors=None, fixed=(
     """The parameters as LBD's numbers, named by the model, held ones marked, a peak's place on x
     said so (LBD draws it over a map); then `x_start`, what a decay is counted from. `titles`: other words
     for some (a map model's, with the names of the file's axes)."""
+    titles = {**m.titles, **(titles or {})}
     out = [Number(n, v, error=None if errors is None or n in fixed else errors[n], unit=units.get(n, ""),
-                  fixed=n in fixed, on="x" if n in m.places else None, **({"title": titles[n]} if n in (titles or {}) else {}))
+                  fixed=n in fixed, on="x" if n in m.places else None, **({"title": titles[n]} if n in titles else {}))
            for n, v in parameters.items()]
     if "x_start" in m.options:
         out.append(Number("x_start", float(m.options["x_start"]), unit=units.get("tau", ""), fixed=True, title="counted from"))
@@ -132,6 +133,11 @@ def _fit(do):
         raise PluginError(str(e)) from None
 
 
+def _rng(m: models.Model, ctx):
+    """LBD's random generator, for a script whose own fit takes one (LBD keeps the seed with the results)."""
+    return ctx.rng if ctx is not None and "rng" in m.asks.get("fit", ()) else None
+
+
 def units_of(m: models.Model, units: dict) -> dict:
     return {n: models.unit_of(m.units[n], units) if n in m.units else "" for n in m.parameters}
 
@@ -147,7 +153,7 @@ def fit_curve(grid, *, fit_range=None, model="gaussian", degree=2, peaks=2, cons
     m = settled(chosen(model, 1, degree=degree, peaks=peaks), constraints, x[np.isfinite(x) & np.isfinite(y)])
     start, fixed, limits = held(m, constraints)
     units = {"x": grid.xq.unit, "value": grid.value.unit}
-    r = _fit(lambda: engine.fit_curve(m, x, y, units=units, start=start, fixed=fixed, bounds=limits))
+    r = _fit(lambda: engine.fit_curve(m, x, y, units=units, start=start, fixed=fixed, bounds=limits, rng=_rng(m, ctx)))
     notes, errors = [], None
     if refits:
         errors, note = refitted(m, x, y, r, refits, ctx, units=units, fixed=fixed, bounds=limits)
@@ -198,7 +204,7 @@ def refitted(m, x, y, r, refits: int, ctx, **keywords):
         ctx.check_cancel()
         pick = ctx.rng.choice(ok, size=ok.size, replace=True)
         try:
-            again = engine.fit_curve(m, x[pick], y[pick], start={n: r.parameters[n] for n in free}, **keywords)
+            again = engine.fit_curve(m, x[pick], y[pick], start={n: r.parameters[n] for n in free}, rng=_rng(m, ctx), **keywords)
         except FitError:
             continue                                        # a draw that can't be fitted counts as not made
         found.append([again.parameters[n] for n in free])
@@ -217,7 +223,7 @@ def fit_map(grid, *, model="gaussian_2d", constraints=None, ctx=None):
     m = _map_model(grid, model)
     start, fixed, limits = held(m, constraints)
     units = {"x": grid.xq.unit, "y": grid.tq.unit, "value": grid.value.unit}
-    r = _fit(lambda: engine.fit_image(m, grid.x, grid.t, grid.a, units=units, start=start, fixed=fixed, bounds=limits))
+    r = _fit(lambda: engine.fit_image(m, grid.x, grid.t, grid.a, units=units, start=start, fixed=fixed, bounds=limits, rng=_rng(m, ctx)))
     notes = []
     if m.name == "gaussian_2d" and units["x"] != units["y"] and "angle" not in r.fixed:
         notes.append("x and y have different units: sigma_x and sigma_y are given in each axis's unit, "

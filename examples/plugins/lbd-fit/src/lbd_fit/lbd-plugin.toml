@@ -108,6 +108,7 @@ hide_data = true
 offered_on = ["heatmap"]
 min_points = 8
 seconds = 120
+random = true                            # a fit script may ask for random numbers: LBD records the seed
 results = "from_function"
 
   [contributions.analyses.parameters.model]

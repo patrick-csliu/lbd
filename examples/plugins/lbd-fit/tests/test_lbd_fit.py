@@ -670,3 +670,226 @@ def test_a_script_whose_model_gives_wrong_values_is_said(tmp_path):
     ''', "wrong_guess.py"))
     with pytest.raises(lbd_fit.FitError, match="The guess gives 1 starting values; the model has 2 parameters"):
         lbd_fit.fit_curve(wrong_guess, X, X)
+
+
+# ---- what a script may bring besides a model (plan 42) --------------------------------------------
+
+DECAY = """
+    import numpy as np
+
+    def model(x, amplitude, tau, offset):
+        return amplitude * np.exp(-x / tau) + offset
+
+    def guess(x, values):
+        return [values[0] - values[-1], 3.0, values[-1]]
+"""
+
+
+def test_a_scripts_own_fit_is_used_as_it_is_with_its_errors(tmp_path):
+    """Points far off pull least squares away; the script's robust fit isn't fitted again after."""
+    import lbd_fit
+
+    own = DECAY + """
+    from scipy.optimize import least_squares
+
+    def fit(x, values, start):
+        p = least_squares(lambda p: model(x, *p) - values, list(start.values()), loss="soft_l1", f_scale=0.05).x
+        return {"amplitude": (p[0], 0.5), "tau": (p[1], 0.25), "offset": p[2]}
+    """
+    plain, robust = (lbd_fit.load_script(script(tmp_path, t, n)) for t, n in ((DECAY, "plain.py"), (own, "robust.py")))
+    y = noisy(plain, [X], [3.0, 2.0, 0.5])
+    y[::20] += 3.0
+    a, b = lbd_fit.fit_curve(plain, X, y), lbd_fit.fit_curve(robust, X, y)
+    assert abs(a.parameters["offset"] - 0.5) > 0.05 and b.parameters["offset"] == pytest.approx(0.5, abs=0.02)
+    assert b.parameters["tau"] == pytest.approx(2.0, abs=0.05)
+    assert (b.errors["amplitude"], b.errors["tau"]) == (0.5, 0.25) and np.isnan(b.errors["offset"])
+    assert b.fitted == pytest.approx(robust.evaluate([X], list(b.parameters.values())))
+    assert b.r_squared == pytest.approx(1 - np.sum(b.residuals ** 2) / np.sum((y - y.mean()) ** 2))
+
+
+def own_fit(tmp_path, body, takes="", name="own.py"):
+    import lbd_fit
+
+    return lbd_fit.load_script(script(tmp_path, f"def model(x, a, b):\n    return a * x + b\n\ndef fit(x, values, start{takes}):\n    {body}\n", name))
+
+
+@pytest.mark.parametrize("body, error, what", [
+    ("return {'a': 1}", "ScriptError", r"fit\(\) gives no b \(it gives a\)"),
+    ("return {'a': 1, 'b': 2, 'c': 3}", "ScriptError", r"fit\(\) gives c, which model\(\) doesn't take"),
+    ("return [1, 2]", "ScriptError", r"fit\(\) returns its results by name"),
+    ("return {'a': 'x', 'b': 2}", "ScriptError", r"fit\(\) gives 'x' for a, not a number"),
+    ("return {'a': (1, -1), 'b': 2}", "ScriptError", "an error isn't negative"),
+    ("return {'a': float('nan'), 'b': 2}", "FitError", "found no number for a"),
+    ("return {'a': 1, 'b': 2}, [[1]]", "ScriptError", r"covariance has the shape \(1, 1\), not \(2, 2\)"),
+    ("raise ValueError('no dip here')", "ScriptError", r"line 5: fit\(\) failed: ValueError: no dip here"),
+])
+def test_what_a_scripts_fit_gives_is_checked(tmp_path, body, error, what):
+    import lbd_fit
+
+    with pytest.raises(getattr(lbd_fit, error), match=what):
+        lbd_fit.fit_curve(own_fit(tmp_path, body), X, X)
+
+
+def test_held_and_limited_parameters_reach_a_scripts_fit_or_are_refused(tmp_path):
+    import lbd_fit
+
+    deaf = own_fit(tmp_path, "return {'a': 1, 'b': 2}")
+    with pytest.raises(lbd_fit.FitError, match="can't hold a parameter"):
+        lbd_fit.fit_curve(deaf, X, X, fixed={"b": 1.0})
+    with pytest.raises(lbd_fit.FitError, match="can't limit a parameter"):
+        lbd_fit.fit_curve(deaf, X, X, bounds={"b": (0, None)})
+    hears = own_fit(tmp_path, "assert limits == {'a': (0.0, None), 'b': (None, None)}; return {'a': start['a'] + 1, **fixed}",
+                    ", *, fixed, limits", "hears.py")
+    r = lbd_fit.fit_curve(hears, X, X, fixed={"b": 4.0}, bounds={"a": (0, None)}, start={"a": 2.0})
+    assert r.parameters == {"a": 3.0, "b": 4.0} and r.fixed == ("b",) and r.errors["b"] == 0
+    changes = own_fit(tmp_path, "return {'a': 1, 'b': 2}", ", *, fixed", "changes.py")
+    with pytest.raises(lbd_fit.FitError, match="b is held at 4, and the script's fit changed it to 2"):
+        lbd_fit.fit_curve(changes, X, X, fixed={"b": 4.0})
+    outside = own_fit(tmp_path, "return {'a': 1, 'b': 2}", ", *, limits", "outside.py")
+    with pytest.raises(lbd_fit.FitError, match="gives b = 2, outside its limits"):
+        lbd_fit.fit_curve(outside, X, X, bounds={"b": (3, None)})
+
+
+def test_a_scripts_random_numbers_are_made_again_from_the_seed(tmp_path):
+    import lbd_fit
+
+    m = own_fit(tmp_path, "return {'a': rng.normal(), 'b': 0}", ", *, rng")
+    one, two = (lbd_fit.fit_curve(m, X, X, rng=np.random.default_rng(5)).parameters["a"] for _ in range(2))
+    assert one == two != lbd_fit.fit_curve(m, X, X, rng=np.random.default_rng(6)).parameters["a"]
+
+
+def test_complex_values_are_fitted_in_both_parts_together(tmp_path):
+    """A phase that only the two parts together tell; a real script on them, or this one on real values, is said."""
+    import lbd_fit
+
+    m = lbd_fit.load_script(script(tmp_path, """
+        import numpy as np
+        values = "complex"
+
+        def model(x, size, rate, phase):
+            return size * np.exp(1j * (rate * x + phase))
+
+        def guess(x, values):
+            return [abs(values).mean(), np.polyfit(x, np.unwrap(np.angle(values)), 1)[0], np.angle(values[0])]
+    """))
+    rng = np.random.default_rng(3)
+    truth = {"size": 1.5, "rate": 0.8, "phase": 0.4}
+    pulls = []
+    for _ in range(40):
+        z = m.evaluate([X], list(truth.values())) + 0.05 * (rng.standard_normal(X.size) + 1j * rng.standard_normal(X.size))
+        r = lbd_fit.fit_curve(m, X, z)
+        assert_recovered(r, truth, tolerance=0.02)
+        pulls += [(r.parameters[n] - v) / r.errors[n] for n, v in truth.items()]
+    assert 0.8 < np.std(pulls) < 1.2                         # the errors are as large as the scatter
+    assert r.reduced_chi_squared == pytest.approx(0.05 ** 2, rel=0.2) and np.iscomplexobj(r.fitted)
+    with pytest.raises(lbd_fit.FitError, match="fits complex values; these are real"):
+        lbd_fit.fit_curve(m, X, X)
+    with pytest.raises(lbd_fit.FitError, match="this model fits real values"):
+        lbd_fit.fit_curve("line", X, z)
+    forgot = lbd_fit.load_script(script(tmp_path, "def model(x, a):\n    return a * 1j * x\n", "forgot.py"))
+    with pytest.raises(lbd_fit.FitError, match='write values = "complex" in the script'):
+        lbd_fit.fit_curve(forgot, X, X)
+
+
+SETTINGS = """
+    titles = {"rate": "Rate", "lifetime": "Lifetime"}
+    units = {"lifetime": "x"}
+    settings = {
+        "order": {"title": "Order", "default": 1, "min": 1, "max": 3},
+        "shape": {"choices": {"round": "Round", "flat": "Flat"}, "default": "round", "help": "Which one"},
+        "scale": {"default": 1.0}, "quick": {"default": True},
+    }
+
+    def model(x, rate, level, *, order, scale):
+        return rate * scale * x ** order + level
+
+    def derived(rate, level, *, at):
+        return {"lifetime": 1 / rate, "total": 40 * rate + level, "per_power": rate / at["power"]}
+
+    def check(x, values, parameters, errors, *, shape):
+        return {"warnings": ["steep"] if parameters["rate"] > 1.5 else None, "notes": f"shape {shape}, lifetime {parameters['lifetime']:.1f}"}
+"""
+
+
+def test_settings_derived_numbers_and_the_scripts_own_warnings(tmp_path):
+    import lbd_fit
+    from lbd_fit.scripts import Place, with_settings
+
+    m = lbd_fit.load_script(script(tmp_path, SETTINGS))
+    assert m.settings["order"] == {"title": "Order", "default": 1, "type": "integer", "minimum": 1, "maximum": 3}
+    assert m.settings["shape"]["oneOf"] == [{"const": "round", "title": "Round"}, {"const": "flat", "title": "Flat"}]
+    assert [m.settings[n]["type"] for n in ("scale", "quick")] == ["number", "boolean"]
+    chosen = with_settings(m, {"order": 2, "shape": "flat", "of_another_script": 3}).with_given(at=Place(power=4.0))
+    y = noisy(chosen, [X], [2.0, 1.0])
+    r = lbd_fit.fit_curve(chosen, X, y, units={"x": "s"})
+    assert r.parameters["rate"] == pytest.approx(2.0, abs=0.01) and r.warnings == ["steep"]
+    assert "shape flat, lifetime 0.5" in r.notes and r.units["lifetime"] == "s"
+    assert r.derived["per_power"] == pytest.approx(r.parameters["rate"] / 4)
+    assert r.derived_errors["lifetime"] == pytest.approx(r.errors["rate"] / r.parameters["rate"] ** 2, rel=1e-3)
+    assert r.settings["script_settings"]["order"] == 2
+    assert "steep" in lbd_fit.engine.doubts(chosen, r, [X])
+    # the two depend on each other: the error of their sum isn't that of two numbers that don't
+    apart = np.hypot(40 * r.errors["rate"], r.errors["level"])
+    tries = [lbd_fit.fit_curve(chosen, X, noisy(chosen, [X], [2.0, 1.0], seed=s)).derived["total"] for s in range(200)]
+    assert r.derived_errors["total"] == pytest.approx(np.std(tries), rel=0.2) and r.derived_errors["total"] < 0.8 * apart
+    with pytest.raises(lbd_fit.ScriptError, match="no place on an axis called 'power' \\(it has none here\\)"):
+        lbd_fit.fit_curve(m, X, y)
+    s = lbd_fit.fit_sweep(m, X, np.stack([y, y]), swept=[("power", [1.0, 2.0])])
+    assert s.parameters["per_power"][0] == pytest.approx(2 * s.parameters["per_power"][1]) and "steep (2 of 2 curves)" in s.notes
+    for bad, why in (({"order": 7}, "7 is above 3"), ({"shape": "odd"}, "'odd' isn't one of 'round', 'flat'"), ({"quick": 1}, "1 isn't True or False")):
+        with pytest.raises(lbd_fit.ScriptError, match=why):
+            with_settings(m, bad)
+
+
+def test_a_derived_numbers_error_without_a_covariance(tmp_path):
+    """A script's own fit that gives errors only: a number of one parameter has an error, one of two hasn't, unless
+    the fit gives it or the covariance."""
+    import lbd_fit
+
+    text = "def model(x, a, b):\n    return a * x + b\n\ndef derived(a, b):\n    return {'twice': 2 * a, 'sum': a + b}\n\n"
+    def errors(returned, name):
+        r = lbd_fit.fit_curve(lbd_fit.load_script(script(tmp_path, text + f"def fit(x, values, start):\n    return {returned}\n", name)), X, X)
+        return r.derived_errors
+    e = errors("{'a': (1, 0.1), 'b': (0, 0.2)}", "a.py")
+    assert e["twice"] == pytest.approx(0.2) and np.isnan(e["sum"])
+    assert errors("{'a': (1, 0.1), 'b': (0, 0.2), 'sum': (1, 0.05)}", "b.py")["sum"] == 0.05
+    assert errors("({'a': 1, 'b': 0}, [[0.01, -0.01], [-0.01, 0.04]])", "c.py")["sum"] == pytest.approx(np.sqrt(0.03))
+
+
+@pytest.mark.parametrize("text, what", [
+    ("settings = [1]\ndef model(x, a):\n    return a * x\n", "settings is a dict"),
+    ("settings = {'n': {'title': 'N'}}\ndef model(x, a):\n    return a * x\n", "the setting 'n': write"),
+    ("settings = {'n': {'default': 1, 'step': 2}}\ndef model(x, a):\n    return a * x\n", "it has no 'step'"),
+    ("settings = {'n': {'default': 9, 'max': 5}}\ndef model(x, a):\n    return a * x\n", "the default 9 is above 5"),
+    ("settings = {'n': {'default': 'c', 'choices': ['a', 'b']}}\ndef model(x, a):\n    return a * x\n", "isn't one of its choices"),
+    ("settings = {'at': {'default': 1}}\ndef model(x, a):\n    return a * x\n", "names of the plugin's own"),
+    ("settings = {'n': {'default': 1}}\ndef model(x, a, n):\n    return a * x\n", r"takes the setting n as a parameter; write it after a \*"),
+    ("def model(x, a, *, n):\n    return a * x\n", "takes n after the \\*, which isn't one of the script's settings"),
+    ("def model(x, a):\n    return a * x\ndef derived(b):\n    return {}\n", r"derived\(\) takes parameters of model\(\) by their names \(a\), not b"),
+    ("values = 'imaginary'\ndef model(x, a):\n    return a * x\n", "values is \"real\" or \"complex\""),
+    ("places = ['b']\ndef model(x, a):\n    return a * x\n", "places is a list of parameters of model"),
+    ("titles = {'b': 'B'}\ndef model(x, a):\n    return a * x\n", "titles names 'b'"),
+    ("fit = 3\ndef model(x, a):\n    return a * x\n", "fit is not a function"),
+])
+def test_what_a_script_brings_is_checked_when_it_is_read(tmp_path, text, what):
+    import lbd_fit
+
+    with pytest.raises(lbd_fit.ScriptError, match=what):
+        lbd_fit.load_script(script(tmp_path, text, "wrong.py"))
+
+
+def test_what_a_scripts_parameters_are_gives_the_built_in_models_warnings(tmp_path):
+    import lbd_fit
+
+    m = lbd_fit.load_script(script(tmp_path, """
+        import numpy as np
+        places, widths, heights = ["middle"], "wide", ("high",)
+
+        def model(x, high, middle, wide):
+            return high * np.exp(-((x - middle) / wide) ** 2)
+
+        def guess(x, values):
+            return [1.0, 12.0, 4.0]
+    """))
+    r = lbd_fit.fit_curve(m, X, noisy(m, [X], [1.0, 12.0, 4.0]))
+    assert "middle is outside the data" in lbd_fit.engine.doubts(m, r, [X])

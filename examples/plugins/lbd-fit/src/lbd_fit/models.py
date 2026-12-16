@@ -54,6 +54,16 @@ class Model:
     - `tidy`: one way of writing parameters that can be written several ways (a 2-D Gaussian's
       angle and widths), or None: a function of (parameters, errors, held fixed, units) giving
       them tidied and notes.
+
+    What a user's script may have besides (`scripts.py`; None or empty without it):
+
+    - `is_complex`: the model gives complex numbers, and is fitted to complex values;
+    - `titles`: what a parameter is called in the table, name → words;
+    - `fit`: the script's own fit, used instead of least squares;
+    - `derived`: numbers worked out from the parameters named in `derived_from`;
+    - `check`: the script's own warnings and notes about a result;
+    - `settings`: its settings, name → JSON Schema; `given`: their values now, and `at`, the curve's
+      place on the other axes; `asks`: which of these each function takes, by the function's name.
     """
     name: str
     title: str
@@ -73,6 +83,28 @@ class Model:
     places: Tuple[str, ...] = ()
     widths: Tuple[str, ...] = ()
     scales: Tuple[str, ...] = ()
+    is_complex: bool = False
+    titles: Mapping[str, str] = field(default_factory=dict)
+    fit: Optional[Callable[..., Any]] = None
+    derived: Optional[Callable[..., Any]] = None
+    derived_from: Tuple[str, ...] = ()
+    check: Optional[Callable[..., Any]] = None
+    settings: Mapping[str, Any] = field(default_factory=dict)
+    given: Mapping[str, Any] = field(default_factory=dict)
+    asks: Mapping[str, Tuple[str, ...]] = field(default_factory=dict)
+
+    def with_given(self, **given: Any) -> "Model":
+        """The model with these settings (or `at`) for the functions that take them."""
+        return dataclasses.replace(self, given={**self.given, **given})
+
+    def use(self, what: str, function: Callable[..., Any], *args: Any, **more: Any) -> Any:
+        """Call the script's `function` (named `what`) with the settings, `at` … it takes."""
+        have = {**self.given, **more}
+        return function(*args, **{n: have[n] for n in self.asks.get(what, ()) if n in have})
+
+    def coords_as_given(self, coords: Sequence[np.ndarray]) -> Tuple[np.ndarray, ...]:
+        """The coordinates as the functions take them: x; x, y; or one array of all of them."""
+        return tuple(coords) if self.dimensions <= 2 else (np.stack([np.asarray(c) for c in coords]),)
 
     def coordinate_names(self) -> Tuple[str, ...]:
         """The words that stand for the coordinates in `units`: x; x, y; x1 … xN."""
@@ -87,9 +119,7 @@ class Model:
         (what it takes from the data, from these coordinates when not settled yet)."""
         if self.settle is not None:
             return self.for_data(coords).evaluate(coords, params)
-        if self.dimensions <= 2:
-            return self.function(*coords, *params)
-        return self.function(np.stack([np.asarray(c) for c in coords]), *params)
+        return self.use("model", self.function, *self.coords_as_given(coords), *params)
 
     def start(self, coords: Sequence[np.ndarray], values: np.ndarray):
         """What `guess` gives for these data (None without a guess)."""
@@ -97,9 +127,7 @@ class Model:
             return self.for_data(coords).start(coords, values)
         if self.guess is None:
             return None
-        if self.dimensions <= 2:
-            return self.guess(*coords, values)
-        return self.guess(np.stack([np.asarray(c) for c in coords]), values)
+        return self.use("guess", self.guess, *self.coords_as_given(coords), values)
 
 
 def coordinate_names(dimensions: int) -> Tuple[str, ...]:
