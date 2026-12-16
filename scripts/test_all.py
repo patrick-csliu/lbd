@@ -403,7 +403,8 @@ def main(argv=None) -> int:
         if importlib.util.find_spec("mkdocs") is None:
             return ("skipped", "run `uv sync --all-packages --group docs` first")
         with tempfile.TemporaryDirectory() as site:
-            r = run([sys.executable, "-m", "mkdocs", "build", "--strict", "-q", "-d", site], REPO)
+            # never with -q: mkdocs then doesn't count its warnings, and --strict passes a broken link
+            r = run([sys.executable, "-m", "mkdocs", "build", "--strict", "-d", site], REPO)
         return ("passed" if r.returncode == 0 else "FAILED", r.stdout + r.stderr)
 
     def doc_examples():
