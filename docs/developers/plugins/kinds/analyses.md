@@ -222,7 +222,7 @@ What LBD makes of it:
   curve chosen; below, each number over the swept axis leads to its curve.
 - **Saving** is for every curve (or a value that has only one): one group per value in the file's
   part for the plugin, with the numbers, their errors, how each curve ended, the settings and a checksum of the
-  data ([the specification](../../../spec.md), §1.10). Saving one value's results leaves the others'.
+  data ([the specification](../../../format.md#110-plugins-pluginsplugin-id-optional), §1.10). Saving one value's results leaves the others'.
   Opened again, they are shown and drawn as before; if the data or an axis changed since, the tab says
   so. A parameter that names a file (a script) is kept with the file's checksum: once the script says
   something else, the numbers stay and the curve isn't drawn. The question names the results a new set takes
