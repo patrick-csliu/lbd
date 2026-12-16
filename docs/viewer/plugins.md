@@ -339,7 +339,7 @@ lbd-fit it is **Fit**:
    out: along x of a map over x and y, *one fit per y*; along D of data over A, B, C and D, one per point of
    A, B and C.
 2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table. A fit script of your
-   own may have settings: they appear under **Model**.
+   own may have settings: they appear under the model.
 3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown; its place is named above its numbers)
    or **All N curves** (no single curve is named: each number is shown from its lowest to its highest over them).
 4. Press **Fit**. One line says that a fit was found and how well it fits (R²), or what to check; the
