@@ -1,10 +1,11 @@
 """The plot type Histogram in a real browser, on single-shot data."""
 
 import re
+import time
 
 import mock_values
 from pageui import open_in_figure, plot_type, row, section, type_json
-from playwright.sync_api import expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect
 from test_explore_e2e import explore, frames
 
 
@@ -136,8 +137,20 @@ def test_open_in_figure_from_a_histogram_opens_the_files_figure_and_says_why(vie
     expect(figure.locator(".msg-problem")).to_have_count(0)
 
 def rendered(page, action, quiet_ms=500):
-    """Do `action` and return the answer of the last figure it brings."""
-    got = []
+    """Do `action` and return the answer of the last figure it brings. When none comes, fails with
+    what the page asked the server meanwhile and what it shows."""
+    got, asked = [], []
+    start = time.monotonic()
+
+    def note(what):
+        def said(r):
+            url = r.url.split("/api/", 1)
+            if len(url) == 2 and "poll" not in r.url:
+                asked.append(f"{time.monotonic() - start:5.1f} s {what} {url[1].split('?')[0]}")
+        return said
+    watched = [("request", note("asked")), ("requestfinished", note("  answered")), ("requestfailed", note("  cancelled"))]
+    for event, f in watched:
+        page.on(event, f)
 
     def collect(r):
         if r.url.endswith("/api/render") and r.ok:
@@ -145,14 +158,20 @@ def rendered(page, action, quiet_ms=500):
 
     page.on("response", collect)
     try:
-        with page.expect_response(lambda r: r.url.endswith("/api/render")):
-            action()
+        try:
+            with page.expect_response(lambda r: r.url.endswith("/api/render")):
+                action()
+        except PlaywrightTimeout:
+            shown = page.locator("main:not([hidden])").inner_text()[:600]
+            raise AssertionError("no figure came. The page asked:\n" + "\n".join(asked[-40:]) + f"\nIt shows:\n{shown}") from None
         seen = -1
         while seen != len(got):
             seen = len(got)
             page.wait_for_timeout(quiet_ms)
     finally:
         page.remove_listener("response", collect)
+        for event, f in watched:
+            page.remove_listener(event, f)
     return got[-1].json()
 
 
