@@ -156,7 +156,10 @@ class PlotData:
     `across`: the file's axis the traces lie along (a map's vertical one), or None;
     `x`: what is horizontal (`along`, or a value drawn against another); `right`: the values on the
     right-hand axis (`ax` is the left one). `changed(key)`: True when the data the results in `kept[key]` were
-    made from (their `from` names the value and has its checksum), or an axis of it, isn't that any more."""
+    made from (their `from` names the value and has its checksum), or an axis of it, isn't that any more.
+    `axes`: {axis name: its data} of the values' axes, the first value's first, in its order.
+    `whole`: on a scatter plot, the axes every point of which is drawn (its `places` hold the others, the
+    sliders), and `color` the one that gives the colours, if an axis does."""
     values: Mapping[str, Grid]
     kind: str = "curve"
     kept: Mapping[str, Any] = field(default_factory=dict)
@@ -166,6 +169,9 @@ class PlotData:
     x: Optional[str] = None
     right: Tuple[str, ...] = ()
     changed: Callable[[str], bool] = lambda name: False
+    axes: Mapping[str, np.ndarray] = field(default_factory=dict)
+    whole: Tuple[str, ...] = ()
+    color: Optional[str] = None
 
     @property
     def first(self) -> Grid:

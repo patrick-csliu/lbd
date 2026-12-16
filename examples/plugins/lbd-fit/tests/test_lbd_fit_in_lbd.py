@@ -820,3 +820,61 @@ def test_a_figure_never_draws_a_saved_fit_where_it_doesnt_belong_in_silence(view
     drawn, said = picture(client, path, **curves)
     assert drawn == 3 and "no result for 1 of the curves shown" in said
 
+
+
+def test_a_figure_draws_a_complex_fit_in_any_form_and_on_a_scatter_plot(viewer, tmp_path):
+    """Plan 42: one saved fit of complex values: on curves in the form the figure shows, on the I/Q plane through its
+    points; a fit of real numbers there is said to belong elsewhere."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from lbd.plot import plugin_parts
+    from lbd_fit.drawing import saved_fit
+
+    client, data = viewer
+    script = tmp_path / "turning.py"
+    script.write_text("import numpy as np\nvalues = 'complex'\nsettings = {'twice': {'default': False}}\n"
+                      "def model(x, size, rate, *, twice, at):\n    return size * np.exp(1j * rate * x * (2 if twice else 1)) + at['power']\n"
+                      "def guess(x, values, *, at):\n    return [abs(values[0] - at['power']), 0.35]\n"
+                      "def derived(rate):\n    return {'period': 2 * np.pi / rate}\n", encoding="utf-8")
+    client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": [str(script)]}}).raise_for_status()
+    try:
+        power, gate = np.array([0.0, 4.0, 8.0]), np.array([0.0, 1.0])
+        size = np.array([[1.0, 1.5], [1.2, 1.7], [1.4, 1.9]])
+        z = size[..., None] * np.exp(1j * 0.8 * X) + power[:, None, None]
+        d = lbd.Dataset(title="Circles")
+        d.add_axis("power", power, unit="mW")
+        d.add_axis("gate", gate, unit="V")
+        d.add_axis("time", X, unit="s")
+        rng = np.random.default_rng(1)
+        d.add_value("signal", z + 0.01 * (rng.standard_normal(z.shape) + 1j * rng.standard_normal(z.shape)), axes=["power", "gate", "time"], unit="V")
+        path = d.save(data / "circles.lbd")
+        save_fit(client, path, {"kind": "curve", "x": "time", "series": "power"}, "fit_curve", {"model": str(script), "script_settings": {"twice": True}})
+        for form in ("abs", "phase_unwrap", "imag"):
+            drawn, said = picture(client, path, kind="curve", values=["signal"], x="time", series="power", index={"gate": 1}, complex=form)
+            assert drawn == 3 and "isn't drawn" not in said, said
+        scatter = {"kind": "scatter", "values": ["signal"], "complex": "iq", "color": "power", "all": ["time"], "index": {"gate": 1}}
+        drawn, said = picture(client, path, **scatter)
+        assert drawn == 3 and "isn't drawn" not in said, said
+        drawn, said = picture(client, path, **{**scatter, "all": ["power"], "color": "gate", "index": {"time": 3}})
+        assert drawn == 0 and "doesn't show every point of it" in said
+
+        fig, ax = plt.subplots()
+        saved_fit(ax, plugin_parts.data_for("lbd-fit", lbd.load(path), scatter, None))
+        for line, p, s in zip(ax.lines, power, size[:, 1]):
+            assert np.abs(np.hypot(line.get_xdata() - p, line.get_ydata()) - s).max() < 0.01        # a circle of that size, there
+        assert len(ax.lines) == 3
+        fig, ax = plt.subplots()
+        view = {"kind": "curve", "values": ["signal"], "x": "time", "series": "power", "index": {"gate": 0}, "complex": "phase_unwrap"}
+        shown = plugin_parts.data_for("lbd-fit", lbd.load(path), view, None)
+        saved_fit(ax, shown)
+        for line, row in zip(ax.lines, shown.first.a):
+            assert np.abs(np.interp(X, line.get_xdata(), line.get_ydata()) - row).max() < 0.1        # with its whole turns
+        plt.close("all")
+
+        save_fit(client, path, {"kind": "curve", "x": "time", "series": "power", "complex": "real"}, "fit_curve", {"model": "gaussian"})
+        drawn, said = picture(client, path, **scatter)
+        assert drawn == 0 and "a scatter plot shows a fit of complex values" in said
+    finally:
+        client.put("/api/plugins/lbd-fit/settings", json={"values": {"scripts": []}}).raise_for_status()

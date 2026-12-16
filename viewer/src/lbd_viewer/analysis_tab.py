@@ -1081,22 +1081,6 @@ def _ask_curves(plugins: Any, r: Results, where: str, x: np.ndarray, t: Optional
     return y.astype(complex if r.complex else float)
 
 
-TURN = {"phase_unwrap": 2 * np.pi, "phase_deg_unwrap": 360.0}
-
-
-def _in_form(z: np.ndarray, form: str, x: np.ndarray, data_x: np.ndarray, data: List[np.ndarray]) -> np.ndarray:
-    """Complex curves as the plot shows its values (`form`), a line each. An unwrapped phase is known but for
-    whole turns: each curve gets its data's (`data`, over `data_x`)."""
-    from lbd.plot import value_forms
-
-    y = np.asarray(value_forms.apply(z, "", "", form, 1)[0], dtype=float)
-    for k, row in enumerate(data if form in TURN else []):
-        off = row - np.interp(data_x, x, y[k], left=np.nan, right=np.nan)
-        if np.isfinite(off).any():
-            y[k] += TURN[form] * np.round(np.nanmedian(off) / TURN[form])
-    return y
-
-
 def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict[str, Any],
                   at: Dict[str, int]) -> Dict[str, Any]:
     """Where the analysis would start on the panel's curve: its numbers and its curve, before any run
@@ -1199,6 +1183,8 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     """The curves of `r` over what session `s` draws of its value: a line per trace shown with a result
     (`chosen`: the traces the panel shows, None: all); on a map the line through its row at `at`, a
     map model's contour lines, and the places on x."""
+    from lbd.plot import value_forms
+
     g = s.grid_shown(None)
     t_name = s.axis_names()[1]
     heat = s.view.name == "heatmap"
@@ -1236,7 +1222,7 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
                 r.drawn.pop(next(iter(r.drawn)))
             at_ = [_place_now(s, r, {**index, **({t_name: k} if t_name else {})}) for k, _ in places] if r.takes_at else None
             ys = _ask_curves(plugins, r, where, xs, None, numbers, at_)
-            r.drawn[key] = (xs, ys) if in_plane(s) else (xs, _in_form(ys, form, xs, x, [np.asarray(g.a[k], dtype=float) for k, _ in places]) if r.complex else ys)
+            r.drawn[key] = (xs, ys) if in_plane(s) else (xs, value_forms.curves(ys, form, xs, x, [np.asarray(g.a[k], dtype=float) for k, _ in places]) if r.complex else ys)
         xs, ys = r.drawn[key]
         out["curves"] = [{"index": k, "here": k == here, "t": _num(t[k]) if t is not None and k < len(t) else None,
                           **({"x": [_num(v) for v in line.real], "y": [_num(v) for v in line.imag]} if in_plane(s) else

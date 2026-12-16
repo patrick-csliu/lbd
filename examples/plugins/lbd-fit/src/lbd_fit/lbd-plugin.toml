@@ -176,7 +176,7 @@ name = "saved_fit"
 title = "Saved fit"
 help = "The fit saved in this file (Explore's Fit tab, Save in file), drawn over the data from its parameters"
 function = "lbd_fit.drawing:saved_fit"
-offered_on = ["curve", "heatmap"]
+offered_on = ["curve", "heatmap", "scatter"]
 
   [contributions.drawing_additions.options.label]
   type = "string"

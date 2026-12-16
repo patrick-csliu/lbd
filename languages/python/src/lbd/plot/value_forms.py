@@ -11,7 +11,7 @@ with the magnitude, said once by the drawing (lbd.plot.render).
 """
 
 from dataclasses import dataclass
-from typing import Callable, Dict, Optional, Tuple
+from typing import Callable, Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -52,6 +52,21 @@ def apply(z: np.ndarray, label: str, unit: str, name: str, axis: int = 0) -> Tup
     """What form `name` (registered) shows of complex numbers `z`: (numbers, label, unit)."""
     form = FORMS[name]
     return form.numbers(z, axis), form.label(label), form.unit(unit)
+
+
+TURNS = {"phase_unwrap": 2 * np.pi, "phase_deg_unwrap": 360.0}
+
+
+def curves(z: np.ndarray, name: str, x: np.ndarray, data_x: np.ndarray, data: Sequence[np.ndarray]) -> np.ndarray:
+    """Complex curves `z` (a line each, over `x`), worked out from something else than the data (a model), as form
+    `name` shows them. An unwrapped phase is known but for whole turns: each curve gets its data's (`data`, the numbers
+    shown, a line per curve over `data_x`)."""
+    y = np.asarray(apply(z, "", "", name, 1)[0], dtype=float)
+    for k, row in enumerate(data if name in TURNS else []):
+        off = np.asarray(row, dtype=float) - np.interp(data_x, x, y[k], left=np.nan, right=np.nan)
+        if np.isfinite(off).any():
+            y[k] += TURNS[name] * np.round(np.nanmedian(off) / TURNS[name])
+    return y
 
 
 def listed() -> list:

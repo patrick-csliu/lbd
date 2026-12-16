@@ -155,8 +155,15 @@ def plot_data(d: Any, spec: Dict[str, Any], stored_complex: bool = False) -> Any
         out[name] = Grid(a=a, x=xs, value=Quantity(label, unit), xq=xq, t=tdata, tq=tq, labels=labels, kind=spec["kind"],
                          form=spec.get("complex", "abs") if str(v.dtype).startswith("complex") else None)
         places[name] = tuple({b: int(r if b == t else index.get(b, 0)) for b in v.axes if b != along} for r in rows)
+    axes = {a: np.asarray(d.axes[a].data) for n in spec["values"] for a in d.values[n].axes}
+    whole, color = (), None
+    if spec["kind"] == "scatter":                     # points, not traces: what is drawn whole, and where the sliders are
+        whole = tuple(a for a in first.axes if a not in index)
+        color = spec.get("color") if spec.get("color") in first.axes else None
+        places = {n: ({a: int(index[a]) for a in d.values[n].axes if a in index},) for n in spec["values"]}
     right = tuple(rnd._right_values(spec, [g.value.unit for g in out.values()])) if spec["kind"] == "curve" else ()
-    return PlotData(values=out, kind=spec["kind"], along=along, across=t if t in d.axes else None, places=places, x=x or along, right=right)
+    return PlotData(values=out, kind=spec["kind"], along=along, across=t if t in d.axes else None, places=places, x=x or along, right=right,
+                    axes=axes, whole=whole, color=color)
 
 
 _SUMS: Dict[Tuple[str, int, int, str], str] = {}            # a file's version and value: its data's checksum
