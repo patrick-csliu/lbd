@@ -12,10 +12,10 @@ together.
 | Results kept in the file: **Save in file…** keeps the parameters and their errors in `/plugins/lbd-fit/<value>_along_<axis>/`, one per direction fitted, after you confirm; the curves are drawn from them, never stored | the **Fit** tab | (LBD writes them) |
 | An operation, **Subtract a fitted background** (a constant, a line or a polynomial, per trace) | Explore → Processing → **+ Add operation** | `explore.py: subtract_background` |
 | A value form, **\|value\|² (magnitude squared)** | Explore → **Complex values** | `explore.py: magnitude_squared` |
-| A drawing addition, **Saved fit**: the fit saved in the file drawn over the figure's data, from its parameters | Figure → Data → **+ Add drawing…** | `drawing.py: saved_fit` |
+| A drawing addition, **Saved fit**: the fit saved in the file drawn over the figure's data, from its parameters (one of complex values in any form, and on a scatter plot) | Figure → Data → **+ Add drawing…** | `drawing.py: saved_fit` |
 | A drawing addition, **Model curve**: a built-in model drawn with the parameters you give (nothing is fitted) | a figure's view (`drawings`); the Styles page's **Show every part** | `drawing.py: model_curve` |
 | A metadata proposal, **Propose fit metadata…**: the fit kept in the file as metadata the Library can search | a file's right-click menu; you tick the keys LBD writes | `files.py: propose_metadata` |
-| A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |
+| A setting, **Your fit scripts**, each script a choice of the analyses' **Model** (by its file name), with its own settings as fields (`describe`) and complex values if it fits them, and a command, **Check your fit scripts** | Settings → Plugins → Fit; ☰ → Tools → Fit | `yours.py`; `x-lbd-choices-from = "scripts"` in `lbd-plugin.toml` |
 | A status item, **Fit failed: N**: files whose saved fit has curves without a result (LBD counts them from the metadata above); not shown when there are none | the status bar | `lbd-plugin.toml`, `yours.py: status` |
 
 It lists one package beyond LBD's own, `scipy` (`pyproject.toml`): when the plugin is added from a
@@ -37,6 +37,7 @@ The fits themselves are plain Python on numpy arrays, with scipy (`least_squares
 | Module | What it does |
 |---|---|
 | `lbd_fit/engine.py` | the fits: `fit_curve`, `fit_sweep`, `fit_image`, `fit` (any number of coordinates), `curve` (a model with given parameters) |
+| `lbd_fit/solver.py` | the least squares, on scaled numbers |
 | `lbd_fit/models.py` | what a model is (`Model`), the built-in models (`MODELS`, `model(name, **options)`), parameters' units (`unit_of`) |
 | `lbd_fit/scripts.py` | your own models from a Python file (`load_script`) |
 
@@ -157,11 +158,71 @@ units = {"amplitude": "value", "rate": "1/x"}   # optional
   `(value/x)^2`).
 - **A parameter's name** is a result's name in LBD: lowercase letters, digits and `_`, starting with a
   letter, at most 40 characters; a script with another name is refused, saying so.
+
+### Its own fit, settings, complex values
+
+Everything here is optional, and each part works without the others:
+
+```python
+import numpy as np
+
+values = "complex"                     # the model gives complex numbers, fitted to complex values
+titles = {"rate": "Rate", "turn": "Time of a turn"}         # what the table calls them
+units = {"rate": "1/x", "size": "value", "turn": "x"}
+
+settings = {                           # fields in the Fit tab, under Model
+    "direction": {"title": "Direction", "choices": {"left": "Left", "right": "Right"}, "default": "left"},
+    "tries": {"title": "Tries", "default": 20, "min": 1, "max": 200, "help": "Starts of the search"},
+}
+
+def model(x, size, rate, *, direction):                     # settings come after the *
+    return size * np.exp((1j if direction == "left" else -1j) * rate * x)
+
+def guess(x, values, *, direction):
+    slope = np.polyfit(x, np.unwrap(np.angle(values)), 1)[0]
+    return {"size": abs(values).mean(), "rate": slope if direction == "left" else -slope}
+
+def derived(rate):                     # numbers worked out from the parameters it names
+    return {"turn": 2 * np.pi / rate}
+
+def check(x, values, parameters, errors):                   # its own warnings: a text, a list, or nothing
+    if abs(parameters["turn"]) > np.ptp(x):
+        return "less than one turn"
+```
+
+- **`settings`**: each has a `default`, whose kind is the field's (a number, `True`/`False`, a text), or
+  `choices`; and may have `title`, `help`, `min` and `max`. A function gets the settings it names after the
+  `*`. They are kept with the results, and the fit is drawn with them.
+- **`values = "complex"`**: the script gets the complex values as stored, whatever form the plot shows. Its
+  real and imaginary parts are fitted together. One fit is drawn in every form (magnitude, dB, phase …), and on a
+  **Scatter** plot of the complex value (the I/Q plane) through its points. There the curves run along the axis
+  chosen in **Fit along**. Such a script is for curves, not for maps as one image.
+- **`fit(x, values, start)`**: the script's own fit, instead of least squares. It returns its results by name,
+  `{"rate": (value, error), "size": value}`; one without an error has it shown as missing. It may return
+  `(results, covariance)` instead, the covariance over the parameters in the model's order. After the `*` it may
+  take `fixed` (name → value: what is held in the table), `limits` (name → (lowest, highest)), and `rng` (a
+  random generator whose seed LBD keeps, so the same data gives the same result). Holding or limiting a
+  parameter is refused, saying so, when `fit` doesn't take them. R², the reduced χ² and the warnings come from
+  `model`, as for every fit.
+- **`derived(a, b, …)`** names the parameters it needs and returns numbers by name. They are in the table, over
+  the sweep and in the file. Their errors come from the fit's covariance (parameters depend on each other). When
+  the script's own `fit` gives none, such an error is missing, unless the number depends on one parameter only or
+  `fit` returns the error under its name.
+- **`check(x, values, parameters, errors)`** returns warnings, which mark the curve **to check**, or
+  `{"warnings": […], "notes": […]}`.
+- **`at`**, after the `*` of any of them: where the curve is on the other axes, `at["power"]`, in stored units.
+- **`places`, `widths`, `heights`, `scales`**: lists of parameters. A place (on x) is drawn over a map, and all of
+  them give the warnings of the built-in models ("centre is outside the data", "width is smaller than its
+  error").
+
+In Python, `lbd_fit.scripts.with_settings(model, {"direction": "right"})` gives the model with other settings, and
+`model.with_given(at=Place(power=-30.0))` (`lbd_fit.scripts.Place`) its place; `fit_sweep` gives each curve its own.
+
 - **A script that can't be used says what and where** (`ScriptError`, with the file and the line):
   Python that can't be read, code that fails when the file is read, no `model`, a `model` without
   parameters or with `*args`, a `guess` that takes more than the coordinates and the values,
-  `bounds` or `units` that name a parameter `model` doesn't take; and, while fitting, a `model` or
-  `guess` that fails (in a sweep, with the curve's position).
+  `bounds` or `units` that name a parameter `model` doesn't take, a wrong setting; and, while fitting, a
+  function that fails or returns something else than it should (in a sweep, with the curve's position).
 
 Running a script runs its code, with the plugin's rights.
 

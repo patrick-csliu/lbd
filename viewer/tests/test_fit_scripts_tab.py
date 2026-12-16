@@ -117,6 +117,9 @@ def test_a_complex_fit_is_drawn_in_every_form_and_read_again_from_the_file(made)
     p = panel(client, path)
     p.run("all", model=file)
     (asked,) = p.ask("save")["proposals"]
+    (made_now,) = analysis_tab.store().every(path, "lbd-fit", "fit_curve", "S")
+    again = analysis_tab.from_bytes(analysis_tab.to_bytes(made_now))    # (as LBD's database keeps one not saved yet)
+    assert again.complex and again.columns == made_now.columns
     for kept in (False, True):
         if kept:
             client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()

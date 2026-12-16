@@ -38,7 +38,8 @@ def draw(ax, data, **options) -> None: ...
 `data.kept` is what your plugin keeps in the file (as `lbd.plugin_data` gives it), and `data.places`
 says where each curve shown is on the value's other axes, so saved results can be drawn over the data.
 Draw them only where they belong: `data.along` and `data.across` (the file's axes the points and the traces
-lie along), `data.x` (what is horizontal), `data.right` (the values on the
+lie along), `data.x` (what is horizontal), on a scatter plot `data.whole` (the axes all points of are
+drawn; `data.axes` has their numbers), `data.right` (the values on the
 right-hand axis) and `data.changed(key)` (the data isn't what the results in `data.kept[key]` were made from any more) say when not.
 An addition can't read a value the figure doesn't show (say an uncertainty stored as
 `<name>_error`); to draw one, the user adds that value to the figure, or your addition works from

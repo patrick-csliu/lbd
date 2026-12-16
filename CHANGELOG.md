@@ -13,6 +13,13 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **An error the data can't give is shown as missing**, no longer as almost 0 (a very large parameter, or two that can't be told apart).
 - **A fit script may bring its own fit**: with a function `fit(x, values, start)`, its numbers and errors are used as they are; without it the plugin fits its `model`, as before. A fit that takes `rng` gets random numbers whose seed LBD keeps.
 - **A fit script may say more about its results**: `derived` (numbers worked out from the parameters, with their errors), `check` (its own warnings), `titles` (what the table calls a parameter), and `places`, `widths`, `heights`, `scales` (the same warnings, and places on a map, as the built-in models have).
+- **A fit script may have settings of its own**: numbers, choices, texts and on/off, shown under **Model** when the script is chosen and kept with the fit. A script may also use the curve's place in the sweep (`at["power"]`).
+- **A fit script may fit complex values** (`values = "complex"`), the real and imaginary parts together. One fit is drawn in every form of the value: magnitude, dB, phase …
+- **The Fit tab works on a scatter plot of a complex value** (the I/Q plane): the fit is drawn through the points, and **Fit along** chooses the axis its curves run along. **Saved fit** draws it on the Figure page's scatter plots too.
+
+**For plugin authors** (plan 42)
+
+- An analysis with a tab may name a function `describe` that says what the settings chosen need: further fields of the form, and complex values (`lbd.plugins.Described`). `Number(derived=True)` marks a number worked out from the others, `Grid.at` says where a curve is on the other axes, and `PlotData` has `axes`, `whole` and `color` for drawings on scatter plots.
 
 ## 3.2.0 (2026-12-16)
 

@@ -511,7 +511,7 @@ def _derived(model: Model, params: Dict[str, float], errors: Dict[str, float], f
     if stray:
         raise _wrong(model, f"fit() gives {', '.join(stray)}, which neither model() takes nor derived() gives.")
     stray = [n for n in (*model.units, *model.titles) if n not in values and n not in model.parameters]
-    if stray:
+    if stray and not any(n in model.settings for n in model.asks.get("derived", ())):     # (a setting may leave one out)
         raise _wrong(model, f"units or titles name {stray[0]!r}, which neither model() takes nor derived() gives.")
     slopes = {n: np.zeros(len(free)) for n in values}
     for k, name in enumerate(free):

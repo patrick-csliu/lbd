@@ -338,7 +338,8 @@ lbd-fit it is **Fit**:
 1. Choose the direction: **Fit along** an axis, the plot's horizontal one. The line below says what comes
    out: along x of a map over x and y, *one fit per y*; along D of data over A, B, C and D, one per point of
    A, B and C.
-2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table.
+2. Choose the model. Its start is drawn on the plot at once, with its numbers in the table. A fit script of your
+   own may have settings: they appear under **Model**.
 3. On a sweep, choose **This curve** (the one at cursor 1, else the first one shown; its place is named above its numbers)
    or **All N curves** (no single curve is named: each number is shown from its lowest to its highest over them).
 4. Press **Fit**. One line says that a fit was found and how well it fits (R²), or what to check; the
@@ -349,6 +350,11 @@ lbd-fit it is **Fit**:
 - *The table* has each parameter with its error. The lock holds a parameter at its value; **⋯** sets
   what it starts from, its lowest and its highest, for this model. Values can be typed with their unit ("2 MHz"). After
   a change the old result is greyed until you fit again.
+- *Complex values.* A fit script of complex values is fitted to the real and imaginary parts together, and that one fit
+  is drawn in every form: magnitude, dB, phase. On a **Scatter** plot in the I/Q plane it is drawn through the points;
+  a scatter plot has no axis to fit along, so **Fit along** offers the axes it shows all points of. The built-in models
+  fit real numbers: use them on Curves or a Heat map.
+- A number *worked out from the others* (a script's) has an error too, but no lock: hold the parameters it comes from.
 - **More settings** holds what is seldom needed: the range (what is in view, or a range you set)
   and, for the fit, refits for the errors.
 - **Show fit**, above the plots, draws or hides the fits, as dashed lines over the data: with **All N curves** all alike, with
@@ -378,7 +384,8 @@ lbd-fit it is **Fit**:
   (the metadata written with it go too).
 
 On the Figure page, **Data → + Add drawing… → Saved fit** draws the saved fit over the data; its option
-**Show data**, off, leaves only the fit, on the same axes (data whose fit can't be drawn stays). Without the
+**Show data**, off, leaves only the fit, on the same axes (data whose fit can't be drawn stays). On a scatter plot it draws a fit of complex
+values. Without the
 plugin, the figure shows the data with a note.
 
 Results are one folded line in the lists of values (*Fit of S21 along Frequency: Lorentzian*), apart from the file's own

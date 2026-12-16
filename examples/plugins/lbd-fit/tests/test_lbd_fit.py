@@ -893,3 +893,20 @@ def test_what_a_scripts_parameters_are_gives_the_built_in_models_warnings(tmp_pa
     """))
     r = lbd_fit.fit_curve(m, X, noisy(m, [X], [1.0, 12.0, 4.0]))
     assert "middle is outside the data" in lbd_fit.engine.doubts(m, r, [X])
+
+
+def test_the_readmes_scripts_work_as_written(tmp_path):
+    import re
+
+    import lbd_fit
+    from lbd_fit.scripts import with_settings
+
+    blocks = [b for b in re.findall(r"```python\n(.*?)```", (PLUGIN / "README.md").read_text(encoding="utf-8"), re.S) if "def model(" in b]
+    rise, turning = (lbd_fit.load_script(script(tmp_path, b, f"s{k}.py")) for k, b in enumerate(blocks))
+    assert_recovered(lbd_fit.fit_curve(rise, X, noisy(rise, [X], [2.5, 0.6])), {"amplitude": 2.5, "rate": 0.6}, tolerance=0.02)
+    right = with_settings(turning, {"direction": "right"})
+    z = right.evaluate([X], [1.5, 0.4]) + 0.01 * np.random.default_rng(1).standard_normal(X.size)
+    r = lbd_fit.fit_curve(right, X, z, units={"x": "s"})
+    assert_recovered(r, {"size": 1.5, "rate": 0.4}, tolerance=0.01)
+    assert r.derived["turn"] == pytest.approx(2 * np.pi / 0.4, rel=0.01) and r.units["turn"] == "s"
+    assert r.warnings == ["less than one turn"]

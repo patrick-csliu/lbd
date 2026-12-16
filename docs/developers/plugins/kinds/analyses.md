@@ -187,6 +187,9 @@ results = "from_function"
   `state`, `label`, `from`, `written`, `plugin`, `version`, `value`, `curves`, `to_check`, `failed`,
   `not_done`, a name in `summary` or `about`, and `<another number>_error`.
 - `Analysis.about` is words kept with the numbers: `{"model": "Lorentzian", "formula": "…"}`.
+- `Number(derived=True)` is a number worked out from the others: it can't be held or limited, and the curve is
+  drawn also where it is missing.
+- `grid.at` says where a curve is on the value's other axes, `{"power": -30.0}` (axes of numbers, stored units).
 
 ```python
 import numpy as np
@@ -214,6 +217,45 @@ result = fit_decay(trace)
 again = decay(t, {n.name: [n.value] for n in result.numbers})
 print([round(n.value, 6) for n in result.numbers], bool(np.allclose(again[0], trace.a[0])))  # [3.0, 2.0] True
 ```
+
+### Fields and values that depend on what is chosen
+
+A model the user wrote has settings no manifest can list, and may be of complex numbers. For this an analysis
+with a tab can name one more function, `describe`, and a parameter of the kind `"described"`:
+
+```toml
+describe = "my_plugin.explore:describe"
+
+  [contributions.analyses.parameters.its]
+  x-lbd-kind = "described"
+  title = "Its own settings"
+  default = {}
+```
+
+```python
+from lbd.plugins import Described
+
+
+def describe(model="plain", **settings) -> Described:
+    if model != "turning":
+        return Described()
+    return Described(fields={"steps": {"type": "integer", "title": "Steps", "default": 3, "minimum": 1}},
+                     input="complex", at=True)
+
+
+print(describe("turning").input, list(describe("turning").fields), describe().input)   # complex ['steps'] shown
+```
+
+- LBD calls it with the form's parameters when one of them changes, and before each run.
+- **`fields`** are JSON Schemas as in the manifest, each with a `default` (no `x-lbd-kind`). They are shown under the
+  form's first field; what is set reaches `function`, `start` and `curve` as `its = {"steps": 5}`. A name that isn't a
+  field of the choice made may be in it: leave it out.
+- **`input = "complex"`**: the analysis gets the complex values as stored (after the operations on complex
+  values), and `curve` returns complex numbers. The numbers are then of the value, not of a form of it: LBD draws the
+  curves as the plot shows the value, also on a scatter plot of it (Re against Im), where the analysis must be
+  offered (`offered_on` with `"scatter"`). There the user chooses the axis the curves run along in the tab. An
+  analysis of numbers as shown is refused there, saying so.
+- **`at = True`**: `curve` also gets `at`, `{axis name: one number per curve}`.
 
 What LBD makes of it:
 
