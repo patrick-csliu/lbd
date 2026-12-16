@@ -986,6 +986,7 @@ class AnalysisTabBody(_Body):
     run: Optional[int] = None                             # save: the run the page shows (`all.run`)
     along: Optional[str] = None                           # save: results in another direction than the panel's
     across: Optional[str] = None
+    x: Optional[str] = None                               # a scatter plot: the axis its curves run along (None: the longest)
     settings: Optional[Dict[str, Any]] = None             # the panel's curves chosen and operations now (analysis_tab.follow)
 
 
@@ -4089,6 +4090,11 @@ def create_app(state: AppState) -> FastAPI:
         plugins = _plugins_if_any()
         of = (body.plugin, body.name, body.value)
         analysis_tab.follow(s, body.settings)
+        s = analysis_tab.panel_of(s, body.value, body.x)
+        if s is None and what == "shown":
+            return analysis_tab.nothing_shown(analysis_tab.NO_PLANE)
+        if s is None:
+            raise HTTPException(400, analysis_tab.NO_PLANE)
         if what == "shown":
             return jsonable(analysis_tab.shown(s, plugins, *of, body.at))
         if what == "copy":

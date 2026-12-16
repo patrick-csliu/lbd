@@ -1136,7 +1136,8 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     if (JSON.stringify(resultsOf(path).at) !== JSON.stringify(rest)) changeResults(path, () => ({ at: Object.keys(rest).length ? rest : null }));
     const api = panelApi(id);
     if (Object.keys(moved).length) api.updateSpec({ index: { ...(spec.index ?? {}), ...moved } });
-    for (const [axis, i] of Object.entries(rest)) {
+    // (a scatter plot's points aren't chosen curve by curve)
+    for (const [axis, i] of live[id]?.resolved?.kind === "scatter" ? [] : Object.entries(rest)) {
       const chosen = p.settings.select?.[axis];
       if (chosen && !chosen.includes(i)) api.updateSettings({ select: { ...p.settings.select, [axis]: [...chosen, i].sort((a, b) => a - b) } });
     }

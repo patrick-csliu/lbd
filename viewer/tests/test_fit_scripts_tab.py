@@ -189,3 +189,77 @@ def test_a_scripts_own_fit_in_the_tab(made):
     p.run("one", {"power": 1}, model=file, constraints={"height": {"fixed": 0.5}})
     got = p.ask("shown", {"power": 1})
     assert got["row"]["numbers"]["height"][0] == 0.5 and "low" in got["row"]["doubts"] and got["row"]["fixed"] == ["height"]
+
+
+# ---- on a scatter plot: the I/Q plane --------------------------------------------------------------
+
+def plane(client, path, **spec):
+    """A scatter plot of the complex value, Re against Im, with every point of the frequency and the power."""
+    return Panel(client, path, {"kind": "scatter", "values": ["S"], "complex": "iq", "color": "power", "all": ["freq"],
+                                "index": {"bias": 1}, **spec}, value="S")
+
+
+def off_by(curve, centre):
+    """The farthest a drawn curve is from the resonance it is of, in the plane (the circle, whatever its points)."""
+    want = resonance(np.linspace(FREQ[0], FREQ[-1], 20001), centre)
+    z = np.array(curve["x"]) + 1j * np.array(curve["y"])
+    return max(np.min(np.abs(want - p)) for p in z)
+
+
+def test_a_complex_fit_is_made_and_drawn_on_the_scatter_plot(made):
+    client, path, script = made
+    file = script(RESONATOR)
+    p = plane(client, path)
+    got = p.ask("shown")
+    assert got["along"] == {"name": "freq", "label": "Frequency", "unit": "Hz", "ends": [4.9e9, 5.1e9]} and got["total"] == 6 and got["apart"] is None
+    assert [(d["name"], d["length"]) for d in got["directions"]] == [("power", 3), ("freq", 401)]
+    start = p.ask("start", {"power": 1}, {"model": file})
+    assert start["problem"] is None and len(start["curves"]) == 1
+    p.run("one", {"power": 1}, model=file)
+    (c,) = p.ask("shown", {"power": 1})["curves"]
+    assert c["index"] == 1 and off_by(c, CENTRE[1, 1]) < 0.01
+    p.run("all", model=file)
+    got = p.ask("shown", {"power": 1})
+    assert got["all"]["good"] == 6 and [c["index"] for c in got["curves"]] == [0, 1, 2]
+    assert all(off_by(c, centre) < 0.01 for c, centre in zip(got["curves"], CENTRE[:, 1]))
+    # the same fit on the curves, and the other way round: one set of results
+    on_curves = panel(client, path, "db").ask("shown", {"power": 1})
+    assert on_curves["all"]["run"] == got["all"]["run"] and on_curves["row"] == got["row"] and len(on_curves["curves"]) == 3
+    # its slider: the other curves
+    other = plane(client, path, index={"bias": 0}).ask("shown", {"power": 1})
+    assert all(off_by(c, centre) < 0.01 for c, centre in zip(other["curves"], CENTRE[:, 0]))
+    (asked,) = p.ask("save")["proposals"]
+    client.post(f"/api/plugins/proposals/{asked['id']}", json={"keys": []}).raise_for_status()
+    assert "S_along_freq" in lbd.plugin_data(path, "lbd-fit")
+
+
+def test_the_circle_turns_with_its_points_and_other_changes_are_said(made):
+    client, path, script = made
+    file = script(RESONATOR.replace("centre, *, turns", "centre, phase, *, turns").replace("return size * z", "return size * np.exp(1j * phase) * z")
+                  .replace('"q_k": 0.5', '"q_k": 0.5, "phase": np.angle(values[0])'))
+    p = plane(client, path)
+    client.post(f"/api/explore/{p.id}/render", json={"settings": {"ops": [{"op": "rotation", "on": True, "phi": 90.0}]}}).raise_for_status()
+    p.run("one", {"power": 1}, model=file)
+    got = p.ask("shown", {"power": 1})
+    assert got["apart"] is None and got["row"]["numbers"]["phase"][0] == pytest.approx(np.pi / 2, abs=0.01)
+    (c,) = got["curves"]
+    assert off_by({"x": c["y"], "y": -np.array(c["x"])}, CENTRE[1, 1]) < 0.01          # (turned back)
+    client.post(f"/api/explore/{p.id}/render", json={"settings": {"ops": [{"op": "subtract_mean", "on": True, "along": "x"}]}}).raise_for_status()
+    p.run("one", {"power": 1}, model=file)
+    got = p.ask("shown", {"power": 1})
+    assert got["curves"] == [] and "of the points as stored" in got["apart"]
+
+
+def test_what_a_scatter_plot_cant_show_is_said(made):
+    client, path, script = made
+    p = plane(client, path)
+    assert "I/Q plane shows complex" in p.ask("start", {"power": 1}, {"model": "lorentzian"})["problem"]
+    r = client.post(f"/api/explore/{p.id}/analysis-tab/run", json={**p.of, "params": {"model": "lorentzian"}})
+    assert r.status_code == 400 and "real numbers" in r.json()["detail"]
+    c = panel(client, path)
+    c.run("one", {"power": 1}, model="lorentzian")
+    got = p.ask("shown", {"power": 1})
+    assert got["curves"] == [] and "only one of complex values can be drawn" in got["apart"]
+    real = Panel(client, path, {"kind": "scatter", "values": ["real"], "x": "freq"}, value="real")
+    assert "has no curves to work on" in real.ask("shown")["no_curve"]
+    assert "has no curves to work on" in real.ask("start", ok=False)["detail"]

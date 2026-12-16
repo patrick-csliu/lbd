@@ -2283,7 +2283,9 @@ export interface TabShown extends TabDrawn {
   /** why a run over every curve has no place to keep its results, or null */
   cant_every: string | null;
   /** the axis the curves run along: the direction of the results */
-  along: { name: string; label: string } | null;
+  along: { name: string; label: string; unit: string; /** its lowest and highest number */ ends: [number, number] | null } | null;
+  /** a scatter plot: the axes its curves can run along (it has no horizontal axis of its own); else null */
+  directions: { name: string; label: string; length: number }[] | null;
   /** the other directions with results of every curve */
   elsewhere: { along: string; across: string | null; label: string; kept: boolean; run: number; /** there is a result to save */ some: boolean }[];
   from: { scope: "one" | "all"; about: Record<string, string>; params: JsonObject; columns: TabColumn[]; notes: string[]; version: string } | null;
@@ -2312,6 +2314,8 @@ interface TabOf {
   at: Record<string, number>;
   params?: JsonObject;
   scope?: "one" | "all";
+  /** a scatter plot: the axis its curves run along (none: the longest) */
+  x?: string;
   /** the panel's curves chosen and operations as the page has them (its next picture may be on its way) */
   settings?: JsonObject;
   /** save: the run shown (`TabOver.run`), so that another tab's isn't saved in its place */

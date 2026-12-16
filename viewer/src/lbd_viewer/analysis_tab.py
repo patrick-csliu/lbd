@@ -429,6 +429,7 @@ def _one_value(s: Any, value: str) -> ExploreSession:
                        view_keys=s.view_keys, looks=s.looks, point_px=s.point_px)
     w.plugins = getattr(s, "plugins", None)
     w.read_only = getattr(s, "read_only", None)
+    w.in_plane = in_plane(s)
     settings = copy.deepcopy(s.settings or {})
     settings.pop("select", None)                     # the traces chosen to be seen: not a choice of the data
     with w.lock:
@@ -443,6 +444,76 @@ def analysis_of(plugins: Any, plugin: str, name: str) -> Tuple[Any, Any]:
     if c.tab is None:
         raise ExploreError(f"{c.title} ({found.name}) has no tab")
     return found, c
+
+
+def panel_of(s: Any, value: str, along: Optional[str] = None) -> Any:
+    """The panel whose curves are worked on: `s` itself; for a scatter plot of a complex value (Re against Im),
+    which has points and no curves, a private session of the same data as curves along `along` (None: the longest
+    axis it shows whole), the sliders the plot's. `in_plane` says what its curves are drawn on. None: a scatter plot
+    of anything else."""
+    if s.kind != "scatter":
+        return s
+    with s.lock:
+        name = value.rsplit(".", 1)[0]
+        if s.spec.get("complex") != "iq" or value not in s.spec["values"] or name not in s.header.values:
+            return None
+        whole = whole_axes(s, value)
+        if not whole:
+            return None
+        along = along if along in whole else max(whole, key=lambda a: len(s.header.axes[a].data))
+        others = [a for a in whole if a != along]
+        # its curves side by side: the steps of the axis that gives the colours, else of the longest
+        series = s.spec.get("color") if s.spec.get("color") in others else max(others, key=lambda a: len(s.header.axes[a].data), default=None)
+        axes = s.header.values[name].axes
+        index = {a: int((s.spec.get("index") or {}).get(a, 0)) for a in axes if a not in (along, series)}
+        ops = [op for op in (s.settings or {}).get("ops") or [] if op["op"] == "rotation"]          # the same turn on every point
+        asked = {"kind": "curve", "values": [value], "x": along, "index": index, "complex": "abs", **({"series": series} if series else {})}
+        settings = {"ops": ops, "ops_on": (s.settings or {}).get("ops_on")}
+        key = json.dumps([asked, settings], sort_keys=True, default=str)
+        had = getattr(s, "_tab_curves", None)
+        if had is not None and had[0] == key:
+            return had[1]
+        w = ExploreSession(s.path, s.version, asked, s.base_style, 120, 120, 1.0, saved_view=False)
+        w.plugins, w.read_only = getattr(s, "plugins", None), getattr(s, "read_only", None)
+        w.in_plane, w.keeper = True, s
+        with w.lock:
+            w.apply({k: v for k, v in settings.items() if v is not None})
+        if had is not None:
+            had[1].close()
+        s._tab_curves = (key, w)
+        return w
+
+
+def whole_axes(s: Any, value: str) -> List[str]:
+    """The axes a scatter plot shows every point of, of more than one point and the file's own: those its curves
+    can run along."""
+    index = s.spec.get("index") or {}
+    axes = s.header.axes
+    return [a for a in s.header.values[value.rsplit(".", 1)[0]].axes
+            if a not in index and axes[a].group is None and len(axes[a].data) > 1 and np.asarray(axes[a].data).dtype.kind in "biuf"]
+
+
+def _ends(axis: Any) -> Optional[List[float]]:
+    """An axis's lowest and highest number, or None."""
+    data = np.asarray(axis.data) if axis is not None and axis.group is None else np.zeros(0)
+    data = data[np.isfinite(data)] if data.dtype.kind in "biuf" else np.zeros(0)
+    return [float(data.min()), float(data.max())] if data.size else None
+
+
+def in_plane(s: Any) -> bool:
+    return getattr(s, "in_plane", False)
+
+
+NO_PLANE = ("This scatter plot has no curves to work on. It works on Curves, on a Heat map, and on a Scatter plot of a complex "
+            "value in the I/Q plane that shows every point of an axis (All).")
+PLANE_REAL = ("This model is of real numbers, and the I/Q plane shows complex ones: choose a model of complex values, or plot "
+              "the value as Curves.")
+
+
+def nothing_shown(why: str) -> Dict[str, Any]:
+    """The answer for a panel without curves: why."""
+    return {"where": [], "total": 1, "at": {}, "no_curve": why, "along": None, "directions": [], "elsewhere": [], "cant_every": None, "from": None,
+            "row": None, "all": None, "apart": None, "problem": None, "curves": [], "lines": [], "points": [], "without": 0}
 
 
 NO_CURVE = "No curve is shown: tick one under Curves shown."
@@ -507,20 +578,22 @@ def start(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict
     over = "all" if scope == "all" else "one" if c.per_trace else "shown"
     try:
         run = pe.start_analysis(w, plugins, plugin, name, params, trace=_trace_at(w, at) if over == "one" else None,
-                                over=over, on_end=lambda r: _ended(w, r, here, before, basis), check=_every if scope == "all" else None)
+                                over=over, on_end=lambda r: _ended(w, r, here, before, basis), check=lambda source: _can_run(source, scope, in_plane(s)))
     except BaseException:
         w.close()
         raise
-    pe._keep(s, run)                                  # polled and stopped through the panel's session
+    pe._keep(getattr(s, "keeper", s), run)            # polled and stopped through the panel's session
     return run
 
 
-def _every(source: Dict[str, Any]) -> None:
-    """Refuse a run over every curve whose results have no place, before it runs."""
+def _can_run(source: Dict[str, Any], scope: str, plane: bool) -> None:
+    """Refuse, before it runs, a run over every curve whose results have no place, and one of real numbers on
+    the I/Q plane."""
     from .plugin_explore import _placeable
 
-    why = _placeable(source)
-    if why:
+    if plane and source["input"] != "complex":
+        raise ExploreError(PLANE_REAL)
+    if scope == "all" and _placeable(source):
         raise ExploreError(CANT_EVERY)
 
 
@@ -1046,6 +1119,8 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
     is_complex = c.input == "complex"
     if is_complex and np.dtype(s.header.values[value.rsplit(".", 1)[0]].dtype).kind != "c":
         return {**nothing, "problem": "This works on complex values, and these are real numbers."}
+    if in_plane(s) and not is_complex:
+        return {**nothing, "problem": PLANE_REAL}
     with s.lock:
         here = curve_at(s, at) if c.per_trace else dict(s.spec.get("index") or {})
         if here is None:
@@ -1152,7 +1227,7 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     if not heat:                                      # the curves shown that have no result to draw
         out["without"] = sum(chosen is None or k in chosen for k in range(g.a.shape[0])) - len(places)
     if places:
-        form = s.spec.get("complex") if r.complex else None
+        form = "iq" if in_plane(s) else s.spec.get("complex") if r.complex else None
         key = (tuple(i for _, i in places), log, form, str(index) if r.takes_at else "")
         if key not in r.drawn:
             xs = _xs(g, c, r.params, log)
@@ -1161,10 +1236,11 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
                 r.drawn.pop(next(iter(r.drawn)))
             at_ = [_place_now(s, r, {**index, **({t_name: k} if t_name else {})}) for k, _ in places] if r.takes_at else None
             ys = _ask_curves(plugins, r, where, xs, None, numbers, at_)
-            r.drawn[key] = (xs, _in_form(ys, form, xs, x, [np.asarray(g.a[k], dtype=float) for k, _ in places]) if r.complex else ys)
+            r.drawn[key] = (xs, ys) if in_plane(s) else (xs, _in_form(ys, form, xs, x, [np.asarray(g.a[k], dtype=float) for k, _ in places]) if r.complex else ys)
         xs, ys = r.drawn[key]
-        out["curves"] = [{"index": k, "here": k == here, "t": _num(t[k]) if t is not None and k < len(t) else None, "x": xs.tolist(),
-                          "y": [_num(v) for v in line]} for (k, _), line in zip(places, ys)]
+        out["curves"] = [{"index": k, "here": k == here, "t": _num(t[k]) if t is not None and k < len(t) else None,
+                          **({"x": [_num(v) for v in line.real], "y": [_num(v) for v in line.imag]} if in_plane(s) else
+                             {"x": xs.tolist(), "y": [_num(v) for v in line]})} for (k, _), line in zip(places, ys)]
     if heat and r.at is None and t_name in r.axes and t is not None:
         for col in r.columns:
             if col.get("on") != "x":
@@ -1206,6 +1282,13 @@ def _apart(s: Any, r: Results) -> Optional[str]:
     """Why the results' curves aren't drawn on this panel (it shows something else), or None."""
     is_complex = np.dtype(s.header.values[r.value.rsplit(".", 1)[0]].dtype).kind == "c"
     form = s.spec.get("complex") if is_complex else None
+    if in_plane(s):
+        if not r.complex:
+            names = {f["name"]: f["title"] for f in _forms()}
+            return f"It was made on {names.get(r.form, r.form)}; only one of complex values can be drawn on the I/Q plane."
+        of_plot = [op["op"] for op in (s.keeper.settings or {}).get("ops") or [] if op.get("on", True) and op["op"] != "rotation"]
+        if of_plot and (s.keeper.settings or {}).get("ops_on") is not False:
+            return "It is of the points as stored; this plot changes them (Processing): turn that off to see it."
     if r.complex:
         if s.steps_complex() != r.steps:
             return "It was made with other operations on the complex values than this panel has (Processing)."
@@ -1214,14 +1297,18 @@ def _apart(s: Any, r: Results) -> Optional[str]:
                     "those off to see it.")
         return None
     if is_complex and form != r.form:
-        from lbd.plot import value_forms
-
-        names = {f["name"]: f["title"] for f in value_forms.listed()}
+        names = {f["name"]: f["title"] for f in _forms()}
         return f"It was made on {names.get(r.form, r.form)}; this panel shows {names.get(form, form)}."
     if s.steps_shown() != r.steps:
         return ("It was made with other operations than this panel has (Processing)." if r.steps else
                 "It was made without the operations this panel has (Processing).")
     return None
+
+
+def _forms() -> List[Dict[str, Any]]:
+    from lbd.plot import value_forms
+
+    return value_forms.listed()
 
 
 def _other_files(r: Results) -> Optional[str]:
@@ -1267,7 +1354,10 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
                           "value": _num(data[i]) if i < len(data) and data.dtype.kind in "biuf" else None})
         out: Dict[str, Any] = {"where": where, "total": int(np.prod([len(s.header.axes[a].data) for a in swept], dtype=int)) if swept else 1,
                                "at": {a: int(index.get(a, 0)) for a in swept}, "no_curve": NO_CURVE if no_curve else None,
-                               "along": {"name": key[3], "label": words.get(key[3], key[3])} if key[3] else None,
+                               "along": {"name": key[3], "label": words.get(key[3], key[3]), "unit": getattr(s.header.axes.get(key[3]), "unit", "") or "",
+                                         "ends": _ends(s.header.axes.get(key[3]))} if key[3] else None,
+                               "directions": [{"name": a, "label": words.get(a, a), "length": len(s.header.axes[a].data)} for a in whole_axes(s.keeper, value)]
+                               if in_plane(s) else None,
                                "elsewhere": _elsewhere(path, key, words),
                                "cant_every": CANT_EVERY if key[3] not in fixed or (equation and (s.settings or {}).get("ops_on") is not False) else None,
                                "from": None, "row": None, "all": None, "apart": None, "problem": None,
@@ -1282,6 +1372,7 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
                        "columns": r.columns, "notes": r.notes, "version": r.version}
         out["row"] = None if no_curve else r.row(index)
         # (several values shown: this one's own session, whose operations are its own)
+        # (the I/Q plane's curves hold the operation its points share; what else it does to them is `_apart`'s)
         panel = s if list(s.spec["values"]) == [value] else _drawing_session(s, value)
         out["apart"] = _apart(panel, r) or _other_files(r)
         if c is None:
@@ -1289,7 +1380,7 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
         elif out["apart"] is None:
             try:
                 out.update(_draw(panel, plugins, c, r, index, str(s.user_file()), s.chosen_traces()))
-                colours, per = s.trace_colors(), s._per_value()
+                colours, per = [] if in_plane(s) else s.trace_colors(), s._per_value()
                 first = list(s.spec["values"]).index(value) * per
                 for line in out["curves"]:           # its data's colour, for when the data is hidden
                     line["color"] = colours[first + line["index"]] if first + line["index"] < len(colours) else None

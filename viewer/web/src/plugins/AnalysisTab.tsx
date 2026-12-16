@@ -54,6 +54,9 @@ export interface PanelView {
   key: string;
 }
 
+/** A scatter plot has points and no horizontal axis for its curves to run along: it is chosen in the tab. */
+const alongOf = (panel: PanelView, r: { along: string | null }) => (panel.kind === "scatter" && r.along ? { x: r.along } : {});
+
 /** The analyses with a tab that are on and offered on this plot type, by tab. */
 export function useAnalysisTabs(kind: string | undefined): { tab: string; offered: Offered[] }[] {
   const { on } = usePlugins();
@@ -86,7 +89,7 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
   const tabs = useAnalysisTabs(panel.kind);
   const r = useResults(path);
   const at = r.at && starting ? { ...panel.at, ...r.at } : panel.at;
-  const ask = JSON.stringify([panel.key, panel.settings, at, r.version, tabs.map((t) => t.offered.map(offeredKey))]);
+  const ask = JSON.stringify([panel.key, panel.settings, at, alongOf(panel, r), r.version, tabs.map((t) => t.offered.map(offeredKey))]);
   useEffect(() => {
     if (!tabs.length) return;
     let live = true;
@@ -94,7 +97,7 @@ export function PanelResults({ path, panel, starting }: { path: string; panel: P
       for (const o of tabs.flatMap((t) => t.offered))
         for (const value of panel.values.slice(0, MANY_VALUES)) {
           try {
-            const got = await panel.link.call((s) => api.analysisTab.shown(s, { plugin: o.plugin.id, name: o.part.name, value, at, settings: panel.settings }));
+            const got = await panel.link.call((s) => api.analysisTab.shown(s, { plugin: o.plugin.id, name: o.part.name, value, at, ...alongOf(panel, r), settings: panel.settings }));
             if (!live) return;
             changeResults(path, (now) => ({ shown: { ...now.shown, [answerKey(panel.id, o, value)]: got } }));
           } catch {
@@ -233,13 +236,24 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
   const answer = r.shown[answerKey(panel.id, o, value)];
   const at = { ...panel.at, ...(r.at ?? {}), ...(answer?.at ?? {}) };
   const noCurve = answer?.no_curve ?? null;
-  const ofPanel = { plugin: o.plugin.id, name: o.part.name, value, at: r.at ? { ...panel.at, ...r.at } : panel.at, settings: panel.settings };
+  const ofPanel = { plugin: o.plugin.id, name: o.part.name, value, at: r.at ? { ...panel.at, ...r.at } : panel.at, ...alongOf(panel, r), settings: panel.settings };
   const total = answer?.total ?? 1;
   const scope = scopeOf(r, o, answer);
   const every = scope === "all" && total > 1;      // the tab is about all the curves: no single one is named
   const sameAll = !!answer?.all && sameSettings(o, form, answer.all.params);
   const word = tab.toLowerCase();
+  // (a scatter plot: its curves run along no axis of the plot)
+  const scatter = panel.kind === "scatter";
+  const along = scatter ? (answer?.along?.name ?? null) : panel.x;
+  const unitX = scatter ? (answer?.along?.unit ?? "") : units.x;
+  const valueAxes = axesOf(value);
+  const directions = answer?.directions ?? valueAxes;
+  const turn = (x: string) => {
+    changeResults(path, () => ({ at: null, start: null, problem: null, ...(scatter ? { along: x } : {}) }));
+    if (!scatter) onAlong(x);
+  };
   const view = () => {
+    if (scatter) return answer?.along?.ends ?? null;
     const x = panel.link.context().xlim;
     return x ? ([Math.min(...x), Math.max(...x)] as [number, number]) : null;
   };
@@ -274,7 +288,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
 
   // where it would start, asked when the curve or a setting changes and there is no result of them
   const wantStart = !!o.part.start && panel.values.length > 0 && answer !== undefined && !r.running && (every ? !sameAll : !row || !same) && answer.apart === null && !noCurve;
-  const startKey = JSON.stringify([offeredKey(o), value, at, form, panel.key, panel.settings]);
+  const startKey = JSON.stringify([offeredKey(o), value, at, along, form, panel.key, panel.settings]);
   useEffect(() => {
     if (!wantStart) {
       if (r.start) changeResults(path, () => ({ start: null }));
@@ -380,12 +394,12 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
     if (total > 1) aboutOneCurve(path);
     onAt(to);
   };
-  const rangeDigits = form.range ? apartDigits(form.range[0], form.range[1], units.x, 4) : 4;
+  const rangeDigits = form.range ? apartDigits(form.range[0], form.range[1], unitX, 4) : 4;
   const set = (f: Partial<Form>) => setForm(path, o, { ...form, ...f });
   const columns = every ? (showAll ? answer!.all!.columns : (r.start?.columns ?? answer?.from?.columns ?? [])) : showRow ? answer!.from!.columns : (r.start?.columns ?? []);
   const about = showRow ? answer!.from!.about : (r.start?.about ?? {});
   const formula = about.formula;
-  const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], units.x, rangeDigits)} to ${si(form.range[1], units.x, rangeDigits)}` : null].filter(Boolean).join(" · ");
+  const summary = [about.model ?? Object.values(about)[0], form.range ? `${si(form.range[0], unitX, rangeDigits)} to ${si(form.range[1], unitX, rangeDigits)}` : null].filter(Boolean).join(" · ");
 
   if (!panel.values.length)
     return of ? (
@@ -418,7 +432,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           </select>
         </label>
       )}
-      <Direction word={tab} axes={axesOf(value)} x={panel.x} across={o.part.per_trace ? null : (answer ? axesOf(value).filter((a) => a.name !== panel.x && !answer.where.some((w) => w.name === a.name)) : [])} onAlong={(x) => { changeResults(path, () => ({ at: null, start: null, problem: null })); onAlong(x); }} />
+      <Direction word={tab} axes={valueAxes} choices={directions} x={along} across={o.part.per_trace ? null : (answer ? axesOf(value).filter((a) => a.name !== panel.x && !answer.where.some((w) => w.name === a.name)) : [])} onAlong={turn} />
       {(answer?.elsewhere ?? []).length > 0 && (
         <p className="small muted tab-elsewhere">
           Also:{" "}
@@ -428,7 +442,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
               {e.across ? (
                 `over ${e.label}`
               ) : (
-                <button className="link small" onClick={() => onAlong(e.along)} title="Turn the plot to it">
+                <button className="link small" onClick={() => turn(e.along)} title={scatter ? "Work along it" : "Turn the plot to it"}>
                   along {e.label}
                 </button>
               )}
@@ -475,7 +489,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
               )}
             </>
           }
-          inMore={paramOfKind(o.part, "range") && <Range range={form.range} unit={units.x} view={view} onChange={(range) => set({ range })} />}
+          inMore={paramOfKind(o.part, "range") && <Range range={form.range} unit={unitX} view={view} all={scatter} onChange={(range) => set({ range })} />}
         />
       </details>
       <div className="tab-run">
@@ -582,7 +596,7 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
 
 /** Which way the curves run, the plot's horizontal axis, and what comes out: one result per point of the
  *  other axes. `across` (an analysis of a whole map): the axes worked on together with it. */
-function Direction({ word, axes, x, across, onAlong }: { word: string; axes: { name: string; label: string; length: number }[]; x: string | null; across: { name: string; label: string }[] | null; onAlong: (axis: string) => void }) {
+function Direction({ word, axes, choices, x, across, onAlong }: { word: string; axes: { name: string; label: string; length: number }[]; /** the axes they can run along: all of them, or those a scatter plot shows whole */ choices: { name: string; label: string }[]; x: string | null; across: { name: string; label: string }[] | null; onAlong: (axis: string) => void }) {
   const along = axes.find((a) => a.name === x);
   if (!along) return null;                    // (a value or a changed quantity on the horizontal axis: said at Fit)
   const rest = axes.filter((a) => a !== along && !across?.some((b) => b.name === a.name));
@@ -596,8 +610,8 @@ function Direction({ word, axes, x, across, onAlong }: { word: string; axes: { n
       ) : (
         <label className="tab-field">
           <span>{word} along</span>
-          <select aria-label={`${word} along`} value={along.name} disabled={axes.length < 2} title="The plot's horizontal axis" onChange={(e) => onAlong(e.target.value)}>
-            {axes.map((a) => (
+          <select aria-label={`${word} along`} value={along.name} disabled={choices.length < 2} title={choices === axes ? "The plot's horizontal axis" : "The axis whose points make one curve"} onChange={(e) => onAlong(e.target.value)}>
+            {choices.map((a) => (
               <option key={a.name} value={a.name}>
                 {a.label}
               </option>
@@ -630,7 +644,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 // ---- the range ---------------------------------------------------------------------------------------
 
 /** What part of the horizontal axis is used: what is in view, said in words, or a range chosen. */
-function Range({ range, unit, view, onChange }: { range: [number, number] | null; unit: string; view: () => [number, number] | null; onChange: (r: [number, number] | null) => void }) {
+function Range({ range, unit, view, all = false, onChange }: { /** without a range: all of it, not what is in view */ all?: boolean; range: [number, number] | null; unit: string; view: () => [number, number] | null; onChange: (r: [number, number] | null) => void }) {
   const shown = shownUnit(range ?? [0], unit).unit;
   const ends = range ?? [0, 0];
   return (
@@ -640,13 +654,13 @@ function Range({ range, unit, view, onChange }: { range: [number, number] | null
         <span className="tab-range-ends">
           <Quantity label="Range from" value={ends[0]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([v, ends[1]])} />
           <Quantity label="Range to" value={ends[1]} unit={unit} shown={shown} onChange={(v) => v !== undefined && onChange([ends[0], v])} />
-          <button className="link small" onClick={() => onChange(null)} title="What the plot shows when you start it">
-            What is in view
+          <button className="link small" onClick={() => onChange(null)} title={all ? "Every point" : "What the plot shows when you start it"}>
+            {all ? "All of it" : "What is in view"}
           </button>
         </span>
       ) : (
         <span>
-          what is in view{" "}
+          {all ? "all of it" : "what is in view"}{" "}
           <button className="link small" onClick={() => onChange(view())} title="Keep a range, whatever the plot shows">
             Set a range
           </button>

@@ -2140,7 +2140,10 @@ class ExploreSession:
         return body, meta
 
     def _data_artists(self) -> List[Any]:
-        """What draws the data of curves or a map (nothing for the other plot types: no results are drawn over them)."""
+        """What draws the data of curves, a map or a scatter plot (nothing for the other plot types: no results are
+        drawn over them)."""
+        if self.kind == "scatter":
+            return [*self.ax.collections, *self.ax.images]
         if self.kind == "heatmap":
             return [self.image]
         if self.kind != "curve":

@@ -65,6 +65,8 @@ export interface FileResults {
   /** the curve chosen in the tab's plot (its place on the curves' own axis; the sliders have theirs), until
    *  the cursor chooses another */
   at: Record<string, number> | null;
+  /** a scatter plot: the axis chosen for its curves to run along (null: the server's, the longest) */
+  along: string | null;
   /** draw the results on the plots */
   draw: boolean;
   /** draw the data under them (where a plugin offers to hide it, and there are results to look at) */
@@ -80,7 +82,7 @@ export interface FileResults {
   version: number;
 }
 
-const FRESH: FileResults = { chosen: {}, forms: {}, scope: {}, value: null, at: null, draw: true, data: true, drawn: {}, running: null, problem: null, shown: {}, start: null, version: 0 };
+const FRESH: FileResults = { chosen: {}, forms: {}, scope: {}, value: null, at: null, along: null, draw: true, data: true, drawn: {}, running: null, problem: null, shown: {}, start: null, version: 0 };
 const files = new Map<string, FileResults>();
 const listeners = new Set<() => void>();
 
