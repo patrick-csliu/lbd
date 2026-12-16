@@ -215,7 +215,8 @@ def test_the_source_reloads_right_after_starting_the_move(viewer, new_page):
     one, two = new_page(), new_page()
     open_file(one, "a.lbd")
     open_menu(one, "a.lbd")
-    move_entry(one, 2).click()
+    with one.expect_response(lambda r: r.url.endswith("/api/transfers") and r.request.method == "POST"):
+        move_entry(one, 2).click()                                   # (reloaded before that, nothing was started)
     one.reload()                                                     # the move goes on without it
     expect(tab(two, "a.lbd")).to_be_visible()
     expect(one).to_have_title(re.compile(r"Page \d+$"))

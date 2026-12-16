@@ -9,7 +9,7 @@ off keeps its key, greyed "plugin off", and the key does nothing."""
 
 import sys
 
-from pageui import app_menu, open_file, row, toast
+from pageui import app_menu, open_file, row, toast, settles
 from playwright.sync_api import Page, expect
 from test_library_e2e import lib_row
 
@@ -110,7 +110,10 @@ def test_the_key_runs_the_function_on_its_pages_only_and_not_while_its_plugin_is
     demo_viewer.state.config.set_plugin_keys([{"plugin": "lbd-demo", "function": "file_actions/fit_file", "key": "Ctrl+Shift+F"}])
     page = new_page("Figure")
     expect(page.locator(".status-bar .plugin-status").first).to_be_visible()
-    page.keyboard.press("Control+Shift+F")                                                      # Figure, no file open
+
+    def taken():                                                # (once the page has read the keys, just after it opens)
+        assert press_and_was_taken(page, "Control+Shift+F")
+    settles(page, taken)                                                                        # Figure, no file open
     expect(toast(page, "“Fit this file…” works on one file: none is chosen; open it in Figure")).to_be_visible()
     open_file(page, "a.lbd")
     assert press_and_was_taken(page, "Control+Shift+F")                                         # as its menu entry: the form first

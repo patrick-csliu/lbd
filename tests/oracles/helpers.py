@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 
 import lbd
+from lbd import _durable
 
 # What Explore's first view takes from a file's saved view (viewer/src/lbd_viewer/explore.py
 # FIRST_VIEW_KEYS, F-615). The Library preview follows Explore (the user's decision on F-1001 /
@@ -156,13 +157,15 @@ def data_twin(src: Path, folder: Path) -> Path:
 def in_process(change, wait: float = 10.0):
     """Do `change` to a file in a scratch folder. The viewer runs in this process: its Library may
     be reading a copy just made there (it saw it appear), and HDF5 refuses a change in the same
-    process meanwhile ("being read or changed elsewhere in this program"), so wait for that read."""
+    process meanwhile ("being read or changed elsewhere in this program"; on Linux and macOS also
+    as "open in another program": the file's lock doesn't say whose it is), so wait for that read."""
     deadline = time.monotonic() + wait
     while True:
         try:
             return change()
         except lbd.LBDFileError as e:
-            if "elsewhere in this program" not in str(e) or time.monotonic() > deadline:
+            held = "elsewhere in this program" in str(e) or isinstance(e, _durable.FileHeld)
+            if not held or time.monotonic() > deadline:
                 raise
             time.sleep(0.1)
 
