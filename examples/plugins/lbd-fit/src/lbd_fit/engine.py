@@ -1,4 +1,4 @@
-"""The fitting engine: scipy's `curve_fit` (least squares, `trf`) on LBD's arrays.
+"""The fitting engine: least squares (`solver.py`, scipy's `trf`) on LBD's arrays.
 
 - `fit_curve(model, x, values)`: one curve;
 - `fit_sweep(model, x, values, axis)`: along one axis, over every other axis (each curve on its
@@ -16,9 +16,8 @@ Each takes the model (a `Model`, or a built-in model's name), and as keywords:
 - `sigma`: each point's error (same shape as the values), for weights and an absolute reduced χ².
 
 The parameters' errors are one standard deviation from the fit's covariance. Without `sigma` they
-are scaled by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the
-reduced χ² taken as 1); with `sigma` they follow from the points' errors as given
-(`absolute_sigma=True`).
+are scaled by how far the points scatter around the fit (the reduced χ² taken as 1); with `sigma`
+they follow from the points' errors as given.
 
 Points with a missing (NaN) or infinite value or coordinate are left out, and counted
 (`left_out`). What can't be fitted raises `FitError` (too few points, a fit that doesn't converge,
@@ -30,14 +29,13 @@ Results are plain: dicts of floats or of numpy arrays, so they can be written as
 """
 
 import math
-import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 import numpy as np
-from scipy.optimize import OptimizeWarning, curve_fit
 
 from . import models as _models
+from . import solver
 from .models import Model, coordinate_names, unit_of
 from .scripts import ScriptError, where_in
 
@@ -319,7 +317,7 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
             given = dict(zip(free, free_values))
             return [given[n] if n in given else held[n] for n in model.parameters]
 
-        def f(_, *free_values):
+        def f(free_values):
             out = _call(model, "model()", model.evaluate, pts, full(free_values))
             return np.broadcast_to(np.asarray(out, dtype=float), y.shape)
 
@@ -335,24 +333,25 @@ def _fit(model: Union[Model, str], coords: Sequence[Any], values, *, units: Opti
                            "give other starting values or bounds.")
         lo = [limits[n][0] for n in free]
         hi = [limits[n][1] for n in free]
-        with warnings.catch_warnings(record=True) as said:
-            warnings.simplefilter("always")
-            try:
-                # curve_fit's x is a placeholder: f takes the coordinates (any number) from pts
-                popt, pcov = curve_fit(f, np.zeros(n), y, p0=p0, sigma=s, absolute_sigma=s is not None,
-                                       bounds=(lo, hi), method="trf", x_scale="jac")
-            except RuntimeError as e:
-                raise FitError("The fit didn't settle on a result: this may not be a model of these data. Try another "
-                               "model or a simpler one, other starting values or limits, or hold a parameter.") from e
-            except ValueError as e:
-                raise FitError(f"The fit couldn't start: {e}.") from None
+        weight = 1.0 if s is None else 1.0 / s
+        try:
+            popt, pcov = solver.least(lambda free_values: (f(free_values) - y) * weight, p0, lo, hi,
+                                      size=float(np.linalg.norm((y - y.mean()) * weight)) or float(np.linalg.norm(y * weight)),
+                                      level=float(np.linalg.norm(y * weight)))
+        except RuntimeError as e:
+            raise FitError("The fit didn't settle on a result: this may not be a model of these data. Try another "
+                           "model or a simpler one, other starting values or limits, or hold a parameter.") from e
+        except (ValueError, np.linalg.LinAlgError) as e:
+            raise FitError(f"The fit couldn't start: {e}.") from None
+        if pcov is not None and s is None:           # the points' scatter says how large their errors are
+            pcov = pcov * float(np.sum((f(popt) - y) ** 2)) / (n - len(free))
     except _ModelFailed as failed:
         raise _script_error(model, failed) from failed.error
-    if any(issubclass(w.category, OptimizeWarning) for w in said):
+    if pcov is None:
         notes.append("The parameters' errors couldn't be estimated (the data don't settle every parameter, "
                      "or two parameters do the same); they are shown as missing.")
 
-    errs = np.sqrt(np.diag(pcov)) if np.all(np.isfinite(pcov)) else np.full(len(free), np.nan)
+    errs = np.sqrt(np.diag(pcov)) if pcov is not None else np.full(len(free), np.nan)
     params = dict(zip(model.parameters, full(popt)))
     errors = {name: 0.0 for name in model.parameters}
     errors.update(dict(zip(free, (float(e) for e in errs))))

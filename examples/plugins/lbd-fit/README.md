@@ -32,7 +32,7 @@ lbd-view --dev --plugin-dev examples/plugins/lbd-fit
 
 ## The fitting core
 
-The fits themselves are plain Python on numpy arrays, with scipy (`curve_fit`, least squares):
+The fits themselves are plain Python on numpy arrays, with scipy (`least_squares`, on numbers scaled to about 1, so the units of x and of the values don't matter):
 
 | Module | What it does |
 |---|---|
@@ -77,8 +77,8 @@ error: weights, and a reduced χ² without a unit, near 1 for a good fit). Witho
 reduced χ² is the residuals' variance, in the values' unit squared.
 
 The errors are one standard deviation from the fit's covariance. Without `sigma` they are scaled
-by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the reduced χ² taken
-as 1); with `sigma` they follow from the points' errors as given (`absolute_sigma=True`).
+by how far the points scatter around the fit (the reduced χ² taken
+as 1); with `sigma` they follow from the points' errors as given.
 
 Missing (NaN) or infinite points are left out and counted (`left_out`, and a note). What can't be
 fitted raises `FitError` saying why and what to try: no usable points, fewer points than free

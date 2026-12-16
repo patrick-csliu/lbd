@@ -357,7 +357,7 @@ line's slope and intercept, a Gaussian's amplitude, centre, sigma and offset, or
 model the user wrote in a fit script. A parameter held in the table is marked so; R², the reduced
 χ² and the points fitted are its `summary`; `doubts` names what makes a fit worth a look (little
 explained, a peak within its error or outside the data, a limit reached). Its errors come from the fit's
-covariance, scaled by how far the points scatter around the fit (scipy's `absolute_sigma=False`: the
+covariance, scaled by how far the points scatter around the fit (the reduced χ² taken as 1: the
 data hold no errors of their own). With **Refits for the errors**, the errors are the spread of
 fits of points drawn again at random, from LBD's seed (`random = true`). (The parts below are
 included from the example: shown on the docs site, `uv run mkdocs serve`, not in this page's source.)

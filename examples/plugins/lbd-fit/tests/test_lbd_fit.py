@@ -304,7 +304,7 @@ def test_a_fit_that_doesnt_converge_is_said_and_in_a_sweep_with_its_position(mon
     def gives_up(*args, **kwargs):
         raise RuntimeError("Optimal parameters not found: The maximum number of function evaluations is exceeded.")
 
-    monkeypatch.setattr(engine, "curve_fit", gives_up)
+    monkeypatch.setattr(engine.solver, "least", gives_up)
     with pytest.raises(lbd_fit.FitError, match="The fit didn't settle on a result.*other starting values or limits"):
         lbd_fit.fit_curve("line", X, X)
     a, b, values = sweep_data()
@@ -451,6 +451,38 @@ def test_weights_give_an_absolute_reduced_chi_squared():
     r = lbd_fit.fit_curve(m, X, y, sigma=np.full(len(X), 0.1))
     assert r.reduced_chi_squared == pytest.approx(1.0, abs=0.2)
     assert r.settings["weighted"] is True
+
+
+@pytest.mark.parametrize("scale, offset", [(1e-12, 0.0), (1e-9, 0.0), (1e-6, 0.0), (1e6, 0.0), (1e9, 0.0), (1e6, 5e9)])
+@pytest.mark.parametrize("values_in", [1e-9, 1.0, 1e9])
+def test_the_units_of_x_and_of_the_values_change_nothing(scale, offset, values_in):
+    """The same curve with its x in seconds or in nanoseconds, its values in V or nV: the same fit (a step or a
+    test made for numbers of about 1 would miss a width of 1e-9, or stop early beside a frequency of 5e9)."""
+    import lbd_fit
+    from lbd_fit import models
+
+    for name, truth, along in (("gaussian", [2.0, 4.0, 0.7, 0.3], {"centre": 1, "sigma": 1}),
+                               ("lorentzian", [-1.5, 6.0, 0.8, 1.0], {"centre": 1, "fwhm": 1}),
+                               ("damped_sine", [1.2, 0.8, 0.6, 4.0, 0.1], {"frequency": -1, "tau": 1})):
+        y = noisy(models.model(name).for_data([X]), [X], truth, noise=0.05)
+        plain = lbd_fit.fit_curve(name, X, y)
+        r = lbd_fit.fit_curve(name, X * scale + offset, y * values_in)
+        for n, v in plain.parameters.items():
+            by = scale ** along[n] if n in along else 1.0 if n == "phase" else values_in
+            place = offset if n == "centre" else 0.0
+            assert (r.parameters[n] - place) / by == pytest.approx(v, abs=0.01 * plain.errors[n] + 1e-6), (name, n)
+            assert r.errors[n] / by == pytest.approx(plain.errors[n], rel=1e-2), (name, n)
+
+
+def test_an_error_the_numbers_digits_cant_tell_is_missing_not_small():
+    """A line over 10 kHz at 5 GHz: where it meets x = 0 can't be told, and isn't said to be."""
+    import lbd_fit
+
+    x = np.linspace(0.0, 1e4, 300) + 5e9
+    y = 2e-3 * x - 1.0 + 0.05 * np.random.default_rng(0).standard_normal(300)
+    r = lbd_fit.fit_curve("line", x, y)
+    for name, true in (("slope", 2e-3), ("intercept", -1.0)):
+        assert not np.isfinite(r.errors[name]) or abs(r.parameters[name] - true) < 5 * r.errors[name]
 
 
 # ---- users' fit scripts -----------------------------------------------------------------------

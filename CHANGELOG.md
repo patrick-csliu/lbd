@@ -7,6 +7,11 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Fit plugin** (plan 42)
+
+- **Fits work whatever the units**: a peak a few nanoseconds wide (stored as 1e-9 s), a slow or very fast oscillation, or values in nV could fail or stop at the starting values, and beside a very large parameter (a frequency in Hz) a fit could stop too early. The same data now gives the same fit in every unit.
+- **An error the data can't give is shown as missing**, no longer as almost 0 (a very large parameter, or two that can't be told apart).
+
 ## 3.2.0 (2026-12-16)
 
 **Found in the installed app**
