@@ -14,7 +14,7 @@ lbd-view [paths...] [--open-in WAY] [--port N] [--no-browser] [--idle-exit SECON
 | `--port N` | Use this port instead of a free one. |
 | `--no-browser` | Print the address instead of opening a browser. |
 | `--idle-exit SECONDS` | Stop this long after the last viewer window or tab closes (default 90). `0` keeps it running. |
-| `--new` | Start a separate viewer even if one is running. |
+| `--new` | Start a separate viewer even if one is running. Files you double-click keep going to the one that was running. |
 | `--stop` | Stops the running viewer and exits; labels waiting are written first. The installers use it. |
 | `--dev` | For development: port 8765, session code `dev`, never stops by itself. |
 | `--no-plugins` | Start a separate viewer with plugins turned off: none is looked for, listed or run, also in the processes it starts. For checking whether a problem comes from a plugin. Not started while another viewer runs on the same settings (it would share your Library): stop that one first (`--stop`), or set `LBD_CONFIG_DIR` to a scratch folder. |

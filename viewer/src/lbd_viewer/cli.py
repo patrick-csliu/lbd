@@ -75,13 +75,18 @@ def _running_server() -> Optional[dict]:
     return next((m for m in marks if _answering(m)), None)
 
 
+PING_WAIT = 6.0        # seconds a running viewer may take to say that it is there
+
+
 def _answering(info: Any) -> bool:
     """Whether `info` ({"port", "token", ...}) names an LBD Viewer that answers."""
     if not (isinstance(info, dict) and isinstance(info.get("port"), int) and not isinstance(info["port"], bool)
             and 0 < info["port"] <= 65535 and isinstance(info.get("token"), str) and info["token"].isascii()):
         return False
     try:
-        pong = _api(info["port"], info["token"], "GET", "/api/ping", timeout=1.5)
+        # (no viewer there: refused at once. One that is busy, on a busy computer, may take seconds:
+        # given up too soon, a second LBD started beside it)
+        pong = _api(info["port"], info["token"], "GET", "/api/ping", timeout=PING_WAIT)
     except Exception:                                  # noqa: BLE001 - whatever answers there (or not), it isn't ours
         return False
     return isinstance(pong, dict) and pong.get("app") == "lbd-viewer"
@@ -778,17 +783,18 @@ def start(args: argparse.Namespace, files: List[str], dirs: List[str],
 
 
 def _leave_record_alone(args: argparse.Namespace, port: int, token: str) -> bool:
-    """A `--plugin-dev` viewer started while another viewer runs on the same runtime folder leaves
-    that viewer's "running viewer" record alone: files you double-click and `lbd-view` keep going
-    to the viewer you had, and its record isn't deleted when this one ends. Said in this viewer's
-    first lines. True when the record is left alone."""
-    if not getattr(args, "plugin_dev", None):
+    """A separate viewer (`--new`, `--plugin-dev`) started while another one runs leaves that viewer's
+    "running viewer" record alone: files you double-click and `lbd-view` keep going to the viewer
+    you had, and its record isn't deleted when this one ends. (A script's `lbd-view --new
+    --no-browser` took the record over: double-clicked files opened in the browser, in a viewer that
+    the script ended minutes later.) Said in this viewer's first lines. True when it is left alone."""
+    if not (args.new or getattr(args, "plugin_dev", None)):
         return False
     other = _running_server()
     if other is None:
         return False
     print(f"lbd-view: another LBD Viewer is running (process {other.get('pid')}, port {other['port']}); files you "
-          f"open still go to it. This development viewer runs beside it at {viewer_url(port, token)} and isn't "
+          f"open still go to it. This {'development ' if getattr(args, 'plugin_dev', None) else 'separate '}viewer runs beside it at {viewer_url(port, token)} and isn't "
           f"recorded as the running viewer.", flush=True)
     return True
 

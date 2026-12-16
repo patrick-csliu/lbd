@@ -11,6 +11,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 - **Files whose saved view has a setting LBD doesn't know open again in the installed app**: "Explore can't open this file … No such file or directory: …view-names.json". A file LBD reads was missing from the Windows, macOS and Linux packages (3.1.1 too); now every data file of LBD's Python package is in them, and each build is checked for it. Such a file opens with a warning that names the settings and, where it can, the right ones.
 - **LBD no longer freezes when it is started again on a busy computer** (the Start menu, a double-clicked file, while its own window is open): bringing the window to the front could lock it for good.
+- **Double-clicked files stay with the LBD you have open**: a second LBD started on purpose (`lbd-view --new`, e.g. by a script or an assistant looking at its own plots) took its place, so files opened in the browser, in a viewer that could be gone minutes later. A busy LBD also gets more time to answer before another one is started.
 - **Files opened together share one window**: choosing two files and opening them while LBD wasn't running gave each a window of its own; the later ones now wait for the first window. (Settings → General can still open each file in a new page.)
 
 **Faster, and figures that don't jump** (plan 41)

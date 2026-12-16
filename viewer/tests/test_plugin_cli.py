@@ -208,6 +208,37 @@ def test_lbd_plugin_dev_beside_a_running_viewer_keeps_its_record(tmp_path):
                 p.wait(timeout=10)
 
 
+def test_a_separate_viewer_leaves_the_running_ones_record_alone(tmp_path):
+    """`lbd-view --new --no-browser file` (a script looking at its own plot) beside the viewer you work
+    in: double-clicked files still go to yours, while it runs and after it ended. It took the record
+    over: they opened in the browser, in a viewer that was gone minutes later."""
+    runtime = tmp_path / "rt"
+    env = {**os.environ, "LBD_RUNTIME_DIR": str(runtime), "LBD_CONFIG_DIR": str(tmp_path / "cfg"), "LBD_NO_UPDATE_CHECK": "1"}
+    record = runtime / "server.json"
+    viewer = [sys.executable, "-m", "lbd_viewer", "--no-browser", "--idle-exit", "0"]
+    first = subprocess.Popen(viewer, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    second = None
+    try:
+        _wait_for(lambda: record.is_file() and cli._api(*_port_token(record), "GET", "/api/ping"), "the first viewer")
+        theirs = record.read_text(encoding="utf-8")
+        out = tmp_path / "second.out"
+        with open(out, "w", encoding="utf-8") as sink:
+            second = subprocess.Popen([*viewer, "--new"], env=env, stdout=sink, stderr=subprocess.STDOUT, text=True)
+            said = _wait_for(lambda: "token=" in out.read_text(encoding="utf-8") and out.read_text(encoding="utf-8"), "the second")
+        assert "another LBD Viewer is running" in said and "separate viewer" in said
+        assert record.read_text(encoding="utf-8") == theirs                 # while it runs
+        second.kill()                                                       # ended as a script's time limit does
+        second.wait(timeout=20)
+        assert record.read_text(encoding="utf-8") == theirs
+        assert cli._api(*_port_token(record), "GET", "/api/ping")["app"] == "lbd-viewer"
+    finally:
+        subprocess.run([sys.executable, "-m", "lbd_viewer", "--stop"], env=env, capture_output=True, timeout=60)
+        for p in (second, first):
+            if p is not None and p.poll() is None:
+                p.kill()
+                p.wait(timeout=10)
+
+
 def _port_token(record):
     info = json.loads(record.read_text(encoding="utf-8"))
     return info["port"], info["token"]
