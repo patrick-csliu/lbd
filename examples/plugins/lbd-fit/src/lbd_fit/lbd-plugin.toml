@@ -4,7 +4,7 @@
 lbd_plugin_api = 1
 id = "lbd-fit"
 name = "Fit"
-requires_lbd = ">=3.2"
+requires_lbd = ">=3.3"
 
 [declares]
 network = { uses = false }
@@ -27,6 +27,7 @@ title = "Curve"
 help = "A model fitted to a curve, or to every curve of a sweep: its parameters with their errors and how well it fits"
 tab = "Fit"
 function = "lbd_fit.explore:fit_curve"
+describe = "lbd_fit.explore:describe_curve"   # what the model chosen needs: a script's own settings, complex values
 start = "lbd_fit.explore:start_curve"    # the numbers and the curve before the first fit
 curve = "lbd_fit.explore:curve"          # the curves from the numbers: nothing drawn is stored
 metadata = "fit"                         # Save in file offers fit/model, fit/curves … for the Library
@@ -53,6 +54,11 @@ results = "from_function"                # the parameters are the model's: named
     { const = "lorentzian_sum", title = "Several Lorentzians" },
   ]
   default = "gaussian"
+
+  [contributions.analyses.parameters.script_settings]
+  x-lbd-kind = "described"               # the fields `describe` names
+  title = "The script's settings"
+  default = {}
 
   [contributions.analyses.parameters.degree]
   type = "integer"
@@ -101,6 +107,7 @@ title = "Map as an image"
 help = "A model of x and y fitted to all the map's points together"
 tab = "Fit"
 function = "lbd_fit.explore:fit_map"
+describe = "lbd_fit.explore:describe_map"
 start = "lbd_fit.explore:start_map"
 curve = "lbd_fit.explore:map_of"
 metadata = "fit"
@@ -121,6 +128,11 @@ results = "from_function"
     { const = "plane", title = "Plane (background)" },
   ]
   default = "gaussian_2d"
+
+  [contributions.analyses.parameters.script_settings]
+  x-lbd-kind = "described"
+  title = "The script's settings"
+  default = {}
 
   [contributions.analyses.parameters.constraints]
   x-lbd-kind = "constraints"

@@ -636,6 +636,12 @@ class Checker:
         grid = args["grid"]
         rest = {k: v for k, v in args.items() if k != "grid"}
         numbers = [answer.numbers]
+        if c.describe is not None:
+            from .calling import described_problem
+
+            problem = described_problem(self.plugin.call(what, run="describe", **rest).value, c)
+            if problem:
+                raise _Wrong(f"its describe {c.describe} {problem}")
         if c.start is not None:
             first = self.plugin.call(what, run="start", grid=grid, **rest).value
             if type(first).__name__ != "Analysis" or [n.name for n in first.numbers] != [n.name for n in answer.numbers]:

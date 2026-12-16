@@ -31,6 +31,8 @@ export interface Form {
   constraints: Record<string, Constraint>;
   /** the rows of the other choices of the first setting (another model), kept for when it is chosen again */
   others?: Record<string, Record<string, Constraint>>;
+  /** … and what was set in their own fields (a script's settings) */
+  othersOwn?: JsonObject;
 }
 
 /** A run going on. */
@@ -116,7 +118,7 @@ const lastKey = (key: string) => `lbd-analysis-last:${key}`;
 const OWN = ["range", "constraints"];                   // not kept for the next file: they are about this one's data
 const kindOfParam = (part: AnalysisPart, name: string) => part.parameters?.[name]?.["x-lbd-kind"] as string | undefined;
 /** The name of the analysis's parameter of this kind, if it has one. */
-export const paramOfKind = (part: AnalysisPart, kind: "range" | "constraints") => Object.keys(part.parameters ?? {}).find((n) => kindOfParam(part, n) === kind);
+export const paramOfKind = (part: AnalysisPart, kind: "range" | "constraints" | "described") => Object.keys(part.parameters ?? {}).find((n) => kindOfParam(part, n) === kind);
 
 /** A new form: what was used last time in this browser (the model chosen, its degree …). */
 function firstForm(o: Offered): Form {
@@ -141,15 +143,18 @@ export function rememberForm(o: Offered, form: Form): void {
   }
 }
 
-/** The form with other settings. The rows (held, limited) belong to what was chosen in the first setting (the
- *  model): a limit typed for one never holds another's number of the same name. */
+/** The form with other settings. The rows (held, limited) and the fields of its own belong to what was chosen in
+ *  the first setting (the model): what is typed for one is never another's of the same name. */
 export function withParams(o: Offered, form: Form, params: JsonObject): Form {
   const first = Object.keys(o.part.parameters ?? {})[0];
   const of = (p: JsonObject) => String(p[first] ?? o.part.parameters?.[first]?.default ?? "");
   const [was, now] = [of(form.params), of(params)];
   if (!first || was === now) return { ...form, params };
   const others = { ...(form.others ?? {}), [was]: form.constraints };
-  return { ...form, params, constraints: others[now] ?? {}, others };
+  const own = paramOfKind(o.part, "described");
+  if (!own) return { ...form, params, constraints: others[now] ?? {}, others };
+  const othersOwn: JsonObject = { ...(form.othersOwn ?? {}), [was]: form.params[own] ?? {} };
+  return { ...form, params: { ...params, [own]: othersOwn[now] ?? {} }, constraints: others[now] ?? {}, others, othersOwn };
 }
 
 /** Why the form can't be run as it is, or null: said before the run, not once per curve after it. */

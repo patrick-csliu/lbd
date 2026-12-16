@@ -58,7 +58,7 @@ FILE_KINDS = ("converters", "readers")         # their datasets come back as .lb
 DISPLAY_KINDS = ("views", "inspector_tabs", "status_items")
 DISPLAY_MAX = 256 * 1024
 # The data types of lbd.plugins that cross the pipe as {"$type": name, "fields": {...}}
-TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "FileResults", "DataValue", "MetaProposal",
+TYPES = ("Grid", "Quantity", "Number", "Curve", "Mark", "Analysis", "Described", "FileResults", "DataValue", "MetaProposal",
          "Count", "OpenWindow")
 SMALL = 1 << 20          # arrays up to 1 MB go through the pipe; bigger ones by shared memory
 
@@ -402,6 +402,8 @@ def named_numbers_problem(numbers: Any, what: str = "results", most: int = NAMED
         if n.name in seen:
             return f"named two of its {what} {n.name!r}: each name once"
         seen.add(n.name)
+        if not isinstance(n.derived, bool):
+            return f"gave {n.name} derived = {n.derived!r}; derived is True or False"
         if not isinstance(n.fixed, bool):
             return f"gave {n.name} fixed = {n.fixed!r}; fixed is True or False"
         if not isinstance(n.unit, str):
@@ -410,6 +412,55 @@ def named_numbers_problem(numbers: Any, what: str = "results", most: int = NAMED
 
 
 KEPT_WORDS = ("state", "label", "from", "written", "plugin", "version", "value", "curves", "to_check", "failed", "not_done")
+
+
+def described_problem(answer: Any, contribution: Any) -> Optional[str]:
+    """What is wrong with an analysis's `describe` answer, or None: a `Described`, its fields schemas as the
+    manifest's (each with a default, and none of LBD's own kinds), for the parameter that takes them."""
+    from .api import Described
+    from .manifest import NAME_PATTERN
+    from .schema import check_schema
+
+    if not isinstance(answer, Described):
+        return f"returned {type(answer).__name__}, not an lbd.plugins.Described"
+    if answer.input not in ("shown", "complex"):
+        return f"gave input = {answer.input!r}; it is \"shown\" or \"complex\""
+    if not isinstance(answer.at, bool):
+        return f"gave at = {answer.at!r}; it is True or False"
+    if not isinstance(answer.fields, Mapping):
+        return f"gave fields as {type(answer.fields).__name__}, not a dict {{name: schema}}"
+    if answer.fields and described_parameter(contribution) is None:
+        return "gave fields, but the analysis has no parameter with x-lbd-kind = \"described\" to take them"
+    for name, schema in answer.fields.items():
+        if not isinstance(name, str) or not NAME_PATTERN.match(name):
+            return f"named a field {name!r}: a name is lowercase letters, digits and '_', starting with a letter"
+        problems = check_schema(schema, f"its field {name}")
+        if problems:
+            return f"gave a field LBD can't show: {problems[0]}"
+        if "default" not in schema or any(k in schema for k in ("x-lbd-kind", "x-lbd-choices-from", "x-lbd-show-when")):
+            return (f"gave a field LBD can't show: its field {name} needs a 'default', and can't have x-lbd-kind, "
+                    "x-lbd-choices-from or x-lbd-show-when")
+    return None
+
+
+def described_parameter(contribution: Any) -> Optional[str]:
+    """The name of the analysis's parameter that takes the described fields, if it has one."""
+    return next((k for k, s in (getattr(contribution, "parameters", None) or {}).items()
+                 if isinstance(s, Mapping) and s.get("x-lbd-kind") == "described"), None)
+
+
+def described_values_problem(answer: Any, contribution: Any, params: Mapping[str, Any]) -> Optional[str]:
+    """What doesn't fit the described fields in what was set for them, or None. A name that isn't a field
+    (one of another choice's) is left to the plugin, which leaves it out."""
+    from .schema import validate
+
+    given = params.get(described_parameter(contribution) or "") or {}
+    for name, schema in answer.fields.items():
+        if name in given:
+            wrong = validate(given[name], schema, str(schema.get("title") or name))
+            if wrong:
+                return wrong[0]
+    return None
 
 
 def kept_names_problem(answer: Any) -> Optional[str]:

@@ -316,6 +316,7 @@ class Analysis(WithParameters):
     tab: Optional[Annotated[str, Field(min_length=1, max_length=20)]] = Field(None, description='A tab of its own in Explore\'s Inspector, beside the plot (e.g. `"Fit"`), instead of a card under Processing → Analysis: one curve or every curve of the file, its numbers in a table that also holds and limits them, its curves drawn by `curve`, and **Save in file**. Several analyses with the same tab share it.')
     curve: Optional[Function] = Field(None, description="With `tab`: `\"module:function\"` that gives its curves from its numbers (`curve(x, numbers, *, t, <parameters>)`), so they are drawn, also for results kept in a file, without being stored.")
     start: Optional[Function] = Field(None, description="With `curve`: `\"module:function\"` that gives the numbers it would start from (`start(grid, <parameters>)`, an `Analysis` of numbers): the table and the curve before the first run.")
+    describe: Optional[Function] = Field(None, description="With `tab`: `\"module:function\"` that says what the settings chosen need (`describe(<parameters>)`, a `Described`): further fields of the form (for its parameter of the kind `\"described\"`), and whether it works on complex values.")
 
     hide_data: bool = Field(False, description="With `tab`: True puts **Show data** beside the box that draws its results on the plots, so they can be looked at without the data under them.")
     metadata: Optional[Name] = Field(None, description='With `tab`: the metadata group **Save in file** offers to write with the results (e.g. `"fit"`: `fit/model`, `fit/curves`, each number), so the Library can search them.')
@@ -324,8 +325,8 @@ class Analysis(WithParameters):
     def _tab_has_curves(self):
         if self.tab is not None and self.curve is None:
             raise ValueError("an analysis with a tab needs 'curve': the function that gives its curves from its numbers")
-        if self.tab is None and (self.curve is not None or self.start is not None or self.metadata is not None):
-            raise ValueError("'curve', 'start' and 'metadata' are for an analysis with a tab (tab = \"…\")")
+        if self.tab is None and (self.curve is not None or self.start is not None or self.metadata is not None or self.describe is not None):
+            raise ValueError("'curve', 'start' and 'metadata' are for an analysis with a tab (tab = \"…\"), and so is 'describe'")
         if self.tab is None and self.hide_data:
             raise ValueError("'hide_data' is for an analysis with a tab (tab = \"…\"): only its results are drawn on the data")
         if self.tab is not None and self.values:
@@ -833,7 +834,8 @@ def _choices_from_problems(m: Manifest) -> List[str]:
 
 def _show_when_problems(m: Manifest) -> List[str]:
     """A parameter's `x-lbd-show-when` names another parameter of the same contribution; only an
-    analysis with a tab has a parameter of the kind "constraints" (its table sets it), at most one."""
+    analysis with a tab has a parameter of the kind "constraints" (its table sets it), at most one; and only
+    one with `describe` has one of the kind "described"."""
     problems: List[str] = []
     for kind in type(m.contributions).model_fields:
         for i, c in enumerate(getattr(m.contributions, kind)):
@@ -851,6 +853,13 @@ def _show_when_problems(m: Manifest) -> List[str]:
                                 "a tab (the table of its results sets it)")
             elif len(held) > 1:
                 problems.append(f"{where}: {len(held)} parameters with x-lbd-kind = \"constraints\" ({', '.join(held)}); LBD "
+                                "fills only one")
+            held = [k for k, s in params.items() if _kind_of(s) == "described"]
+            if held and not (kind == "analyses" and c.describe is not None):
+                problems.append(f"{where}, parameters.{held[0]}: x-lbd-kind = \"described\" is only for an analysis with "
+                                "'describe' (the function that names its fields)")
+            elif len(held) > 1:
+                problems.append(f"{where}: {len(held)} parameters with x-lbd-kind = \"described\" ({', '.join(held)}); LBD "
                                 "fills only one")
     return problems
 

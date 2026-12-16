@@ -1656,10 +1656,16 @@ class ExploreSession:
                 out.append({"equations": eqs})
         return out
 
-    def axis_names(self) -> Tuple[Optional[str], Optional[str]]:
+    def steps_complex(self) -> List[Dict[str, Any]]:
+        """What made the complex numbers the panel works from, as `steps_shown`: the value (in no form), and the
+        operations on complex values that applied; those on the numbers as shown come after them."""
+        of_complex = [s for s in self.steps_shown()[1:] if s.get("op") in ops_mod.CORRECTIONS or ops_mod.plot_ops.is_complex_plugin_step(s)]
+        return [{"value": self.spec["values"][0], "form": None}, *of_complex]
+
+    def axis_names(self, base: bool = False) -> Tuple[Optional[str], Optional[str]]:
         """The names of the horizontal axis and of the traces' axis in the file, or None where the
-        operations made another quantity of it."""
-        shown = self.ops_shown if (self.ops_result is not None and self.ops_result.applied) else None
+        operations made another quantity of it (`base`: before the operations on the numbers as shown)."""
+        shown = self.ops_shown if (not base and self.ops_result is not None and self.ops_result.applied) else None
         x = self.spec.get("x") if self.base_kind == "heatmap" else self.spec.get("along", self.spec.get("x"))
         t = self.spec.get("y") if self.base_kind == "heatmap" else self.spec.get("series")
         if shown is not None and shown.x_changed:

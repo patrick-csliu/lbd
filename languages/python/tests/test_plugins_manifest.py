@@ -658,3 +658,39 @@ def test_an_analysis_with_a_tab_is_checked(old, new, says):
 def test_constraints_need_the_table_of_a_tab():
     plain = TAB.replace('tab = "Fit"\n', "").replace('curve = "lbd_x.fit:curve"\n', "").replace('start = "lbd_x.fit:start"\n', "")
     assert any('"constraints" is only for an analysis with a tab' in p for p in problems_of(plain))
+
+
+DESCRIBED = """  [contributions.analyses.parameters.its]
+  x-lbd-kind = "described"
+  title = "Its settings"
+  default = {}
+"""
+
+
+def test_described_fields_need_the_function_that_names_them():
+    with_it = TAB.replace('tab = "Fit"\n', 'tab = "Fit"\ndescribe = "lbd_x.fit:describe"\n') + DESCRIBED
+    assert problems_of(with_it) == []
+    assert any('"described" is only for an analysis with' in p for p in problems_of(TAB + DESCRIBED))
+    assert any("2 parameters with x-lbd-kind = \"described\"" in p for p in problems_of(with_it + DESCRIBED.replace(".its]", ".more]")))
+    plain = TAB.replace('tab = "Fit"\n', "").replace('curve = "lbd_x.fit:curve"\n', "").replace('start = "lbd_x.fit:start"\n', 'describe = "lbd_x.fit:describe"\n')
+    assert any("so is 'describe'" in p for p in problems_of(plain))
+
+
+def test_what_describe_answers_is_checked():
+    from types import SimpleNamespace
+
+    from lbd.plugins import Described
+    from lbd.plugins.calling import decode, described_problem, described_values_problem, encode
+
+    c = SimpleNamespace(parameters={"its": {"x-lbd-kind": "described", "title": "Its", "default": {}}})
+    number = {"n": {"type": "integer", "title": "N", "default": 1, "maximum": 3}}
+    good = Described(fields=number, input="complex", at=True)
+    assert described_problem(good, c) is None and decode(encode(good, []), []) == good
+    assert described_values_problem(good, c, {"its": {"n": 2, "another": "x"}}) is None
+    assert "N" in described_values_problem(good, c, {"its": {"n": 7}})
+    for answer, says in ((3, "returned int, not an lbd.plugins.Described"), (Described(input="imaginary"), "gave input = 'imaginary'"),
+                         (Described(fields={"N": number["n"]}), "named a field 'N'"), (Described(fields={"n": {"type": "integer"}}), "missing 'title'"),
+                         (Described(fields={"n": {"type": "integer", "title": "N"}}), "needs a 'default'"),
+                         (Described(fields={"n": {"x-lbd-kind": "range", "title": "N", "default": None}}), "can't have x-lbd-kind")):
+        assert says in described_problem(answer, c)
+    assert "no parameter with x-lbd-kind" in described_problem(good, SimpleNamespace(parameters={}))

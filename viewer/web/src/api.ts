@@ -2230,6 +2230,8 @@ export interface TabColumn {
   unit: string;
   /** "x": a place on the horizontal axis (drawn over a map) */
   on?: string | null;
+  /** worked out from the others: it can't be held or limited */
+  derived?: boolean;
 }
 /** One curve's numbers: `state` 0 good, 1 to look at (`doubts`), 2 no result (`failure`). */
 export interface TabRow {
@@ -2547,6 +2549,8 @@ export const api = {
   analysisTab: {
     shown: (session: string, body: TabOf) => tabCall<TabShown>(session, "shown", body),
     start: (session: string, body: TabOf) => tabCall<TabStart>(session, "start", body),
+    /** the further fields the settings chosen need, as JSON Schemas; `problem`: why they can't be told */
+    describe: (session: string, body: TabOf) => tabCall<{ fields: Record<string, JsonObject>; problem: string | null }>(session, "describe", body),
     run: (session: string, body: TabOf) => tabCall<AnalysisPage>(session, "run", body),
     copy: (session: string, body: TabOf) => tabCall<{ text: string }>(session, "copy", body),
     /** take out results that aren't in the file (`run`: those the page shows) */

@@ -295,6 +295,29 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
     };
   }, [wantStart, startKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // the fields of the model chosen (a script's own settings), asked again when the window comes back: the script
+  // may have been edited meanwhile
+  const own = o.part.describe ? paramOfKind(o.part, "described") : undefined;
+  const [fields, setFields] = useState<{ key: string; of: Record<string, JsonObject> }>({ key: "", of: {} });
+  const others = Object.fromEntries(Object.entries(form.params).filter(([n]) => n !== own));
+  const fieldsKey = JSON.stringify([offeredKey(o), others, o.part.parameters]);
+  useEffect(() => {
+    if (!own || !panel.values.length) return;
+    let live = true;
+    const ask = () =>
+      panel.link.call((s) => api.analysisTab.describe(s, { ...ofPanel, params: parametersOf(o, { ...form, params: others }, null) })).then(
+        (got) => live && setFields((had) => (had.key === fieldsKey && JSON.stringify(had.of) === JSON.stringify(got.fields) ? had : { key: fieldsKey, of: got.fields })),
+        () => live && setFields({ key: fieldsKey, of: {} }),        // (why is said where it would start)
+      );
+    void ask();
+    window.addEventListener("focus", ask);
+    return () => {
+      live = false;
+      window.removeEventListener("focus", ask);
+    };
+  }, [own, fieldsKey, panel.id, panel.values.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  const ownFields = own && fields.key === fieldsKey ? fields.of : {};
+
   const [formOpen, setFormOpen] = useState(true);
   const [confirm, setConfirm] = useState<ConfirmRequest | null>(null);
   const run = async () => {
@@ -439,7 +462,19 @@ export function AnalysisTab({ path, tab, offered, panel, labels, units, axesOf, 
           value={form.params}
           onChange={(params) => setForm(path, o, withParams(o, form, params))}
           label={o.part.title}
-          afterFirst={formula && <p className="tab-formula small">{formula}</p>}
+          afterFirst={
+            <>
+              {formula && <p className="tab-formula small">{formula}</p>}
+              {own && Object.keys(ownFields).length > 0 && (
+                <SchemaForm
+                  schema={{ type: "object", properties: ownFields } as SchemaNode}
+                  value={(form.params[own] as JsonObject | undefined) ?? {}}
+                  onChange={(v) => setForm(path, o, { ...form, params: { ...form.params, [own]: v } })}
+                  label={`${o.part.title}: its own settings`}
+                />
+              )}
+            </>
+          }
           inMore={paramOfKind(o.part, "range") && <Range range={form.range} unit={units.x} view={view} onChange={(range) => set({ range })} />}
         />
       </details>
@@ -730,7 +765,7 @@ function Numbers({ columns, row, start, all, stale, held, canHold, onHeld }: {
               </td>
               <td className="unit">{w.unit}</td>
               <td className="tab-row-buttons">
-                {canHold && (
+                {canHold && !c.derived && (
                   <>
                     <button
                       className={`ib${isHeld ? " on" : ""}`}

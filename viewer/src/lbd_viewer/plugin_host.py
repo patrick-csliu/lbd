@@ -782,7 +782,7 @@ class PluginHost:
         (a call a plugin's screen made, review 2 #8). `seed`: for a
         contribution with `random = true`, the seed of its `ctx.rng` (None: LBD chooses one); the
         result's `seed` says which was used. `run`: which of the contribution's functions
-        (`"function"`; a converter's `"probe"`, plan 30e; an analysis's `"start"` and `"curve"`, plan 36; `"load"`: LBD's check call, the function's
+        (`"function"`; a converter's `"probe"`, plan 30e; an analysis's `"start"`, `"curve"` and `"describe"`, plans 36 and 42; `"load"`: LBD's check call, the function's
         module imported and nothing called, see `load`). Raises PluginFailure (or a subclass); what
         `find` and `before_start` raise (a plugin that is off, or whose files changed) as it is."""
         with self._lock:
@@ -796,13 +796,13 @@ class PluginHost:
         settings = None
         if isinstance(args, dict) and set(args) == {"parameters", "settings"}:
             args, settings = args["parameters"], args["settings"]      # as plugin_state's page calls give them
-        function = getattr(c, "function" if run == "load" else run, None) if run in ("function", "probe", "start", "curve", "load") else None
+        function = getattr(c, "function" if run == "load" else run, None) if run in ("function", "probe", "start", "curve", "describe", "load") else None
         if not function:
             raise UnknownContribution(f"{found} {contribution} runs no {run} of its own")
         if limit is DEFAULT:
             limit = calling.limit_of(kind, c)
         title = getattr(c, "title", None) or c.name
-        if getattr(c, "random", False) and run not in ("start", "curve"):     # they make no random numbers
+        if getattr(c, "random", False) and run not in ("start", "curve", "describe"):     # they make no random numbers
             seed = new_seed() if seed is None else check_seed(seed)
         elif seed is not None:
             raise UnknownContribution(f"{found} {contribution} doesn't declare random = true, so it takes no seed")

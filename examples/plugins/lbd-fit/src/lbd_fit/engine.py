@@ -550,6 +550,14 @@ def derived_of(model: Model, params: Mapping[str, float]) -> Dict[str, float]:
     return {n: _value(model, n, v, "derived()") for n, v in given.items()}
 
 
+def derived_values(model: Model, params: Mapping[str, float]) -> Dict[str, float]:
+    """`derived_of`, a script that fails said as everywhere (`ScriptError`)."""
+    try:
+        return derived_of(model, params)
+    except _ModelFailed as failed:
+        raise _script_error(model, failed) from failed.error
+
+
 def _checked(model: Model, pts, y, values: Dict[str, float], errors: Dict[str, float]) -> Tuple[List[str], List[str]]:
     """(The warnings, the notes) of the script's own check."""
     if model.check is None:

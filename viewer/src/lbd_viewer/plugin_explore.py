@@ -637,6 +637,44 @@ def own_x(g: Any, k: int) -> Any:
                    labels=[g.labels[k]] if g.labels and len(g.labels) == g.a.shape[0] else None, ragged=False)
 
 
+def described(plugins: Any, found: Any, c: Any, params: Dict[str, Any], where: str = "") -> Tuple[Any, Any]:
+    """An analysis as the settings chosen make it (plan 42): (the contribution with the input its `describe` says,
+    what it answered, a `Described`). What doesn't fit the fields it names is refused."""
+    from lbd.plugins.api import Described
+    from lbd.plugins.calling import described_problem, described_values_problem
+
+    if getattr(c, "describe", None) is None:
+        return c, Described()
+    result = plugins.host.call(found.id, f"analyses/{c.name}", dict(params), {}, run="describe", where=where)
+    problem = described_problem(result.value, c)
+    if problem:
+        raise ExploreError(f"{_who(found)} ({c.title}) {problem}: a problem in the plugin")
+    problem = described_values_problem(result.value, c, params)
+    if problem:
+        raise ExploreError(f"{c.title} wasn't run: {problem}.")
+    return c.model_copy(update={"input": result.value.input}), result.value
+
+
+def place_at(axes: Dict[str, Any], at: Dict[str, int]) -> Dict[str, float]:
+    """Where data are on axes of numbers: {axis: its number at the place `at`}, for a plugin (`Grid.at`)."""
+    out = {}
+    for a, i in at.items():
+        data = np.asarray(axes[a]) if a in axes else None
+        if data is not None and data.ndim == 1 and data.dtype.kind in "biuf" and 0 <= int(i) < len(data):
+            out[a] = float(data[int(i)])
+    return out
+
+
+def _place_of(run: Run, row: Row) -> Dict[str, float]:
+    """Where a row is on the value's other axes."""
+    src = run.source
+    at = {**src["index"], **(row.slab or {})}
+    if row.index >= 0 and src["t_name"]:
+        at[src["t_name"]] = row.index
+    return place_at(src["axes_data"], {a: i for a, i in at.items() if a in src["value_axes"] and a != src["x_name"]
+                                       and (row.index >= 0 or a != src["t_name"])})
+
+
 def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict[str, Any],
                    along: Optional[str] = None, trace: Optional[int] = None, seed: Optional[int] = None,
                    over: str = "shown", on_end: Optional[Callable[[Run], None]] = None,
@@ -655,6 +693,7 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
 
     found, c = analysis_of(plugins, plugin_id, name)
     params = plugins.parameters(found, c, params)
+    c, needs = described(plugins, found, c, params, str(s.user_file()))
     if not c.random and seed is not None:
         raise ExploreError(f"{c.title} ({found.name}) makes no random numbers, so it takes no seed")
     if c.random:
@@ -690,9 +729,10 @@ def start_analysis(s: Any, plugins: Any, plugin_id: str, name: str, params: Dict
                                    f"not on {names.get(form, form)}: choose one of those in Complex values")
             g = s.grid_shown(chosen)
         source = {"kind": kind, "path": str(s.path), "file": s.path.name, "id": s.data.id, "title": s.data.title,
-                  "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_shown(),
+                  "meta": dict(s.data.meta or {}), "spec": dict(s.spec), "steps": s.steps_complex() if c.tab and c.input == "complex" else s.steps_shown(),
+                  "takes_at": needs.at,
                   "x_value": s.spec.get("x") if s.spec.get("x") in s.header.values else None,    # drawn against a value
-                  "x_name": s.axis_names()[0], "t_name": s.axis_names()[1], "value": s.spec["values"][0],
+                  "x_name": s.axis_names(c.input == "complex")[0], "t_name": s.axis_names(c.input == "complex")[1], "value": s.spec["values"][0],
                   "colors": s.trace_colors(), "index": dict(s.spec.get("index") or {}),
                   "values_shown": list(s.spec["values"]), "settings": copy.deepcopy(s.settings or {}),
                   "asked": dict(s.asked), "value_axes": list(s.data.values[s.spec["values"][0]].axes),
@@ -901,7 +941,7 @@ def _work(run: Run, s: Any, plugins: Any, found: Any, c: Any, g: Any, shown: Lis
                 row.error = problem
                 run.rows.append(row)
                 continue
-            grid = to_plugin_grid(part, "x", form=run.form)
+            grid = replace(to_plugin_grid(part, "x", form=run.form), at=_place_of(run, row))
             call = plugins.host.new_call_id()
             run.call = call
             try:
@@ -982,7 +1022,8 @@ def _take(row: Row, value: Any, run: Run, c: Any, api: Any, full: Any = None, pa
             if problem:
                 return problem
         else:
-            first = [{"name": n.name, "title": n.title or n.name, "unit": n.unit, **({"on": n.on} if n.on else {})} for n in value.numbers]
+            first = [{"name": n.name, "title": n.title or n.name, "unit": n.unit, **({"on": n.on} if n.on else {}),
+                      **({"derived": True} if n.derived else {})} for n in value.numbers]
     declared = {col["name"]: col for col in (run.columns or first)}
     for n in value.numbers:
         if not isinstance(n, api.Number):

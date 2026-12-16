@@ -104,6 +104,8 @@ class Results:
     stopped: bool = False                             # the run was stopped: not every curve was worked out
     basis: str = ""                                   # a value that is itself a result: the numbers worked on (`basis_now`)
     labels: Dict[str, str] = field(default_factory=dict)          # the words for its axes
+    complex: bool = False                             # made on the complex values: its curves are complex, drawn in any form
+    takes_at: bool = False                            # its curve takes each curve's place on the other axes
 
     def __post_init__(self) -> None:
         self.group = self.group or group_name(self.value, self.along, self.across)
@@ -113,6 +115,10 @@ class Results:
         """Which way it was made, in words: "along Frequency", or "over x and y" (a map's model)."""
         names = [self.labels.get(a) or a for a in (self.along, self.across) if a]
         return f"over {' and '.join(names)}" if self.across else f"along {names[0]}" if names else ""
+
+    def drawable(self, i: Tuple[int, ...]) -> bool:
+        """Whether the curve at `i` can be drawn from its numbers (one worked out from the others may be missing)."""
+        return all(np.isfinite(self.numbers[c["name"]][i]) for c in self.columns if not c.get("derived"))
 
     @property
     def label(self) -> str:
@@ -587,7 +593,8 @@ def results_of(run: Any, at: Optional[Dict[str, int]]) -> Optional[Results]:
     def empty() -> np.ndarray:
         return np.full(shape, np.nan)
 
-    out = Results(plugin=run.plugin, version=run.version, name=run.name, tab=c.tab, value=src["value"], form=run.form,
+    out = Results(plugin=run.plugin, version=run.version, name=run.name, tab=c.tab, value=src["value"],
+                  form=None if src["input"] == "complex" else run.form, complex=src["input"] == "complex", takes_at=bool(src.get("takes_at")),
                   along=src.get("x_value") or x or "", across=None if per else t, axes=axes, params=dict(run.params), steps=src["steps"], files=file_parameters(run.params),
                   columns=[dict(col) for col in run.columns], numbers={col["name"]: empty() for col in run.columns},
                   errors={col["name"]: empty() for col in run.columns}, state=np.full(shape, NOT_DONE, dtype=np.uint8),
@@ -719,7 +726,9 @@ def to_keep(r: Results, path: Any) -> Dict[str, Any]:
 
     origin = {"kind": "analyses", "contribution": r.name, "parameters": r.params, "tab": r.tab, "value": r.value,
               "form": r.form, "along": r.along, "across": r.across, "steps": r.steps, "fixed": r.fixed,
-              "columns": [{"name": c["name"], "title": c["title"], "on": c.get("on")} for c in r.columns],
+              "columns": [{"name": c["name"], "title": c["title"], "on": c.get("on"), **({"derived": True} if c.get("derived") else {})}
+                          for c in r.columns],
+              **({"input": "complex"} if r.complex else {}), **({"takes_at": True} if r.takes_at else {}),
               "summary": list(r.summary),                      # in the plugin's order: the first says most
               "version": r.version, "data_sha256": lbd.io.data_checksum(path, r.value),
               **why_to_keep(r), **({"files": r.files} if r.files else {}),
@@ -790,7 +799,8 @@ def kept(path: Any, plugin: str, name: str, value: Optional[str] = None) -> List
         try:
             found = {n[len(prefix):]: v for n, v in everything.items() if n.startswith(prefix)}
             state = found.pop("state")
-            columns = [{"name": c["name"], "title": c["title"], "unit": found[c["name"]].unit, "on": c.get("on")}
+            columns = [{"name": c["name"], "title": c["title"], "unit": found[c["name"]].unit, "on": c.get("on"),
+                        **({"derived": True} if c.get("derived") else {})}
                        for c in origin["columns"]]
             order = [str(n) for n in origin.get("summary") or []]
             summary = {n: v for n, v in sorted(found.items(), key=lambda nv: order.index(nv[0]) if nv[0] in order else len(order))
@@ -810,7 +820,7 @@ def kept(path: Any, plugin: str, name: str, value: Optional[str] = None) -> List
                 doubts=_why_kept(origin, "doubts", tuple(state.shape)), failures=_why_kept(origin, "failures", tuple(state.shape)),
                 notes=list(origin.get("notes") or []), seed=origin.get("seed"), kept=True,
                 written=str(group.get("written", "")), checksum=str(origin.get("data_sha256", "")), made=0.0,
-                group=name_, labels=labels))
+                group=name_, labels=labels, complex=origin.get("input") == "complex", takes_at=bool(origin.get("takes_at"))))
         except (KeyError, TypeError, ValueError, IndexError, AttributeError):
             continue
     return out
@@ -985,14 +995,33 @@ def _xs(g: Any, c: Any, params: Dict[str, Any], log: bool) -> np.ndarray:
 
 
 def _ask_curves(plugins: Any, r: Results, where: str, x: np.ndarray, t: Optional[np.ndarray],
-                numbers: Dict[str, np.ndarray]) -> np.ndarray:
-    """The plugin's curves from numbers (one per curve), checked: real, a line per curve."""
+                numbers: Dict[str, np.ndarray], at: Optional[List[Dict[str, float]]] = None) -> np.ndarray:
+    """The plugin's curves from numbers (one per curve), checked: a line per curve, of real numbers (of complex
+    ones for results of complex values). `at`: each curve's place, for a plugin that takes it."""
     n = len(next(iter(numbers.values()))) if t is None else len(t)
-    y = np.asarray(plugins.host.call(r.plugin, f"analyses/{r.name}", {"x": x, "numbers": numbers, "t": t, **r.params}, {},
+    places = {"at": {a: np.array([p.get(a, np.nan) for p in at]) for a in at[0]}} if r.takes_at and at else {"at": {}} if r.takes_at else {}
+    y = np.asarray(plugins.host.call(r.plugin, f"analyses/{r.name}", {"x": x, "numbers": numbers, "t": t, **r.params, **places}, {},
                                      run="curve", where=where).value)
-    if y.shape != (n, len(x)) or y.dtype.kind not in "biuf":
-        raise ExploreError(f"the plugin gave curves of shape {y.shape}, not {(n, len(x))}: a problem in the plugin")
-    return y.astype(float)
+    if y.shape != (n, len(x)) or y.dtype.kind not in ("biufc" if r.complex else "biuf"):
+        raise ExploreError(f"the plugin gave curves of shape {y.shape} ({y.dtype}), not {(n, len(x))} of "
+                           f"{'complex' if r.complex else 'real'} numbers: a problem in the plugin")
+    return y.astype(complex if r.complex else float)
+
+
+TURN = {"phase_unwrap": 2 * np.pi, "phase_deg_unwrap": 360.0}
+
+
+def _in_form(z: np.ndarray, form: str, x: np.ndarray, data_x: np.ndarray, data: List[np.ndarray]) -> np.ndarray:
+    """Complex curves as the plot shows its values (`form`), a line each. An unwrapped phase is known but for
+    whole turns: each curve gets its data's (`data`, over `data_x`)."""
+    from lbd.plot import value_forms
+
+    y = np.asarray(value_forms.apply(z, "", "", form, 1)[0], dtype=float)
+    for k, row in enumerate(data if form in TURN else []):
+        off = row - np.interp(data_x, x, y[k], left=np.nan, right=np.nan)
+        if np.isfinite(off).any():
+            y[k] += TURN[form] * np.round(np.nanmedian(off) / TURN[form])
+    return y
 
 
 def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, params: Dict[str, Any],
@@ -1008,6 +1037,15 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
     if c.start is None:
         return nothing
     params = plugins.parameters(found, c, params)
+    try:
+        c, needs = pe.described(plugins, found, c, params, str(s.user_file()))
+    except pe._plugin_failure().PluginFailure as e:
+        if e.kind != "error":
+            raise
+        return {**nothing, "problem": _own_words(e, found, c)}
+    is_complex = c.input == "complex"
+    if is_complex and np.dtype(s.header.values[value.rsplit(".", 1)[0]].dtype).kind != "c":
+        return {**nothing, "problem": "This works on complex values, and these are real numbers."}
     with s.lock:
         here = curve_at(s, at) if c.per_trace else dict(s.spec.get("index") or {})
         if here is None:
@@ -1017,7 +1055,7 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
     where = str(s.user_file())
     try:
         with w.lock:
-            g = w.grid_shown(None)
+            g = pe._complex_grid(w, None) if is_complex else w.grid_shown(None)
             if c.per_trace:
                 k = _trace_at(w, at)
                 g = pe.own_x(g, k) if g.ragged else replace(g, a=g.a[k:k + 1], t=None if g.t is None else np.asarray(g.t)[k:k + 1], labels=None)
@@ -1028,24 +1066,57 @@ def start_numbers(s: Any, plugins: Any, plugin: str, name: str, value: str, para
                 if np.isfinite(g.a).sum() > points:
                     return {**nothing, "problem": f"The range leaves {few or 'no point to work on'}."}
                 return {**nothing, "problem": f"This curve has {few or 'no point with a value'}."}
-            grid = pe.to_plugin_grid(part, "x", form=form)
+            x, t = w.axis_names(is_complex)
+            swept = {a: int(i) for a, i in {**(w.spec.get("index") or {}), **({t: _trace_at(w, at)} if c.per_trace and t else {})}.items()
+                     if a in w.header.values[value.rsplit(".", 1)[0]].axes and a != x}
+            grid = replace(pe.to_plugin_grid(part, "x", form=form), at=pe.place_at(_axes_data(w), swept))
             try:
                 answer = plugins.host.call(found.id, f"analyses/{c.name}", {"grid": grid, **params}, {}, run="start", where=where).value
             except pe._plugin_failure().PluginFailure as e:
                 if e.kind != "error":
                     raise
                 # the plugin's own words on why it can't start here: shown as them, not as a fault
-                return {**nothing, "problem": str(e).removeprefix(f"{found.name} {found.version} ({c.title}): ")}
-            x, t = w.axis_names()
-            r = Results(plugin=found.id, version=found.version, name=c.name, tab=c.tab, value=value, form=form, along=x or "",
-                        across=None if c.per_trace else t, axes=[], params=params, steps=w.steps_shown(),
-                        columns=[{"name": n.name, "title": n.title or n.name, "unit": n.unit, "on": n.on} for n in answer.numbers],
+                return {**nothing, "problem": _own_words(e, found, c)}
+            r = Results(plugin=found.id, version=found.version, name=c.name, tab=c.tab, value=value, form=None if is_complex else form,
+                        complex=is_complex, takes_at=needs.at, along=x or "",
+                        across=None if c.per_trace else t, axes=[], params=params, steps=w.steps_complex() if is_complex else w.steps_shown(),
+                        columns=[{"name": n.name, "title": n.title or n.name, "unit": n.unit, "on": n.on, **({"derived": True} if n.derived else {})}
+                                 for n in answer.numbers],
                         numbers={n.name: np.array(float(n.value)) for n in answer.numbers}, errors={}, about=dict(answer.about),
                         at={t: int(at.get(t, 0))} if c.per_trace and t else {}, labels=_axis_words(w.header))
             drawn = _draw(w, plugins, c, r, at, where)
     finally:
         w.close()
     return {"numbers": {n.name: _num(n.value) for n in answer.numbers}, "columns": r.columns, "about": r.about, "problem": None, **drawn}
+
+
+def _own_words(e: Exception, found: Any, c: Any) -> str:
+    """The plugin's words, without whose they are: clear in its own tab."""
+    return str(e).removeprefix(f"{found.name} {found.version} ({c.title}): ")
+
+
+def _axes_data(s: Any) -> Dict[str, Any]:
+    return {n: np.asarray(a.data) for n, a in s.header.axes.items() if a.group is None}
+
+
+def describe(s: Any, plugins: Any, plugin: str, name: str, params: Dict[str, Any]) -> Dict[str, Any]:
+    """What the settings chosen need (plan 42): the further fields of the form, {name: JSON Schema}. `problem`: the
+    plugin's words on why it can't say (a script that is gone, say)."""
+    from . import plugin_explore as pe
+
+    found, c = analysis_of(plugins, plugin, name)
+    if c.describe is None:
+        return {"fields": {}, "problem": None}
+    from lbd.plugins.calling import described_parameter
+
+    # (what is set in the fields now may be another choice's: asked without it)
+    params = plugins.parameters(found, c, {k: v for k, v in params.items() if k != described_parameter(c)})
+    try:
+        return {"fields": {k: dict(v) for k, v in pe.described(plugins, found, c, params, str(s.user_file()))[1].fields.items()}, "problem": None}
+    except pe._plugin_failure().PluginFailure as e:
+        if e.kind != "error":
+            raise
+        return {"fields": {}, "problem": _own_words(e, found, c)}
 
 
 def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: str,
@@ -1065,7 +1136,7 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     if r.across is not None:                          # a map's model
         i = r.place(index)
         numbers = {n: np.atleast_1d(a[i]) for n, a in r.numbers.items()} if i is not None else {}
-        if heat and t is not None and numbers and all(np.isfinite(a).all() for a in numbers.values()):
+        if heat and t is not None and numbers and r.drawable(i):
             if ("map", i) not in r.drawn:
                 r.drawn[("map", i)] = _contours(x, t, _ask_curves(plugins, r, where, x, t, numbers))
             out["lines"] = r.drawn[("map", i)]
@@ -1076,18 +1147,21 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
         return out
     for k in [here] if heat else range(g.a.shape[0]):
         i = r.place({**index, **({t_name: k} if t_name else {})})
-        if (heat or chosen is None or k in chosen) and i is not None and all(np.isfinite(a[i]) for a in r.numbers.values()):
+        if (heat or chosen is None or k in chosen) and i is not None and r.drawable(i):
             places.append((k, i))
     if not heat:                                      # the curves shown that have no result to draw
         out["without"] = sum(chosen is None or k in chosen for k in range(g.a.shape[0])) - len(places)
     if places:
-        key = (tuple(i for _, i in places), log)
+        form = s.spec.get("complex") if r.complex else None
+        key = (tuple(i for _, i in places), log, form, str(index) if r.takes_at else "")
         if key not in r.drawn:
             xs = _xs(g, c, r.params, log)
             numbers = {n: np.array([float(a[i]) for _, i in places]) for n, a in r.numbers.items()}
             while len(r.drawn) > 30:
                 r.drawn.pop(next(iter(r.drawn)))
-            r.drawn[key] = (xs, _ask_curves(plugins, r, where, xs, None, numbers))
+            at_ = [_place_now(s, r, {**index, **({t_name: k} if t_name else {})}) for k, _ in places] if r.takes_at else None
+            ys = _ask_curves(plugins, r, where, xs, None, numbers, at_)
+            r.drawn[key] = (xs, _in_form(ys, form, xs, x, [np.asarray(g.a[k], dtype=float) for k, _ in places]) if r.complex else ys)
         xs, ys = r.drawn[key]
         out["curves"] = [{"index": k, "here": k == here, "t": _num(t[k]) if t is not None and k < len(t) else None, "x": xs.tolist(),
                           "y": [_num(v) for v in line]} for (k, _), line in zip(places, ys)]
@@ -1107,6 +1181,14 @@ def _draw(s: Any, plugins: Any, c: Any, r: Results, at: Dict[str, int], where: s
     return out
 
 
+def _place_now(s: Any, r: Results, index: Dict[str, int]) -> Dict[str, float]:
+    """Where the curve at `index` is on the value's other axes, in numbers."""
+    from .plugin_explore import place_at
+
+    axes = s.header.values[r.value.rsplit(".", 1)[0]].axes
+    return place_at(_axes_data(s), {a: int(index.get(a, 0)) for a in axes if a not in (r.along, r.across)})
+
+
 def _contours(x: np.ndarray, t: np.ndarray, z: np.ndarray) -> List[Dict[str, Any]]:
     """Contour lines of a map's model, evenly between its lowest and highest."""
     from contourpy import contour_generator
@@ -1124,6 +1206,13 @@ def _apart(s: Any, r: Results) -> Optional[str]:
     """Why the results' curves aren't drawn on this panel (it shows something else), or None."""
     is_complex = np.dtype(s.header.values[r.value.rsplit(".", 1)[0]].dtype).kind == "c"
     form = s.spec.get("complex") if is_complex else None
+    if r.complex:
+        if s.steps_complex() != r.steps:
+            return "It was made with other operations on the complex values than this panel has (Processing)."
+        if len(s.steps_shown()) != len(s.steps_complex()):
+            return ("It is of the complex values, before the operations this panel has on the numbers shown (Processing): turn "
+                    "those off to see it.")
+        return None
     if is_complex and form != r.form:
         from lbd.plot import value_forms
 

@@ -87,6 +87,9 @@ class Grid:
       names of `lbd.plot.value_forms`); None for real values. A contribution with
       `input = "complex"` gets the complex numbers in `a` and can make what is shown with
       `lbd.plot.value_forms.apply(a, label, unit, form)`.
+    - `at`: for an analysis, where these data are on the value's other axes, {axis name: its number
+      there} in stored units: the trace's own place (with `per_trace`) and the sliders'. Only axes
+      of numbers; empty for an operation.
 
     A plugin always works along `x`: for work across traces LBD turns the grid before and after
     the call.
@@ -100,6 +103,7 @@ class Grid:
     labels: Tuple[str, ...] = ()
     kind: str = "curve"
     form: Optional[str] = None
+    at: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self):
         a, x = np.asarray(self.a), np.asarray(self.x)
@@ -177,7 +181,8 @@ class Number:
     given rather than worked out (a fit parameter held fixed; the table marks it). NaN is allowed,
     with a note saying why. `on = "x"`: it is a place on the data's horizontal axis (a peak's
     centre), so LBD draws it over a map of the data. `title`: what LBD calls it ("R²"); empty: its
-    name."""
+    name. `derived`: True for a number worked out from the others (a quality factor from a width): it
+    can't be held or limited, and the curve is drawn without it."""
     name: str
     value: float
     error: Optional[float] = None
@@ -185,6 +190,7 @@ class Number:
     fixed: bool = False
     on: Optional[str] = None
     title: str = ""
+    derived: bool = False
 
 
 @dataclass(frozen=True)
@@ -251,6 +257,22 @@ class Analysis:
     summary: Sequence[Number] = ()
     about: Mapping[str, str] = field(default_factory=dict)
     doubts: Sequence[str] = ()
+
+
+@dataclass(frozen=True)
+class Described:
+    """What an analysis with a tab needs for the settings chosen now (its `describe` function): a model the
+    user wrote has settings of its own, or is of complex numbers.
+
+    - `fields`: {name: JSON Schema}, further fields of its form. What is set there reaches the analysis in
+      its parameter of the kind `"described"`, {name: value}.
+    - `input`: `"shown"`, the numbers as shown, or `"complex"`, the complex values as stored. Its curves
+      are complex then, and LBD draws them in whatever form the plot shows.
+    - `at`: True when its `curve` takes `at`, {axis name: one number per curve}, where each curve is on the
+      value's other axes."""
+    fields: Mapping[str, Any] = field(default_factory=dict)
+    input: str = "shown"
+    at: bool = False
 
 
 @dataclass(frozen=True)

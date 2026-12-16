@@ -4080,7 +4080,7 @@ def create_app(state: AppState) -> FastAPI:
     @app.post("/api/explore/{session_id}/analysis-tab/{what}")
     def explore_analysis_tab(session_id: str, what: str, body: AnalysisTabBody):
         """An analysis in a tab (analysis_tab.py): `run` it on one curve or all (polled as any
-        analysis), `shown` (its numbers and curves for the panel now), `start` (where it would start),
+        analysis), `shown` (its numbers and curves for the panel now), `start` (where it would start), `describe` (the further fields its settings need),
         `copy` (the numbers as text), `save` (ask to save every curve's in the file)."""
         from . import analysis_tab, plugin_results
 
@@ -4097,6 +4097,8 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(409, "plugins are turned off in this viewer; start it again without --no-plugins")
         if what == "run":
             return analysis_tab.start(s, plugins, *of, body.params, body.scope, body.at).page()
+        if what == "describe":
+            return jsonable(analysis_tab.describe(s, plugins, body.plugin, body.name, body.params))
         if what == "start":
             return jsonable(analysis_tab.start_numbers(s, plugins, *of, body.params, body.at))
         if what == "remove":                           # a run that isn't in the file (asked first by the page)

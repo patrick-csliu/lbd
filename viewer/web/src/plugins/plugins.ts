@@ -83,6 +83,8 @@ export interface AnalysisPart extends Contribution {
   /** a tab of its own in Explore's Inspector (AnalysisTab.tsx); null: a card under Processing */
   tab?: string | null;
   start?: string | null;
+  /** says which further fields the settings chosen need (a user's script: its own settings) */
+  describe?: string | null;
   /** one call per curve (false: the whole map together) */
   per_trace?: boolean;
   /** **Show data** beside the box that draws its results */
