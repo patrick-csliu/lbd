@@ -97,3 +97,47 @@ def test_explore_steps_and_holding_never_queues_requests(sweep, new_page, cfg):
     page.wait_for_timeout(500)
     assert most[0] <= 2                                   # two quick clicks may overlap; holding never queues
     assert sent[0] <= 8                                   # 2 clicks + 1 back + at most 4 held steps + 1 key
+
+
+def check_steps_after_a_drag(where, slider: str, length: int):
+    """Plan 43: after the slider is dragged (or a value typed), ‹ › step from the point shown, not
+    from where the buttons last went (› to the second last point, drag back to 1, › went to the end;
+    from the end, › did nothing)."""
+    nxt = where.get_by_role("button", name=f"{slider} next point")
+    drag = where.get_by_label(f"{slider} position")
+    head = where.locator(".slice-head", has_text=slider)
+    drag.fill("0")
+    expect(head).to_contain_text(f"point 1 of {length}")
+    for _ in range(length - 2):
+        nxt.click()
+    expect(head).to_contain_text(f"point {length - 1} of {length}")
+    drag.fill("0")
+    expect(head).to_contain_text(f"point 1 of {length}")
+    nxt.click()
+    expect(head).to_contain_text(f"point 2 of {length}")
+    # from the end: dragged back, › moves on
+    drag.fill(str(length - 1))
+    expect(head).to_contain_text(f"point {length} of {length}")
+    drag.fill("1")
+    expect(head).to_contain_text(f"point 2 of {length}")
+    nxt.click()
+    expect(head).to_contain_text(f"point 3 of {length}")
+    # quick clicks still each count
+    nxt.click()
+    nxt.click()
+    expect(head).to_contain_text(f"point 5 of {length}")
+
+
+def test_figure_page_steps_after_a_drag(sweep, new_page):
+    page = new_page()
+    open_file(page, "power_sweep.lbd")
+    check_steps_after_a_drag(page.locator(".tab-body:not([hidden])"), "Power", len(POWERS))
+
+
+def test_explore_steps_after_a_drag(sweep, new_page, cfg):
+    cfg.set_explore({"new_panels": 1})
+    page = new_page("Explore")
+    row(page, "maps.lbd").dblclick()
+    where = page.locator("main:not([hidden])")
+    expect(where.locator(".slice-head", has_text="Power")).to_contain_text("point 1 of 6", timeout=15_000)
+    check_steps_after_a_drag(where, "Power", 6)

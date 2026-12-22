@@ -4,6 +4,11 @@
 // the steps: a repeat waits until the slider shows the point the last step asked for (the
 // slider's position comes from the server's answer). So a slow picture (a large map in Explore)
 // is never sent a queue of steps; a held button simply moves at the pace the answers come back.
+//
+// The point a step asked for counts only until the slider shows it (plan 43): once it arrives, or
+// the slider shows a point that isn't on the way to it (dragged, typed, a synced slider, a
+// remembered view), the next press steps from the point shown. (It counted on forever: › to point 7,
+// the slider dragged back to 1, then one › went to point 8.)
 
 import { useEffect, useRef } from "react";
 import type { MouseEvent, PointerEvent } from "react";
@@ -15,12 +20,17 @@ const REPEAT_MS = 80;
  *  the ‹ (by −1) and › (by +1) buttons. */
 export function useSteps(index: number, length: number, onIndex: (i: number) => void) {
   const shown = useRef(index);
+  const asked = useRef<number | null>(null); // the point the last step asked for, until it is shown
+  const began = useRef(index); // where the steps on their way began
+  if (asked.current !== null && index !== shown.current) {
+    const [lo, hi] = [Math.min(began.current, asked.current), Math.max(began.current, asked.current)];
+    if (index === asked.current || index < lo || index > hi) asked.current = null; // arrived, or moved another way
+  }
   shown.current = index;
   const points = useRef(length); // a file being measured grows while a button is held
   points.current = length;
   const onIndexRef = useRef(onIndex);
   onIndexRef.current = onIndex;
-  const asked = useRef<number | null>(null); // the point the last step asked for
   const timers = useRef<{ delay?: number; repeat?: number }>({});
 
   const stop = () => {
@@ -37,6 +47,7 @@ export function useSteps(index: number, length: number, onIndex: (i: number) => 
   const stepFrom = (from: number, by: number): boolean => {
     const next = Math.min(Math.max(from + by, 0), points.current - 1);
     if (next === from) return false;
+    if (asked.current === null) began.current = from;
     asked.current = next;
     onIndexRef.current(next);
     return true;
@@ -73,5 +84,10 @@ export function useSteps(index: number, length: number, onIndex: (i: number) => 
       if (e.detail === 0) press(by);
     },
   });
-  return { previous: button(-1), next: button(1) };
+  /** The point was moved another way (the slider, a typed value): the next press steps from it. */
+  const forget = () => {
+    stop();
+    asked.current = null;
+  };
+  return { previous: button(-1), next: button(1), forget };
 }

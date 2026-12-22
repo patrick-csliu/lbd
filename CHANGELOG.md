@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Plots** (plan 43)
+
+- **A slider's ‹ › step from the point shown**: after the slider was dragged or a value typed, they stepped on from where they last went, so one click could jump to the end (› to point 7, dragged back to 1, › went to point 8) or do nothing.
+
 **Fit plugin** (plan 42)
 
 - **Fits work whatever the units**: a peak a few nanoseconds wide (stored as 1e-9 s), a slow or very fast oscillation, or values in nV could fail or stop at the starting values, and beside a very large parameter (a frequency in Hz) a fit could stop too early. The same data now gives the same fit in every unit.

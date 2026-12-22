@@ -1313,6 +1313,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
         return;
       }
       setNote(null);
+      steps.forget();
       if (i !== s.index) onIndex(i);
       return;
     }
@@ -1334,6 +1335,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
       const u = scale.unit ? ` ${scale.unit}` : "";
       setNote(outside ? `${inShown(wanted)}${u} is outside the axis (${inShown(Math.min(...finite))} … ${inShown(Math.max(...finite))}${u}): nearest end` : null);
       setText(String(inShown(values[best] as number)));
+      steps.forget();
       if (best !== s.index) onIndex(best);
     } catch (e) {
       setNote((e as Error).message);
@@ -1371,6 +1373,7 @@ export function SliceControl({ path, version, slice: s, onIndex }: { path: strin
           value={s.index}
           onChange={(e) => {
             setNote(null);
+            steps.forget();
             onIndex(Number(e.target.value));
           }}
         />
