@@ -1,4 +1,8 @@
 :root {
+  /* LBD's own pointer over a plot (plan 43): dark arms on a light edge, a gap at the point. The
+     system crosshair is drawn by Windows and can be a thin white cross, unseen on the white
+     picture (every picture is drawn on white, F-1805). */
+  --plot-pointer: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24' shape-rendering='crispEdges'><path d='M12 1v8M12 15v8M1 12h8M15 12h8' stroke='%23fff' stroke-width='3' stroke-linecap='square'/><path d='M12 1v8M12 15v8M1 12h8M15 12h8' stroke='%23111' stroke-width='1'/></svg>") 12 12, crosshair;
   --bg: #f6f7f9;
   --panel: #ffffff;
   --panel-2: #f0f2f5;
@@ -542,7 +546,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .explore-note.reduced { color: var(--text); background: var(--panel-2); }
 .explore-host { position: relative; height: max(300px, calc(100vh - 400px)); min-width: 0; overflow: hidden; }
 .explore-picture, .explore-overlay { position: absolute; left: 0; top: 0; }
-.explore-overlay { cursor: crosshair; touch-action: none; }
+.explore-overlay { cursor: var(--plot-pointer); touch-action: none; }
 .explore-status { position: absolute; left: 12px; top: 12px; }
 .explore-readout { display: flex; flex-direction: column; gap: 4px; min-height: 64px; }
 .explore-pick { font-size: 14px; }
@@ -1628,7 +1632,7 @@ label.check.cant { opacity: 0.55; cursor: not-allowed; }
 .mark-form input, .mark-form select { min-width: 0; width: 100%; }
 .add-marks { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .add-marks button { font-size: 12.5px; padding: 3px 8px; }
-.figure.placing img { cursor: crosshair; }
+.figure.placing img { cursor: var(--plot-pointer); }
 .notice-bar.placing { margin: 0; }
 
 /* The Style section's common settings (StyleCommon.tsx) and the ⚠ window */
