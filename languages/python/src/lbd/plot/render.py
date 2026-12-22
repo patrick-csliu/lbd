@@ -1245,6 +1245,9 @@ def _auto_prefix(q: QuantityStyle, unit: str, auto: bool) -> bool:
     return auto and q.prefix is None and unit in AUTO_UNITS
 
 
+# Curves of named points past the style's colours (plan 43): the colours again, with these line styles in turn
+NAMED_DASHES = ["-", "--", ":", "-."]
+
 LEGEND_DOT_PT = 6.0        # a legend's dots are at least this wide, whatever the plotted points' size (16.11)
 
 
@@ -1335,7 +1338,10 @@ def _legend(ax, style: Style) -> None:
     if right is not None:                              # one legend for both sides (20.1)
         h, lab = right.get_legend_handles_labels()
         handles, labels = handles + h, labels + lab
-    if style.lbd.legend.shown_for(len(handles)):
+    # curves of named points (an axis with elements) are told apart only by the legend: shown however
+    # many there are, unless the style says never (plan 43; a colour bar would show their numbers)
+    named = getattr(ax, "_lbd_named_curves", False) and style.lbd.legend.show != "off"
+    if style.lbd.legend.shown_for(len(handles)) or (named and handles):
         from matplotlib.layout_engine import ConstrainedLayoutEngine
 
         fig = ax.figure
@@ -2093,6 +2099,10 @@ class CurveModel:
     # automatic label with the stored unit (shown when a call gives the axis another formatter)
     prefix: Dict[str, float] = field(default_factory=dict)
     plain: Dict[str, str] = field(default_factory=dict)
+    # one curve per named point (an axis with elements, plan 43): always a legend; past the style's
+    # colours, each curve's line style (`dashes`, per line), so every curve differs from the others
+    named: bool = False
+    dashes: Optional[List[str]] = None
 
 
 @dataclass
@@ -2156,7 +2166,9 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     labels, units = [], []
     quantity: Optional[QuantityStyle] = None
     series_colors = None
+    series_dashes = None
     series_mappable = None
+    named = False
     not_chosen: Set[int] = set()                         # positions of the series axis `select` leaves out
     for name in spec["values"]:
         v = d.values[name]
@@ -2176,7 +2188,14 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
             # the curves chosen (`select`, plan 28 item 21), else every one
             drawn = (spec.get("select") or {}).get(spec["series"], range(n))
             not_chosen = set(range(n)) - set(drawn)
-            if n > len(style.colors):
+            named = getattr(sa, "elements", None) is not None and getattr(sa, "point_of", None) is None
+            if named and n > len(style.colors):
+                # named points: the style's colours in turn, then again with the next line style;
+                # a colour map would make neighbours look alike, and its bar shows numbers (plan 43)
+                cycle = list(style.colors)
+                series_colors = [cycle[j % len(cycle)] for j in drawn]
+                series_dashes = [NAMED_DASHES[(j // len(cycle)) % len(NAMED_DASHES)] for j in drawn]
+            elif n > len(style.colors):
                 # a colour per position along the colour map, the same whichever curves are chosen
                 cmap = matplotlib.colormaps[style.rc("image.cmap")]
                 series_colors = cmap(np.linspace(0, 1, n))[list(drawn)]
@@ -2253,7 +2272,7 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     return CurveModel(
         xs=line_x, lines=[(np.asarray(y) if big is None else y, lab) for y, lab in lines], colors=series_colors,
         xf=1.0, yf=1.0, x_label=x_label, y_label=y_label, x_scale=x_scale, y_scale=y_scale,
-        ylim=ylim, series_bar=series_bar,
+        ylim=ylim, series_bar=series_bar, named=named, dashes=series_dashes,
         x_ticks=None if x_is_value else _element_ticks(xa, 1.0),
         y_ticks=None if y_scale == "log" else _category_ticks(d, spec, 1.0),
         units={"x": xunit, "y": yunit, **({"right": rshown} if right else {})},
@@ -2273,8 +2292,11 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
         ax.set_zorder(rax.get_zorder() + 1)             # the left axes in front: its legend over every curve
         ax.patch.set_visible(False)
         cycle = matplotlib.rcParams["axes.prop_cycle"].by_key().get("color") or ["C0"]
+    ax._lbd_named_curves = model.named                 # _legend: named curves always get one
     for j, (y, lab) in enumerate(model.lines):
         kw = {"color": model.colors[j]} if model.colors is not None else {}
+        if model.dashes is not None:
+            kw["linestyle"] = model.dashes[j]
         target = ax
         if right is not None:                           # one colour cycle over both sides
             kw.setdefault("color", cycle[j % len(cycle)])

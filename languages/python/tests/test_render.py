@@ -375,6 +375,37 @@ def test_many_series_get_a_colour_bar():
     assert len(fig.axes) == 2       # plot + colour bar
 
 
+def named_curves(n, legend=None):
+    """n curves, one per named point (an axis with elements), drawn with LBD's style."""
+    d = lbd.Dataset()
+    d.add_axis("model", np.arange(n), elements=[f"model {k}" for k in range(n)], label="Model")
+    d.add_axis("t", np.linspace(0, 1, 5))
+    d.add_value("v", np.outer(np.arange(n) + 1.0, np.ones(5)), axes=["model", "t"])
+    style = Style() if legend is None else Style.model_validate({"lbd_style": 4, "lbd": {"legend": {"show": legend}}})
+    return rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "series": "model"}), style)
+
+
+def test_curves_of_named_points_get_a_legend_of_their_names_however_many():
+    """Plan 43: 8 named models (more than the style's 7 colours, more than the legend's 6 entries)
+    got colours along the colour map and a colour bar of their numbers 0 … 7: no curve could be
+    told by its name."""
+    fig, ax = named_curves(8)
+    assert len(fig.axes) == 1                             # no colour bar
+    legend = ax.get_legend() or fig.legends[0]
+    assert [t.get_text() for t in legend.get_texts()] == [f"Model = model {k}" for k in range(8)]
+    looks = [(line.get_color(), line.get_linestyle()) for line in ax.get_lines()]
+    assert len(set(looks)) == 8                           # every curve differs from the others
+    colours = list(Style().colors)
+    assert looks[7] == (colours[0], "--")                 # past the colours: the first again, dashed
+    fig, ax = named_curves(5)
+    assert all(line.get_linestyle() == "-" for line in ax.get_lines())    # few: the colours alone
+
+
+def test_named_curves_legend_follows_off():
+    fig, ax = named_curves(8, legend="off")
+    assert ax.get_legend() is None and not fig.legends
+
+
 def test_nan_on_series_axis_does_not_crash():
     d = lbd.Dataset()
     d.add_axis("n", [1.0, 2.0])

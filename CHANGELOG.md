@@ -10,6 +10,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Plots** (plan 43)
 
 - **A slider's ‹ › step from the point shown**: after the slider was dragged or a value typed, they stepped on from where they last went, so one click could jump to the end (› to point 7, dragged back to 1, › went to point 8) or do nothing.
+- **Curves of named points always get a legend of their names** (one curve per model, sample, state …): past 6 curves they got none, and past the style's 7 colours their colours came from the colour map with a colour bar of their numbers 0 … 7, so no curve could be told by its name. Past the colours, the curves take them again with dashed, dotted … lines. A legend set to **off** stays off.
 - **Over a plot the mouse pointer is LBD's own cross**, dark on a light edge: Windows' crosshair could be a thin white cross, unseen on the white figure.
 
 **Fit plugin** (plan 42)
