@@ -1367,7 +1367,9 @@ def shown(s: Any, plugins: Any, plugin: str, name: str, value: str, at: Dict[str
             try:
                 out.update(_draw(panel, plugins, c, r, index, str(s.user_file()), s.chosen_traces()))
                 colours, per = [] if in_plane(s) else s.trace_colors(), s._per_value()
-                first = list(s.spec["values"]).index(value) * per
+                ids = getattr(getattr(s, "base_model", None), "ids", None) or []
+                # the value's first curve (values with series axes of their own have their own counts, plan 43)
+                first = next((k for k, (n, _) in enumerate(ids) if n == value), list(s.spec["values"]).index(value) * per)
                 for line in out["curves"]:           # its data's colour, for when the data is hidden
                     line["color"] = colours[first + line["index"]] if first + line["index"] < len(colours) else None
             except Exception as e:                   # noqa: BLE001 - a plugin's failure: said beside the numbers

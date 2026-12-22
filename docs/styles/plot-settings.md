@@ -38,10 +38,11 @@ view.
 | `kind` | text | `"auto"` | `curve`, `scatter`, `heatmap`, `matrix`, `bars`, `bars3d`, `histogram` (Explore only: computed), or `auto`: `heatmap` when the value has two or more axes with more than one point, else `curve`. Axes with a single point are fixed parameters. |
 | `values` | list of names | the first value with axes, by name | Values to plot. A file has no order of values: read from a file they are listed by name (a dataset made in a script and not yet saved keeps the order the values were added in). Curves, scatter and bars can show several; heat maps and matrices use the first. Single numbers (values without axes) can only be drawn as bars; the viewer lists them with the values. |
 | `complex` | text | `"abs"` | How complex values are shown: `abs` (magnitude), `db` (20·log₁₀\|z\|), `phase` (radians), `phase_deg` (degrees), `phase_unwrap` and `phase_deg_unwrap` (the phase without its 2π jumps along the horizontal axis; missing points are skipped), `real`, `imag`, for scatter only `iq` (the I/Q plane), for matrices, bars and 3D bars `re_im` (both parts side by side, for 3D bars one above the other in a figure narrower than twice its height; matrices and 3D bars of complex numbers start with it), and for 3D bars `abs_phase` (height the magnitude, colour the phase). Real values are shown as they are (with a warning if you asked for another mode). |
-| `x` | name | the value's last axis | Horizontal axis. Heat maps: an axis. Curves and scatter: an axis, or a *value* with the same axes as the plotted one (value against value; for curves each trace is then drawn at its own x, along the value's last swept axis). |
+| `x` | name | the value's last axis | Horizontal axis. Heat maps: an axis. Curves and scatter: an axis, or a *value* with the same axes as the plotted one (value against value; for curves each trace is then drawn at its own x, along the value's last swept axis). Curves of a further value without this axis are drawn along its own axis of the same unit (e.g. 18 widths solved in a simulation beside the 241 of a formula, both in m), when it has exactly one; an axis of named points is shared only as the same axis. |
 | `y` | axis name | the last remaining axis | Heat maps, matrices and 3D bars: the vertical axis (the rows). |
-| `series` | axis name or `"none"` | the first other axis | Curves of a single 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. Bars: the bars in a group. |
-| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based, at least one), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q. The Figure page's *Curves shown* list. |
+| `series` | axis name or `"none"` | the first other axis | Curves of a 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. With several values: only when given (by default each value is one curve); the further values take it too when they have this axis, else their own first other axis. Bars: the bars in a group. |
+| `series_of` | object `{value: axis name or "none"}` | as `series` says | Curves of several values: a further value's own series axis, e.g. `{"Z0_hfss": "case"}`, or `"none"` for one curve of it with a slider. |
+| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based, at least one), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q; values with series axes of their own: one entry per axis (an axis without one draws every curve). The *Curves shown* lists. |
 | `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. Histogram: one histogram per point of this axis. |
 | `index` | object `{axis: index}` | `0` for each | For every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default *all* points are drawn; an axis listed here is fixed at that index. |
 | `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `stat` (Explore only). |
@@ -196,7 +197,10 @@ and says which plot types set it themselves.
 
 Curves of a `series` axis, and scatter points coloured by an axis, get one colour of the style's
 colour cycle each and a legend entry (*Voltage = 0.5 V*). When the axis has more points than the
-cycle has colours, they are coloured along `image.cmap` instead, with a colour bar for that axis.
+cycle has colours, they are coloured along `image.cmap` instead, with a colour bar for that axis
+(several values: each value's curves in a line style of their own). An axis of named points
+(`elements`) always gets a legend of its names; past the cycle's colours they come again with the
+next line style (dashed, dotted …), as do the curves of several values with series axes.
 A scatter plot also uses a colour bar when the style fixes a colour scale for the axis (`vmin`,
 `vmax` or `cmap` in its quantity), or when it is coloured by a value.
 
@@ -327,7 +331,7 @@ A view is applied in one order, never the JSON's key order:
   the setting (`axes.title`, `calls[0]`); in a label from the file it is shown as typed, with a
   note.
 - *Warnings.* A setting that is valid but has no effect is ignored with a warning that names
-  it: `color` on a curve, `series` when several values are plotted, an `index` for an axis that
+  it: `color` on a curve, `series_of` when one value is plotted, an `index` for an axis that
   is drawn, a heat map of several values (only the first is shown).
 - *Saved views are lenient.* A file's saved view may be older than its data. If it refers to
   something that no longer exists, that part is ignored with a warning and the default is used,

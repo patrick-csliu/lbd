@@ -1561,7 +1561,10 @@ export interface PlotSpec {
   x?: string;
   y?: string;
   series?: string;
-  /** curves: the curves drawn, {series axis: [positions]} (plan 28, item 21); missing: every one */
+  /** curves of several values: a further value's own series axis, or "none" (plan 43) */
+  series_of?: Record<string, string>;
+  /** curves: the curves drawn, {series axis: [positions]} (plan 28, item 21; plan 43: one entry per
+   *  series axis of the values); missing: every one */
   select?: Record<string, number[]>;
   color?: string;
   index?: Record<string, number>;
@@ -1593,6 +1596,8 @@ export interface PlotSpec {
   legend_box?: { box: [number, number, number, number]; corner: [number, number] };
   style_grid?: boolean; // answer: whether the style draws a grid (`axes.grid`; where the Grid tick starts, 16.32)
   along?: string; // answer: the axis the points of curves run along, when x is a value
+  /** answer: each plotted value's horizontal and series axis, when they aren't all the same (plan 43) */
+  curves_of?: Record<string, { along: string; series: string | null }>;
   /** answer (plan 35 §19a): the view's plot type is a plugin's that isn't here, drawn as its fallback
    *  `kind` (`title`); `needs`: the plugin with its version; `words`: what is missing and where to get it. */
   drawn_as?: { kind: string; title: string; type: string; type_title: string; needs: string; words: string;

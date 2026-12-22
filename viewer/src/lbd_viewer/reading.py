@@ -137,10 +137,22 @@ def _per_value(s: "ExploreSession") -> int:
     return len(s.data.axes[series].data) if series else 1
 
 
+def _trace_of(s: "ExploreSession", k: int) -> Tuple[str, Optional[int]]:
+    """The plotted value a curve belongs to and its position on that value's series axis (None:
+    one curve of it). From the drawing's own record while the file's traces are drawn; else, as
+    the lines are laid out, per value one per series step."""
+    base = getattr(s, "base_model", None)
+    ids = getattr(base, "ids", None) if base is not None else None
+    if ids and len(ids) == len(s.model.lines) and 0 <= k < len(ids):
+        name, j = ids[k]
+        return name, j
+    vals = s.spec["values"]
+    return vals[min(k // _per_value(s), len(vals) - 1)], (k % _per_value(s) if s.spec.get("series") else None)
+
+
 def _trace_value(s: "ExploreSession", k: int) -> str:
     """The plotted value a curve belongs to (lines: per value, one per series step)."""
-    vals = s.spec["values"]
-    return vals[min(k // _per_value(s), len(vals) - 1)]
+    return _trace_of(s, k)[0]
 
 
 def _several_names(s: "ExploreSession") -> bool:
@@ -397,11 +409,11 @@ def _curve_cursor(s: "ExploreSession", c: Dict[str, Any], kind: str, geo, every:
         py = y
     name = _trace_value(s, k)
     items = [_curve_x_item(s, k, i), _value_item(s, "y", name, ys_k[i], k)]
-    series = s.spec.get("series")
-    index = {s.spec.get("along", s.spec["x"]): int(i)}
+    along, series = rnd.curve_axes(s.spec, name)     # this curve's own axes (plan 43: values along others)
+    index = {along: int(i)}
     same_traces = s.base_kind == "curve" and len(m.lines) == len(s.base_model.lines)   # the file's traces still
-    if series and same_traces:
-        j = k % _per_value(s)
+    j = _trace_of(s, k)[1]
+    if series and same_traces and j is not None:
         items.append(_axis_item(s, "series", series, j))
         index[series] = int(j)
     elif _operated(s) and same_traces and _several_names(s):     # the label is every curve's: say which one
@@ -433,7 +445,7 @@ def _series_of(s: "ExploreSession", t: int) -> Optional[Dict[str, Any]]:
     aren't simply one per step (several values in a panel, operations that made other traces)."""
     series = s.spec.get("series")
     if not series or s.base_kind != "curve" or len(s.model.lines) != len(s.base_model.lines) \
-            or len(s.model.lines) != _per_value(s):
+            or len(s.model.lines) != _per_value(s) or s.spec.get("curves_of"):
         return None
     it = _axis_item(s, "series", series, t)
     return {"label": it["label"], "unit": it["unit"], "value": it["value"], "text": it["text"]}
@@ -547,7 +559,7 @@ def _curve_x_item(s: "ExploreSession", k: int, i: int) -> Dict[str, Any]:
         xv = s.data.values[s.spec["x"]]
         return {"role": "x", "name": xv.name, "label": xv.label or xv.name, "unit": xv.unit, "index": int(i),
                 "value": _num(m.xs[k][i])}
-    return _axis_item(s, "x", s.spec.get("along", s.spec["x"]), i)
+    return _axis_item(s, "x", rnd.curve_axes(s.spec, _trace_value(s, k))[0], i)
 
 
 def _nearest_point(s: "ExploreSession", x: float, y: float, shown: List[int], geo) -> Tuple[Optional[int], int]:
@@ -854,10 +866,11 @@ def cut_plan(s: "ExploreSession", which: str, index: Dict[str, int], trace: Opti
         return keep, fixed, [spec["values"][0]]
     if which != "trace" or not isinstance(trace, int) or not 0 <= trace < len(s.model.lines):
         raise ExploreError("a curve plot's cut is a 'trace': give the cursor's trace")
-    keep = spec.get("along", spec["x"])
-    if spec.get("series"):
-        fixed[spec["series"]] = int(trace % _per_value(s))
-    names = [_trace_value(s, trace)]
+    name, j = _trace_of(s, trace)
+    keep, series = rnd.curve_axes(spec, name)
+    if series and j is not None:
+        fixed[series] = int(j)
+    names = [name]
     if spec["x"] in s.data.values:
         names.append(spec["x"])
     return keep, fixed, names

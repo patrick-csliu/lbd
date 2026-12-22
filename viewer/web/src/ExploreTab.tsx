@@ -27,7 +27,7 @@ import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf, useKindOf } from "./plotKinds";
 import { notInFigure } from "./plugins/plugins";
-import { DataForm } from "./DataForm";
+import { DataForm, chooseCurves } from "./DataForm";
 import { CursorsState, NO_CURSORS } from "./cursors";
 import ExploreView, { Angle, ExploreActions, Follow, View, ViewSettings } from "./ExploreView";
 import ExportDialog, { ExportSource } from "./ExportDialog";
@@ -1762,6 +1762,14 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   const along = (r as PlotSpec & { along?: string }).along ?? r.x;
   // the traces that can be chosen: one per position of the series axis (curves) or map row
   const traceAxis = kind === "curve" ? r.series : kind === "heatmap" ? r.y : undefined;
+  // curves of values with series axes of their own (plan 43): one list per axis
+  const traceAxes = [
+    ...new Set(
+      [traceAxis, ...(kind === "curve" ? Object.values(r.curves_of ?? {}).map((c) => c.series) : [])].filter(
+        (a): a is string => !!a && a !== "none",
+      ),
+    ),
+  ];
   const scales = row.scales ?? ["x", "y"];
   const clim = settings.clim ?? [null, null];
 
@@ -1796,17 +1804,22 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         })}
         afterControls={(crange?.from === "histogram" || crange?.from === "scatter") && crange.state === "working" && <p className="small muted">Counting… {Math.round((crange.fraction ?? 0) * 100)} %</p>}
         afterSlices={
-          traceAxis && traceAxis !== "none" ? (
-            <AxisSelect
-              path={info.path}
-              version={info.version}
-              axis={traceAxis}
-              title={kind === "curve" ? `Curves shown (${label(traceAxis)})` : `Rows in the map (${label(traceAxis)})`}
-              chosen={settings.select?.[traceAxis] ?? null}
-              onChange={(chosen) => updateSettings({ select: chosen === null ? undefined : { [traceAxis]: chosen } })}
-              open={listOpen}
-              onOpen={onListOpen}
-            />
+          traceAxes.length ? (
+            <>
+              {traceAxes.map((axis, k) => (
+                <AxisSelect
+                  key={axis}
+                  path={info.path}
+                  version={info.version}
+                  axis={axis}
+                  title={kind === "curve" ? `Curves shown (${label(axis)})` : `Rows in the map (${label(axis)})`}
+                  chosen={settings.select?.[axis] ?? null}
+                  onChange={(chosen) => updateSettings({ select: chooseCurves(settings.select, axis, chosen) })}
+                  open={k === 0 ? listOpen : undefined}
+                  onOpen={k === 0 ? onListOpen : undefined}
+                />
+              ))}
+            </>
           ) : null
         }
       />

@@ -2,7 +2,7 @@
 
     view
     ├── lbd_view       2 (the view's version, spec §1.5)
-    ├── kind, values, x, y, series, color, index, all, complex, right, select
+    ├── kind, values, x, y, series, series_of, color, index, all, complex, right, select
     │                  LBD's data choices (rule 2 of plan 28a)
     ├── steps          operations on the data, in order (lbd.plot.operations); LBD's pages never
     │                  put any here (Explore keeps its own), a plugin may
@@ -63,7 +63,8 @@ lbd.io.with_causes(RenderWarning)
 
 
 # The view's keys: LBD's data choices (each plot type reads the ones it uses), then the groups.
-DATA_KEYS = ("kind", "values", "x", "y", "series", "color", "index", "all", "complex", "right", "select", "steps")
+DATA_KEYS = ("kind", "values", "x", "y", "series", "series_of", "color", "index", "all", "complex", "right", "select",
+             "steps")
 GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lines", "calls", "lbd", "drawings")
 # What the view records about itself: the plugins its parts come from (plan 30; plan 35: with name,
 # homepage, the parts' titles and plot types' fallbacks, plot.plugin_parts.check_shape)

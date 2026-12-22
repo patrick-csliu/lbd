@@ -133,7 +133,6 @@ def test_resolved_slices_describe_the_fixed_axes():
     ({"kind": "curve", "color": "power"}, "not used by a curve"),
     ({"kind": "heatmap", "series": "power"}, "not used by a heatmap"),
     ({"kind": "heatmap", "values": ["S21", "T"]}, "one value"),
-    ({"kind": "curve", "values": ["S21", "T"], "series": "power"}, "series='power' is ignored"),
     ({"kind": "curve", "index": {"freq": 2}}, r"index for \['freq'\] is ignored"),
     ({"kind": "curve", "mappable": {"cmap": "magma"}}, "not used by a curve"),
     ({"kind": "scatter", "values": ["S21"], "complex": "iq", "x": "power"}, "I/Q plane"),
@@ -1081,3 +1080,93 @@ def test_an_older_saved_view_is_not_read_and_said_so(tmp_path):
         warnings.simplefilter("always")
         lp.plot(d)
     assert not [str(w.message) for w in said if "older LBD" in str(w.message)]
+
+
+# ---- plan 43: values along another axis of the same unit, each with its own series ----------------
+
+
+def models_and_hfss():
+    """As a model comparison: 3 named models along 50 widths, 2 cases solved at 6 widths (in m)."""
+    d = lbd.Dataset()
+    d.add_axis("W", np.linspace(2e-6, 3e-4, 50), unit="m", label="Strip width")
+    d.add_axis("W_hfss", np.linspace(2e-6, 3e-4, 6), unit="m", label="Strip width (HFSS points)")
+    d.add_axis("model", np.arange(3), elements=["a", "b", "c"], label="Model")
+    d.add_axis("case", np.arange(2), elements=["PEC", "Nb"], label="HFSS case")
+    d.add_axis("t", [1.0, 2.0], unit="s", label="Time")
+    d.add_value("Z0", np.outer([1.0, 2.0, 3.0], np.linspace(20, 1, 50)), axes=["model", "W"], unit="Ohm")
+    d.add_value("Z0_hfss", np.outer([1.5, 2.5], np.linspace(20, 1, 6)), axes=["case", "W_hfss"], unit="Ohm",
+                label="Z0 (HFSS)")
+    d.add_value("Z0_t", np.ones((2, 6)), axes=["t", "W_hfss"], unit="Ohm")
+    return d
+
+
+def test_a_value_along_another_axis_of_the_same_unit_is_drawn_along_it():
+    d = models_and_hfss()
+    spec = resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model"})
+    assert spec["curves_of"] == {"Z0": {"along": "W", "series": "model"}, "Z0_hfss": {"along": "W_hfss", "series": "case"}}
+    assert spec["slices"] == []                           # nothing left to choose with a slider
+    fig, ax = rnd.build_figure(d, spec, Style())
+    lines = ax.get_lines()
+    assert [len(line.get_xdata()) for line in lines] == [50, 50, 50, 6, 6]
+    legend = ax.get_legend() or fig.legends[0]
+    assert [t.get_text() for t in legend.get_texts()] == [
+        "Z0, Model = a", "Z0, Model = b", "Z0, Model = c", "Z0 (HFSS), HFSS case = PEC", "Z0 (HFSS), HFSS case = Nb"]
+    assert len({(line.get_color(), line.get_linestyle()) for line in lines}) == 5
+
+
+def test_each_value_chooses_its_own_curves_and_series():
+    d = models_and_hfss()
+    spec = resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model",
+                            "select": {"model": [2], "case": [1]}})
+    fig, ax = rnd.build_figure(d, spec, Style())
+    assert [line.get_label() for line in ax.get_lines()] == ["Z0, Model = c", "Z0 (HFSS), HFSS case = Nb"]
+    one = resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model", "series_of": {"Z0_hfss": "none"}})
+    assert one["curves_of"]["Z0_hfss"]["series"] is None and one["series_of"] == {"Z0_hfss": "none"}
+    assert [s["axis"] for s in one["slices"]] == ["case"]   # its other axis: a slider
+    with pytest.raises(rnd.RenderError, match="can't be the series of 'Z0_hfss'"):
+        resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series_of": {"Z0_hfss": "model"}})
+
+
+def test_several_values_stay_one_curve_each_unless_a_series_is_asked_for():
+    d = models_and_hfss()
+    spec = resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"]})
+    assert "series" not in spec and [c["series"] for c in spec["curves_of"].values()] == [None, None]
+    assert sorted(s["axis"] for s in spec["slices"]) == ["case", "model"]
+
+
+def test_a_value_without_an_axis_of_the_unit_or_with_two_is_refused_saying_why():
+    d = models_and_hfss()
+    d.add_value("Q", np.ones((2, 2)), axes=["case", "t"], unit="")
+    with pytest.raises(rnd.RenderError, match="no other axis in m"):
+        resolve_spec(d, {"kind": "curve", "values": ["Z0", "Q"]})
+    with pytest.raises(rnd.RenderError, match="shared only as the same axis"):
+        resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "x": "model"})
+    d.add_axis("L", np.linspace(0, 1, 6), unit="m", label="Length")
+    d.add_value("two", np.ones((6, 6)), axes=["L", "W_hfss"], unit="Ohm")
+    with pytest.raises(rnd.RenderError, match="2 axes in m"):
+        resolve_spec(d, {"kind": "curve", "values": ["Z0", "two"]})
+
+
+def test_a_view_of_values_along_two_axes_is_saved_and_read_back(tmp_path):
+    d = models_and_hfss()
+    d.plot = {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model", "series_of": {"Z0_hfss": "none"},
+              "select": {"model": [0, 2]}}
+    d.save(tmp_path / "m.lbd")
+    back = lbd.load(tmp_path / "m.lbd")
+    spec = resolve_spec(back, None)
+    assert spec["curves_of"]["Z0_hfss"] == {"along": "W_hfss", "series": None} and spec["select"] == {"model": [0, 2]}
+    fig = lp.plot(back)
+    assert len(fig.axes[0].get_lines()) == 3
+
+
+def test_several_values_of_many_numbered_curves_keep_the_colour_map_and_differ_by_line_style():
+    d = lbd.Dataset()
+    d.add_axis("n", np.arange(12.0))
+    d.add_axis("t", np.linspace(0, 1, 5))
+    d.add_value("a", np.ones((12, 5)), axes=["n", "t"])
+    d.add_value("b", np.ones((12, 5)), axes=["n", "t"])
+    fig, ax = rnd.build_figure(d, resolve_spec(d, {"kind": "curve", "values": ["a", "b"], "series": "n"}), Style())
+    lines = ax.get_lines()
+    assert len(fig.axes) == 2                             # the colour bar of n
+    assert [tuple(line.get_color()) for line in lines[:12]] == [tuple(line.get_color()) for line in lines[12:]]
+    assert {line.get_linestyle() for line in lines[:12]} == {"-"} and {line.get_linestyle() for line in lines[12:]} == {"--"}

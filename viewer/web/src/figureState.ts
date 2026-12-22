@@ -304,6 +304,7 @@ const PATH_NAMES: [string, string][] = [
   ["x", "horizontal axis"],
   ["y", "vertical axis"],
   ["series", "series axis"],
+  ["series_of", "series axes of the values"],
   ["color", "colour by"],
   ["index", "slider positions"],
   ["all", "axes shown whole"],

@@ -80,7 +80,7 @@ VIEW_VERSION = 2
 # `right_axes`, `mappable`, the arguments of LBD's calls `kwargs`, the curves' `lines`, matplotlib
 # `calls`) and each plot type's own choices (`lbd`), drawings added (`drawings`), then what the view
 # records: the plugins its parts come from (`plugins`, {id: version}).
-PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "color", "index", "all", "complex",
+PLOT_SPEC_KEYS = frozenset({"lbd_view", "kind", "values", "x", "y", "series", "series_of", "color", "index", "all", "complex",
                             "right", "select", "steps", "axes", "right_axes", "mappable", "kwargs", "lines",
                             "calls", "lbd", "drawings", "plugins"})
 _INT64 = np.iinfo(np.int64)

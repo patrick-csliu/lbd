@@ -63,7 +63,7 @@ SPEC_KEYS = views.VIEW_KEYS
 # style draws a grid (LBD Viewer: where the Grid tick starts, 16.32); `shown`: each axis' unit and
 # prefix as drawn (shown_axes); `slices`: the sliders' positions as worked out from `index`.
 ANSWER_KEYS = frozenset({"levels", "real_axes", "style_grid", "shown", "drawn_curves", "frame", "along", "legend_box",
-                         "slices", "drawn_as"})
+                         "slices", "drawn_as", "curves_of"})
 # The dict groups of a view: a group given with a call (lp.plot's keywords) goes over the saved
 # view's property by property (`kwargs` and `lbd` one call / plot type deeper)
 DICT_GROUPS = ("axes", "right_axes", "mappable", "kwargs", "lbd")
@@ -871,6 +871,7 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
         out["y"] = y
         keep.append(y)
     else:
+        along_of = {values[0]: along}
         for name in values[1:]:
             if x in d.values and d.values[name].axes != axes:
                 steps = [a for a in axes if a in in_step and a not in d.values[name].axes]
@@ -882,30 +883,26 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
                                       "horizontal they can")
                 raise RenderError(f"'{name}' doesn't have the axes {axes}, so it can't be plotted against '{x}' "
                                   f"together with '{values[0]}'")
-            if x not in d.values and x not in d.values[name].axes:
-                raise RenderError(f"'{name}' has no axis '{x}', so it can't share the x axis with '{values[0]}'")
-        others = [a for a in axes if a != along]
-        if len(values) == 1 and others:
-            series = spec.get("series") if explicit("series") else file_spec.get("series")
-            if series != "none":
-                # by default one curve per swept axis; a single-point axis is a fixed parameter
-                default = next((a for a in others if a in swept), None)
-                saved_x = file_spec.get("x")
-                if explicit("x") and not explicit("series") and file_spec.get("series") == x:
-                    # x chosen now is the saved series: they swap (the saved x becomes the series)
-                    series = saved_x if saved_x in others else default
-                else:
-                    series = pick("series", lambda v: _pick(v, others, role="series"), default)
-                if series is not None:
-                    out["series"] = series
-                    keep.append(series)
-                    chosen = _chosen_curves(d, spec, file_spec, series, explicit)
-                    if chosen is not None:
-                        out["select"] = chosen
-        elif explicit("series") and spec["series"] != "none" and warn_unused:
-            why = "several values are plotted" if len(values) > 1 else f"'{first.name}' is 1-D"
-            _warn(f"series={spec['series']!r} is ignored: {why}", RenderWarning)
-        if explicit("select") and "series" not in out and warn_unused:
+            along_of[name] = along if along in d.values[name].axes else _along_of_same_unit(d, name, x, values[0])
+        curves_of = _series_of_values(d, values, along_of, spec, file_spec, pick, explicit, warn_unused)
+        series = curves_of[values[0]]["series"]
+        if series is not None:
+            out["series"] = series
+        entries = spec.get("series_of") if explicit("series_of") else file_spec.get("series_of")
+        own = {n: c["series"] or "none" for n, c in curves_of.items()
+               if n != values[0] and isinstance(entries, dict) and n in entries}
+        if own:                                           # the entries that were used, as drawn
+            out["series_of"] = own
+        for c in curves_of.values():
+            keep += [a for a in (c["along"], c["series"]) if a is not None and a not in keep]
+        series_axes = [c["series"] for c in curves_of.values() if c["series"] is not None]
+        if series_axes:
+            chosen = _chosen_curves(d, spec, file_spec, list(dict.fromkeys(series_axes)), explicit)
+            if chosen is not None:
+                out["select"] = chosen
+        if len(values) > 1 or any(c["along"] != along for c in curves_of.values()):
+            out["curves_of"] = curves_of
+        if explicit("select") and "select" not in out and not series_axes and warn_unused:
             _warn("select is ignored: the curves aren't one per position of an axis (no series)", RenderWarning)
         right = pick("right", lambda v: _check_right(d, v, out["values"], out["complex"]), None)
         if right:
@@ -937,35 +934,41 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
     return out
 
 
-def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: str,
+def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: List[str],
                    explicit: Callable[[str], bool]) -> Optional[Dict[str, List[int]]]:
     """`select` of curves (plan 28, item 21): {series axis: [positions]}, the curves drawn of one
     per position of the series axis (a matrix's entries, or any other axis); None: every one.
-    Typed wrong it is an error; saved wrong, a warning and every curve. A saved choice for
-    another series axis was made for another plot: left out quietly."""
+    With values of their own series axes (plan 43) one entry per axis; an axis without an entry
+    draws every curve. Typed wrong it is an error; saved wrong, a warning and every curve. A saved
+    choice for another series axis was made for another plot: left out quietly."""
 
     def check(v: Any) -> Dict[str, List[int]]:
-        if not isinstance(v, dict) or len(v) != 1:
+        if not isinstance(v, dict) or not v:
             raise RenderError(f"select must be {{series axis: [positions]}}, not {v!r}")
-        (axis, positions), = v.items()
-        if axis != series:
-            raise RenderError(f"select: curves are chosen along the series axis ('{series}'), not {axis!r}")
-        n = len(d.axes[series].data)
-        if not isinstance(positions, (list, tuple)) or any(
-                isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n for i in positions):
-            raise RenderError(f"select: the positions of '{series}' are whole numbers from 0 to {n - 1}, "
-                              f"not {positions!r}")
-        if not positions:
-            raise RenderError(f"select: no curve of '{series}' is chosen; choose at least one")
-        return {axis: sorted(set(positions))}
+        out: Dict[str, List[int]] = {}
+        for axis, positions in v.items():
+            if axis not in series:
+                along = series[0] if len(series) == 1 else " or ".join(repr(a) for a in series)
+                raise RenderError(f"select: curves are chosen along the series axis ({along}), not {axis!r}")
+            n = len(d.axes[axis].data)
+            if not isinstance(positions, (list, tuple)) or any(
+                    isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n for i in positions):
+                raise RenderError(f"select: the positions of '{axis}' are whole numbers from 0 to {n - 1}, "
+                                  f"not {positions!r}")
+            if not positions:
+                raise RenderError(f"select: no curve of '{axis}' is chosen; choose at least one")
+            out[axis] = sorted(set(positions))
+        return out
 
     if explicit("select"):
         return check(spec["select"])
     saved = file_spec.get("select")
     if saved in (None, ""):
         return None
-    if explicit("series") and isinstance(saved, dict) and series not in saved:
-        return None                                  # another series axis chosen now: another plot
+    if isinstance(saved, dict) and not set(saved) <= set(series):
+        saved = {a: p for a, p in saved.items() if a in series}   # made for other series axes: another plot
+        if not saved:
+            return None
     try:
         return check(saved)
     except RenderError as e:
@@ -973,6 +976,117 @@ def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: s
             return None                              # made for other values: not an error of the view
         _warn(f"{_where(d)}saved view: {e}; every curve is drawn instead", RenderWarning, cause=YOUR_FILE, rule="1.5")
         return None
+
+
+def curve_axes(spec: Dict[str, Any], name: str) -> Tuple[str, Optional[str]]:
+    """A plotted value's horizontal axis (stored; `along` when x is a value) and series axis (one
+    curve per point of it, or None) in a resolved curve spec. The values usually share both; one
+    along another axis of the same unit, or with its own series, has them in `curves_of` (plan 43)."""
+    own = (spec.get("curves_of") or {}).get(name)
+    if own is not None:
+        return own["along"], own["series"]
+    return spec.get("along", spec["x"]), spec.get("series")
+
+
+def _along_of_same_unit(d, name: str, x: str, first: str) -> str:
+    """The horizontal axis of a plotted value that hasn't the plot's (plan 43): its one axis of the
+    same unit, e.g. the 18 widths HFSS solved beside the 241 of the models, both in m. By unit only,
+    never by names; an axis of named points (elements) has no unit to share. Refused with the
+    reason when there is none, or more than one."""
+    xa = d.axes[x]
+    v = d.values[name]
+
+    def numbered(a: str) -> bool:
+        return getattr(d.axes[a], "elements", None) is None and not _is_point(d, a)
+
+    same = [a for a in v.axes if numbered(a) and numbered(x) and d.axes[a].unit == xa.unit]
+    swept = [a for a in same if len(d.axes[a].data) > 1]
+    found = swept or same
+    unit = f"in {xa.unit}" if xa.unit else "without a unit"
+    if len(found) == 1:
+        return found[0]
+    if not numbered(x):
+        raise RenderError(f"'{name}' has no axis '{x}' ({_label(d, x)}), so it can't be drawn along it together with "
+                          f"'{first}' (an axis of named points or of one point is shared only as the same axis)")
+    if not found:
+        raise RenderError(f"'{name}' has no axis '{x}' ({_label(d, x)}) and no other axis {unit}, so it can't be "
+                          f"drawn along the horizontal axis together with '{first}'")
+    raise RenderError(f"'{name}' has no axis '{x}' ({_label(d, x)}) but {len(found)} axes {unit} "
+                      f"({', '.join(_label(d, a) for a in found)}): it can't be told which to draw it along")
+
+
+def _series_of_values(d, values: List[str], along_of: Dict[str, str], spec: Dict[str, Any],
+                      file_spec: Dict[str, Any], pick: Callable[..., Any], explicit: Callable[[str], bool],
+                      warn_unused: bool) -> Dict[str, Dict[str, Optional[str]]]:
+    """Each plotted value's horizontal axis and series axis (one curve per point of it), or None.
+
+    One value: `series` as before (by default its first other swept axis; "none": one curve).
+    Several values (plan 43): one curve per point only when asked (`series`, saved or given),
+    as before none by default, so a plot of several values stays one curve each. The first value
+    takes `series`; each other value its own `series_of` entry, else `series` when it has that
+    axis, else its own first other swept axis.
+    """
+    first = d.values[values[0]]
+    swept = _swept(first)
+    others = [a for a in first.axes if a != along_of[values[0]]]
+    out: Dict[str, Dict[str, Optional[str]]] = {}
+    series: Optional[str] = None
+    if others:
+        asked = spec.get("series") if explicit("series") else file_spec.get("series")
+        if len(values) == 1 and asked != "none":
+            # by default one curve per swept axis; a single-point axis is a fixed parameter
+            default = next((a for a in others if a in swept), None)
+            saved_x = file_spec.get("x")
+            if explicit("x") and not explicit("series") and file_spec.get("series") == spec["x"]:
+                # x chosen now is the saved series: they swap (the saved x becomes the series)
+                series = saved_x if saved_x in others else default
+            else:
+                series = pick("series", lambda v: _pick(v, others, role="series"), default)
+        elif len(values) > 1 and asked not in (None, "", "none"):
+            series = pick("series", lambda v: _pick(v, others, role="series"), None)
+    elif explicit("series") and spec["series"] != "none" and warn_unused:
+        _warn(f"series={spec['series']!r} is ignored: '{first.name}' is 1-D", RenderWarning)
+    out[values[0]] = {"along": along_of[values[0]], "series": series}
+    own_given = spec.get("series_of") if explicit("series_of") else None
+    own_saved = file_spec.get("series_of") if not explicit("series_of") else None
+    for name in values[1:]:
+        v = d.values[name]
+        rest = [a for a in v.axes if a != along_of[name]]
+        own = _own_series(d, name, rest, own_given, own_saved)
+        if own is not False:
+            s = own
+        elif series is None:
+            s = None
+        elif series in rest:
+            s = series
+        else:
+            s = next((a for a in rest if a in _swept(v)), None)
+        out[name] = {"along": along_of[name], "series": s}
+    if explicit("series_of") and len(values) == 1 and warn_unused:
+        _warn("series_of is ignored: it says the series of the second and further values plotted", RenderWarning)
+    return out
+
+
+def _own_series(d, name: str, rest: List[str], given: Any, saved: Any) -> Any:
+    """A value's own `series_of` entry: its series axis, None for "none" (one curve), or False for
+    no entry. Given wrong it is refused; saved wrong (made for another plot), left out quietly."""
+    for raw, typed in ((given, True), (saved, False)):
+        if raw in (None, ""):
+            continue
+        if not isinstance(raw, dict):
+            if typed:
+                raise RenderError(f"series_of must be {{value: series axis or 'none'}}, not {raw!r}")
+            continue
+        if name not in raw:
+            continue
+        axis = raw[name]
+        if axis == "none":
+            return None
+        if axis in rest:
+            return axis
+        if typed:
+            raise RenderError(f"series_of: {axis!r} can't be the series of '{name}'; choose from {rest + ['none']}")
+    return False
 
 
 def plotted_unit(d, name: str, mode: str) -> str:
@@ -2170,10 +2284,16 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     series_mappable = None
     named = False
     not_chosen: Set[int] = set()                         # positions of the series axis `select` leaves out
+    several = len(spec["values"]) > 1
+    many_numbered = False                                 # a colour map by position along a numbered series
     for name in spec["values"]:
         v = d.values[name]
+        # this value's own horizontal and series axes (plan 43: another axis of the same unit)
+        v_along, v_series = curve_axes(spec, name)
+        v_keep = [v_along] + ([v_series] if v_series else [])
+        v_x = x_raw if v_along == along else np.asarray(d.axes[v_along].data, dtype=float)
         if big is None:
-            arr = _take(v, keep, spec["index"])
+            arr = _take(v, v_keep, spec["index"])
             arr, label, unit = apply_complex(arr, v.label, v.unit, spec["complex"])
         else:
             _, label, unit = apply_complex(np.ones(1, dtype=v.dtype), v.label, v.unit, spec["complex"])
@@ -2182,35 +2302,57 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
         units.append(unit)
         if quantity is None:  # the first value's fixed scale sets the vertical axis
             quantity = find_quantity(style, name, v.label, spec["complex"] if np.iscomplexobj(v.data) else None)
-        if spec.get("series"):
-            sa = d.axes[spec["series"]]
+        if v_series:
+            sa = d.axes[v_series]
             n = arr.shape[1] if big is None else big.traces
             # the curves chosen (`select`, plan 28 item 21), else every one
-            drawn = (spec.get("select") or {}).get(spec["series"], range(n))
-            not_chosen = set(range(n)) - set(drawn)
-            named = getattr(sa, "elements", None) is not None and getattr(sa, "point_of", None) is None
-            if named and n > len(style.colors):
+            drawn = (spec.get("select") or {}).get(v_series, range(n))
+            if v_series == spec.get("series"):
+                not_chosen = set(range(n)) - set(drawn)
+            v_named = getattr(sa, "elements", None) is not None and getattr(sa, "point_of", None) is None
+            named = named or v_named
+            if not several and v_named and n > len(style.colors):
                 # named points: the style's colours in turn, then again with the next line style;
                 # a colour map would make neighbours look alike, and its bar shows numbers (plan 43)
                 cycle = list(style.colors)
                 series_colors = [cycle[j % len(cycle)] for j in drawn]
                 series_dashes = [NAMED_DASHES[(j // len(cycle)) % len(NAMED_DASHES)] for j in drawn]
-            elif n > len(style.colors):
-                # a colour per position along the colour map, the same whichever curves are chosen
+            elif n > len(style.colors) and not v_named:
+                # a colour per position along the colour map, the same whichever curves are chosen;
+                # several values: each value's curves in a line style of their own (plan 43)
                 cmap = matplotlib.colormaps[style.rc("image.cmap")]
-                series_colors = cmap(np.linspace(0, 1, n))[list(drawn)]
-                norm = mcolors.Normalize(float(np.min(sa.data)), float(np.max(sa.data)))
-                series_mappable = (ScalarMappable(norm=norm, cmap=cmap), sa)
+                own = list(cmap(np.linspace(0, 1, n))[list(drawn)])
+                series_colors = own if not several else [*(series_colors or []), *own]
+                if several:
+                    k = spec["values"].index(name)
+                    series_dashes = [*(series_dashes or []), *[NAMED_DASHES[k % len(NAMED_DASHES)]] * len(own)]
+                if series_mappable is None:
+                    norm = mcolors.Normalize(float(np.min(sa.data)), float(np.max(sa.data)))
+                    series_mappable = (ScalarMappable(norm=norm, cmap=cmap), sa)
+                many_numbered = True
             for j in drawn:
-                legend = (f"point {j} of each step" if spec["series"] in getattr(d, "_in_step", {})   # 16.41
+                legend = (f"point {j} of each step" if v_series in getattr(d, "_in_step", {})   # 16.41
                           else _legend_label(sa, sa.data[j], j))
+                if several:                               # whose curve: "Z0, Model = Chang (Nb)"
+                    legend = f"{mathsafe(label)}, {legend}"
                 lines.append((arr[:, j] if big is None else big.trace(j), legend))
-                line_x.append(x_raw[:, j] if x_is_value else x_raw)
+                line_x.append(v_x[:, j] if x_is_value else v_x)
                 ids.append((name, j))
         else:
             lines.append((arr if big is None else big.trace(0), label))
-            line_x.append(x_raw)
+            line_x.append(v_x)
             ids.append((name, None))
+    if several and many_numbered and len(series_colors or []) != len(lines):
+        # some values with a colour map, others not: every curve in turn instead (one rule for all)
+        many_numbered, series_mappable = False, None
+    if several and not many_numbered and any(j is not None for _, j in ids):
+        # several values of one curve per point: the colours in turn over every curve, past them
+        # again with the next line style (each value's curves would take the same colours otherwise)
+        cycle = list(style.colors)
+        series_colors = [cycle[k % len(cycle)] for k in range(len(lines))]
+        series_dashes = ([NAMED_DASHES[(k // len(cycle)) % len(NAMED_DASHES)] for k in range(len(lines))]
+                         if len(lines) > len(cycle) else None)
+        named = True                                      # told apart by the legend alone
     quantity = quantity or QuantityStyle()
 
     if big is not None:
@@ -2821,7 +2963,7 @@ def _fits_map(d, name: str) -> Optional[str]:
 
 kinds.register(kinds.Kind(
     "curve", "Curves", _fits_curve, _resolve_curve_or_map, prepare_curves, draw_curves,
-    frozenset({"x", "series", "select", "index", "right", "right_axes", "lines", "kwargs"}), sees=_curves_see))
+    frozenset({"x", "series", "series_of", "select", "index", "right", "right_axes", "lines", "kwargs"}), sees=_curves_see))
 kinds.register(kinds.Kind(
     "heatmap", "Heat map", _fits_map, _resolve_curve_or_map, prepare_map, draw_map,
     frozenset({"x", "y", "index", "mappable", "kwargs"})))

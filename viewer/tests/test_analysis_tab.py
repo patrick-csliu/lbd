@@ -763,10 +763,12 @@ def test_a_fit_is_the_same_with_the_data_hidden_and_has_its_colour(viewer, sweep
     assert p.ask("shown", {"power": 3}) == seen
     assert len({c["color"] for c in seen["curves"]}) > 10 and all(c["color"].startswith("#") for c in seen["curves"])
     assert seen["without"] == 31 - len(seen["curves"])
-    two = Panel(client, sweep, {**CURVES, "values": ["other", "S21"]})              # the second value: its own colours
+    two = Panel(client, sweep, {**CURVES, "values": ["other", "S21"]})              # the second value: its own curves' colours
     two.run("all", model="lorentzian")
     both = two.ask("shown", {"power": 3})
-    assert both["curves"] and {c["color"] for c in both["curves"]} != {c["color"] for c in Panel(client, sweep, {**CURVES, "values": ["S21", "other"]}).ask("shown")["curves"]}
+    # one curve per power for each value (plan 43): a power's colour is the same for both values (their
+    # line styles differ), so S21's fits, the second value's, have the colours of S21 shown alone
+    assert both["curves"] and [c["color"] for c in both["curves"]] == [c["color"] for c in seen["curves"]]
 
 
 # ---- plan 39: results that aren't saved are kept on this computer ------------------------------------------

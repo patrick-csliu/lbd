@@ -529,7 +529,8 @@ class ExploreSession:
             with hearing.leave_out(rnd.RenderWarning), rnd.RENDER_LOCK, matplotlib.rc_context(self.style.to_rcparams()):
                 # its warnings were said when the plot was made
                 if self.base_kind == "curve":
-                    if self.spec.get("x") != axis or self.spec.get("along", axis) != axis:
+                    if self.spec.get("x") != axis or self.spec.get("along", axis) != axis or any(
+                            rnd.curve_axes(self.spec, n)[0] != axis for n in self.spec["values"]):
                         return False
                     nm = rnd.prepare_curves(sub, self.spec, self.style, whole_span=True, two_axes=True)
                     if (any(getattr(nm, k) is not None or getattr(m, k) is not None for k in ("x_ticks", "y_ticks"))
@@ -980,13 +981,14 @@ class ExploreSession:
         m, spec = self.base_model, self.spec
         if not partners or not m.ids:
             return []
-        keep = [spec.get("along", spec["x"])] + ([spec["series"]] if spec.get("series") else [])
         out: List[Optional[np.ndarray]] = []
         for name, j in m.ids:
             e = partners.get(name)
             if e is None:
                 out.append(None)
                 continue
+            along, series = rnd.curve_axes(spec, name)
+            keep = [along] + ([series] if series else [])
             arr = np.asarray(rnd._take(self.data.values[e], keep, spec["index"]), dtype=float)
             out.append(arr[:, j] if j is not None else arr)
         return out
@@ -1196,21 +1198,26 @@ class ExploreSession:
                 self.settings = {}                       # every setting again, on the new map
         notes: List[str] = []
         axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
+        axes = self._trace_axes() if self.base_kind == "curve" else [axis]
         select = settings.get("select") or {}
         if not isinstance(select, dict) or not all(isinstance(p, list) for p in select.values()):
             raise ExploreError("the chosen traces are given as {axis: [positions]}")
         chosen: Optional[set] = None
+        self.chosen_by: Dict[str, set] = {}                # per series axis (plan 43: values of their own)
         for name, positions in select.items():
-            if name != axis:
+            if name not in axes:
                 where = "the series axis" if self.base_kind == "curve" else "the map's vertical axis"
-                raise ExploreError(f"traces can be chosen along {where} ('{axis}') only, not '{name}'")
+                listed = " or ".join(f"'{a}'" for a in axes if a) or "none"
+                raise ExploreError(f"traces can be chosen along {where} ({listed}) only, not '{name}'")
             if any(isinstance(i, bool) or not isinstance(i, int) for i in positions):
                 raise ExploreError(f"the chosen positions of '{name}' are whole numbers (0, 1, 2 …)")
             n = len(self.data.axes[name].data)
             kept = [i for i in positions if 0 <= i < n]
             if len(kept) < len(positions):
                 notes.append(f"{len(positions) - len(kept)} chosen positions of '{name}' no longer exist; left out")
-            chosen = set(kept)
+            self.chosen_by[name] = set(kept)
+            if name == axis and not self._own_traces():
+                chosen = set(kept)
         try:
             op_list = ops_mod.check(settings.get("ops"), plugins=True)
             if settings.get("ops_on") is False:          # the section's switch: all off, the list kept
@@ -1355,10 +1362,36 @@ class ExploreSession:
                     "it so (e.g. Normalize of a constant trace); change them, or turn them off for the stored data.")
         return f"Nothing to show: no {what} of the data shown has a value (they are all missing)."
 
+    def _curves_apart(self) -> Optional[str]:
+        """Why the curves can't be one grid for operations (values along other axes of other lengths), or None."""
+        if self.base_kind != "curve" or self.base_model is None:
+            return None
+        sizes = {np.size(y) for y, _ in self.base_model.lines}
+        return "these curves have different lengths; operations need traces of one length" if len(sizes) > 1 else None
+
+    def _trace_axes(self) -> List[str]:
+        """The series axes of the plotted values (curves): one, or each value's own (plan 43)."""
+        return list(dict.fromkeys(a for a in (rnd.curve_axes(self.spec, n)[1] for n in self.spec["values"]) if a))
+
+    def _own_traces(self) -> bool:
+        """Whether the values' curves are chosen along series axes of their own (plan 43), so the
+        operations work on every curve and the panel shows the chosen ones."""
+        return self.base_kind == "curve" and (len(self._trace_axes()) > 1 or any(
+            rnd.curve_axes(self.spec, n)[1] != self.spec.get("series") for n in self.spec["values"]))
+
     def _apply_curves(self, chosen: Optional[set]) -> None:
         axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
         per = len(self.data.axes[axis].data) if axis else 1
-        if self.base_kind != "curve" or len(self.model.lines) != len(self.base_model.lines):
+        same = self.base_kind == "curve" and len(self.model.lines) == len(self.base_model.lines)
+        by = getattr(self, "chosen_by", {}) or {}
+        if same and self._own_traces() and self.base_model.ids:
+            # each curve by its own value's series axis and position
+            self.visible = [j is None or rnd.curve_axes(self.spec, n)[1] not in by or j in by[rnd.curve_axes(self.spec, n)[1]]
+                            for n, j in self.base_model.ids]
+            for artist, shown in zip(self.lines, self.visible):
+                artist.set_visible(shown)
+            return
+        if not same:
             per, chosen = 1, None                        # other traces after an operation: all shown
         self.visible = [chosen is None or k % per in chosen for k in range(len(self.model.lines))]
         for artist, shown in zip(self.lines, self.visible):
@@ -1568,15 +1601,22 @@ class ExploreSession:
         if self.view.operations == "before":
             return self.view.ops_info()
         r = self.ops_result
+        apart = None                                     # why equations can't be used on these curves
         if getattr(self, "eq_legend", None) is None and not self.summarised and self.view.operations is True:
             # the legend of the plain plot
-            self.eq_legend = equations.names_of(self, ops_mod.grid_of(self, None), arrays=False)[1]
+            try:
+                self.eq_legend = equations.names_of(self, ops_mod.grid_of(self, None), arrays=False)[1]
+            except ops_mod.BadOps as e:                  # (curves of different lengths: values along other axes, plan 43)
+                self.eq_legend, apart = [], str(e)
         info: Dict[str, Any] = {"notes": r.notes if r else ["off"] * len(self.ops_list), "applied": r.applied if r else 0,
                                 "equations": getattr(self, "eq_state", {}), "names": self.eq_legend}
         if getattr(self, "plugin_failures", None):       # plan 30, 3a: a plugin's failed step (Show in Output)
             info["plugin_failures"] = {str(i): f for i, f in self.plugin_failures.items()}
         if getattr(self, "plugin_skipped", None):        # its plugin off or missing: the row off, with why
             info["plugin_skipped"] = list(self.plugin_skipped)
+        if apart is not None or (self.eq_legend == [] and self._curves_apart()):
+            info["names_note"] = (f"Operations and equations can't be used on these curves: {apart or self._curves_apart()}. "
+                                  "Show the values with curves of one length (in a panel of their own).")
         if self.summarised:                              # no legend: equations aren't used on a summary
             info["names_note"] = ("Equations need the full data, and this plot is shown from a summary "
                                   "(the data is larger than the memory LBD may use now: the free memory, "
@@ -1770,7 +1810,8 @@ class ExploreSession:
     def _slider_moves(self) -> bool:
         """Whether a slider chooses what is drawn: an axis with more than one position that isn't
         drawn along (x, series) nor shown whole (All)."""
-        drawn = {self.spec.get("x"), self.spec.get("along"), self.spec.get("series"), *(self.spec.get("all") or [])}
+        drawn = {self.spec.get("x"), self.spec.get("along"), self.spec.get("series"), *(self.spec.get("all") or []),
+                 *(a for c in (self.spec.get("curves_of") or {}).values() for a in c.values())}
         return any(a not in drawn and a in self.data.axes and len(self.data.axes[a].data) > 1
                    for a in (self.spec.get("index") or {}))
 
@@ -2290,11 +2331,15 @@ class ExploreSession:
         _, k, i, at_x, at_y = best
         y_shown = float(m.lines[k][0][i])
         x_shown = float(m.xs[k][i])
-        # The lines are: for each plotted value, one per series step (or just one).
-        series = self.spec.get("series")
-        per_value = len(self.data.axes[series].data) if series else 1
-        name = self.spec["values"][min(k // per_value, len(self.spec["values"]) - 1)]
-        along = self.spec.get("along", self.spec["x"])
+        # The lines are: for each plotted value, one per step of its series axis (or just one).
+        if m.ids and len(m.ids) == len(m.lines):
+            name, j_own = m.ids[k]
+        else:
+            series = self.spec.get("series")
+            per_value = len(self.data.axes[series].data) if series else 1
+            name = self.spec["values"][min(k // per_value, len(self.spec["values"]) - 1)]
+            j_own = k % per_value if series else None
+        along, series = rnd.curve_axes(self.spec, name)
         if self.spec["x"] in self.data.values:        # a value as x: its stored number at this point
             xv = self.data.values[self.spec["x"]]
             x_stored = {"axis": xv.name, "value": x_shown, "unit": xv.unit, "label": xv.label}
@@ -2304,8 +2349,8 @@ class ExploreSession:
                "index": {along: i}, "x": x_stored,
                "y": y_shown, "y_unit": self.data.values[name].unit,
                "shown": {"x": x_shown, "y": y_shown}, "at": [at_x, at_y]}
-        if series:
-            j = int(k % per_value)
+        if series and j_own is not None:
+            j = int(j_own)
             out["index"][series] = j
             out["series"] = self._stored(series, j)
         drawn = self._drawn(k)

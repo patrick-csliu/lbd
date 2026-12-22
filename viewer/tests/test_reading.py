@@ -1,6 +1,8 @@
 """Reading values in the Explore view (reading.py, /api/explore/{id}/cursors, find, histogram,
 save-cut): every number comes from the stored data, never from the picture."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -537,3 +539,51 @@ def test_save_cut_on_a_scatter_is_refused_plainly(client, data_dir):
     r = client.post(f"/api/explore/{o['session']}/save-cut", json={"which": "trace", "index": {}, "trace": 0})
     assert r.status_code == 400, r.text
     assert "curves and maps" in r.json()["detail"]
+
+
+# ---- plan 43: values along another axis of the same unit, with series axes of their own ----------
+
+
+@pytest.fixture()
+def models(data_dir):
+    """3 named models along 21 widths (heights 0, 10, 20), 2 cases solved at 5 widths (heights 30, 40)."""
+    d = lbd.Dataset(title="models")
+    d.add_axis("W", np.linspace(0, 1e-4, 21), unit="m", label="Strip width")
+    d.add_axis("W_hfss", np.linspace(0, 1e-4, 5), unit="m", label="Strip width (HFSS points)")
+    d.add_axis("model", np.arange(3), elements=["a", "b", "c"], label="Model")
+    d.add_axis("case", np.arange(2), elements=["PEC", "Nb"], label="HFSS case")
+    d.add_value("Z0", np.outer([0.0, 10.0, 20.0], np.ones(21)), axes=["model", "W"], unit="Ohm")
+    d.add_value("Z0_hfss", np.outer([30.0, 40.0], np.ones(5)), axes=["case", "W_hfss"], unit="Ohm", label="Z0 (HFSS)")
+    path = data_dir / "models.lbd"
+    d.save(path)
+    return path
+
+
+BOTH = {"kind": "curve", "values": ["Z0", "Z0_hfss"], "x": "W", "series": "model"}
+
+
+def test_a_cursor_on_a_value_along_its_own_axis_reads_that_axis_and_its_own_series(client, models):
+    o = open_view(client, models, spec=BOTH)
+    c = cursors(client, o, [{"x": 0.5e-4, "y": 40.0}])["cursors"][0]
+    assert c["index"] == {"W_hfss": 2, "case": 1}          # the HFSS case Nb, its third width
+    assert item(c, "x")["name"] == "W_hfss" and item(c, "x")["value"] == pytest.approx(0.5e-4)
+    assert item(c, "series")["text"] == "Nb" and item(c, "y")["value"] == 40.0
+    c = cursors(client, o, [{"x": 0.5e-4, "y": 10.0}])["cursors"][0]
+    assert c["index"] == {"W": 10, "model": 1} and item(c, "series")["text"] == "b"
+
+
+def test_curves_are_chosen_along_each_values_series_axis(client, models):
+    o = open_view(client, models, spec=BOTH)
+    client.post(f"/api/explore/{o['session']}/render",
+                json={"settings": {"select": {"model": [0], "case": [0]}}}).raise_for_status()
+    c = cursors(client, o, [{"x": 0.5e-4, "y": 38.0}])["cursors"][0]
+    assert c["index"].get("case") == 0                     # Nb left out: the nearest shown curve is PEC's
+    bad = client.post(f"/api/explore/{o['session']}/render", json={"settings": {"select": {"W": [0]}}})
+    assert bad.status_code == 400 and "'model' or 'case'" in bad.json()["detail"]
+
+
+def test_operations_say_why_they_cant_be_used_on_curves_of_other_lengths(client, models):
+    o = open_view(client, models, spec=BOTH)
+    r = client.post(f"/api/explore/{o['session']}/render", json={"settings": {}})
+    r.raise_for_status()
+    assert "different lengths" in json.loads(r.headers["X-LBD-Frame"])["ops"]["names_note"]
