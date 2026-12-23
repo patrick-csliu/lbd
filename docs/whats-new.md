@@ -4,6 +4,22 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
+## 3.3.0 (2026-12-23)
+
+- Curves of named points (one per model, sample, state …) always get a legend of their names, and
+  each looks different; **Curves shown** lists the names too ([Plotting](viewer/plotting.md)).
+- Values along different axes of the same unit are drawn together, such as a model at 241 widths and
+  a simulation at 18. Each value has its own **One curve per** and **Curves shown**.
+- Every value and curve can be unticked, also the last; the curves you ticked stay ticked.
+- A curve keeps its colour whichever others are shown, and long names in a legend are shortened
+  instead of squeezing the plot. *Saved figures may look different:* one that shows only some curves
+  of a list, or has long names.
+- Fixed: a slider's **›** could jump to the end after the slider was dragged; the mouse pointer
+  could be white on a white plot; the first start showed a folder twice.
+- For plugins that fit: complex values, also on a scatter plot, and settings that depend on the
+  model chosen.
+- Help links LBD's GitHub page.
+
 ## 3.2.0 (2026-12-16)
 
 - LBD Viewer opens in a window of its own (on Linux the installed package still uses the browser);
