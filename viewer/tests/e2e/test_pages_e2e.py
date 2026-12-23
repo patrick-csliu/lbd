@@ -102,6 +102,35 @@ def test_a_file_open_in_another_page_is_shown_there_not_opened_twice(viewer, new
     assert tab_names(one) == ["a.lbd"]
 
 
+def test_the_question_about_a_file_open_elsewhere_stays_closed(viewer, new_page):
+    """A double-click asks the viewer three times; late answers opened the question again after Esc."""
+    one = new_page()
+    two = new_page()
+    open_file(one, "a.lbd")
+    two.evaluate("""() => {                      // the answers come 0, 0.6 and 1.2 s late
+        const asked = window.fetch; let n = 0; window.answered = 0;
+        window.fetch = async (url, options) => {
+            const slow = String(url.url ?? url).includes("/acquire") ? 600 * n++ : 0;
+            const answer = await asked(url, options);
+            if (slow) await new Promise((done) => setTimeout(done, slow));
+            if (String(url.url ?? url).includes("/acquire")) window.answered++;
+            return answer;
+        };
+    }""")
+    row(two, "a.lbd").dblclick()
+    dialog = two.get_by_role("dialog")
+    expect(dialog).to_contain_text("Already open in Page")
+    two.keyboard.press("Escape")
+    expect(dialog).to_have_count(0)
+    for _ in range(50):
+        if two.evaluate("window.answered") == 3:
+            break
+        two.wait_for_timeout(100)
+    assert two.evaluate("window.answered") == 3
+    two.wait_for_timeout(200)
+    expect(dialog).to_have_count(0)
+
+
 def test_rename_and_trash_in_one_page_update_the_page_with_the_file(viewer, new_page):
     one = new_page()
     two = new_page()

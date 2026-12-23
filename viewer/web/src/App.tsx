@@ -522,6 +522,10 @@ function Shell() {
     });
   }, []);
 
+  // A double-click opens a file three times (click, click, double-click). Only the newest opening
+  // asks: a late answer to an earlier one would bring the question back after it was closed.
+  const openings = useRef(0);
+
   /** Open a file from this page: single-click (preview) or double-click (kept). */
   const openTab = useCallback(
     async (path: string, pinned: boolean) => {
@@ -530,9 +534,10 @@ function Shell() {
       if (existing) return addTabs([path], pinned);
       await pageReady.promise;
       const page = pageInfo.current!; // the latest registration (it changes after sleep)
+      const opening = ++openings.current;
       try {
         const r = await api.acquire(page.id, path);
-        if (r.owner !== undefined) return askShowElsewhere(r.path, r.owner);
+        if (r.owner !== undefined) return opening === openings.current ? askShowElsewhere(r.path, r.owner) : undefined;
         if (!pinned) {
           // the next single-click replaces the preview tab
           const previews = tabsRef.current.filter((t) => !t.pinned && t.path !== r.path).map((t) => t.path);
@@ -619,9 +624,10 @@ function Shell() {
     if ((pageTabsRef.current[key] ?? []).some((t) => t.path === path) || heldHere(path, key)) return addPageTabs(key, [path], pinned);
     await pageReady.promise;
     const page = pageInfo.current!;
+    const opening = ++openings.current;
     try {
       const r = await api.acquire(page.id, path);
-      if (r.owner !== undefined) return askShowElsewhere(r.path, r.owner);
+      if (r.owner !== undefined) return opening === openings.current ? askShowElsewhere(r.path, r.owner) : undefined;
       if (!pinned) {
         const previews = (pageTabsRef.current[key] ?? []).filter((t) => !t.pinned && t.path !== r.path).map((t) => t.path);
         await closePageTabs(key, previews);
