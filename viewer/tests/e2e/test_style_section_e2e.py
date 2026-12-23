@@ -118,6 +118,7 @@ def test_the_legend_row_shows_places_and_saves_the_legend(viewer, new_page):
     assert saved["lbd"]["legend"] == {"show": "on"}
     assert saved["kwargs"]["legend"] == {"loc": "outside right upper"}
     page.get_by_role("button", name="Close ramp.lbd").click()
+    expect(page.get_by_role("button", name="Close ramp.lbd")).to_have_count(0)     # closed, before it is opened again
     fig, style = open_style(page)
     legend = style.get_by_role("group", name="Legend")
     expect(legend.get_by_label("Where", exact=True)).to_have_value("outside right")

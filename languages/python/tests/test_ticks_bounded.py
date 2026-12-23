@@ -108,12 +108,12 @@ from lbd.plot import render as rnd
 p = {path!r}
 mock_values.mixed_axes(True).save(p)
 spec = json.loads({spec!r})
-t = time.monotonic()
+t = time.process_time()   # computing, not waiting: a stalled test computer took 22 s for 0.3 s of work
 rnd.render_file(p, dict(spec), lp.load_style(), fmt="svg", display=True, warn_unused=False, saved=False)
 kind, values = spec.pop("kind"), spec.pop("values")
 fig = lp.plot(rnd.without_saved_view(lbd.load(p)), kind, values, file_style=False, **spec)
 lp.save(fig, p + ".svg")
-print("DONE", round(time.monotonic() - t, 1))
+print("DONE", round(time.process_time() - t, 1))
 """
 
 
