@@ -220,6 +220,8 @@ def test_a_press_anywhere_in_a_window_brings_it_to_the_front(demo_viewer, new_pa
     open_from_tools(page)
     open_from_tools(page)
     expect(windows(page)).to_have_count(2)
+    for i in (0, 1):                                       # their pages tell LBD of a press: loaded first
+        expect(windows(page).nth(i).frame_locator("iframe").get_by_role("button", name="Context")).to_be_visible()
     def z(i):
         return int(windows(page).nth(i).evaluate("e => getComputedStyle(e).zIndex"))
     for i in (0, 1, 0, 1):                                 # from one window's page straight to the other's

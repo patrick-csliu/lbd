@@ -2,6 +2,8 @@
 
 import pytest
 
+from lbd_viewer import cli
+from lbd_viewer import pages as pages_module
 from lbd_viewer.pages import PageError, Pages, TargetGone, UnknownPage
 
 
@@ -580,6 +582,21 @@ def test_files_handed_over_wait_for_the_page_on_its_way(pages):
     start = time.monotonic()
     assert pages.wait_for_page() is True and 0.2 < time.monotonic() - start < 4
     assert pages.wait_for_page() is True                      # there: no waiting any more
+
+
+def test_a_page_that_has_just_come_has_longer_to_take_a_file(clock):
+    """Files opened together got two windows on a slow computer: the first page was still drawing itself."""
+    import time
+
+    pages = Pages(clock=clock, ack_timeout=0.2)
+    page = listening(pages)
+    for age, least, most in ((0, 0.55, 2), (pages_module.PAGE_COMING + 1, 0.15, 0.5)):
+        clock.now = age
+        pages.pages[page.id].last_seen = age                  # still there
+        start = time.monotonic()
+        assert not pages.wait_for_ack(pages.offer([f"/d/{age}.lbd"]).delivery)
+        assert least < time.monotonic() - start < most
+    assert pages_module.PAGE_COMING + 3 * pages_module.NEW_PAGE_FACTOR < cli.DELIVER_WAIT
 
 
 def test_a_page_that_never_comes_is_waited_for_only_so_long(pages):

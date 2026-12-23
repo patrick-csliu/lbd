@@ -226,7 +226,7 @@ def _deliver(port: int, token: str, files: List[str], dirs: List[str]) -> Option
     """Hand files and folders to the running viewer's open page (server.deliver_files).
     None if that failed: then the caller opens browser tabs as before."""
     try:
-        return _api(port, token, "POST", "/api/deliver", {"files": files, "dirs": dirs}, timeout=30)
+        return _api(port, token, "POST", "/api/deliver", {"files": files, "dirs": dirs}, timeout=DELIVER_WAIT)
     except urllib.error.HTTPError as e:
         try:
             detail = json.loads(e.read().decode() or "{}").get("detail", e.reason)
@@ -238,6 +238,7 @@ def _deliver(port: int, token: str, files: List[str], dirs: List[str]) -> Option
         return None
 
 
+DELIVER_WAIT = 40.0    # seconds for the viewer's answer: it waits for a page on its way, then for that page (pages.py)
 BUSY_WAIT = 20.0       # seconds to wait for files being moved between pages (a move takes at most 15 s)
 
 

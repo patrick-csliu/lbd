@@ -14,6 +14,7 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 **Files open in another page**
 
 - **"Already open in Page 2" is asked once**: on a slow computer the question could come back after it was closed, as a double-click asked three times.
+- **Files opened together share one window on a slow computer too**: LBD waits longer for its first window (20 s instead of 10) and for a new page to take a file (9 s instead of 3) before it opens another.
 
 **Values and curves** (plan 45)
 

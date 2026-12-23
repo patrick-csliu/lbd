@@ -84,7 +84,7 @@ def height_becomes(page, locator, want, abs):
     """Wait until the locator is `want` px high (± abs) and return its box."""
     def check():
         box = locator.bounding_box()
-        assert box["height"] == pytest.approx(want, abs=abs), box
+        assert box and box["height"] == pytest.approx(want, abs=abs), box     # None: being drawn again
         return box
     return settles(page, check)
 
@@ -92,7 +92,7 @@ def height_becomes(page, locator, want, abs):
 def width_becomes(page, locator, want, abs):
     def check():
         box = locator.bounding_box()
-        assert box["width"] == pytest.approx(want, abs=abs), box
+        assert box and box["width"] == pytest.approx(want, abs=abs), box
         return box
     return settles(page, check)
 

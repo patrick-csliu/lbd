@@ -29,7 +29,7 @@ files side by side), so these rules decide who may do what (docs/viewer/tabs.md,
    came or went, or opened, closed or took files. So its "Move to Page N" menu is always current.
 3. Delivery (a double-clicked file): `offer` asks the page that already has the file open to show
    it; other files go to the most recently focused live page, which must acknowledge (`ack`)
-   within `ack_timeout`. Otherwise the caller withdraws them and opens a new browser tab instead.
+   within `ack_timeout` (longer for a page that has just come). Otherwise the caller withdraws them and opens a new browser tab instead.
    Never delivered twice, never lost. Files the caller marks for Explore only travel in the same
    delivery but are never owned.
 4. Moving tabs to another page is a two-step hand-off: `start_transfer` locks the files (still owned
@@ -57,8 +57,11 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 import lbd.io
 
-PAGE_COMING = 10.0       # seconds a page being opened is waited for before another is opened (a window's web
-                         # engine and the page take one or two, more on a busy computer)
+PAGE_COMING = 20.0       # seconds a page being opened is waited for before another is opened (a window's web
+                         # engine and the page take one or two, over ten on a slow, busy computer)
+NEW_PAGE_FACTOR = 3      # a page that has just come (within PAGE_COMING) is still drawing itself: it has so
+                         # many times `ack_timeout` to take files. The two waits together stay below
+                         # what `lbd-view` waits for its answer (cli.DELIVER_WAIT)
 
 
 class PageError(Exception):
@@ -97,6 +100,7 @@ class Page:
     polls: int = 0                    # how many polls it made; the latest one is the open long poll
     offline_since: Optional[float] = None   # not listening: since registering (no poll yet) or since
                                             # its connection dropped; None while connected
+    since: float = -math.inf          # when it registered
 
 
 @dataclass
@@ -187,7 +191,7 @@ class Pages:
         with self._changed:
             self.expire()                        # pages gone without a goodbye free their numbers
             now = self.clock()
-            page = Page(secrets.token_urlsafe(9), self._free_number(), now, now, offline_since=now)
+            page = Page(secrets.token_urlsafe(9), self._free_number(), now, now, offline_since=now, since=now)
             self.pages[page.id] = page
             self._pages_changed()
             return page
@@ -484,11 +488,16 @@ class Pages:
             return answer
 
     def wait_for_ack(self, delivery: Delivery, timeout: Optional[float] = None) -> bool:
-        """Wait up to `timeout` real seconds (default ack_timeout) for the page to acknowledge.
+        """Wait up to `timeout` real seconds (default ack_timeout, NEW_PAGE_FACTOR times that for a
+        page that has just come) for the page to acknowledge.
         If it doesn't (or the page goes away), the delivery is withdrawn and False returned:
         the caller opens a new browser tab instead."""
-        deadline = time.monotonic() + (self.ack_timeout if timeout is None else timeout)
         with self._changed:
+            if timeout is None:
+                page = self.pages.get(delivery.page)
+                new = page is not None and self.clock() - page.since < PAGE_COMING
+                timeout = self.ack_timeout * (NEW_PAGE_FACTOR if new else 1)
+            deadline = time.monotonic() + timeout
             while delivery.status == "pending":
                 left = deadline - time.monotonic()
                 if left <= 0:

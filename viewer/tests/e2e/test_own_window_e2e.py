@@ -175,19 +175,27 @@ def test_files_opened_together_share_the_first_window(tmp_path):
     """Two or more files chosen and opened: the system starts LBD once for each. The ones after the
     first hand theirs over while its window is still on its way: they wait for it (each got a window
     of its own)."""
+    began = time.monotonic()
     w = OwnWindow(tmp_path, files=3)
+    seen = {}                                        # what was there, and when (printed: for a failure)
     try:
-        for p in [w.process, *w.others]:             # all but the one that became the viewer end by themselves
-            try:
-                p.wait(timeout=25)
-            except subprocess.TimeoutExpired:
-                w.process = p
+        starts = [w.process, *w.others]
+        while time.monotonic() < began + 60:         # all but the one that became the viewer end by themselves
+            pages = [(p["number"], sorted(Path(f if isinstance(f, str) else f["path"]).name for f in p["files"])) for p in w.api("GET", "/api/pages")["pages"]]
+            running = [i for i, p in enumerate(starts) if p.poll() is None]
+            seen.setdefault(f"pages {pages}, lbd-view still running for files {running}", round(time.monotonic() - began, 1))
+            if len(running) == 1 and pages:
+                break
+            time.sleep(0.1)
+        w.process = starts[running[0]]
         w.wait_for_pages(1)
         time.sleep(3)                                # ... and no second one comes later
         (page,) = w.api("GET", "/api/pages")["pages"]
         assert {Path(f if isinstance(f, str) else f["path"]).name for f in page["files"]} == {"file 0.lbd", "file 1.lbd", "file 2.lbd"}
     finally:
         w.stop()
+        print("---- seconds after the start ----", *(f"{t:5} {what}" for what, t in seen.items()), sep="\n")
+        print(f"---- the viewer's log ----\n{_ends((tmp_path / 'viewer.log').read_text(encoding='utf-8', errors='replace'))}")
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Playwright drives WebView2 (Windows) over its debugging port")
