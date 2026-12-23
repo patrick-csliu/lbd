@@ -3592,14 +3592,16 @@ def create_app(state: AppState) -> FastAPI:
             a = made[name]
             values = [float(v) for v in np.asarray(a.data, dtype=float).ravel()]
             return {"name": a.name, "label": a.label, "unit": a.unit, "values": values,
-                    "elements": list(a.elements or [])}
+                    "elements": list(a.elements or []), "made": True}      # its positions mean nothing to a reader
         a = d.axes[name]
         data = np.asarray(a.data)
         if data.dtype.kind not in "biuf":
             raise HTTPException(400, f"axis {name!r} holds {data.dtype} values, not numbers")
         # every point, in full (JSON has no NaN: a missing point is null)
         values = [float(v) if np.isfinite(v) else None for v in data.astype(float).ravel()]
-        return {"name": a.name, "label": a.label, "unit": a.unit, "values": values}
+        named = getattr(a, "elements", None)             # an axis of named points (format 1.2): plan 45
+        return {"name": a.name, "label": a.label, "unit": a.unit, "values": values,
+                **({"elements": list(named)} if named is not None else {})}
 
     @app.put("/api/file/plot")
     def put_file_plot(body: FilePlotBody):

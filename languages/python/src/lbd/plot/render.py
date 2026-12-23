@@ -36,6 +36,7 @@ import numpy as np
 from matplotlib.artist import Artist
 from matplotlib.cm import ScalarMappable
 from matplotlib.figure import Figure
+from matplotlib.font_manager import FontProperties
 
 import lbd
 from lbd.io import YOUR_FILE, _warn, is_older_view
@@ -897,7 +898,8 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
             keep += [a for a in (c["along"], c["series"]) if a is not None and a not in keep]
         series_axes = [c["series"] for c in curves_of.values() if c["series"] is not None]
         if series_axes:
-            chosen = _chosen_curves(d, spec, file_spec, list(dict.fromkeys(series_axes)), explicit)
+            chosen = _chosen_curves(d, spec, file_spec, list(dict.fromkeys(series_axes)), explicit,
+                                    others=len(series_axes) < len(curves_of))
             if chosen is not None:
                 out["select"] = chosen
         if len(values) > 1 or any(c["along"] != along for c in curves_of.values()):
@@ -935,11 +937,12 @@ def _resolve_curve_or_map(d, out, values, pick, spec, index_in, warn_unused, fil
 
 
 def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: List[str],
-                   explicit: Callable[[str], bool]) -> Optional[Dict[str, List[int]]]:
+                   explicit: Callable[[str], bool], others: bool = False) -> Optional[Dict[str, List[int]]]:
     """`select` of curves (plan 28, item 21): {series axis: [positions]}, the curves drawn of one
     per position of the series axis (a matrix's entries, or any other axis); None: every one.
     With values of their own series axes (plan 43) one entry per axis; an axis without an entry
-    draws every curve. Typed wrong it is an error; saved wrong, a warning and every curve. A saved
+    draws every curve, and one of them may have none chosen while another curve is drawn (`others`:
+    a value of one curve is plotted too). Typed wrong it is an error; saved wrong, a warning and every curve. A saved
     choice for another series axis was made for another plot: left out quietly."""
 
     def check(v: Any) -> Dict[str, List[int]]:
@@ -955,9 +958,9 @@ def _chosen_curves(d, spec: Dict[str, Any], file_spec: Dict[str, Any], series: L
                     isinstance(i, bool) or not isinstance(i, int) or not 0 <= i < n for i in positions):
                 raise RenderError(f"select: the positions of '{axis}' are whole numbers from 0 to {n - 1}, "
                                   f"not {positions!r}")
-            if not positions:
-                raise RenderError(f"select: no curve of '{axis}' is chosen; choose at least one")
             out[axis] = sorted(set(positions))
+        if not others and all(out.get(axis) == [] for axis in series):
+            raise RenderError(f"select: no curve of '{series[0]}' is chosen; choose at least one")
         return out
 
     if explicit("select"):
@@ -1462,6 +1465,14 @@ def _legend(ax, style: Style) -> None:
         engine = fig.get_layout_engine() if fig is not None else None
         constrained = isinstance(engine, ConstrainedLayoutEngine)
         on, keywords = legend_place(style, len(handles), constrained)
+        if named and fig is not None:                    # however many: two long names squeezed the plot too
+            fitted = _names_that_fit(fig, labels, keywords, getattr(ax, "_lbd_legend_room", LEGEND_ROOM))
+            if fitted is None:
+                if not hasattr(ax, "_lbd_legend_room"):
+                    _warn(f"the {len(handles)} names of the curves don't fit in this figure, so its legend is left out: "
+                          "make the figure larger, or show fewer curves", RenderWarning)
+                return
+            labels, keywords = fitted[0], {**keywords, **fitted[1]}
         legend = (fig if on == "figure" else ax).legend(handles, labels, **keywords)
         if on == "figure" and keywords["loc"] == "outside upper center" and "ncols" not in style.kw("legend"):
             legend = _fit_width(fig, legend, handles, labels, keywords)
@@ -1471,6 +1482,31 @@ def _legend(ax, style: Style) -> None:
             _background_where_crowded(legend, ax)
         legend._lbd_standard = True                    # made by this rule: build_figure makes it again (20a §12)
         readable_dots(legend)
+
+
+LEGEND_ROOM = (0.78, 0.78)       # of the figure's width and height: about its plot area
+
+
+def _names_that_fit(fig, labels: List[str], keywords: Dict[str, Any], part: Tuple[float, float] = LEGEND_ROOM
+                    ) -> Optional[Tuple[List[str], Dict[str, Any]]]:
+    """The names of a legend of named curves so that it fits in `part` of the figure's
+    width and height, and the legend's keywords for it: as they are; many of them up to a fifth smaller;
+    long ones without their axis' label ("Z0, Model = a" → "Z0, a"), else ended with "…". None when
+    they are too many for its height (plan 45: 18 names left no room for the plot)."""
+    normal = FontProperties(size=keywords.get("fontsize", matplotlib.rcParams["legend.fontsize"])).get_size_in_points()
+    spacing = keywords.get("labelspacing", matplotlib.rcParams["legend.labelspacing"])
+    columns = max(1, int(keywords.get("ncols", 1)))
+    rows = math.ceil(len(labels) / columns)
+    size = min(normal, part[1] * fig.get_figheight() * 72 / (rows * (1.0 + spacing) + 0.8))
+    if size < 0.8 * normal:
+        return None
+    smaller = {"fontsize": size} if size < normal else {}
+    room = part[0] * fig.get_figwidth() * 72 / columns - size * (
+        matplotlib.rcParams["legend.handlelength"] + matplotlib.rcParams["legend.handletextpad"] + 1.8)
+    if max(text_width(t, size) for t in labels) <= room:
+        return list(labels), smaller
+    short = [re.sub(r"(^|, )[^,=]+ = ", r"\1", t) for t in labels]
+    return [_shortened(t, size, room) for t in short], smaller
 
 
 LEGEND_COVERS_AT_MOST = 0.05     # of the curves' points: more under a legend without a frame, it gets a background
@@ -1562,14 +1598,69 @@ def position_text(axis, i: int) -> Optional[str]:
     return elements[i] if elements is not None and 0 <= i < len(elements) else None
 
 
-def _element_axis(axis, ticks: Optional[Tuple[np.ndarray, List[str]]]) -> None:
-    """An axis with elements: its texts at their positions, no minor ticks between them."""
+NAMES_SLANT = 40           # degrees: names under a horizontal axis that don't fit beside each other
+
+
+def names_fit(pos: Sequence[float], widths: Sequence[float], line: float, room: float,
+              span: Optional[float] = None) -> Tuple[bool, int]:
+    """How names stand under a horizontal axis `room` long (widths, `line` height and `room` in one
+    unit): (slanted, every how many one is drawn). Level when each fits beside the next; else
+    slanted; and where even slanted names would touch, only every k-th (plan 45: 8 long names lay
+    over each other). `span`: the axis' length in the positions' unit (default: first to last)."""
+    p = np.sort(np.asarray(pos, dtype=float))
+    if len(p) < 2 or not np.all(np.isfinite(p)) or room <= 0:
+        return False, 1
+    gap = float(np.min(np.diff(p))) / (span or float(p[-1] - p[0]) or 1.0) * room
+    if gap <= 0 or max(widths) + 0.6 * line <= gap:
+        return False, 1
+    return True, max(1, math.ceil(1.15 * line / math.sin(math.radians(NAMES_SLANT)) / gap))
+
+
+def _element_axis(axis, ticks: Optional[Tuple[np.ndarray, List[str]]], spec: Optional[Dict[str, Any]] = None) -> None:
+    """An axis with elements: its texts at their positions, no minor ticks between them. Under a
+    horizontal axis they are slanted when they don't fit beside each other (`names_fit`; not
+    where the view gives its own ticks)."""
     if ticks is None:
         return
     from matplotlib.ticker import NullLocator
 
-    axis.set_ticks(*ticks)
+    axis._lbd_names = ticks                              # whole, for a layout made again (LBD Viewer's Explore)
+    pos, names = ticks
+    looks: Dict[str, Any] = {"rotation": 0, "ha": "center"} if axis.axis_name == "x" else {}
+    fig = axis.axes.figure
+    own = (spec or {}).get("axes") or {}
+    if axis.axis_name == "x" and fig is not None and own.get("xticks") is None and own.get("xticklabels") is None:
+        size = FontProperties(size=matplotlib.rcParams["xtick.labelsize"]).get_size_in_points()
+        # the plot area isn't laid out yet: about 0.8 of the figure for the only plot, else its own part
+        part = 0.8 if len(fig.axes) == 1 else axis.axes.get_position().width
+        slanted, step = names_fit(pos, [text_width(t, size) for t in names], size, part * fig.get_figwidth() * 72)
+        if slanted:
+            # at most 0.3 of the figure's height under the plot: longer ones end with "…", whole in a taller figure
+            longest = 0.3 * fig.get_figheight() * 72 / math.sin(math.radians(NAMES_SLANT))
+            pos, names = pos[::step], [_shortened(t, size, longest) for t in names[::step]]
+            looks = {"rotation": NAMES_SLANT, "ha": "right", "rotation_mode": "anchor"}
+    axis.set_ticks(pos, names, **looks)
     axis.set_minor_locator(NullLocator())
+
+
+def _shortened(text: str, size: float, room: float) -> str:
+    """The text, or its start with "…", at most `room` points wide."""
+    if text_width(text, size) <= room:
+        return text
+    n = len(text) - 1
+    while n > 1 and text_width(text[:n].rstrip() + "…", size) > room:
+        n -= 1
+    return text[:n].rstrip() + "…"
+
+
+def text_width(text: str, size: float) -> float:
+    """A tick label's width in points at this font size, without a renderer."""
+    from matplotlib.textpath import text_to_path
+
+    try:
+        return float(text_to_path.get_text_width_height_descent(text, FontProperties(size=size), ismath=False)[0])
+    except (RuntimeError, ValueError):                    # a font without outlines: a usual width
+        return 0.55 * size * len(text)
 
 
 MAX_ELEMENT_TICKS = 15     # an axis with elements shows at most this many of them (every k-th)
@@ -2286,6 +2377,8 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
     not_chosen: Set[int] = set()                         # positions of the series axis `select` leaves out
     several = len(spec["values"]) > 1
     many_numbered = False                                 # a colour map by position along a numbered series
+    places: List[int] = []                                # each line's place among all curves, chosen or not
+    placed = 0
     for name in spec["values"]:
         v = d.values[name]
         # this value's own horizontal and series axes (plan 43: another axis of the same unit)
@@ -2338,20 +2431,27 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
                 lines.append((arr[:, j] if big is None else big.trace(j), legend))
                 line_x.append(v_x[:, j] if x_is_value else v_x)
                 ids.append((name, j))
+            if not several and series_colors is None and len(drawn) < n:
+                # some of the curves chosen: each keeps the colour it has among all of them (plan 45)
+                series_colors = [style.colors[j % len(style.colors)] for j in drawn]
+            places += [placed + j for j in drawn]
+            placed += n
         else:
             lines.append((arr if big is None else big.trace(0), label))
             line_x.append(v_x)
             ids.append((name, None))
+            places.append(placed)
+            placed += 1
     if several and many_numbered and len(series_colors or []) != len(lines):
         # some values with a colour map, others not: every curve in turn instead (one rule for all)
         many_numbered, series_mappable = False, None
     if several and not many_numbered and any(j is not None for _, j in ids):
         # several values of one curve per point: the colours in turn over every curve, past them
-        # again with the next line style (each value's curves would take the same colours otherwise)
+        # again with the next line style (each value's curves would take the same colours otherwise).
+        # By their place among all curves, so a curve looks the same whichever are chosen (plan 45)
         cycle = list(style.colors)
-        series_colors = [cycle[k % len(cycle)] for k in range(len(lines))]
-        series_dashes = ([NAMED_DASHES[(k // len(cycle)) % len(NAMED_DASHES)] for k in range(len(lines))]
-                         if len(lines) > len(cycle) else None)
+        series_colors = [cycle[k % len(cycle)] for k in places]
+        series_dashes = [NAMED_DASHES[(k // len(cycle)) % len(NAMED_DASHES)] for k in places] if placed > len(cycle) else None
         named = True                                      # told apart by the legend alone
     quantity = quantity or QuantityStyle()
 
@@ -2462,7 +2562,7 @@ def draw_curves(fig: Figure, ax, model: CurveModel, d, spec, style: Style,
     _mark_axes(ax, model)
     if model.ylim is not None:
         ax.set_ylim(*model.ylim)
-    _element_axis(ax.xaxis, model.x_ticks)
+    _element_axis(ax.xaxis, model.x_ticks, spec)
     _element_axis(ax.yaxis, model.y_ticks)
     ax.margins(x=0)
     if rax is not None:                                 # the twin shares x: with its own margin, a right-axis
@@ -2564,7 +2664,7 @@ def draw_map(fig: Figure, ax, model: MapModel, d, spec, style: Style, image: Opt
     ax.set_xscale(model.x_scale)
     ax.set_yscale(model.y_scale)
     _mark_axes(ax, model)
-    _element_axis(ax.xaxis, model.x_ticks)
+    _element_axis(ax.xaxis, model.x_ticks, spec)
     _element_axis(ax.yaxis, model.y_ticks)
     colour = (model.prefix["color"], model.units.get("color", ""), model.plain.get("color")) \
         if "color" in getattr(model, "prefix", {}) else None

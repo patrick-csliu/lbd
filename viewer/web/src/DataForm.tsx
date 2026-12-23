@@ -17,6 +17,7 @@ import type { HTMLAttributes, ReactNode } from "react";
 
 import { drawnAxes, drawnAxesOf, vectorElement } from "./api";
 import AxisSelect from "./AxisSelect";
+import { afterEmpty, chooseCurves, curveAxes } from "./curveAxes";
 import type { FileInfo, PlotSpec, ValueInfo } from "./api";
 import { SliceControl } from "./FileView";
 import { useComplexModes } from "./places";
@@ -33,6 +34,9 @@ interface Props {
   kind: string;
   /** The plot settings with the defaults filled in (the server's answer). */
   spec: PlotSpec;
+  /** The curves ticked, per series axis: Explore's is a view setting, the Figure page's the plot setting `select`.
+   *  A patch with the key `select` changes it on both. */
+  select?: Record<string, number[]>;
   update: (patch: PlotSpec) => void;
   /** More for the plot type's own controls (Explore: its view settings, the 3D angle). */
   kindProps?: Partial<KindControlsProps>;
@@ -53,14 +57,7 @@ type Side = "left" | "right";
 /** Bars in one chart, as lbd.plot's bars.MOST (plan 23, F-207); BarsControls holds the same. */
 const BARS_MOST = 2000;
 
-/** `select` with the curves of one series axis chosen (null: every one), the other axes' choices kept. */
-export function chooseCurves(select: Record<string, number[]> | undefined, axis: string, chosen: number[] | null): Record<string, number[]> | undefined {
-  const rest = Object.fromEntries(Object.entries(select ?? {}).filter(([a]) => a !== axis));
-  const out = chosen === null ? rest : { ...rest, [axis]: chosen };
-  return Object.keys(out).length ? out : undefined;
-}
-
-export function DataForm({ page, info, kind, spec: r, update, kindProps, valueProps, asCurves, afterControls, afterSlices, scales }: Props) {
+export function DataForm({ page, info, kind, spec: r, select = r.select, update, kindProps, valueProps, asCurves, afterControls, afterSlices, scales }: Props) {
   const row = useKindOf(kind);
   const complexModes = useComplexModes(kind, page); // LBD's own and any registered later (value forms; a plugin's: Explore only)
   const Controls = row.controls;
@@ -113,37 +110,13 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
   // an axis with one point is a fixed parameter: one curve per point of it would be one curve
   const lengthOf = (axis: string) => matrix && axis === entries ? (matrix.point?.shape ?? []).reduce((a, b) => a * b, 1) : (real?.axes.find((a) => a.name === axis) ?? drawnAxes(info).find((a) => a.name === axis))?.length ?? 0;
   const seriesChoices = others.filter((a) => lengthOf(a) > 1);
-  // Values along another axis of the same unit (plan 43, lbd.plot's _along_of_same_unit): a value
-  // without the horizontal axis joins along its one numbered axis of that unit (swept ones first).
-  // By unit only; an axis of named points is shared only as the same axis.
-  const axisInfo = (name: string): { name: string; unit: string; length: number; elements?: string[] | null } | undefined =>
-    real?.axes.find((a) => a.name === name) ?? drawnAxes(info).find((a) => a.name === name);
-  const xAxis = kind === "curve" && r.x && !byName.has(r.x) ? axisInfo(along ?? "") : undefined;
-  const sameUnit = (v: ValueInfo): string | undefined => {
-    if (!xAxis || xAxis.elements || axesOf(v).includes(xAxis.name)) return undefined;
-    const found = axesOf(v).map(axisInfo).filter((a): a is NonNullable<typeof a> => !!a && !a.elements && a.unit === xAxis.unit);
-    const swept = found.filter((a) => a.length > 1);
-    const these = swept.length ? swept : found;
-    return these.length === 1 ? these[0].name : undefined;
-  };
-  // each plotted value's horizontal and series axis as drawn (the server's answer), else worked out as it does
-  const curvesOf = (name: string): { along: string; series: string | null } => {
-    const drawn = r.curves_of?.[name];
-    if (drawn) return drawn;
-    const v = byName.get(name);
-    const own = v && along && !axesOf(v).includes(along) ? sameUnit(v) : undefined;
-    return { along: own ?? along ?? "", series: r.series && r.series !== "none" ? r.series : null };
-  };
+  // the curves' axes, and what a change does to them: one home for the rules (curveAxes.ts)
+  const curves = curveAxes(info, { ...r, kind }, select);
+  const { xAxis, sameUnit, curvesOf } = curves;
   // the curves' series axes as drawn: one curve per position of each (one list of curves shown per axis)
   const seriesAxes = kind === "curve"
     ? [...new Set(values.map((n) => curvesOf(n).series).filter((a): a is string => !!a && (values.length > 1 || a === r.series)))]
     : [];
-  const series = seriesAxes[0];
-  // a further value's own choices of one curve per (its other axes than its horizontal one, swept)
-  const ownSeriesChoices = (name: string): string[] => {
-    const v = byName.get(name);
-    return v ? axesOf(v).filter((a) => a !== curvesOf(name).along && lengthOf(a) > 1) : [];
-  };
   const logScales = row.scales ?? ["x", "y"];
 
   // the right-hand axis (20.1, Figure): chosen per value, or by unit (the first value's unit on the left)
@@ -214,16 +187,20 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
     else if (kind === "curve" && !on && (!fits || third)) update({ values: [v.name], x: undefined, y: undefined, series: undefined, right: undefined, select: undefined });
     else if (kind === "histogram" && !fits) update({ values: [v.name], color: undefined, all: undefined, index: undefined });
     else if (kind === "scatter" && !fits) update({ values: [v.name], x: undefined, color: undefined, all: undefined, index: undefined, complex: undefined, ...kindOf(kind).starting?.(info, v) });
-    else if (on && values.length > 1) {
-      const left = values.filter((n) => n !== v.name);
-      const ownLeft = Object.fromEntries(Object.entries(r.series_of ?? {}).filter(([n]) => left.includes(n) && n !== left[0]));
-      update({ values: left, right: normalRight(left, r.right), series_of: Object.keys(ownLeft).length ? ownLeft : undefined,
-               ...(left.length === 1 ? { select: undefined } : {}) });
-    } else if (!on) {
+    else if (on) {
+      // unticked: the last one too, which leaves an empty plot (plan 45)
+      const name = values.includes(v.name) ? v.name : values[0];   // (a vector's element: bloch.y)
+      const left = values.filter((n) => n !== name);
+      if (kind === "curve") update({ ...curves.remove(name), right: normalRight(left, r.right) });
+      else update({ values: left, right: normalRight(left, r.right) });
+    } else if (!values.length) update(afterEmpty({ ...r, kind }, select, v));
+    else {
       // a value joins the side its unit is on (by unit when no side was chosen)
       const added = [...values, v.name];
       const withUnit = (r.right ?? []).some((n) => byName.get(n) && unitOf(byName.get(n)!) === unitOf(v));
-      update({ values: added, right: normalRight(added, r.right && withUnit ? [...r.right, v.name] : r.right), select: undefined });
+      const right = normalRight(added, r.right && withUnit ? [...r.right, v.name] : r.right);
+      if (kind === "curve") update({ ...curves.add(v.name), right });
+      else update({ values: added, right, select: undefined });
     }
   };
 
@@ -258,7 +235,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
                   : `Replaces the plot: it has no axis ${label(along ?? "")}, the horizontal axis`
               : undefined;
             // a value used as the horizontal axis takes only values on its own axes (F-020)
-            const xValue = r.x ? byName.get(r.x) : undefined;
+            const xValue = r.x && values.length ? byName.get(r.x) : undefined;
             // ... and the value used as x isn't drawn as well (F-020: it was offered, and refused)
             const offX = !xValue || on
               ? undefined
@@ -309,6 +286,9 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
         </fieldset>
       )}
 
+      {/* nothing is ticked: the rest is about the values plotted (plan 45) */}
+      {(values.length > 0 || row.ownData) && (
+        <>
       {/* the axes as one block: the same drop-downs in the same place for curves and maps */}
       {!row.ownData && !row.noAxes && r.complex !== "iq" && !element && (
         <div className={"field axes-field" + (kind === "heatmap" ? " two" : "")} role="group" aria-label="Axes">
@@ -347,7 +327,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       {kind === "curve" && seriesChoices.length > 0 && (
         <label className="field">
           <span>One curve per{values.length > 1 && first ? <span className="muted small"> ({first.label || first.name})</span> : null}</span>
-          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => update({ series: e.target.value, select: undefined })}>
+          <select aria-label="One curve per" value={r.series ?? "none"} onChange={(e) => update(curves.per(values[0], e.target.value))}>
             <option value="none">(one curve)</option>
             {seriesChoices.map((a) => (
               <option key={a} value={a}>
@@ -361,8 +341,8 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
       {kind === "curve" &&
         values.slice(1).map((name) => {
           const v = byName.get(name);
-          const own = ownSeriesChoices(name);
-          if (!v || !own.length || (own.every((a) => seriesChoices.includes(a)) && seriesChoices.every((a) => own.includes(a)))) return null;
+          const own = curves.seriesChoices(name);
+          if (!v || curves.shares(name)) return null;
           const now = curvesOf(name).series ?? "none";
           return (
             <label key={name} className="field">
@@ -370,7 +350,7 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
               <select
                 aria-label={`One curve per, ${v.label || v.name}`}
                 value={now}
-                onChange={(e) => update({ series_of: { ...(r.series_of ?? {}), [name]: e.target.value }, select: undefined })}
+                onChange={(e) => update(curves.per(name, e.target.value))}
               >
                 <option value="none">(one curve)</option>
                 {own.map((a) => (
@@ -419,10 +399,10 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             version={info.version}
             axis={axis}
             title={`Curves shown (${label(axis)})`}
-            chosen={r.select?.[axis] ?? null}
-            onChange={(chosen) => update({ select: chooseCurves(r.select, axis, chosen) })}
-            open={axis === series ? curvesOpen : undefined}
-            onOpen={axis === series ? setCurvesOpen : undefined}
+            chosen={select?.[axis] ?? null}
+            onChange={(chosen) => update({ select: chooseCurves(select, axis, chosen) })}
+            open={axis === r.series ? curvesOpen : undefined}
+            onOpen={axis === r.series ? setCurvesOpen : undefined}
           />
         ))}
       {afterSlices}
@@ -448,6 +428,8 @@ export function DataForm({ page, info, kind, spec: r, update, kindProps, valuePr
             </label>
           )}
         </div>
+      )}
+        </>
       )}
     </>
   );

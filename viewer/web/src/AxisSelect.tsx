@@ -16,7 +16,8 @@ interface Props {
   title: string;
   chosen: number[] | null;
   onChange: (chosen: number[] | null) => void;
-  /** Unfolded or not (remembered by the caller); undefined: folded while all are shown. */
+  /** Unfolded or not, remembered by the caller with `onOpen`; without `onOpen` the list remembers it itself.
+   *  Undefined: folded while all are shown. */
   open?: boolean;
   onOpen?: (open: boolean) => void;
 }
@@ -24,6 +25,7 @@ interface Props {
 export default function AxisSelect({ path, version, axis, title, chosen, onChange, open, onOpen }: Props) {
   const [values, setValues] = useState<AxisValues | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [own, setOwn] = useState<boolean | undefined>(undefined); // (the second list of a plot never opened: plan 45)
   const anchor = useRef<number | null>(null);
 
   useEffect(() => {
@@ -71,10 +73,10 @@ export default function AxisSelect({ path, version, axis, title, chosen, onChang
     anchor.current = i;
   };
 
-  const unfolded = open ?? chosen !== null;
+  const unfolded = (onOpen ? open : own) ?? chosen !== null;
   const legend = (
     <legend>
-      <button className="link fold" aria-expanded={unfolded} onClick={() => onOpen?.(!unfolded)} title={unfolded ? "Fold the list" : "Show the list"}>
+      <button className="link fold" aria-expanded={unfolded} onClick={() => (onOpen ?? setOwn)(!unfolded)} title={unfolded ? "Fold the list" : "Show the list"}>
         {unfolded ? "▾" : "▸"} {title}
       </button>{" "}
       <span className="muted small">{on.size === n ? `all ${n}` : `${on.size} of ${n}`}</span>
@@ -96,11 +98,16 @@ export default function AxisSelect({ path, version, axis, title, chosen, onChang
       <ul className="axis-values" aria-label={title}>
         {values.values.map((v, i) => {
           // an axis the plot makes (a matrix's entries) has names: "I·Q", not its position 1
-          const text = values.elements?.[i] ?? (v === null ? "—" : `${Number(v.toPrecision(6))}${values.unit ? ` ${values.unit}` : ""}`);
+          const name = values.elements?.[i];
+          const number = v === null ? "—" : `${Number(v.toPrecision(6))}${values.unit ? ` ${values.unit}` : ""}`;
+          // a stored axis with names (its elements): the number and the name (plan 45)
+          const spoken = name === undefined ? String(v ?? "—") : values.made ? name : `${number} ${name}`;
           return (
             <li key={i} className={on.has(i) ? "on" : ""}>
-              <input type="checkbox" aria-label={`${values.label} ${values.elements?.[i] ?? v ?? "—"}`} checked={on.has(i)} onChange={() => toggle(i)} />
-              <span onClick={(e) => click(e, i)}>{text}</span>
+              <input type="checkbox" aria-label={`${values.label} ${spoken}`} checked={on.has(i)} onChange={() => toggle(i)} />
+              <span className={name === undefined ? undefined : "named"} title={name} onClick={(e) => click(e, i)}>
+                {name === undefined ? number : values.made ? name : <><span className="muted">{number}</span> {name}</>}
+              </span>
             </li>
           );
         })}

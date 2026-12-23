@@ -37,7 +37,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
   const toggle = (v: ValueInfo, on: boolean) => {
     if (on && (!joins(v) || third(v))) update({ values: [v.name], x: undefined, series: undefined, all: undefined, index: {} });
     else if (on) update({ values: [...values, v.name], series: undefined });
-    else if (values.length > 1) update({ values: values.filter((n) => n !== v.name) });
+    else update({ values: values.filter((n) => n !== v.name) }); // the last one too: an empty plot (plan 45)
   };
   // every axis not drawn: a slider, or All (its points all go into each bar)
   const all = r.all ?? [];
@@ -62,7 +62,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
         <ValueGroups values={info.values.filter((v) => !v.group || v.shape.length > 0)} on={(n) => values.includes(n)} render={(v) => {
           const on = values.includes(v.name);
           const cant = on ? undefined : refused[v.name] ?? tooMany(v);
-          const instead = !on && (!joins(v) || third(v)) ? (third(v) ? "A third unit: shown instead of what is shown now" : "On other axes: shown instead of what is shown now") : undefined;
+          const instead = !on && values.length > 0 && (!joins(v) || third(v)) ? (third(v) ? "A third unit: shown instead of what is shown now" : "On other axes: shown instead of what is shown now") : undefined;
           return (
           <label key={v.name} className={"check" + (cant ? " cant" : "")} title={cant ? `Not in this plot type: ${cant}` : instead}>
             <input type="checkbox" checked={on} disabled={!!cant} onChange={(e) => toggle(v, e.target.checked)} />
@@ -72,7 +72,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
           );
         }} />
       </fieldset>
-      {!singles && (
+      {!singles && values.length > 0 && (
         <label className="field">
           <span>Groups</span>
           <select aria-label="Groups" value={r.x ?? ""} onChange={(e) => setGroups(e.target.value)}>
@@ -99,7 +99,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
           </select>
         </label>
       )}
-      {others.length > 0 && (
+      {values.length > 0 && others.length > 0 && (
         <div className="field" role="group" aria-label="Axes not drawn">
           {others.map((a) => (
             <label key={a.name} className="check" title="All: its points all go into each bar. Otherwise a slider shows one step at a time.">
@@ -109,7 +109,7 @@ function BarsControls({ info, resolved: r, update, page }: KindControlsProps) {
           ))}
         </div>
       )}
-      {statistics && all.length > 0 && (
+      {statistics && values.length > 0 && all.length > 0 && (
         <label className="field" title="Each bar stands for many numbers: what it shows of them. Empty points are left out.">
           <span>Bar shows</span>
           <select aria-label="Bar shows" value={stat} onChange={(e) => update(ownPatch("bars", { stat: e.target.value }))}>

@@ -28,6 +28,7 @@ import { Icon } from "./icons";
 import { useDiskVersion } from "./watch";
 import { forAnotherComplexMode, forAnotherPlot, inPageWords } from "./pageWords";
 import { openCalibration, printLabel, usePrintScale } from "./printScale";
+import { nothingTicked } from "./curveAxes";
 import { useSteps } from "./SliceSteps";
 import { FileHead } from "./ui/FileHead";
 import { FilterBox } from "./ui/FilterBox";
@@ -350,9 +351,20 @@ export default function FileView(props: Props) {
   const usesPlugins = PLUGIN_REF.test(JSON.stringify([wholeSpec, info?.plot ?? null, result?.spec ?? null]));
   const pluginsDrawn = usesPlugins ? pluginRevision : 0;
 
+  // Nothing is ticked (plan 45): the figure's place is empty and says so; nothing is drawn, saved or
+  // exported until a value (or a curve) is ticked again. The saved view in the file stays as it is.
+  const emptyWhy = nothingTicked(wholeSpec, result?.spec, wholeSpec.select);
+
   useEffect(() => {
     if (!plotted || !info || onlyNumbers) return;
     const seq = ++renderSeq.current;
+    if (emptyWhy) {
+      setBusy(false);
+      setRenderError(null);
+      setRenderByPlugin(false);
+      setMemoryAsk(null);
+      return;
+    }
     const sent = changes;
     // A newer change cancels the figure still being drawn for an older one (F-012): one at a time.
     const cancel = new AbortController();
@@ -400,7 +412,7 @@ export default function FileView(props: Props) {
       window.clearTimeout(id);
       cancel.abort();
     };
-  }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision, memoryTry, pluginsDrawn]);
+  }, [plotted, info, onlyNumbers, path, wholeSpec, wholeStyle, changes.preset, styleRevision, memoryTry, pluginsDrawn, emptyWhy]);
 
   const imgUrl = useMemo(() => {
     if (!result) return null;
@@ -430,10 +442,12 @@ export default function FileView(props: Props) {
     const kind = now.kind ?? resolved?.kind;
     const values = now.values ?? resolved?.values ?? [];
     // a look of one curve of a series: gone when the series axis changes, or when several values
-    // are plotted (one curve each: no series any more, plan 22, F-003)
-    const seriesMoved = "kind" in patch || values.length > 1 || ("series" in patch && (now.series ?? null) !== (was.series ?? resolved?.series ?? null));
+    // are plotted as one curve each (no series any more, plan 22, F-003)
+    const oneEach = values.length > 1 && (now.series ?? "none") === "none";
+    const seriesMoved = "kind" in patch || oneEach || ("series" in patch && (now.series ?? null) !== (was.series ?? resolved?.series ?? null));
+    const ownMoved = (value: string) => (now.series_of?.[value] ?? null) !== (was.series_of?.[value] ?? null); // a further value's own series axis
     const kept = kind === "curve" || kind === undefined || kind === "auto"
-      ? looks.filter((l) => values.includes(l.value) && (l.index === undefined || l.index === null || !seriesMoved))
+      ? looks.filter((l) => values.includes(l.value) && (l.index === undefined || l.index === null || !(seriesMoved || ownMoved(l.value))))
       : [];
     return kept.length === looks.length ? spec : { ...spec, lines: kept.length ? kept : null };
   };
@@ -828,7 +842,9 @@ export default function FileView(props: Props) {
   const showingLastGood = refusedNow === changes && !!lastGood.current;
   const upToDate = !!drawnFrom && drawnFrom.spec === wholeSpec && drawnFrom.style === wholeStyle && drawnFrom.preset === changes.preset;
   const resolved: PlotSpec | undefined = !result
-    ? undefined
+    ? emptyWhy
+      ? { kind: "curve", ...wholeSpec, values: wholeSpec.values ?? [] }
+      : undefined
     : upToDate || showingLastGood
       ? result.spec
       : (() => {
@@ -869,8 +885,11 @@ export default function FileView(props: Props) {
   const handedIn = !!from.current && (history.now === from.current.changes || history.past.includes(from.current.changes));
   const fromShown = handedIn && changed ? from.current!.label : null;
   // why Save view can't save now (the button's state; Ctrl+S waits while the figure is drawn)
-  const waiting = !renderError && (!result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset);
-  const saveBlocked = renderError
+  const waiting = !renderError && !emptyWhy && (!result || !drawnFrom || drawnFrom.spec !== wholeSpec || drawnFrom.style !== wholeStyle || drawnFrom.preset !== changes.preset);
+  const nothing = emptyWhy ? `${emptyWhy.slice(0, -1)}: tick one first` : undefined;
+  const saveBlocked = nothing
+    ? nothing
+    : renderError
     ? renderByPlugin
       ? "This figure can't be drawn now: a plugin it uses was turned off"
       : "This change can't be drawn: undo it or change the setting first"
@@ -1135,16 +1154,16 @@ export default function FileView(props: Props) {
                   </span>
                 )}
                 <span className="spacer" />
-                <span className="export-group">
+                <span className="export-group" title={nothing}>
                   <span className="muted small">Export:</span>
-                  <button onClick={() => doExport("pdf")}>PDF</button>
-                  <button onClick={() => doExport("svg")}>SVG</button>
-                  <button onClick={() => doExport("png")}>PNG</button>
-                  <button onClick={() => doExport("jpg")} title="Blurs thin lines and text a little; prefer PDF or PNG">JPG</button>
-                  <button onClick={copyFigure} title="The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat">
+                  <button onClick={() => doExport("pdf")} disabled={!!nothing}>PDF</button>
+                  <button onClick={() => doExport("svg")} disabled={!!nothing}>SVG</button>
+                  <button onClick={() => doExport("png")} disabled={!!nothing}>PNG</button>
+                  <button onClick={() => doExport("jpg")} disabled={!!nothing} title={nothing ?? "Blurs thin lines and text a little; prefer PDF or PNG"}>JPG</button>
+                  <button onClick={copyFigure} disabled={!!nothing} title={nothing ?? "The figure as PNG on the clipboard, as Export makes it: paste it into slides or a chat"}>
                     Copy picture
                   </button>
-                  <PluginExportButtons from={() => ({ path, spec: wholeSpec, preset: changes.preset, style: wholeStyle, whole: true })} />
+                  {!nothing && <PluginExportButtons from={() => ({ path, spec: wholeSpec, preset: changes.preset, style: wholeStyle, whole: true })} />}
                 </span>
               </div>
               {memoryAsk_ && (
@@ -1185,7 +1204,12 @@ export default function FileView(props: Props) {
                     }}
                   />
                 )}
-                {imgUrl && result && (
+                {emptyWhy && (
+                  <div className="figure-nothing" role="status">
+                    {emptyWhy}
+                  </div>
+                )}
+                {imgUrl && result && !emptyWhy && (
                   <img
                     onClick={figureClick}
                     onPointerDown={legendDown}

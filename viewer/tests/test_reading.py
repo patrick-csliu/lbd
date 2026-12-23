@@ -587,3 +587,75 @@ def test_operations_say_why_they_cant_be_used_on_curves_of_other_lengths(client,
     r = client.post(f"/api/explore/{o['session']}/render", json={"settings": {}})
     r.raise_for_status()
     assert "different lengths" in json.loads(r.headers["X-LBD-Frame"])["ops"]["names_note"]
+
+
+# ---- plan 45: what is ticked is what is drawn and named ----------------------------------------------
+
+
+def shown_names(s):
+    legend = s.ax.get_legend()
+    return [t.get_text() for t in legend.get_texts()] if legend else []
+
+
+def test_the_legend_names_only_the_curves_ticked(models):
+    s = ExploreSession(models, "s", BOTH, lp.Style(), 700, 500, 1.0)
+    assert len(shown_names(s)) == 5
+    s.apply({"select": {"model": [1], "case": [0]}})
+    assert shown_names(s) == ["Z0, Model = b", "Z0 (HFSS), HFSS case = PEC"]
+    s.apply({})
+    assert len(shown_names(s)) == 5
+
+
+def test_a_legend_of_many_names_never_covers_the_plot(data_dir):
+    d = lbd.Dataset(title="many")
+    d.add_axis("model", np.arange(20), elements=[f"model {k}" for k in range(20)], label="Model")
+    d.add_axis("t", np.arange(5.0), unit="s")
+    d.add_value("v", np.ones((20, 5)), axes=["model", "t"])
+    d.save(data_dir / "many.lbd")
+    s = ExploreSession(data_dir / "many.lbd", "s", {"kind": "curve", "x": "t", "series": "model"}, lp.Style(), 700, 500, 1.0)
+    assert shown_names(s) == []
+    s.apply({"select": {"model": [0, 1, 2]}})                   # few ticked: named again
+    assert shown_names(s) == ["Model = model 0", "Model = model 1", "Model = model 2"]
+
+
+def test_no_curve_ticked_says_so(models):
+    s = ExploreSession(models, "s", BOTH, lp.Style(), 700, 500, 1.0)
+    s.apply({"select": {"model": [], "case": []}})
+    assert s.hidden()[1] == "No curve is ticked."
+    s.apply({"select": {"model": []}})                         # the other value's curves are still there
+    assert s.hidden()[1] is None
+
+
+def test_two_units_have_two_axes_with_several_curves_each(data_dir):
+    """With One curve per, the second unit lost its right-hand axis: 1e-10 F/m lay flat on 0 beside 30 Ohm."""
+    d = lbd.Dataset(title="units")
+    d.add_axis("W", np.linspace(0, 1, 11), unit="m", label="Width")
+    d.add_axis("model", np.arange(3), elements=["a", "b", "c"], label="Model")
+    d.add_value("Z0", np.outer([10.0, 20.0, 30.0], np.linspace(1, 2, 11)), axes=["model", "W"], unit="Ohm")
+    d.add_value("C", 1e-10 * np.outer([1.0, 2.0, 3.0], np.linspace(1, 2, 11)), axes=["model", "W"], unit="F/m", label="Capacitance")
+    d.save(data_dir / "units.lbd")
+    s = ExploreSession(data_dir / "units.lbd", "s", {"kind": "curve", "values": ["Z0", "C"], "x": "W", "series": "model"}, lp.Style(), 700, 500, 1.0)
+    apart = s.model.units_apart
+    assert apart["right"] == [3, 4, 5] and apart["label"].startswith("Capacitance (")
+    drawn = np.concatenate([s.model.lines[k][0] for k in apart["right"]])
+    assert np.ptp(drawn) > 0.9 * np.ptp(np.concatenate([s.model.lines[k][0] for k in range(3)]))   # as tall as the left's
+    s.apply({"select": {"model": [2]}})
+    assert shown_names(s) == ["Z0, Model = c", "Capacitance, Model = c"]
+
+
+def test_long_names_on_an_explore_axis_have_room(data_dir):
+    d = lbd.Dataset(title="names")
+    names = [f"A model with a long name {k}" for k in range(8)]
+    d.add_axis("model", np.arange(8), elements=names, label="Model")
+    d.add_axis("t", np.arange(5.0), unit="s")
+    d.add_value("v", np.ones((5, 8)) * np.arange(8), axes=["t", "model"])
+    d.save(data_dir / "names.lbd")
+    for x, y in (("model", "t"), ("t", "model")):
+        s = ExploreSession(data_dir / "names.lbd", "s", {"kind": "heatmap", "x": x, "y": y}, lp.Style(), 700, 500, 1.0)
+        axis = s.ax.xaxis if x == "model" else s.ax.yaxis
+        s.fig.canvas.draw()
+        boxes = [t.get_window_extent() for t in axis.get_majorticklabels() if t.get_text()]
+        assert boxes and all(b.x0 >= -1 and b.y0 >= -1 for b in boxes)      # none cut off at the picture's edge
+        limits = s.ax.get_xlim(), s.ax.get_ylim()
+        s.resize(500, 400, 1.0)
+        assert (s.ax.get_xlim(), s.ax.get_ylim()) == limits

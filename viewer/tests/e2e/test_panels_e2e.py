@@ -322,7 +322,7 @@ def test_two_units_in_one_panel_and_a_third_shown_instead(values_files, new_page
 
 def test_a_value_that_cant_join_the_curves_is_never_locked(values_files, new_page):
     """16.46: in Curves, a value on another axis isn't greyed: clicking it shows it in that panel
-    instead (its tip says so); the last value stays ticked."""
+    instead (its tip says so); the last value may be unticked: an empty panel (plan 45)."""
     page = new_page("Explore")
     per_panel(page, lambda: row(page, "8 mixed axes.lbd").dblclick(), panels=4)     # Q_i, S21, S21_ref, f0
     panel = shown(page).locator(".panel").first                                     # Q_i, over power
@@ -334,8 +334,9 @@ def test_a_value_that_cant_join_the_curves_is_never_locked(values_files, new_pag
     per_panel(page, lambda: ref.locator("input").click())
     expect(ref.locator("input")).to_be_checked()                                    # shown alone now
     expect(values.locator("label.check", has_text="Internal Q").locator("input")).not_to_be_checked()
-    ref.locator("input").click()                                                    # the last one stays
-    expect(ref.locator("input")).to_be_checked()
+    ref.locator("input").click()                                                    # the last one may go (plan 45)
+    expect(ref.locator("input")).not_to_be_checked()
+    expect(panel.locator(".explore-empty")).to_have_text("No value is ticked.")
 
 
 def test_an_equal_panel_widens_its_own_view_not_the_others(values_files, new_page):

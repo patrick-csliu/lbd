@@ -13,6 +13,7 @@ import {
   useState,
 } from "react";
 import NumberRange from "./NumberRange";
+import { NO_VALUE } from "./curveAxes";
 import { kindOf, useKindOf } from "./plotKinds";
 import { notInFigure, setPluginOn, usePlugins } from "./plugins/plugins";
 import {
@@ -319,6 +320,8 @@ interface Props {
   info: FileInfo;
   /** What to plot (values, kind, axes, slices, complex mode): changing it redraws in the same session. */
   spec: PlotSpec;
+  /** No value is ticked: an empty plot that says so. */
+  empty?: boolean;
   /** The file's version on disk: a new one reads the file again. */
   version: string | null;
   /** The file isn't there (deleted, moved, renamed outside LBD): the last picture stays, nothing
@@ -451,6 +454,7 @@ function onlySlicesDiffer(a: PlotSpec, b: PlotSpec): boolean {
 export default function ExploreView({
   info,
   spec,
+  empty = false,
   version,
   gone = false,
   onOpened,
@@ -1360,8 +1364,16 @@ export default function ExploreView({
   const [openKey, setOpenKey] = useState(0); // open the file again (a new version the session can't add itself)
   const openedVersion = useRef<string | null>(null); // the file's version the session holds
   const openFailed = useRef(false); // the last opening was refused: other plot settings open it again
-  const haveSize = !!size && size.w >= 50 && size.h >= 50;
-  const tooSmall = !!size && !haveSize; // measured, and less than a plot needs: said, not "Opening…" for ever (F-1510)
+  // No value is ticked (plan 45): the plot is empty, nothing is asked of the server; the next value
+  // ticked is sent as any other change. A panel empty from the start is opened then.
+  const emptyRef = useRef(empty);
+  emptyRef.current = empty;
+  const [started, setStarted] = useState(!empty);
+  useEffect(() => {
+    if (!empty) setStarted(true);
+  }, [empty]);
+  const haveSize = !!size && size.w >= 50 && size.h >= 50 && started;
+  const tooSmall = !!size && !haveSize && started; // measured, and less than a plot needs: said, not "Opening…" for ever (F-1510)
   useEffect(() => {
     const size = sizeRef.current;
     if (!haveSize || !size) return;
@@ -1499,21 +1511,21 @@ export default function ExploreView({
   // while the session was being opened are sent once it is open.
   useEffect(() => {
     const sid = session.current;
-    if (!sid && openFailed.current && openedSpecKey.current !== specKey) {
+    if (!sid && !empty && openFailed.current && openedSpecKey.current !== specKey) {
       // the file couldn't be opened with the settings before: opened again with these (F-1516)
       openFailed.current = false;
       setError(null);
       setOpenKey((k) => k + 1);
       return;
     }
-    if (!sid || openedSpecKey.current === specKey || specOnItsWay.current) return;
+    if (!sid || empty || openedSpecKey.current === specKey || specOnItsWay.current) return;
     const before = JSON.parse(openedSpecKey.current ?? "{}") as PlotSpec;
     openedSpecKey.current = specKey;
     specOnItsWay.current = true;
     /** The answer came: a newer wish (changed meanwhile) is sent now; true if so (this answer is old). */
     const sendNewer = () => {
       specOnItsWay.current = false;
-      if (session.current !== sid || specKeyRef.current === specKey) return false;
+      if (session.current !== sid || specKeyRef.current === specKey || emptyRef.current) return false;
       setOpens((k) => k + 1); // the effect runs again and sends the newest settings
       return true;
     };
@@ -2426,7 +2438,7 @@ export default function ExploreView({
           }}
         />
       )}
-      {meta?.hidden && meta.hidden.length > 0 && (
+      {meta?.hidden && meta.hidden.length > 0 && !empty && (
         <div className="explore-hidden" role="status">
           {meta.hidden.map((h) => (
             <div key={h}>{h}</div>
@@ -2450,7 +2462,12 @@ export default function ExploreView({
         )}
         {showCuts && <div className="explore-cut-corner" />}
       <div className="explore-host" ref={host}>
-        {error && !ask && (
+        {empty && (
+          <div className="explore-nothing" role="status">
+            <div className="explore-empty">{NO_VALUE}</div>
+          </div>
+        )}
+        {error && !ask && !empty && (
           <PlotProblem className="explore-error">
             <strong>This plot can't be shown{offPlugin ? `: its plot type is of the plugin ${offPlugin.name}, which is off` : ""}.</strong>
             <span className="small plot-problem-why">{error.charAt(0).toUpperCase() + error.slice(1)}</span>
@@ -2471,9 +2488,9 @@ export default function ExploreView({
           </PlotProblem>
         )}
         {tooSmall && !meta && <div className="explore-status muted">Too little room for this plot: make the window larger, or show fewer panels.</div>}
-        {status && !tooSmall && <div className="explore-status muted">{status}</div>}
+        {status && !tooSmall && !empty && <div className="explore-status muted">{status}</div>}
         {status && <SummaryProgress path={info.path} />}
-        {meta && !meta.empty && !status && !tooSmall && outOfView(meta) && (
+        {meta && !meta.empty && !status && !tooSmall && !empty && outOfView(meta) && (
           // a kept view (Follow the data off) over other numbers, after an operation: never a blank plot without a word
           <div className="explore-empty out-of-view" role="status">
             The data is outside what is in view.{" "}
@@ -2482,7 +2499,7 @@ export default function ExploreView({
             </button>
           </div>
         )}
-        {meta?.empty && !status && (
+        {meta?.empty && !status && !empty && (
           <div className="explore-empty" role="status">
             {meta.empty}
           </div>

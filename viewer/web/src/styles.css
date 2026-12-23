@@ -649,6 +649,7 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .axis-values { list-style: none; margin: 4px 0 0; padding: 0; max-height: 180px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius); }
 .axis-values li { display: flex; align-items: center; gap: 6px; padding: 1px 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .axis-values li span { cursor: pointer; flex: 1; user-select: none; }
+.axis-values li span.named { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .axis-values li:not(.on) span { color: var(--muted); }
 .number-range input:not([type=checkbox]):not([type=radio]) { width: 9ch; }
 .explore-limits { display: flex; flex-wrap: wrap; gap: 4px 18px; }
@@ -743,6 +744,8 @@ details.group fieldset > .group-fields { margin-top: -4px; }
 .op-number { width: 7em; }
 .explore-hidden { font-size: 12px; color: var(--text); background: var(--accent-soft); border-radius: var(--radius); padding: 3px 8px; }
 .explore-empty { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: 70%; text-align: center; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); padding: 10px 14px; z-index: 1; }
+.explore-nothing { position: absolute; inset: 0; z-index: 2; background: var(--panel); }
+.figure-nothing { margin: auto; text-align: center; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .equations { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; border-top: 1px solid var(--border); padding-top: 6px; }
 .eq-title { font-weight: 600; font-size: 13px; }
 .eq-legend { display: flex; flex-direction: column; gap: 3px; padding: 4px 0 6px; }

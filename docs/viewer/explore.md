@@ -115,7 +115,7 @@ to six. Single numbers never get a panel.
 3. *A panel's title bar:* drag it to move the panel; **×** removes it; right-click it (or **⋯**)
    for **Move left**, **Move right**, **Duplicate panel** (the same value twice, for example with
    and without an operation) and **Remove panel**.
-4. **Values** in the controls: tick one to add it to the active panel, drag one onto a panel (or
+4. **Values** in the controls: tick one to add it to the active panel (untick all and the panel is empty), drag one onto a panel (or
    onto the bar above the panels for a new panel), right-click one for **Show in a new panel** or
    **Show only this value here**.
 5. **Sync** above the panels: which panels follow each other

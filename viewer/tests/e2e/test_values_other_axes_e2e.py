@@ -63,3 +63,159 @@ def test_explore_shows_values_along_two_axes(models, new_page, cfg):
     where = page.locator("main:not([hidden])")
     expect(where.get_by_role("checkbox", name="Z0 (Ohm)", exact=True)).to_be_checked(timeout=15_000)
     check_form(where, re.compile("Different axis: clicking shows it here instead"))   # Explore's own tip (16.46)
+
+
+# ---- plan 45: played through, as the user did: what is ticked is what is asked for, and nothing is refused --
+
+
+class Played:
+    """A page's form, with what it asked the server for (the newest settings) and what was refused."""
+
+    def __init__(self, page, where, explore):
+        self.page, self.where, self.explore, self.spec, self.refused = page, where, explore, {}, []
+        page.on("request", self._asked)
+        page.on("response", lambda r: self.refused.append(r.url) if r.status >= 400 else None)
+
+    def _asked(self, r):
+        if r.method != "POST" or not re.search(r"/api/(render|explore/[^/]+/(spec|render))$", r.url):
+            return
+        body = r.post_data_json or {}
+        if "spec" in body:
+            self.spec = body["spec"] or {}
+        if self.explore and "settings" in body:
+            self.spec = {**self.spec, "select": (body["settings"] or {}).get("select")}
+
+    def value(self, name):
+        return self.where.get_by_role("checkbox", name=name, exact=True)
+
+    def tick(self, name):
+        self.value(name).locator("xpath=..").click()
+
+    def curves(self, axis):
+        return self.where.locator("fieldset.axis-select").filter(has_text=f"Curves shown ({axis})")
+
+    def unfold(self, axis):
+        self.curves(axis).locator("button.fold").click()
+        expect(self.curves(axis).locator("li").first).to_be_visible()
+
+    def chosen(self, axis, n):
+        expect(self.curves(axis).locator("li.on")).to_have_count(n)
+
+    def asked(self, **want):
+        """The newest settings asked for have these (None: not given)."""
+        for _ in range(100):
+            if all((self.spec.get(k) or None) == v for k, v in want.items()):
+                return
+            self.page.wait_for_timeout(50)
+        assert {k: self.spec.get(k) for k in want} == want
+
+    def says(self, words):
+        expect(self.where.locator(".explore-empty:visible, .figure-nothing:visible")).to_have_text(words)
+
+    def shows(self):
+        expect(self.where.locator(".explore-empty:visible, .figure-nothing:visible")).to_have_count(0)
+
+
+@pytest.fixture(params=["Explore", "Figure"])
+def played(request, models, new_page, cfg):
+    if request.param == "Figure":
+        page = new_page()
+        open_file(page, "models.lbd")
+        where = page.locator(".tab-body:not([hidden])")
+    else:
+        cfg.set_explore({"new_panels": 1})
+        page = new_page("Explore")
+        row(page, "models.lbd").dblclick()
+        where = page.locator("main:not([hidden])")
+    p = Played(page, where, request.param == "Explore")
+    expect(p.value("Z0 (Ohm)")).to_be_checked(timeout=15_000)
+    return p
+
+
+def test_the_lists_open_name_their_points_and_keep_their_choices(played):
+    p = played
+    p.unfold("Model")
+    expect(p.curves("Model").locator("li")).to_have_text(["0 a", "1 b", "2 c"])     # the number and the name
+    p.curves("Model").get_by_role("checkbox", name="Model 1 b").uncheck()
+    p.asked(select={"model": [0, 2]})
+    p.tick("Z0 (HFSS) (Ohm)")
+    p.unfold("HFSS case")                                                   # the second list opens too
+    p.chosen("Model", 2)                                                    # and the first keeps its choice
+    p.curves("HFSS case").get_by_role("checkbox", name="HFSS case 0 PEC").uncheck()
+    p.asked(select={"model": [0, 2], "case": [1]})
+    # one value's One curve per changes that value only
+    p.where.get_by_label("One curve per", exact=True).select_option("none")
+    p.chosen("HFSS case", 1)
+    expect(p.where.get_by_label("One curve per, Z0 (HFSS)")).to_have_value("case")
+    p.where.get_by_label("One curve per", exact=True).select_option("model")
+    p.chosen("HFSS case", 1)
+    p.where.get_by_label("One curve per, Z0 (HFSS)").select_option("none")
+    expect(p.where.get_by_label("One curve per", exact=True)).to_have_value("model")
+    p.tick("Z0 (HFSS) (Ohm)")
+    expect(p.curves("Model")).to_be_visible()
+    assert not p.refused
+
+
+def test_none_ticked_leaves_an_empty_plot_that_says_so(played):
+    p = played
+    p.tick("Z0 (HFSS) (Ohm)")
+    p.unfold("Model")
+    p.unfold("HFSS case")
+    p.curves("Model").get_by_role("button", name="None").click()
+    p.asked(select={"model": []})
+    p.shows()                                                               # the other value's curves are drawn
+    p.curves("HFSS case").get_by_role("button", name="None").click()
+    p.says("No curve is ticked.")
+    if not p.explore:
+        expect(p.where.get_by_role("button", name="PDF", exact=True)).to_be_disabled()
+        expect(p.where.get_by_role("button", name="Save view")).to_be_disabled()
+    p.curves("Model").get_by_role("checkbox", name="Model 2 c").check()
+    p.asked(select={"model": [2], "case": []})
+    p.shows()
+    # the first value unticked: the next stays, along its own axis; then the last one too
+    p.tick("Z0 (Ohm)")
+    expect(p.value("Z0 (Ohm)")).not_to_be_checked()
+    expect(p.value("Z0 (HFSS) (Ohm)")).to_be_checked()
+    p.curves("HFSS case").get_by_role("button", name="All").click()
+    p.asked(values=["Z0_hfss"], x="W_hfss", series="case", select=None)
+    p.tick("Z0 (HFSS) (Ohm)")
+    p.says("No value is ticked.")
+    expect(p.value("Z0 (HFSS) (Ohm)")).not_to_be_checked()
+    p.tick("Z0 (Ohm)")
+    p.shows()
+    p.asked(values=["Z0"])
+    if not p.explore:
+        expect(p.where.get_by_role("button", name="PDF", exact=True)).to_be_enabled()
+    assert not p.refused
+
+
+def test_bars_and_scatter_may_be_empty_too(played):
+    p = played
+    for kind in ("Bars", "Scatter"):
+        p.where.get_by_label("Plot type").first.select_option(label=kind)
+        if not p.value("Z0 (Ohm)").is_checked():
+            p.tick("Z0 (Ohm)")
+        expect(p.value("Z0 (Ohm)")).to_be_checked()
+        p.shows()
+        p.tick("Z0 (Ohm)")
+        p.says("No value is ticked.")
+    assert not p.refused
+
+
+def test_an_explore_panel_left_empty_opens_empty_again(models, new_page, cfg):
+    cfg.set_explore({"new_panels": 1})
+    page = new_page("Explore")
+    row(page, "models.lbd").dblclick()
+    p = Played(page, page.locator("main:not([hidden])"), True)
+    expect(p.value("Z0 (Ohm)")).to_be_checked(timeout=15_000)
+    with page.expect_response(lambda r: r.url.endswith("/api/explore/remembered") and r.request.method == "PUT"
+                              and (r.request.post_data_json["state"]["panels"][0]["spec"].get("values") == [])):
+        p.tick("Z0 (Ohm)")
+    page.reload()
+    if not p.where.locator(".explore-stage").count():
+        row(page, "models.lbd").dblclick()
+    p.says("No value is ticked.")
+    p.tick("Z0 (Ohm)")
+    expect(p.value("Z0 (Ohm)")).to_be_checked()
+    p.shows()
+    assert not p.refused

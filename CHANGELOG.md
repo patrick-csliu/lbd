@@ -7,6 +7,15 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Values and curves** (plan 45)
+
+- **Every value can be unticked**, also the last one: the plot is then empty and says "No value is ticked" (in Explore and on the Figure page, for curves, scatter, bars and histograms). Nothing is saved or exported meanwhile, and the view saved in the file stays. **None** in **Curves shown** works the same way; the Figure page refused it.
+- **Curves shown names its points**: the number and the name (*0 Hammerstad-Jensen*) for an axis of named points; it listed 0, 1, 2 … only.
+- **The curves you ticked stay ticked** when you tick or untick another value, and a second value keeps the **One curve per** you see: ticking it could drop to one curve each.
+- **Explore's legend names only the curves shown**, no longer the ones not ticked.
+- **A curve keeps its colour and line style whichever others are shown**, on the Figure page and in `lbd.plot`. A saved figure that shows some curves of a longer list may get other colours by this: those the curves have among all of them.
+- **Long names fit**: under a horizontal axis they are slanted (they lay over each other), beside a vertical one in Explore they have room; a legend of long names is shortened to fit a small figure instead of squeezing the plot (also in figures saved before), and left out with a note when there are too many for its height.
+
 **First start** (plan 44)
 
 - **A folder is shown once while LBD asks where it is kept**: the question opens in the folder's own row; its path stood there a second time, as if there were two folders. For a folder without an answer (one given to `lbd-view`) the question is open from the start, says when your system syncs the folder, as for a folder chosen there, and **Next** says what it waits for.

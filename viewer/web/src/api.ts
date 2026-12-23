@@ -1117,8 +1117,10 @@ export interface AxisValues {
   label: string;
   unit: string;
   values: (number | null)[];
-  /** an axis the plot makes (a matrix's entries drawn as curves, F-1515): their names */
+  /** the names of its points (an axis with elements, format 1.2) */
   elements?: string[];
+  /** an axis the plot makes (a matrix's entries drawn as curves, F-1515): its numbers mean nothing */
+  made?: boolean;
 }
 
 export type Json = null | boolean | number | string | Json[] | { [k: string]: Json };

@@ -203,6 +203,18 @@ def test_axis_values_in_full(client, data_dir):
     assert client.get("/api/axis", params={"path": str(data_dir / "gone.lbd"), "name": "t"}).status_code == 404
 
 
+def test_an_axis_of_named_points_answers_its_names(client, data_dir):
+    """Plan 45: the list of curves showed 0, 1, 2 … for an axis with elements."""
+    d = lbd.Dataset(title="named")
+    d.add_axis("model", [0, 1], elements=["a", "b"])
+    d.add_axis("t", [0.0, 1.0])
+    d.add_value("v", [[1.0, 2.0], [3.0, 4.0]], axes=["model", "t"])
+    d.save(data_dir / "named.lbd")
+    named, plain = (client.get("/api/axis", params={"path": str(data_dir / "named.lbd"), "name": n}).json() for n in ("model", "t"))
+    assert named["elements"] == ["a", "b"] and named["values"] == [0.0, 1.0] and "made" not in named
+    assert "elements" not in plain
+
+
 def test_put_file_plot_checks(client, data_dir):
     p = str(data_dir / "curve.lbd")
     assert client.put("/api/file/plot", json={"path": p}).status_code == 400

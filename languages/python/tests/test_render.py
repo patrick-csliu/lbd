@@ -3,6 +3,8 @@
 import hashlib
 import warnings
 
+import matplotlib
+import matplotlib.colors as mcolors
 import numpy as np
 import pytest
 
@@ -1100,12 +1102,18 @@ def models_and_hfss():
     return d
 
 
+def styled(d, spec):
+    """The figure as LBD draws it: with its style's settings."""
+    with matplotlib.rc_context(Style().to_rcparams()):
+        return rnd.build_figure(d, spec, Style())
+
+
 def test_a_value_along_another_axis_of_the_same_unit_is_drawn_along_it():
     d = models_and_hfss()
     spec = resolve_spec(d, {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model"})
     assert spec["curves_of"] == {"Z0": {"along": "W", "series": "model"}, "Z0_hfss": {"along": "W_hfss", "series": "case"}}
     assert spec["slices"] == []                           # nothing left to choose with a slider
-    fig, ax = rnd.build_figure(d, spec, Style())
+    fig, ax = styled(d, spec)
     lines = ax.get_lines()
     assert [len(line.get_xdata()) for line in lines] == [50, 50, 50, 6, 6]
     legend = ax.get_legend() or fig.legends[0]
@@ -1170,3 +1178,89 @@ def test_several_values_of_many_numbered_curves_keep_the_colour_map_and_differ_b
     assert len(fig.axes) == 2                             # the colour bar of n
     assert [tuple(line.get_color()) for line in lines[:12]] == [tuple(line.get_color()) for line in lines[12:]]
     assert {line.get_linestyle() for line in lines[:12]} == {"-"} and {line.get_linestyle() for line in lines[12:]} == {"--"}
+
+
+# ---- plan 45: a curve looks the same whichever are chosen; an axis' choice may be empty; names that fit --
+
+
+def test_a_curve_keeps_its_look_whichever_are_chosen():
+    d = models_and_hfss()
+
+    def looks(values, select=None):
+        spec = resolve_spec(d, {"kind": "curve", "values": values, "series": "model", **({"select": select} if select else {})})
+        _, ax = styled(d, spec)
+        return {line.get_label(): (mcolors.to_hex(line.get_color()), line.get_linestyle()) for line in ax.get_lines()}
+
+    for values in (["Z0"], ["Z0", "Z0_hfss"]):
+        every, one = looks(values), looks(values, {"model": [2]})
+        assert set(one) < set(every) and all(every[k] == v for k, v in one.items())
+
+
+def test_one_axis_may_have_no_curve_chosen_while_another_curve_is_drawn():
+    d = models_and_hfss()
+    both = {"kind": "curve", "values": ["Z0", "Z0_hfss"], "series": "model"}
+    _, ax = rnd.build_figure(d, resolve_spec(d, {**both, "select": {"model": []}}), Style())
+    assert [line.get_label() for line in ax.get_lines()] == ["Z0 (HFSS), HFSS case = PEC", "Z0 (HFSS), HFSS case = Nb"]
+    _, ax = rnd.build_figure(d, resolve_spec(d, {**both, "series_of": {"Z0_hfss": "none"}, "select": {"model": []}}), Style())
+    assert len(ax.get_lines()) == 1
+    for select in ({"model": [], "case": []},):
+        with pytest.raises(rnd.RenderError, match="choose at least one"):
+            resolve_spec(d, {**both, "select": select})
+    with pytest.raises(rnd.RenderError, match="choose at least one"):
+        resolve_spec(d, {"kind": "curve", "values": ["Z0"], "select": {"model": []}})
+
+
+def long_names(n, cases=None):
+    d = lbd.Dataset()
+    d.add_axis("W", np.linspace(0, 1, 5), unit="m", label="Width")
+    d.add_axis("model", np.arange(n), elements=[f"Model of the long name {k} (normal)" for k in range(n)], label="Model")
+    d.add_value("Z", np.outer(np.arange(n) + 1.0, np.linspace(5, 1, 5)), axes=["model", "W"], unit="Ohm")
+    return d
+
+
+def test_long_names_under_a_horizontal_axis_are_slanted_and_do_not_touch():
+    d = long_names(8)
+    spec = resolve_spec(d, {"kind": "curve", "x": "model", "series": "none"})
+    fig, ax = styled(d, spec)
+    fig.canvas.draw()
+    labels = [t for t in ax.get_xticklabels() if t.get_text()]
+    assert {t.get_rotation() for t in labels} == {float(rnd.NAMES_SLANT)} and all(t.get_text().endswith("…") for t in labels)
+    own = {"kind": "curve", "x": "model", "series": "none", "axes": {"xticks": [0, 4]}}   # the view's own ticks stay level
+    _, ax = styled(d, resolve_spec(d, own))
+    assert {t.get_rotation() for t in ax.get_xticklabels()} == {0.0}
+    short = models_and_hfss()                                 # names with room stay level
+    _, ax = styled(short, resolve_spec(short, {"kind": "curve", "x": "model", "series": "none"}))
+    assert {t.get_rotation() for t in ax.get_xticklabels()} == {0.0}
+
+
+def test_which_names_fit_under_an_axis():
+    assert rnd.names_fit([0, 1, 2], [20, 20, 20], 9, 200) == (False, 1)
+    assert rnd.names_fit([0, 1, 2], [120, 20, 20], 9, 200) == (True, 1)
+    slanted, step = rnd.names_fit(range(15), [120] * 15, 9, 100)     # not even slanted: every k-th
+    assert slanted and step > 1
+
+
+@pytest.mark.parametrize("n", range(1, 9))
+def test_the_plot_keeps_its_room_beside_any_number_of_long_names(n):
+    """Two curves of long names left the plot half the figure's width; one, or seven, didn't."""
+    d = long_names(8)
+    spec = resolve_spec(d, {"kind": "curve", "series": "model", "select": {"model": list(range(n))}})
+    fig, ax = styled(d, spec)
+    fig.canvas.draw()
+    box, legend = ax.get_window_extent(), ax.get_legend()
+    assert ax.get_position().width > 0.6 and len(legend.get_texts()) == n
+    within = legend.get_window_extent()
+    assert within.x0 >= box.x0 - 1 and within.x1 <= box.x1 + 1 and within.y0 >= box.y0 - 1
+
+
+def test_a_legend_of_many_long_names_fits_the_figure_or_is_left_out_with_a_note():
+    d = long_names(8)
+    fig, ax = styled(d, resolve_spec(d, {"kind": "curve", "series": "model"}))
+    names = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert len(names) == 8 and all(t.startswith("Model of the long") and t.endswith("…") for t in names)
+    fig.canvas.draw()
+    assert ax.get_position().width > 0.6                      # the plot keeps its room
+    many = long_names(18)
+    with pytest.warns(rnd.RenderWarning, match="18 names of the curves don't fit"):
+        _, ax = styled(many, resolve_spec(many, {"kind": "curve", "series": "model"}))
+    assert ax.get_legend() is None

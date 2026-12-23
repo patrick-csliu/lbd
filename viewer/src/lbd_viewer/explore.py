@@ -25,6 +25,7 @@ import copy
 import dataclasses
 import functools
 import json
+import math
 import re
 import secrets
 import threading
@@ -35,6 +36,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 import matplotlib
 import matplotlib.colors as mcolors
+import matplotlib.ticker
 import numpy as np
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
@@ -756,8 +758,11 @@ class ExploreSession:
             self.fig.clear()
             self.fig.set_layout_engine("constrained")
             self.ax = self.view.make_axes()
-            self.view.setup()
+            # a legend of many names takes at most half the plot's height, else it is left out without a
+            # note: the Curves shown list has the names, and a cursor says whose curve it is (plan 45)
+            self.ax._lbd_legend_room = (0.65, 0.45)
             self.visible = [True] * (len(self.model.lines) if self.kind == "curve" else 0)
+            self.view.setup()
             self.base_scales = (self.ax.get_xscale(), self.ax.get_yscale())
             self.full = self._full_view()
             self.ax.set_xlim(*self.full[0])
@@ -810,8 +815,11 @@ class ExploreSession:
         ysize, yout, _ = ticks(ax.yaxis)
         xtick_w, xtick_h = size_of(WIDEST_TICK, xsize)
         ytick_w, ytick_h = size_of(WIDEST_TICK, ysize)
+        names_x, names_y, over = self._names_room(W, H, xsize, ysize, size_of)    # an axis of named points (plan 45)
+        xtick_h, ytick_w = max(xtick_h, names_x), max(ytick_w, names_y)
         xlabel, ylabel = ax.xaxis.label, ax.yaxis.label
         left = edge + ytick_w + yout + (label_room(ylabel) + ax.yaxis.labelpad * px if label_room(ylabel) else 0)
+        left = max(left, edge + over)                     # the first slanted name reaches out to the left
         bottom = edge + xtick_h + xout + (label_room(xlabel) + ax.xaxis.labelpad * px if label_room(xlabel) else 0)
         title = label_room(ax.title)
         top = edge + max(self._legend_above() + (title + matplotlib.rcParams["axes.titlepad"] * px if title else 0),
@@ -853,6 +861,45 @@ class ExploreSession:
         for other in fig.axes:
             if hasattr(other, "_colorbar"):
                 self._shorten(other.yaxis.label, h * H, size_of)
+
+    def _names_room(self, W: float, H: float, xsize: float, ysize: float, size_of: Any) -> Tuple[float, float, float]:
+        """An axis of named points: its names put on for this size (slanted under the plot where they
+        don't fit side by side, `render.names_fit`; longer than their room, shortened with "…").
+        Returns the height they need under the plot, the width beside it, and how far a slanted
+        one reaches to the left of its point, in pixels; zeros without names."""
+        def short(text: str, size: float, room: float) -> str:
+            if size_of(text, size)[0] <= room:
+                return text
+            n = len(text)
+            while n > 1 and size_of(text[:n].rstrip() + "…", size)[0] > room:
+                n -= 1
+            return text[:n].rstrip() + "…"
+
+        below = beside = over = 0.0
+        for axis, size, room in ((self.ax.xaxis, xsize, 0.3 * H), (self.ax.yaxis, ysize, 0.3 * W)):
+            whole = getattr(axis, "_lbd_names", None)
+            if whole is None:
+                continue
+            limits = axis.get_view_interval().copy()
+            inverted = axis.get_inverted()
+            rnd._element_axis(axis, whole)
+            tilt = math.radians(rnd.NAMES_SLANT) if axis.get_majorticklabels() and axis.get_majorticklabels()[0].get_rotation() else 0.0
+            texts = [t.get_text() for t in axis.get_majorticklabels()]
+            longest = room / math.sin(tilt) if tilt else (room if axis.axis_name == "y" else W)
+            texts = [short(t, size, longest) for t in texts]
+            for label, text in zip(axis.get_majorticklabels(), texts):
+                label.set_text(text)
+            axis.set_major_formatter(matplotlib.ticker.FixedFormatter(texts))
+            axis.set_view_interval(*limits, ignore=True)
+            axis.set_inverted(inverted)
+            widths = [size_of(t, size)[0] for t in texts] or [0.0]
+            height = size_of("Mg", size)[1]
+            if axis.axis_name == "y":
+                beside = max(widths)
+            elif tilt:
+                below = max(widths) * math.sin(tilt) + height * math.cos(tilt)
+                over = widths[0] * math.cos(tilt)
+        return below, beside, over
 
     def _legend_above(self) -> float:
         """How far a legend that stands above the plot box (Bars': they fill the plot) reaches
@@ -918,9 +965,11 @@ class ExploreSession:
             m = done["base"]                             # Log y changed: worked out again
         values = self.spec["values"]
         operated = self.ops_result is not None and self.ops_result.applied > 0
-        if len(values) < 2 or len(m.lines) != len(values) or operated:
+        if len(values) < 2 or not m.ids or len(m.ids) != len(m.lines) or operated:
             return m
-        units = [self._plotted_unit(v) for v in values]
+        of_line = [name for name, _ in m.ids]            # one or more curves of each value (plan 45)
+        unit_of = {v: self._plotted_unit(v) for v in values}
+        units = [unit_of[name] for name in of_line]
         distinct = list(dict.fromkeys(units))
         if len(distinct) < 2:
             return m
@@ -934,7 +983,8 @@ class ExploreSession:
             allv = np.concatenate([stored[k] for k in g])
             f, shown_unit = prefix_scale(allv[np.isfinite(allv)], unit, "auto", warn=False)
             prefixes.append((f, shown_unit))
-            names.append(", ".join(m.lines[k][1] for k in g))
+            shown = dict.fromkeys(of_line[k] for k in g)
+            names.append(", ".join(ops_mod.plot_ops.plotted_quantity(self.data, v, self.spec["complex"]).label for v in shown))
         (f1, u1), (f2, u2) = prefixes
         left = np.concatenate([stored[k] for k in groups[0]])
         right = np.concatenate([stored[k] for k in groups[1]])
@@ -1057,16 +1107,14 @@ class ExploreSession:
             a, b = apart["a"], apart["b"]
             right = self.ax.secondary_yaxis("right", functions=(lambda d: (d - b) / a, lambda r: r * a + b))
             lbd_ticks.mark_prefix(right.yaxis, *apart["prefix"])      # put on with the others (render)
-            colour = self.lines[apart["right"][0]].get_color()
-            right.set_ylabel(apart["label"], color=colour)
-            right.tick_params(colors=colour)
-            for k in apart["right"]:
-                self.lines[k].set_linestyle("--")
-            legend = self.ax.get_legend()
-            right_labels = {m.lines[k][1] for k in apart["right"]}
-            for handle, text in zip(legend.legend_handles if legend else [], legend.get_texts() if legend else []):
-                if text.get_text() in right_labels:
-                    handle.set_linestyle("--")
+            right.set_ylabel(apart["label"])
+            if len(m.lines) == len(self.spec["values"]):  # one curve each: the right axis in its curve's colour
+                colour = self.lines[apart["right"][0]].get_color()
+                right.yaxis.label.set_color(colour)
+                right.tick_params(colors=colour)
+                for k in apart["right"]:
+                    self.lines[k].set_linestyle("--")
+                self._legend_of_shown()
         # An analysis's result with its error (review A4): error bars in its colour, drawn from the
         # stored points (few: one per fitted curve), shown with their curve
         self.error_artists: List[Any] = []
@@ -1357,6 +1405,9 @@ class ExploreSession:
 
     def _why_empty(self, what: str) -> str:
         r = self.ops_result
+        if any(not on for on in (getattr(self, "chosen_by", None) or {}).values()) and (
+                self.kind != "curve" or not any(self.visible)):
+            return "No row is ticked." if self.kind == "heatmap" else "No curve is ticked."
         if r is not None and r.applied:
             return (f"Nothing to show: no {what} of '{r.grid.value.label}' has a value. The operations made "
                     "it so (e.g. Normalize of a constant trace); change them, or turn them off for the stored data.")
@@ -1368,6 +1419,20 @@ class ExploreSession:
             return None
         sizes = {np.size(y) for y, _ in self.base_model.lines}
         return "these curves have different lengths; operations need traces of one length" if len(sizes) > 1 else None
+
+    def _legend_of_shown(self) -> None:
+        """The legend made again from the curves shown (their colours and line styles as now): a
+        curve that isn't ticked isn't named (plan 45). Call under the render lock."""
+        if self.bare or self.kind != "curve":
+            return
+        labels = [label for _, label in self.model.lines]
+        for artist, label, shown in zip(self.lines, labels, self.visible):
+            artist.set_label(label if shown else f"_{label}")     # matplotlib leaves out "_…"
+        try:
+            rnd._legend(self.ax, self.style)
+        finally:
+            for artist, label in zip(self.lines, labels):
+                artist.set_label(label)
 
     def _trace_axes(self) -> List[str]:
         """The series axes of the plotted values (curves): one, or each value's own (plan 43)."""
@@ -1382,20 +1447,21 @@ class ExploreSession:
     def _apply_curves(self, chosen: Optional[set]) -> None:
         axis = self.spec.get("series") if self.base_kind == "curve" else self.spec.get("y")
         per = len(self.data.axes[axis].data) if axis else 1
+        was = list(self.visible)
         same = self.base_kind == "curve" and len(self.model.lines) == len(self.base_model.lines)
         by = getattr(self, "chosen_by", {}) or {}
         if same and self._own_traces() and self.base_model.ids:
             # each curve by its own value's series axis and position
             self.visible = [j is None or rnd.curve_axes(self.spec, n)[1] not in by or j in by[rnd.curve_axes(self.spec, n)[1]]
                             for n, j in self.base_model.ids]
-            for artist, shown in zip(self.lines, self.visible):
-                artist.set_visible(shown)
-            return
-        if not same:
-            per, chosen = 1, None                        # other traces after an operation: all shown
-        self.visible = [chosen is None or k % per in chosen for k in range(len(self.model.lines))]
+        else:
+            if not same:
+                per, chosen = 1, None                    # other traces after an operation: all shown
+            self.visible = [chosen is None or k % per in chosen for k in range(len(self.model.lines))]
         for artist, shown in zip(self.lines, self.visible):
             artist.set_visible(shown)
+        if self.visible != was:
+            self._legend_of_shown()
 
     def _apply_ops(self, ops: List[Dict[str, Any]], chosen: Optional[set], eqs: Dict[str, str]) -> bool:
         """Run the operations (on the chosen traces), then the equations, when any of them or the

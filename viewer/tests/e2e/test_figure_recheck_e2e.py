@@ -73,7 +73,8 @@ def test_f021_right_axis_limits_go_when_the_plot_has_no_right_axis(viewer, new_p
     expect(notes(fig).filter(has_text="isn't used")).to_have_count(0)
 
 
-def test_f003_a_series_curve_look_goes_when_a_second_value_is_ticked(viewer, new_page):
+def test_f003_a_series_curve_look_goes_with_its_curve(viewer, new_page):
+    """It stays while its curve is drawn, also beside a second value (which keeps One curve per, plan 45)."""
     d = lbd.Dataset("series")
     p, t = np.array([1.0, 2.0, 3.0]), np.linspace(0, 1, 20)
     d.add_axis("p", p, unit="V", label="Level")
@@ -86,6 +87,8 @@ def test_f003_a_series_curve_look_goes_when_a_second_value_is_ticked(viewer, new
     answer = rendered(page, lambda: curves.locator("select[aria-label^='Marker of']").nth(2).select_option("o"))
     assert answer["spec"]["lines"] == [{"value": "a", "index": 2, "marker": "o"}]
     answer = rendered(page, lambda: value_box(fig, "Second").click())
+    assert answer["spec"]["lines"] == [{"value": "a", "index": 2, "marker": "o"}] and answer["spec"]["series"] == "p"
+    answer = rendered(page, lambda: fig.get_by_label("One curve per", exact=True).select_option("none"))
     assert "lines" not in answer["spec"]
     expect(notes(fig).filter(has_text="isn't used")).to_have_count(0)
 

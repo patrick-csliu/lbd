@@ -42,7 +42,7 @@ view.
 | `y` | axis name | the last remaining axis | Heat maps, matrices and 3D bars: the vertical axis (the rows). |
 | `series` | axis name or `"none"` | the first other axis | Curves of a 2-D (or higher) value: one curve per point of this axis. `"none"` draws one curve and uses a slice instead. With several values: only when given (by default each value is one curve); the further values take it too when they have this axis, else their own first other axis. Bars: the bars in a group. |
 | `series_of` | object `{value: axis name or "none"}` | as `series` says | Curves of several values: a further value's own series axis, e.g. `{"Z0_hfss": "case"}`, or `"none"` for one curve of it with a slider. |
-| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based, at least one), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q; values with series axes of their own: one entry per axis (an axis without one draws every curve). The *Curves shown* lists. |
+| `select` | object `{axis: [positions]}` | every curve | Curves of a `series` axis: the curves drawn, by their positions on it (0-based; at least one curve of the plot), e.g. `{"cov[1·2]": [0, 3]}` for a matrix's entries I·I and Q·Q; values with series axes of their own: one entry per axis (an axis without one draws every curve). The *Curves shown* lists. |
 | `color` | name or `"none"` | a new scatter plot: an axis with names for its points (at most 32) | Scatter: colour the points by an axis (its coordinates) or by a value with the same axes. A short axis (e.g. the prepared state) gets one colour per point and a legend; a longer axis or a value gets a colour bar. Histogram: one histogram per point of this axis. |
 | `index` | object `{axis: index}` | `0` for each | For every dimension not shown, which point to show (0-based, whole numbers; `-1` is the last point; sliders in the viewer). Scatter: by default *all* points are drawn; an axis listed here is fixed at that index. |
 | `all` | list of axis names | none | Scatter, histogram and bars: axes whose points all go in, instead of a slider (`index`). Bars: each bar then stands for all its numbers, shown as `stat` (Explore only). |
@@ -199,7 +199,8 @@ Curves of a `series` axis, and scatter points coloured by an axis, get one colou
 colour cycle each and a legend entry (*Voltage = 0.5 V*). When the axis has more points than the
 cycle has colours, they are coloured along `image.cmap` instead, with a colour bar for that axis
 (several values: each value's curves in a line style of their own). An axis of named points
-(`elements`) always gets a legend of its names; past the cycle's colours they come again with the
+(`elements`) always gets a legend of its names; when they are long or many for the figure, without
+their axis' label, ended with "…", or (many) in a slightly smaller font, and left out with a note where even that has no room; past the cycle's colours they come again with the
 next line style (dashed, dotted …), as do the curves of several values with series axes.
 A scatter plot also uses a colour bar when the style fixes a colour scale for the axis (`vmin`,
 `vmax` or `cmap` in its quantity), or when it is coloured by a value.

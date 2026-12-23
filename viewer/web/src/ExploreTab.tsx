@@ -7,7 +7,7 @@ import type { Leading } from "./plugins/FollowResults";
 import type { AnalysisLink, PanelAnalysis } from "./plugins/AnalysisPanel";
 import { askConvert } from "./plugins/ConvertDialog";
 import { drawnAxes, drawnAxesOf } from "./api";
-import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { CSSProperties, DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useResizable } from "./resizable";
 import NumberRange from "./NumberRange";
 import { kept, KEEP_DEFAULTS, KeepParts } from "./keep";
@@ -27,7 +27,8 @@ import Contrast from "./Contrast";
 import CursorPanel, { OtherPanel } from "./CursorPanel";
 import { kindOf, useKindOf } from "./plotKinds";
 import { notInFigure } from "./plugins/plugins";
-import { DataForm, chooseCurves } from "./DataForm";
+import { DataForm } from "./DataForm";
+import { NO_VALUE, afterEmpty, chooseCurves, curveAxes } from "./curveAxes";
 import { CursorsState, NO_CURSORS } from "./cursors";
 import ExploreView, { Angle, ExploreActions, Follow, View, ViewSettings } from "./ExploreView";
 import ExportDialog, { ExportSource } from "./ExportDialog";
@@ -404,7 +405,18 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const [updating, setUpdating] = useState<string | null>(null);
   const [rec, setRec] = useState<Remembered | null>(null); // what the view shows (remembered)
   // What each panel's view reports while it is open (not remembered), by panel id.
-  const [live, setLiveMap] = useState<Record<string, Live>>({});
+  const [drawn, setLiveMap] = useState<Record<string, Live>>({});
+  // a panel with no value ticked (plan 45) shows none: its last answer without its values, its cursors unread
+  const live = useMemo(() => {
+    const none = (rec?.panels ?? []).filter((p) => p.spec.values?.length === 0 && drawn[p.id]?.resolved);
+    if (!none.length) return drawn;
+    const out = { ...drawn };
+    for (const { id } of none) {
+      const was = drawn[id].resolved!;
+      out[id] = { ...drawn[id], reading: null, resolved: { ...was, spec: { ...was.spec, values: [], curves_of: undefined, slices: [] } } };
+    }
+    return out;
+  }, [drawn, rec]);
   const liveRef = useRef(live);
   liveRef.current = live;
   const infoRef = useRef(info);
@@ -683,12 +695,14 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
           const reset = RESETS_SELECTION.some((k) => k in patch);
           // (a plot type with a shape of its own refuses Equal axes, and the change to it with them)
           if (patch.kind && kindOf(patch.kind).equalAxes === false && s.spec.axes) patch = { ...patch, axes: { ...patch.axes, ...equalPatch(false).axes } };
-          const spec = viewWith<PlotSpec>(s.spec, patch); // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
+          // the curves ticked are Explore's own view setting: a patch that says them changes them there
+          const { select, ...plot } = patch;
+          const spec = viewWith<PlotSpec>(s.spec, plot); // path by path (`lbd.bars.stat`, `axes.aspect`): undefined removes
           if (JSON.stringify(spec) !== JSON.stringify(s.spec)) shownBefore.current[id] ??= s;
           return {
             ...s,
             spec,
-            settings: reset ? { ...s.settings, select: undefined } : s.settings,
+            settings: "select" in patch ? { ...s.settings, select } : reset ? { ...s.settings, select: undefined } : s.settings,
             cursors: reset ? { ...s.cursors, at: [], active: 0 } : s.cursors,
             back: reset ? undefined : s.back,
           };
@@ -803,10 +817,22 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
     (name: string, i: number) => {
       const r = recRef.current, p = r?.panels[i];
       if (!p) return;
-      const kind = liveRef.current[p.id]?.resolved?.kind;
-      const values = liveRef.current[p.id]?.resolved?.spec.values ?? p.spec.values ?? [];
+      const open = liveRef.current[p.id]?.resolved, kind = open?.kind;
+      const values = open?.spec.values ?? p.spec.values ?? [];
       if (values.includes(name)) return;
-      panelApi(p.id).updateSpec(kind === "heatmap" || kind === "matrix" ? { values: [name], x: undefined, y: undefined } : { values: [...values, name] });
+      const now = infoRef.current, v = now?.values.find((x) => x.name === name);
+      // as ticking it in the form does (curveAxes.ts)
+      const spec = open && { ...open.spec, kind };
+      const curves = now && spec && kind === "curve" ? curveAxes(now, spec, p.settings.select) : null;
+      panelApi(p.id).updateSpec(
+        kind === "heatmap" || kind === "matrix"
+          ? { values: [name], x: undefined, y: undefined }
+          : now && spec && v && !values.length
+            ? afterEmpty(spec, p.settings.select, v)
+            : curves && v && curves.fits(v)
+              ? curves.add(name)
+              : { values: [...values, name] },
+      );
       setActive(i);
     },
     [panelApi, setActive],
@@ -973,6 +999,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
   const actLive = live[act.id] ?? NO_LIVE;
   // the active panel's plot goes to the Figure page, asking what goes with it (20.2 points 5, 9)
   const openFigure = () => {
+    if (act.spec.values?.length === 0) return toast(`${NO_VALUE.slice(0, -1)}: tick one first.`, "info");
     const r = actLive.resolved;
     if (!r) return onOpenInFigure(undefined);
     onOpenInFigure(handoverOf(info, r, act, actLive, several ? `panel ${rec.active + 1}` : ""));
@@ -996,7 +1023,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
         // (a plugin's result says which it is of: a centre of the fit along x, or along y)
         return v ? `${v.label || v.name}${v.unit ? ` (${unitText(v.unit)})` : ""}${v.group ? ` · ${v.group.title}` : ""}` : name;
       })
-      .join(", ");
+      .join(", ") || "No value";
   const full = n >= MAX_PANELS;
   // The other panels at the same x as the active one (their read-outs at the shared cursor).
   const othersAtX: OtherPanel[] = rec.panels
@@ -1372,6 +1399,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                   >
                     {live[p.id]?.resolved && <PanelResults path={path} panel={viewOf(p.id, live[p.id])} starting={p.id === about.id && insp.open && insp.tab.startsWith("analysis:")} />}
                     <ExploreView
+                      empty={p.spec.values?.length === 0}
                       key={`${viewKey}-${panelKeys[p.id] ?? 0}`}
                       active={!several || i === rec.active}
                       info={info}
@@ -1455,7 +1483,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
             className="explore-inspector"
             tabs={[
               { id: "about", label: "About", content: () => <FileDetails info={info} part="about" /> },
-              { id: "cursors", label: "Cursors", content: () => cursorPanel ?? <p className="muted small">Opening…</p> },
+              { id: "cursors", label: "Cursors", content: () => (act.spec.values?.length === 0 ? <p className="muted small">{NO_VALUE}</p> : null) ?? cursorPanel ?? <p className="muted small">Opening…</p> },
               { id: "file", label: "Values & axes", content: () => <FileDetails info={info} layout="library" part="tables" /> },
               { id: "meta", label: "Metadata", content: () => <FileDetails info={info} metaFilter layout="library" part="meta" /> },
               { id: "labels", label: "Labels", content: () => <FileLabels path={path} /> },
@@ -1464,7 +1492,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                     id: `analysis:${tab}`,
                     label: tab,
                     room: 350,
-                    content: () => (
+                    content: () => (act.spec.values?.length === 0 ? <p className="muted small">{NO_VALUE}</p> : (
                       <AnalysisTab
                         path={path}
                         tab={tab}
@@ -1485,7 +1513,7 @@ export default function ExploreTab({ path, onOpenInFigure, onError, onMenu, onTi
                         onSource={(of) => addPanel({ values: [of.value], kind: of.across ? "heatmap" : "curve", x: of.along, ...(of.across ? { y: of.across } : {}) }, true)}
                         onValues={() => void valuesMade()}
                       />
-                    ),
+                    )),
                   }))
                 : []),
             ]}
@@ -1710,14 +1738,16 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
   const [sections, setSection] = useFolds(SECTIONS_KEY, { data: true }, OPEN_SECTION_EVENT);
   const row = useKindOf(resolved?.kind ?? asked.kind);
   if (!resolved)
-    return failed ? (
+    return failed || asked.values?.length === 0 ? (
       // the controls that can fix it stay (F-1516): the reason in view, the values and the plot
       // type of what was asked; the rest comes back once a plot is shown
       <div className="controls">
         {heading && <h2 className="panel-heading">{heading}</h2>}
-        <Problem className="controls-problem">
-          <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
-        </Problem>
+        {failed && asked.values?.length !== 0 && (
+          <Problem className="controls-problem">
+            <strong>This plot can't be shown:</strong> {failed.charAt(0).toUpperCase() + failed.slice(1)}
+          </Problem>
+        )}
         <label className="field">
           <span>Plot type</span>
           <PlotKindSelect path={info.path} value={asked.kind ?? ""} first={asked.values?.[0]} offered={info.values.map((v) => v.name).join("|")} page="explore" onChoose={(k) => updateSpec({ kind: k })} />
@@ -1731,7 +1761,6 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
                   <input
                     type="checkbox"
                     checked={on}
-                    disabled={on && (asked.values ?? []).length === 1}
                     onChange={(e) => updateSpec({ values: e.target.checked ? [...(asked.values ?? []), v.name] : (asked.values ?? []).filter((n) => n !== v.name) })}
                   />
                   {v.label || v.name}
@@ -1788,6 +1817,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         info={info}
         kind={kind}
         spec={r}
+        select={settings.select}
         update={updateSpec}
         kindProps={{ settings, updateSettings, angle, setAngle, look }}
         asCurves={onAsCurves}
@@ -1806,7 +1836,7 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
         afterSlices={
           traceAxes.length ? (
             <>
-              {traceAxes.map((axis, k) => (
+              {traceAxes.map((axis) => (
                 <AxisSelect
                   key={axis}
                   path={info.path}
@@ -1815,8 +1845,8 @@ function ExploreControls({ heading, info, resolved, asked, settings, updateSpec,
                   title={kind === "curve" ? `Curves shown (${label(axis)})` : `Rows in the map (${label(axis)})`}
                   chosen={settings.select?.[axis] ?? null}
                   onChange={(chosen) => updateSettings({ select: chooseCurves(settings.select, axis, chosen) })}
-                  open={k === 0 ? listOpen : undefined}
-                  onOpen={k === 0 ? onListOpen : undefined}
+                  open={axis === traceAxis ? listOpen : undefined}
+                  onOpen={axis === traceAxis ? onListOpen : undefined}
                 />
               ))}
             </>
