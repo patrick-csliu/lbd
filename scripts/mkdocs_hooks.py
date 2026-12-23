@@ -1,8 +1,8 @@
 """MkDocs hooks for the LBD documentation.
 
 - Shows the release version in the site name (from scripts/check_versions.py).
-- Links the GitHub repository only in the published site (LBD_DOCS_PUBLISH=1): the Help inside
-  the viewer asks nothing online.
+- Makes the header's GitHub link a plain link, except in the published site (LBD_DOCS_PUBLISH=1):
+  the Help inside the viewer asks nothing online.
 - Replaces the tables made from the code, so the documentation can never disagree with it:
   {{ style_table("LegendChoices") }} (a model of LBD's own style settings: type, default, allowed
   values, description, from lbd.plot.style), {{ rcparams_table() }} (every rcParam: help,
@@ -53,12 +53,26 @@ def on_config(config, **kwargs):
     config["copyright"] = f"{config['copyright']} · {described}" if config.get("copyright") else described
     _REDIRECTS.clear()
     _REDIRECTS.update(_read_redirects())
-    if os.environ.get("LBD_DOCS_PUBLISH") != "1":
-        # The Help inside the viewer (and a site opened from disk) never goes online: the theme's
-        # repository widget would ask api.github.com on every page, also after "No, never go
-        # online". Only the published site (docs.yml sets LBD_DOCS_PUBLISH=1) links the repository.
-        config["repo_url"] = config["repo_name"] = config["edit_uri"] = None
+    if not _published():
+        config["edit_uri"] = None
     return config
+
+
+def _published() -> bool:
+    return os.environ.get("LBD_DOCS_PUBLISH") == "1"    # set by .github/workflows/docs.yml
+
+
+def _plain_repository_link(html):
+    """The page with the theme's repository widget as a plain link, except in the published site.
+
+    The theme's script asks api.github.com for the widget's stars on every page, also after "No,
+    never go online". It finds the widget by this attribute; without it, only a click goes online.
+    """
+    return html if _published() or not html else html.replace(' data-md-component="source"', "")
+
+
+def on_post_template(output_content, template_name, config, **kwargs):
+    return _plain_repository_link(output_content)       # 404.html
 
 
 # ---- style tables ---------------------------------------------------------------------
@@ -398,7 +412,9 @@ def _relative(from_page: str, target: str) -> str:
 
 
 def on_post_page(output, page, config, **kwargs):
-    """A page some of whose sections moved to other pages sends a visitor of such a section on."""
+    """Help's GitHub link is a plain link; a page some of whose sections moved to other pages sends
+    a visitor of such a section on."""
+    output = _plain_repository_link(output)
     here = page.file.dest_uri
     moved = {old.partition("#")[2]: _relative(here, new) for old, new in _REDIRECTS.get("anchors", {}).items()
              if old.partition("#")[0] == here}

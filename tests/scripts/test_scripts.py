@@ -237,9 +237,11 @@ def test_on_config_sets_the_version(hooks):
     assert re.fullmatch(r"LBD \d+\.\d+\.\d+(-dev)?", config["site_name"]) and config["extra"]["version"]
 
 
-def test_only_the_published_site_links_the_repository(hooks, monkeypatch):
+def test_only_the_published_site_asks_github(hooks, monkeypatch):
     """F-308: the theme's repository widget asks api.github.com on every page; the Help inside the
-    viewer must never go online, so only the published build (LBD_DOCS_PUBLISH=1) keeps it."""
+    viewer must never go online by itself, so there it is a plain link (no widget's attribute)."""
+    widget = '<a href="https://github.com/x/y" class="md-source" data-md-component="source">'
+
     def built(publish):
         if publish:
             monkeypatch.setenv("LBD_DOCS_PUBLISH", "1")
@@ -247,15 +249,18 @@ def test_only_the_published_site_links_the_repository(hooks, monkeypatch):
             monkeypatch.delenv("LBD_DOCS_PUBLISH", raising=False)
         config = {"site_name": "LBD", "extra": {}, "repo_url": "https://github.com/x/y",
                   "repo_name": "x/y", "edit_uri": "edit/main/docs/"}
-        return hooks.on_config(config)
+        return hooks.on_config(config), hooks.on_post_template(widget, "404.html", config)
 
-    assert built(False)["repo_url"] is None and built(False)["edit_uri"] is None
-    assert built(True)["repo_url"] == "https://github.com/x/y"
+    config, link = built(False)
+    assert config["repo_url"] == "https://github.com/x/y" and config["edit_uri"] is None
+    assert link == '<a href="https://github.com/x/y" class="md-source">'
+    config, link = built(True)
+    assert config["edit_uri"] == "edit/main/docs/" and link == widget
 
 
-def test_the_viewers_help_has_no_repository_widget(tmp_path, monkeypatch):
-    """F-308: the site as the viewer ships it has no repository widget (the part of a page that
-    asks api.github.com) and no edit links."""
+def test_the_viewers_help_links_the_repository_without_asking_it(tmp_path):
+    """F-308: every page of the site as the viewer ships it has the header's GitHub link, but not
+    as the theme's widget (which asks api.github.com), and no edit links."""
     import os
     import sys
 
@@ -265,8 +270,10 @@ def test_the_viewers_help_has_no_repository_widget(tmp_path, monkeypatch):
     r = subprocess.run([sys.executable, "-m", "mkdocs", "build", "-q", "-d", str(tmp_path / "site")],
                        cwd=repo, env=env, capture_output=True, text=True)
     assert r.returncode == 0, r.stderr
-    page = (tmp_path / "site" / "index.html").read_text(encoding="utf-8")
-    assert 'data-md-component="source"' not in page and "github.com/patrick-csliu" not in page
+    for name in ("index.html", "404.html", "getting-started/install.html"):
+        page = (tmp_path / "site" / name).read_text(encoding="utf-8")
+        assert 'href="https://github.com/patrick-csliu/lbd" title=' in page, name
+        assert 'data-md-component="source"' not in page and "/edit/main/" not in page, name
 
 
 def test_release_version_mismatch_warns_and_shows_dev(hooks, monkeypatch, caplog):

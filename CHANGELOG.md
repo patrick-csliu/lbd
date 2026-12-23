@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Help**
+
+- **Help links LBD's GitHub page**, at the top right of every page (in the ☰ menu of a narrow window), as the online docs do. It is a plain link: Help still asks nothing online, only a click opens GitHub.
+
 **Values and curves** (plan 45)
 
 - **Every value can be unticked**, also the last one: the plot is then empty and says "No value is ticked" (in Explore and on the Figure page, for curves, scatter, bars and histograms). Nothing is saved or exported meanwhile, and the view saved in the file stays. **None** in **Curves shown** works the same way; the Figure page refused it.
