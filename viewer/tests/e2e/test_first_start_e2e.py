@@ -22,7 +22,9 @@ def say_where(dialog, kind):
     """Every folder in the list gets this answer."""
     expect(dialog.locator(".first-start-folders li").first).to_be_visible()
     for item in dialog.locator(".first-start-folders li").all():
-        item.locator("button.link").click()
+        link = item.locator("button.link")
+        if link.get_attribute("aria-expanded") != "true":               # (one without an answer is open: plan 44)
+            link.click()
         dialog.get_by_role("radio", name=re.compile(f"^{kind}")).check()
         dialog.get_by_role("button", name="Done").click()
 
@@ -51,12 +53,11 @@ def test_a_first_start_asks_until_answered(viewer, cfg, context):
     # where each folder is kept, said in the same place: nothing is chosen, and Next waits for it
     expect(dialog.locator(".first-start-buttons").get_by_role("button", name="Next")).to_be_disabled()
     expect(dialog).to_contain_text("Say first where")
-    dialog.locator(".first-start-folders li").first.locator("button.link").click()
+    expect(dialog.locator(".first-start-buttons").get_by_role("button", name="Next")).to_have_attribute("title", re.compile("^Say first where"))
     for box in dialog.get_by_role("radio").all():
         expect(box).not_to_be_checked()
     expect(dialog).to_contain_text("LBD reads your files to list and search them")         # why it matters, and what each means
     expect(dialog).to_contain_text("opening one downloads it")
-    dialog.get_by_role("button", name=re.compile("where is it kept")).first.click()
     say_where(dialog, "Synced with other computers")
     dialog.locator(".first-start-folders li").first.locator("button.link").click()
     # what a sync tool must do (plan 24, reminder R1), with the Help page
@@ -113,6 +114,7 @@ def test_folders_are_kept_until_start_and_can_be_removed(viewer, cfg, context, t
     page.goto(viewer.url)
     dialog = first_start(page)
     expect(page.get_by_role("tab", name="Library")).to_have_count(0)    # nothing else runs meanwhile
+    say_where(dialog, "Only on this computer")
     dialog.get_by_label("A folder's path").fill(str(other))
     dialog.locator(".folder-add").get_by_role("button", name="Add…").click()
     expect(dialog.locator(".folder-add-path")).to_have_text(str(other.resolve()))
@@ -186,6 +188,7 @@ def test_a_typed_folder_is_checked_at_once_and_may_be_in_quotes(viewer, cfg, con
     page = context.new_page()
     page.goto(viewer.url)
     dialog = first_start(page)
+    say_where(dialog, "Only on this computer")
     folders = dialog.locator(".first-start-folders li")
     expect(folders).not_to_have_count(0)
     before = folders.count()
@@ -197,3 +200,56 @@ def test_a_typed_folder_is_checked_at_once_and_may_be_in_quotes(viewer, cfg, con
     add_folder(dialog, f'"{other}"')
     expect(folders).to_have_count(before + 1)
     expect(folders.last.locator("span")).to_have_text(str(other.resolve()))
+
+
+def two_folders(cfg, tmp_path):
+    """Settings as after `lbd-view one two` on a first start: two folders, none answered."""
+    fresh(cfg)
+    s = cfg.settings()
+    s["roots"], s["folder_kinds"] = [], []
+    for name in ("one", "two"):
+        (tmp_path / name).mkdir()
+        s["roots"].append(str((tmp_path / name).resolve()))
+    cfg._save_settings(s)
+    return s["roots"]
+
+
+def test_a_folder_is_shown_once_and_its_question_is_open_from_the_start(viewer, cfg, context, tmp_path):
+    """Plan 44: with the question open the path stood in the list and again as its heading, like two
+    folders; and Next was grey until a small link was found."""
+    one, two = two_folders(cfg, tmp_path)
+    page = context.new_page()
+    page.goto(viewer.url)
+    dialog = first_start(page)
+    rows = dialog.locator(".first-start-folders li")
+    question = dialog.get_by_role("group", name=f"Where {one} is kept")
+    expect(question).to_be_visible()                                    # nothing to click first
+    expect(rows.first.get_by_role("group", name=f"Where {one} is kept")).to_be_visible()   # in its folder's row
+    expect(dialog.get_by_text(one, exact=True)).to_have_count(1)
+    question.get_by_role("radio", name=re.compile("^Only on this computer")).check()
+    question.get_by_role("button", name="Done").click()
+    expect(dialog.get_by_role("group", name=f"Where {two} is kept")).to_be_visible()       # the next one without an answer
+    say_where(dialog, "Only on this computer")
+    expect(dialog.get_by_role("radio")).to_have_count(0)
+    for path in (one, two):
+        expect(dialog.get_by_text(path, exact=True)).to_have_count(1)                      # closed: once too
+    expect(dialog.locator(".first-start-buttons").get_by_role("button", name="Next")).to_be_enabled()
+
+
+def test_a_listed_folder_says_what_syncs_it_and_an_answer_given_stays(viewer, cfg, context, tmp_path):
+    """Plan 44: only a folder chosen in the window was asked about; one given at the start wasn't."""
+    one, two = two_folders(cfg, tmp_path)
+    page = context.new_page()
+    page.route("**/api/check-folder", lambda r: r.fulfill(
+        json={"path": r.request.post_data_json["path"], "network": False, "sync": "Some Drive"}))
+    page.goto(viewer.url)
+    dialog = first_start(page)
+    synced = dialog.get_by_role("radio", name=re.compile("^Synced with other computers"))
+    expect(dialog).to_contain_text("your system says Some Drive syncs it")
+    expect(synced).to_be_checked()
+    dialog.get_by_role("radio", name=re.compile("^Only on this computer")).check()
+    row = dialog.locator(".first-start-folders li").first.locator("button.link")
+    row.click()                                                         # closed and opened: asked again
+    row.click()
+    expect(dialog).to_contain_text("your system says Some Drive syncs it")
+    expect(dialog.get_by_role("radio", name=re.compile("^Only on this computer"))).to_be_checked()

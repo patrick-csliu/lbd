@@ -772,7 +772,10 @@ def first_start(page: Page, url: str, ctx) -> None:
         dialog = page.locator("dialog.first-start")
         dialog.wait_for()
         page.wait_for_timeout(500)
-        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span'))
+        kept = page.locator(".first-start-folders li button.link").first     # its question opens and closes in its row
+        if kept.get_attribute("aria-expanded") == "true":
+            kept.click()
+        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folder > span'))
             el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
         page.locator(".folder-add .row input").fill(r"D:\Simulations")
         mark(page, [
@@ -787,8 +790,9 @@ def first_start(page: Page, url: str, ctx) -> None:
         # where a folder is kept, asked in the same place
         page.reload()
         dialog.wait_for()
-        page.locator(".first-start-folders li button.link").first.click()
-        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folders span, .folder-add-path'))
+        if kept.get_attribute("aria-expanded") != "true":
+            kept.click()
+        page.evaluate(r"""() => { for (const el of document.querySelectorAll('.first-start-folder > span'))
             el.textContent = String.raw`C:\Users\me\Documents\Lab data`; }""")
         dialog.get_by_role("radio").nth(1).check()
         page.wait_for_timeout(300)

@@ -10,8 +10,9 @@ minutes; every answer can be changed later in ⚙ Settings.
 3. The folders chosen so far, each with where it is kept: click that to change it. **×** takes a folder out of the list.
 4. **Next** goes on to the following question; **Back** returns.
 
-It asks only what matters for your data. The first question needs at least one folder before
-**Next**; the others start with their first answer chosen. Nothing is saved, and no folder is
+It asks only what matters for your data. The first question needs at least one folder, and where
+each is kept, before **Next** (a folder given at the start, `lbd-view <folder>`, has that question
+open in its row at once); the others start with their first answer chosen. Nothing is saved, and no folder is
 read, until **Start** on the last question. Closing the page half-way asks again next time.
 After an upgrade, with folders already set, only the last question is asked.
 

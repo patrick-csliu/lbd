@@ -31,7 +31,11 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
   const [step, setStep] = useState<"folders" | "edits" | "previews" | "updates">(needed === "all" ? "folders" : "updates");
   const [roots, setRoots] = useState<string[]>(state.roots); // e.g. a folder given to lbd-view
   const [kinds, setKinds] = useState<Record<string, FolderKind>>(state.folder_kinds);
-  const [asking, setAsking] = useState<string | null>(null); // a folder in the list whose place is being said
+  // the folder in the list whose place is being said, its question open in its row: at first one not
+  // answered yet (given to lbd-view), as Next waits for it (plan 44)
+  const [asking, setAsking] = useState<string | null>(() => state.roots.find((r) => !state.folder_kinds[r]) ?? null);
+  // what the system says of the folders asked about, as for a folder added here (FolderAdd)
+  const [found, setFound] = useState<Record<string, { network?: boolean; sync?: string | null; problem?: string }>>({});
   const [edits, setEdits] = useState<DataFileEdits>("in_place");
   const [previews, setPreviews] = useState<PreviewMode>("all");
   const [updates, setUpdates] = useState(true);
@@ -41,11 +45,28 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
     const d = ref.current;
     if (d && !d.open) d.showModal();
   }, []);
+  useEffect(() => {
+    if (!needed || !asking) return;
+    let gone = false;
+    api.checkFolder(asking).then(
+      ({ network, sync }) => {
+        if (gone) return;
+        setFound((all) => ({ ...all, [asking]: { network, sync } }));
+        if (sync) setKinds((all) => (all[asking] ? all : { ...all, [asking]: "synced" })); // an answer given stays
+      },
+      (e) => !gone && setFound((all) => ({ ...all, [asking]: { problem: (e as Error).message } })),
+    );
+    return () => {
+      gone = true;
+    };
+  }, [asking, needed]);
   if (!needed) return null;
 
   const anySynced = roots.some((r) => kinds[r] === "synced");
   const online = roots.some((r) => kinds[r] === "online");
   const unsaid = roots.find((r) => !kinds[r]);
+  /** After folder `r` is answered or removed: the next one without an answer, or null. */
+  const nextUnsaid = (r: string) => roots.find((x) => x !== r && !kinds[x]) ?? null;
   const finish = async () => {
     setSaving(true);
     setError(null);
@@ -75,6 +96,7 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
   const back = () =>
     setStep(step === "updates" ? "previews" : step === "previews" && anySynced ? "edits" : "folders");
   const ready = step !== "folders" || (roots.length > 0 && !unsaid);
+  const waits = ready ? undefined : unsaid ? `Say first where “${baseName(unsaid) || unsaid}” is kept` : "Add a folder first";
 
   return (
     <dialog
@@ -90,27 +112,36 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
           <ul className="first-start-folders">
             {roots.map((r) => (
               <li key={r}>
-                <span title={r}>{r}</span>
-                <button className="link small" aria-expanded={asking === r} title="Where it is kept: click to change it" onClick={() => setAsking((a) => (a === r ? null : r))}>
-                  {kinds[r] ? FOLDER_KINDS[kinds[r]].short : "where is it kept?"}
-                </button>
-                <RemoveButton what={r} title="Remove this folder from the list" onClick={() => (setRoots((rs) => rs.filter((x) => x !== r)), setAsking(null))} />
+                <div className="first-start-folder">
+                  <span title={r}>{r}</span>
+                  <button className="link small" aria-expanded={asking === r} title="Where it is kept: click to change it" onClick={() => setAsking((a) => (a === r ? null : r))}>
+                    {kinds[r] ? FOLDER_KINDS[kinds[r]].short : "where is it kept?"}
+                  </button>
+                  <RemoveButton
+                    what={r}
+                    title="Remove this folder from the list"
+                    onClick={() => {
+                      setRoots((rs) => rs.filter((x) => x !== r));
+                      if (asking === r) setAsking(nextUnsaid(r));
+                    }}
+                  />
+                </div>
+                {asking === r && (
+                  // in its folder's row, under its path (a heading with the path again looked like a second folder)
+                  <div className="folder-add" role="group" aria-label={`Where ${r} is kept`}>
+                    <FolderKindQuestion kind={kinds[r] ?? null} onKind={(k) => setKinds((all) => ({ ...all, [r]: k }))} network={found[r]?.network} sync={found[r]?.sync} />
+                    {found[r]?.problem && <p className="error-text small">{found[r].problem}</p>}
+                    <div className="folder-add-buttons">
+                      <button onClick={() => setAsking(nextUnsaid(r))} disabled={!kinds[r]} title={kinds[r] ? undefined : "Say first where the folder is kept"}>
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
               </li>
             ))}
           </ul>
-          {asking && roots.includes(asking) ? (
-            <div className="folder-add" role="group" aria-label={`Where ${asking} is kept`}>
-              <p className="folder-add-path" title={asking}>
-                {asking}
-              </p>
-              <FolderKindQuestion kind={kinds[asking] ?? null} onKind={(k) => setKinds((all) => ({ ...all, [asking]: k }))} />
-              <div className="folder-add-buttons">
-                <button onClick={() => setAsking(null)} disabled={!kinds[asking]}>
-                  Done
-                </button>
-              </div>
-            </div>
-          ) : (
+          {!asking && (
             <FolderAdd
               first
               taken={roots}
@@ -121,7 +152,7 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
               }}
             />
           )}
-          {roots.length > 0 && unsaid && !asking && <p className="small muted">Say first where “{baseName(unsaid) || unsaid}” is kept.</p>}
+          {roots.length > 0 && unsaid && <p className="small">{waits}.</p>}
         </section>
       )}
       {step === "edits" && (
@@ -184,7 +215,7 @@ export function FirstStart({ state, onSettings }: { state: AppState; onSettings:
             {needed === "all" ? "Start" : "OK"}
           </button>
         ) : (
-          <button className="primary" disabled={!ready} onClick={next}>
+          <button className="primary" disabled={!ready} title={waits} onClick={next}>
             Next
           </button>
         )}

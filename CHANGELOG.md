@@ -7,6 +7,10 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**First start** (plan 44)
+
+- **A folder is shown once while LBD asks where it is kept**: the question opens in the folder's own row; its path stood there a second time, as if there were two folders. For a folder without an answer (one given to `lbd-view`) the question is open from the start, says when your system syncs the folder, as for a folder chosen there, and **Next** says what it waits for.
+
 **Plots** (plan 43)
 
 - **A slider's ‹ › step from the point shown**: after the slider was dragged or a value typed, they stepped on from where they last went, so one click could jump to the end (› to point 7, dragged back to 1, › went to point 8) or do nothing.
