@@ -64,26 +64,35 @@ def _scales(r, p: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:
     first = r(p)
     out = np.empty(p.size)
     for j in range(p.size):
-        h, best = 1e-6 * (abs(p[j]) or 1.0), None
-        for _ in range(60):
-            q = p.copy()
-            step = _step(p[j], h, low[j], high[j])
-            q[j] += step
-            d = float(np.linalg.norm(r(q) - first)) if step else 0.0
-            if not math.isfinite(d):
-                h /= 100
-                continue
-            if d > 1e-3:                                   # too wide to say how it changes here
-                best, h = abs(step) / d, h * 1e-5 / d
-                continue
-            if d > 1e-9:
-                best = abs(step) / d
-                break
-            if best is not None or h > 1e6 * (abs(p[j]) or 1.0):
-                break                                      # nothing between too small and too wide, or it does nothing
-            h *= 1000
-        out[j] = best if best else abs(p[j]) or 1.0
+        # A value that is zero but for rounding (an angle of 4e-16) says nothing about the parameter's size:
+        # when steps of its own size do nothing, it is looked at as a zero is, from steps of about 1.
+        found = _scale(r, first, p, j, abs(p[j]) or 1.0, low, high)
+        if found is None and 0 < abs(p[j]) < 1:
+            found = _scale(r, first, p, j, 1.0, low, high)
+        out[j] = found or abs(p[j]) or 1.0
     return out
+
+
+def _scale(r, first: np.ndarray, p: np.ndarray, j: int, about: float, low: np.ndarray, high: np.ndarray) -> Optional[float]:
+    """The scale of parameter `j`, looked for from steps of `about`'s size; None when no step changes anything."""
+    h, best = 1e-6 * about, None
+    for _ in range(60):
+        q = p.copy()
+        step = _step(p[j], h, low[j], high[j])
+        q[j] += step
+        d = float(np.linalg.norm(r(q) - first)) if step else 0.0
+        if not math.isfinite(d):
+            h /= 100
+            continue
+        if d > 1e-3:                                       # too wide to say how it changes here
+            best, h = abs(step) / d, h * 1e-5 / d
+            continue
+        if d > 1e-9:
+            return abs(step) / d
+        if best is not None or h > 1e6 * about:
+            break                                          # nothing between too small and too wide, or it does nothing
+        h *= 1000
+    return best
 
 
 def _derivatives(r, p: np.ndarray, steps: np.ndarray, low: np.ndarray, high: np.ndarray) -> np.ndarray:

@@ -910,3 +910,19 @@ def test_the_readmes_scripts_work_as_written(tmp_path):
     assert_recovered(r, {"size": 1.5, "rate": 0.4}, tolerance=0.01)
     assert r.derived["turn"] == pytest.approx(2 * np.pi / 0.4, rel=0.01) and r.units["turn"] == "s"
     assert r.warnings == ["less than one turn"]
+
+
+@pytest.mark.parametrize("nearly", [0.0, 1e-17, 4.5e-16, 1e-19, -1e-22, 1e-40, 1e-300])
+def test_a_value_that_is_zero_but_for_rounding_is_fitted_as_a_zero_is(nearly):
+    """Steps of such a value's own size do nothing: it stayed where it was, without an error."""
+    from lbd_fit import engine
+
+    x = np.linspace(-1.0, 1.0, 50)
+    y = 2 * x + 0.3 + 0.01 * np.random.default_rng(1).normal(size=50)
+    got = engine.fit("line", [x], y, start={"intercept": nearly})
+    assert got.parameters["intercept"] == pytest.approx(0.3, abs=0.01) and 0 < got.errors["intercept"] < 0.01
+
+    xx, yy = np.meshgrid(np.linspace(0, 10, 101), np.linspace(-2, 2, 31))       # a spot that isn't turned: its angle ends there
+    spot = 0.1 + 1.5 * np.exp(-0.5 * (((xx - 5) / 1.2) ** 2 + ((yy - 0.5) / 0.6) ** 2))
+    got = engine.fit("gaussian_2d", [xx, yy], spot, start={"angle": nearly})
+    assert all(np.isfinite(e) for e in got.errors.values()) and not got.notes
