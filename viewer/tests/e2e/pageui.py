@@ -7,6 +7,9 @@ import time
 import httpx
 from playwright.sync_api import Page, expect
 
+#: The computed `cursor` of LBD's own pointer over a plot (`--plot-pointer` in styles.css).
+LBDS_CROSS = re.compile(r'^url\("data:image/svg\+xml,.*"\) 12 12, crosshair$')
+
 
 def exactly(name: str) -> re.Pattern:
     return re.compile(rf"^{re.escape(name)}$")

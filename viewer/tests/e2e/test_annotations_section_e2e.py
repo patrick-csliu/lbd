@@ -7,7 +7,7 @@ import numpy as np
 from playwright.sync_api import expect
 
 import lbd
-from pageui import row, section
+from pageui import LBDS_CROSS, row, section
 from test_histogram_e2e import rendered
 
 
@@ -44,6 +44,9 @@ def test_a_line_placed_by_clicking_is_in_the_file_numbers(viewer, new_page):
     assert first["spec"]["frame"]["xscale"] == "linear"
     ann.get_by_role("button", name="│ line").click()
     expect(ann.get_by_role("status")).to_contain_text("Click where the vertical line goes")
+    box = fig.locator(".figure img").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2, steps=3)
+    expect(fig.locator(".figure img")).to_have_css("cursor", LBDS_CROSS)            # LBD's own pointer (plan 43)
     answer = rendered(page, lambda: click_at(page, fig, first, 7.0e9, 0.8))       # the file's numbers: Hz, V
     call = answer["spec"]["calls"][0]
     assert call["method"] == "axvline" and abs(call["args"][0] - 7.0e9) < 2e5     # within a pixel or two

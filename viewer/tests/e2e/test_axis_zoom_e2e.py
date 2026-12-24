@@ -5,7 +5,7 @@ plot everything is as before. (The wheel over the numbers zoomed both axes, arou
 import lbd
 import numpy as np
 import pytest
-from pageui import row
+from pageui import LBDS_CROSS, row
 from playwright.sync_api import expect
 from test_explore_e2e import explore, frames, small_map  # noqa: F401 - the fixture
 
@@ -74,7 +74,7 @@ def test_the_pointer_says_so_and_inside_the_plot_nothing_changed(small_map, new_
         expect(overlay).to_have_css("cursor", cursor)
         assert "double-click: show all of it" in overlay.get_attribute("title")
     page.mouse.move(*spot(page, meta, "plot"))
-    expect(overlay).to_have_css("cursor", "crosshair")
+    expect(overlay).to_have_css("cursor", LBDS_CROSS)
     assert not overlay.get_attribute("title")
     both = wheel(page, meta, "plot")
     assert span(both["xlim"]) < span(meta["xlim"]) and span(both["ylim"]) < span(meta["ylim"])

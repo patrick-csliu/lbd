@@ -1847,7 +1847,7 @@ export default function ExploreView({
     const axis = m && !box.current && !pan.current && cursorAt(x, y) === null ? axisUnder(m, x, y) : null;
     if (axis) (e.target as HTMLCanvasElement).style.cursor = axis === "x" ? "ew-resize" : "ns-resize";
     else if (!box.current && !pan.current) {
-      (e.target as HTMLCanvasElement).style.cursor = cursorAt(x, y) !== null ? (readingRef.current?.type === "vertical" ? "ew-resize" : readingRef.current?.type === "horizontal" ? "ns-resize" : "move") : "crosshair";
+      (e.target as HTMLCanvasElement).style.cursor = cursorAt(x, y) !== null ? (readingRef.current?.type === "vertical" ? "ew-resize" : readingRef.current?.type === "horizontal" ? "ns-resize" : "move") : "";   // "": LBD's own cross, from the style sheet
     }
     if (box.current) {
       box.current = { ...box.current, x1: x, y1: y };
