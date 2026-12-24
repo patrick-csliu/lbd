@@ -4,7 +4,7 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
-## 3.3.0 (2026-12-23)
+## 3.3.1 (2026-12-24)
 
 - Curves of named points (one per model, sample, state …) always get a legend of their names, and
   each looks different; **Curves shown** lists the names too ([Plotting](viewer/plotting.md)).
