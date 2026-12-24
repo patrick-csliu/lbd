@@ -6,6 +6,10 @@ before an upgrade.
 
 ## 3.3.1 (2026-12-24)
 
+- Fixed: in Explore the mouse pointer could still be white on a white plot.
+
+## 3.3.0 (2026-12-23)
+
 - Curves of named points (one per model, sample, state …) always get a legend of their names, and
   each looks different; **Curves shown** lists the names too ([Plotting](viewer/plotting.md)).
 - Values along different axes of the same unit are drawn together, such as a model at 241 widths and
@@ -14,8 +18,8 @@ before an upgrade.
 - A curve keeps its colour whichever others are shown, and long names in a legend are shortened
   instead of squeezing the plot. *Saved figures may look different:* one that shows only some curves
   of a list, or has long names.
-- Fixed: a slider's **›** could jump to the end after the slider was dragged; the mouse pointer
-  could be white on a white plot; the first start showed a folder twice.
+- Fixed: a slider's **›** could jump to the end after the slider was dragged; the first start
+  showed a folder twice; placing something on the Figure page, the pointer could be white.
 - For plugins that fit: complex values, also on a scatter plot, and settings that depend on the
   model chosen.
 - Help links LBD's GitHub page.

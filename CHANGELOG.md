@@ -5,7 +5,15 @@ The file format has its own version (`lbd_version`, currently 3.0; a file is wri
 lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with categories, 2.0 with an axis group,
 3.0 with a data point of a shape).
 
+## Unreleased
+
 ## 3.3.1 (2026-12-24)
+
+**Explore**
+
+- **Over a plot the mouse pointer stays LBD's own dark cross when the mouse moves**: in 3.3.0 every move in Explore brought back Windows' crosshair, which can be a thin white cross, unseen on the white figure.
+
+## 3.3.0 (2026-12-23)
 
 **Help**
 
