@@ -58,6 +58,8 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   the folder out of the Library any more.
 - **Save as CSV or picture**: a yes to "replace?" counts once; the next save to the same place asks again.
 - **`lbd-view --port` or `--idle-exit`** while LBD Viewer is running already says that they change nothing.
+- **LBD Viewer stops at once again** when it was installed with `uv` and newer packages (anyio 4.17):
+  it took 10 s, and `lbd-view --stop` said that it was still running.
 
 **Pages**
 

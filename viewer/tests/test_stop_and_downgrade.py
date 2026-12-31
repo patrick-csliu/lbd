@@ -223,3 +223,35 @@ def test_a_library_index_of_a_newer_version_is_built_again(tmp_path):
     db = sqlite3.connect(tmp_path / "db" / "library.sqlite")
     assert db.execute("PRAGMA user_version").fetchone()[0] != 99
     db.close()
+
+
+def test_stopping_waits_for_a_request_at_work_not_for_an_idle_thread(capsys):
+    """Since anyio 4.17 the server's threads wait 10 s for another request after it has stopped: a
+    stop took as long. One still saving is waited for to its end."""
+    import queue
+    import threading
+    import time
+
+    from lbd_viewer import cli
+
+    jobs: "queue.Queue" = queue.Queue()
+    # (anyio's own frame around the waiting: its module's name is what is looked at)
+    exec(compile("def wait(q):\n    q.get(timeout=20)\n", "anyio-stub", "exec"),
+         stub := {"__name__": "anyio._backends._asyncio"})
+    idle = threading.Thread(target=stub["wait"], args=(jobs,), name="AnyIO worker thread", daemon=True)
+    idle.start()
+    time.sleep(0.1)
+    start = time.monotonic()
+    cli._wait_for_requests()
+    assert time.monotonic() - start < 2 and idle.is_alive()
+    assert "waiting for a save" not in capsys.readouterr().err
+
+    saved = []
+
+    def save():
+        time.sleep(1.5)
+        saved.append(True)
+    threading.Thread(target=save, name="AnyIO worker thread", daemon=True).start()
+    cli._wait_for_requests()
+    assert saved and "waiting for a save" in capsys.readouterr().err
+    jobs.put(None)

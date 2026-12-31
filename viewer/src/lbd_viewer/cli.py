@@ -460,16 +460,31 @@ def _make_server(config, on_stop: Callable[[], None]):
 def _wait_for_requests() -> None:
     """Wait for requests still running in their threads after the server stopped (a save that
     takes longer than GRACEFUL_STOP), so the data is written before the program ends."""
-    running = [t for t in threading.enumerate()
-               if t.name == "AnyIO worker thread" and t is not threading.current_thread()]
-    if not running:
-        return
-    for t in running:
-        t.join(timeout=1.0)
-    if any(t.is_alive() for t in running):
-        print("lbd-view: waiting for a save to finish...", file=sys.stderr, flush=True)
-        for t in running:
-            t.join()
+    said, start = False, time.monotonic()
+    idle = 0
+    while idle < 2:                              # looked at twice: a request may just be starting in its thread
+        idle = 0 if _requests_running() else idle + 1
+        if not idle and not said and time.monotonic() - start > 1.0:
+            print("lbd-view: waiting for a save to finish...", file=sys.stderr, flush=True)
+            said = True
+        time.sleep(0.02)
+
+
+def _requests_running() -> bool:
+    """Is a request at work in one of the server's threads? A thread that waits for its next request
+    isn't (since anyio 4.17 such threads stay for 10 s after the server stopped): it runs
+    nothing but the waiting itself, code of anyio and Python's threading and queue."""
+    waiting = {"anyio", "threading", "queue"}
+    frames = sys._current_frames()
+    for t in threading.enumerate():
+        if t.name != "AnyIO worker thread" or t is threading.current_thread():
+            continue
+        frame = frames.get(t.ident)
+        while frame is not None:
+            if frame.f_globals.get("__name__", "").partition(".")[0] not in waiting:
+                return True
+            frame = frame.f_back
+    return False
 
 
 class _ignoring_ctrl_c:
