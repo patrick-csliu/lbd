@@ -4,6 +4,21 @@ What changed for users in each release, newest first, in a few lines each. Every
 detail is in the [Changelog](changelog.md); its "Changes to how things behave" are worth reading
 before an upgrade.
 
+## 3.3.2 (2026-12-31)
+
+Fixes only, most of them found by a check of the whole program:
+
+- Labels can't be lost any more when a file moves to a folder that can't be written at that moment.
+- MATLAB and Julia: numbers that don't fit the type you ask for are refused, as in Python, instead of
+  rounded, cut or made infinite.
+- Very long curves are drawn with every digit; small changes on a large number no longer become steps.
+- Many curves with a colour bar: each has the colour the bar shows for its number. *Saved figures may
+  look different.*
+- Library: Ctrl+click takes one file out of the selection, and Shift+click selects the whole range.
+- A saved view in a file from someone else can't start LaTeX.
+- **Remove saved view** asks again when the file was changed meanwhile, and a file opened again keeps
+  the analyses added to its panels.
+
 ## 3.3.1 (2026-12-24)
 
 - Fixed: in Explore the mouse pointer could still be white on a white plot.
