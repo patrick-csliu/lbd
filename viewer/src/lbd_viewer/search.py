@@ -227,15 +227,15 @@ def parse_date(text: str) -> Optional[DateValue]:
             day = datetime(int(y), int(mo), int(d))
             return DateValue(text, day.strftime("%Y-%m-%d"), (day + timedelta(days=1)).strftime("%Y-%m-%d"))
         when = datetime(int(y), int(mo), int(d), int(hh), int(mm), int(ss or 0))
-    except ValueError:
+        if zone:
+            z = zone.upper().replace(":", "")
+            offset = timedelta(0) if z == "Z" else (1 if z[0] == "+" else -1) * timedelta(hours=int(z[1:3]), minutes=int(z[3:5]))
+            when = when.replace(tzinfo=timezone(offset))
+        else:
+            when = when.astimezone()               # this computer's time zone
+        start = when.timestamp()
+    except (ValueError, OverflowError, OSError):   # no such date or zone, or one the system can't work with (Windows: before 1970)
         return None
-    if zone:
-        z = zone.upper().replace(":", "")
-        offset = timedelta(0) if z == "Z" else (1 if z[0] == "+" else -1) * timedelta(hours=int(z[1:3]), minutes=int(z[3:5]))
-        when = when.replace(tzinfo=timezone(offset))
-    else:
-        when = when.astimezone()               # this computer's time zone
-    start = when.timestamp()
     return DateValue(text, time_start=start, time_end=start + (1 if ss is not None else 60))
 
 

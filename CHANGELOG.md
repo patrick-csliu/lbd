@@ -7,6 +7,32 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 
 ## Unreleased
 
+**Library and labels**
+
+- **Labels stay with a file you move**: when the labels file of its new folder can't be written, its
+  labels stay where they were, are still shown, and follow as soon as the folder can be written.
+  Before, they could be lost, and the labels of other moved files didn't follow either.
+- **A labels file that is only half there** (a sync tool is still writing it) is waited for, also when
+  it is cut in the middle of a letter; before, the labels of every folder stopped being worked out.
+- **Copies that can't be read at the moment** are no longer called "in conflict".
+- **LBD's own database stays as it is** when another program holds it or the disk is full: LBD works
+  without it until it is started again, and says so. Before, it was put aside as damaged.
+- **Search by date**: dates a computer can't work with (before 1970 with a time, the year 9999) no
+  longer stop the search with an error.
+
+**Figures, tables and saving**
+
+- **Python: a number just past the largest whole number** (2^63 for `int64`) is refused when saving;
+  before, it was stored as a wrong number.
+- **Many curves**: each curve has the colour the colour bar shows for its number, also when the
+  numbers aren't evenly spaced. Such saved figures look different now.
+- **Tables (`lp.table`, Save as CSV)** hold the curves you chose, and say in words when values lie
+  along different axes and can't be in one table.
+- **Normalize** leaves out a constant trace also when its numbers aren't exact in the computer; before,
+  it drew rounding errors.
+- **An I/Q histogram that can't be made** says which other operations weren't applied because of it.
+- **A saved view can't start LaTeX** (`usetex` in its calls): opening a file never runs a program.
+
 ## 3.3.1 (2026-12-24)
 
 **Explore**

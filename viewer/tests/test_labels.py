@@ -342,3 +342,12 @@ def test_an_edit_made_now_wins_over_one_from_a_clock_that_is_ahead(tmp_path):
         e = entry(labels.merge_docs(a, b))
         assert e["comment"] == "mine" and e["tags"] == []
 
+
+
+def test_a_label_file_cut_inside_a_letter_is_said_not_a_crash(tmp_path):
+    whole = '{"format": "lbd-labels", "version": 1, "files": [{"name": "é'.encode("utf-8")
+    (tmp_path / labels.SIDECAR).write_bytes(whole[:-1])                      # a sync tool was still writing it
+    notes = []
+    assert labels.read(tmp_path, notes)["unreadable"] and "can't be read" in notes[0]
+    with pytest.raises(labels.LabelsError, match="sync tool"):                 # and not changed meanwhile
+        labels.read(tmp_path, to_change=True)

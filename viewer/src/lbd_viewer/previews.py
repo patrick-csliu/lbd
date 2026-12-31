@@ -236,6 +236,10 @@ class PreviewCache:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             try:
                 self._db = self._open()
+            except sqlite3.OperationalError as e:          # busy, or a full disk: nothing is broken, so it stays
+                log.warning("the preview cache %s can't be used now (%s); pictures are kept in memory until LBD stops",
+                            self.path, e)
+                self._db = self._prepare(sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None))
             except sqlite3.DatabaseError as e:
                 log.warning("the preview cache %s couldn't be read (%s); it is started again", self.path, e)
                 for p in (self.path, self.path.with_name(self.path.name + "-wal"),
@@ -245,7 +249,10 @@ class PreviewCache:
         return self._db
 
     def _open(self) -> sqlite3.Connection:
-        db = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+        return self._prepare(sqlite3.connect(self.path, check_same_thread=False, isolation_level=None))
+
+    @staticmethod
+    def _prepare(db: sqlite3.Connection) -> sqlite3.Connection:
         try:
             db.execute("PRAGMA journal_mode=WAL")
             version = db.execute("PRAGMA user_version").fetchone()[0]
@@ -253,7 +260,8 @@ class PreviewCache:
                 raise sqlite3.DatabaseError(f"made by another LBD (schema {version}, this one uses {CACHE_SCHEMA})")
             db.execute("""CREATE TABLE IF NOT EXISTS previews (
                 path TEXT PRIMARY KEY, version TEXT NOT NULL, picture BLOB, error TEXT, drawn_at REAL NOT NULL)""")
-            db.execute(f"PRAGMA user_version = {CACHE_SCHEMA}")
+            if version != CACHE_SCHEMA:
+                db.execute(f"PRAGMA user_version = {CACHE_SCHEMA}")
         except sqlite3.DatabaseError:
             db.close()
             raise

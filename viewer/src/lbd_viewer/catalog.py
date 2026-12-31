@@ -11,6 +11,8 @@ it lives here and not in the preview cache).
   only remembered views.
 - A database that can't be read is moved aside (`catalog.broken-<time>.sqlite`) and a new one is
   started; `problem` then says so, once, for the user.
+- One that can't be used at the moment (another program holds it, the disk is full) isn't damaged: it is
+  left as it is, and LBD works without it, in memory, until it is started again; `problem` says so.
 - One made by a newer LBD is left exactly as it is (that LBD is used again tomorrow, perhaps): this one works
   without it, in memory, and `problem` says so.
 - Several browser pages may save the same file's view: the last save wins (it is view state only).
@@ -70,8 +72,12 @@ class Catalog:
             self.problem = (f"LBD's database ({self.path}) was made by a newer LBD ({e}). It is left as it is, and this LBD works "
                             "without it: remembered Explore views and chosen previews aren't shown, and new ones are kept only "
                             "until it stops. Use the newer LBD to have them again.")
-            db = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
-            self._prepare(db)
+            db = self._in_memory()
+        except sqlite3.OperationalError as e:             # busy, a full disk, no right to write: nothing is broken
+            self.problem = (f"LBD's database ({self.path}) can't be used now ({e}): perhaps another program holds it, or the "
+                            "disk is full. It is left as it is, and LBD works without it: remembered Explore views and chosen "
+                            "previews aren't shown, and new ones are kept only until LBD stops. Start LBD again to use it.")
+            db = self._in_memory()
         except sqlite3.DatabaseError as e:
             broken = self.path.with_name(f"catalog.broken-{time.strftime('%Y%m%d-%H%M%S')}.sqlite")
             self.path.replace(broken)
@@ -79,6 +85,11 @@ class Catalog:
                             f"remembered were reset. The old file was kept as {broken}.")
             db = self._open()
         self._db = db
+        return db
+
+    def _in_memory(self) -> sqlite3.Connection:
+        db = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+        self._prepare(db)
         return db
 
     def _open(self) -> sqlite3.Connection:
@@ -109,7 +120,8 @@ class Catalog:
                           picture BLOB NOT NULL,
                           chosen_at REAL NOT NULL,
                           version TEXT NOT NULL)""")
-        db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        if version != SCHEMA_VERSION:                     # (only then: writing it needs the database free)
+            db.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
 
     def close(self) -> None:
         with self._lock:

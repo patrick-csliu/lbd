@@ -456,3 +456,45 @@ def test_a_clock_that_is_ahead_is_said_once_with_its_computer(lib):
     said = [n for n in ll.apply(ix) if "The clock of LAB-PC seems to be" in n]
     assert len(said) == 1 and "days ahead" in said[0]
     assert not [n for n in ll.apply(ix) if "LAB-PC" in n]
+
+
+def test_a_move_whose_new_folder_cant_be_written_keeps_the_labels_and_the_other_moves(lib, monkeypatch):
+    ix, a, b = lib
+    ll.set_labels(ix, [str(a / "one.lbd")], {"add_tags": ["kept"]})
+    ll.set_labels(ix, [str(a / "two.lbd")], {"add_tags": ["goes on"]})
+    c = b / "locked"
+    c.mkdir()
+    os.replace(a / "one.lbd", c / "one.lbd")
+    os.replace(a / "two.lbd", b / "two.lbd")
+    update = labels.update
+
+    def refuses(folder, *args, **kw):
+        if Path(folder) == c:
+            raise labels.LabelsError("this folder is read-only")
+        return update(folder, *args, **kw)
+    with monkeypatch.context() as m:
+        m.setattr(labels, "update", refuses)
+        ix.scan()
+        assert any("one.lbd" in n and "read-only" in n for n in ix.notes)
+    assert "kept" in (a / labels.SIDECAR).read_text(encoding="utf-8")       # never in neither folder
+    assert row(ix, "two.lbd")["tags"] == ["goes on"]
+    ix.scan()                                                                 # writable again: it follows
+    assert row(ix, "one.lbd")["tags"] == ["kept"]
+    assert "kept" in (c / labels.SIDECAR).read_text(encoding="utf-8")
+
+
+def test_a_copy_that_cant_be_read_now_is_no_conflict(lib, monkeypatch):
+    from lbd_viewer import library
+
+    ix, a, b = lib
+    shutil.copy2(a / "one.lbd", b / "one.lbd")
+    os.utime(b / "one.lbd", ns=(1, 1_700_000_000_000_000_000))                 # another time: the data is compared
+    real = library.data_hash
+
+    def held(path):
+        if Path(path).parent == b:
+            raise OSError("held by another program")
+        return real(path)
+    monkeypatch.setattr(library, "data_hash", held)
+    ix.scan()
+    assert [r["conflict"] for r in ix.list(limit=1000)["rows"] if r["name"] == "one.lbd"] == [False, False]

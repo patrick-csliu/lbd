@@ -179,3 +179,16 @@ def test_files_to_convert_in_a_folder_that_hangs_are_left_out_without_being_aske
     ix.away = {str(far): {"since": 1.0, "reason": "can't be found"}}
     assert [a["exists"] for a in quick(ix.away_folders)] == [False]
     ix.close()
+
+
+def test_a_clock_that_stands_still_during_the_wait_doesnt_make_a_folder_answer(share, tmp_path, monkeypatch):
+    """Windows' clock moves in steps of 16 ms, and a wait may end before the clock says it is over."""
+    far = tmp_path / "far"
+    share.hang(far)
+    r = Reachability(every=0.0, patience=0.1, timeout=0.6)
+
+    class Clock:
+        def __getattr__(self, name):
+            return (lambda: 1000.0) if name == "monotonic" else getattr(time, name)
+    monkeypatch.setattr(library, "time", Clock())
+    assert not r.look([str(far)])[str(far)].answering

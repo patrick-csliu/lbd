@@ -403,11 +403,11 @@ def read(folder: Path, notes: Optional[List[str]] = None, to_change: bool = Fals
     aside, with a note."""
     p = Path(folder) / SIDECAR
     try:
-        text = p.read_text(encoding="utf-8")
+        raw = p.read_bytes()
     except FileNotFoundError:
         return {"format": FORMAT, "version": VERSION, "files": []}
     try:
-        doc = json.loads(text)
+        doc = json.loads(raw.decode("utf-8"))             # (cut inside a letter: a ValueError too)
         if not isinstance(doc, dict) or doc.get("format") != FORMAT or not isinstance(doc.get("files"), list):
             raise ValueError("not an LBD label file")
     except ValueError as e:

@@ -156,8 +156,17 @@ def apply(ix: "LibraryIndex", renames: Optional[Dict[str, str]] = None, _again: 
                     give(r, e)
                 else:
                     moves.append((folder, e, r))
+    ix.moves_waiting = False
     for frm, e, row in moves:
-        notes += _move(frm, e, row, ix)
+        try:
+            notes += _move(frm, e, row, ix)
+        except (labels.LabelsError, OSError) as why:          # a folder that can't be written: the others go on
+            ix.moves_waiting = True
+            told = (f"move {frm} {row['path']}", str(why))
+            if told not in ix.told_copies:                    # tried again at every look, said once
+                ix.told_copies.add(told)
+                notes.append(f"The labels of {row['name']} couldn't follow it from {frm} yet ({why}). They are shown, and "
+                             "kept where they were; LBD tries again when it next looks at the folders.")
         if row["id"] and row["id"] == e.get("id"):            # in its new folder, as the next look sees it
             share(str(Path(row["path"]).parent), e)
         else:
@@ -308,13 +317,11 @@ def _brief(e: Dict[str, Any]) -> Dict[str, Any]:
 
 
 def _move(frm: str, e: Dict[str, Any], row: Dict[str, Any], ix: "LibraryIndex") -> List[str]:
-    """An entry follows its file to its new name or folder (both sidecars updated)."""
+    """An entry follows its file to its new name or folder (both sidecars updated): written in the new
+    folder first, then taken out of the old one, so a refused write never leaves it in neither."""
     to = str(Path(row["path"]).parent)
     moved = dict(e, name=row["name"], id=row["id"] or e.get("id"))
-    notes = []
-    if to != frm:
-        notes += labels.update(Path(frm), lambda d: d.__setitem__("files", [x for x in d["files"] if x is not e and
-                                                                            not _same_entry(x, e)]), ix.trash)
+
     def put(d):
         old = labels.find(d, moved.get("id"), moved["name"]) or (next((x for x in d["files"] if _same_entry(x, e)), None))
         if old is not None:
@@ -324,7 +331,10 @@ def _move(frm: str, e: Dict[str, Any], row: Dict[str, Any], ix: "LibraryIndex") 
             d["files"].append(merged)
         else:
             d["files"].append(moved)
-    notes += labels.update(Path(to), put, ix.trash)
+    notes = labels.update(Path(to), put, ix.trash)
+    if to != frm:
+        notes += labels.update(Path(frm), lambda d: d.__setitem__("files", [x for x in d["files"] if x is not e and
+                                                                            not _same_entry(x, e)]), ix.trash)
     return notes
 
 

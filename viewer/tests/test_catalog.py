@@ -174,3 +174,25 @@ def test_a_view_saved_before_the_cursors_sync_keeps_its_behaviour():
     assert upgrade(old)["sync"]["cursors"] is False
     assert upgrade({**old, "sync": {"x": True}})["sync"]["cursors"] is True
     assert upgrade({**old, "sync": {"x": True, "cursors": False}})["sync"]["cursors"] is False
+
+
+def test_a_database_held_by_another_program_is_left_alone(tmp_path, monkeypatch):
+    import sqlite3
+
+    from lbd_viewer import catalog
+
+    Catalog(tmp_path).remember("a.lbd", {}, {"n": 1})
+    connect = sqlite3.connect
+
+    def busy(path, *args, **kw):
+        if path == ":memory:":
+            return connect(path, *args, **kw)
+        raise sqlite3.OperationalError("database is locked")
+    with monkeypatch.context() as m:
+        m.setattr(catalog.sqlite3, "connect", busy)
+        c = Catalog(tmp_path)
+        assert c.view("a.lbd") is None
+        assert "locked" in c.problem and "left as it is" in c.problem
+        c.remember("b.lbd", {}, {"n": 2})                                    # works without it
+        assert c.view("b.lbd")["state"] == {"n": 2}
+    assert Catalog(tmp_path).view("a.lbd")["state"] == {"n": 1}               # nothing was put aside

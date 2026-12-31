@@ -499,3 +499,11 @@ def test_today_s_filters_as_text():
     assert search.filters_text() == "" and search.filters_text(q="res") == "res"
     assert search.filters_text(tags=["paper"], q="a OR b -draft name:x (y)") == \
         'tag:"paper" a "OR" b "-draft" "name:x" "(y)"'
+
+
+@pytest.mark.parametrize("text", ["1965-01-01T10:00", "0001-01-01T00:00", "9999-12-31", "9999-12", "9999",
+                                  "2026-01-01T10:00+25:00", "0001-01-01T00:00+14:00"])
+def test_a_date_the_system_cant_work_with_is_no_crash(text):
+    search.parse_date(text)
+    parse("date:" + text)
+    parse("date>=" + text)

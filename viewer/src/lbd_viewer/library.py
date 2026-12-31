@@ -443,11 +443,15 @@ class Reachability:
             done.wait(max(0.0, start + self.patience - time.monotonic()))
         now = time.monotonic()
         with self._lock:
-            return {f: self._known(f, self._folders[f], now) for f in wanted}
+            # waited for in vain: not answering, whatever the clock says (Windows' moves in steps of
+            # 16 ms, and a wait may end that much early)
+            in_vain = [done for done in waiting if not done.is_set()]
+            return {f: self._known(f, self._folders[f], now, in_vain) for f in wanted}
 
-    def _known(self, folder: str, c: _Checked, now: float) -> FolderLook:
+    def _known(self, folder: str, c: _Checked, now: float, in_vain: List[threading.Event]) -> FolderLook:
         hanging = 0.0 if c.asked is None else now - c.asked
-        return FolderLook(exists=c.exists is not False and hanging < self.timeout, answering=hanging < self.patience,
+        return FolderLook(exists=c.exists is not False and hanging < self.timeout,
+                          answering=hanging < self.patience and c.done not in in_vain,
                           resolved=c.resolved or os.path.abspath(folder))
 
     def _check(self, folder: str, c: _Checked) -> None:
@@ -981,6 +985,7 @@ class LibraryIndex:
         self.missing: List[Dict[str, Any]] = []          # labels whose file can't be found
         self.kept: Dict[str, Dict[str, List[str]]] = {}  # kind -> label -> folders keeping it without a file
         self.notes: List[str] = []                       # about labels, for the page (told once)
+        self.moves_waiting = False                       # labels that couldn't follow their file yet (a folder not writable)
         self.told_copies: set = set()                    # (path, version) of unreadable label files and conflict copies said
         self.told_clocks: set = set()                    # computers whose clock is ahead, said
         self.unreachable: List[str] = []                 # folders that can't be reached or listed now (F-513)
@@ -1446,7 +1451,8 @@ class LibraryIndex:
         if changed:
             self._compare_same_ids()
         sidecars = self._sidecars([p for p, _, _ in found], scope)
-        if changed or sidecars != self._sidecar_state:
+        something = changed or sidecars != self._sidecar_state
+        if something or self.moves_waiting:
             from . import library_labels
 
             try:
@@ -1455,7 +1461,7 @@ class LibraryIndex:
                 log.exception("Library: labels couldn't be worked out")
                 self.notes.append(f"The Library's labels couldn't be worked out ({e}); the details are in the log.")
             self._sidecar_state = self._sidecars([p for p, _, _ in found], scope)
-            changed = True
+            changed = something or not self.moves_waiting    # tried again in vain: nothing new to show
         if changed:
             self.generation += 1
         self.status.update({"indexing": False, "scans": self.status["scans"] + 1})
@@ -1686,7 +1692,7 @@ class LibraryIndex:
         online = self.online()
         for ident, members in groups.items():
             first = members[0]
-            same = True
+            same, unread = True, False
             for m in members[1:]:
                 if m[1] == first[1]:                       # same size and modification time
                     continue
@@ -1694,9 +1700,14 @@ class LibraryIndex:
                     continue
                 # compare the data: labels written into one copy (plan 17) change its size and
                 # time, not what was measured
-                if self._hash(first) != self._hash(m):
+                a, b = self._hash(first), self._hash(m)
+                if a is None or b is None:                 # one can't be read now: not known, compared at the next scan
+                    unread = True
+                elif a != b:
                     same = False
                     break
+            if same and unread:                            # what was known of them stays
+                same = not any(earlier.get(m[0], (0, 0))[1] for m in members)
             for path, *_ in members:
                 verdicts[path] = (len(members) - 1, 0 if same else 1)
         with self._lock:
