@@ -252,6 +252,9 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
   const [loadedName, setLoadedName] = useState<string | null>(null);
   // the warnings an import just said, so loading the imported preset doesn't say them again
   const toldOnImport = useRef<{ name: string; warnings: string[] } | null>(null);
+  // the style chosen now: a late answer about another one is left out
+  const wantedRef = useRef(selected);
+  wantedRef.current = selected;
   const load = useCallback(
     async (name: string) => {
       if (isOlderOnly(listRef.current.find((x) => x.name === name))) {
@@ -265,7 +268,11 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
         setLoadedName(name);
         return;
       }
-      const s = await api.style(name);
+      const s = await api.style(name).catch((e) => {
+        if (wantedRef.current !== name) return null;
+        throw e;
+      });
+      if (s === null || wantedRef.current !== name) return;
       // the style already shown, read again (a second load of it): its unsaved changes stay (bug 3)
       const again = shownRef.current === name && dirtyRef.current;
       shownRef.current = name;
@@ -301,7 +308,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
     api
       .style(asked)
       .then((s) => {
-        if (s.version === version) return;
+        if (s.version === version || wantedRef.current !== asked) return;
         if (!dirtyRef.current) {
           setSaved(s.known);
           setWorking(s.known);
@@ -316,6 +323,7 @@ export default function StylesPage({ previewPath, onChanged, styleRevision = 0, 
           const l = await lists.catch(() => [] as StyleEntry[]);
           const to = l.find((x) => x.renamed_from?.includes(asked))?.name ?? null;
           // only if it is still the one open (a rename here has opened the new name meanwhile)
+          if (wantedRef.current !== asked) return;
           if (dirtyRef.current) {
             setRenamedTo(to);
             setElsewhere(to ? "renamed" : "deleted");

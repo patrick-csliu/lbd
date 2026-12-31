@@ -498,14 +498,24 @@ function Shell() {
   }, []);
 
   /** Tell the viewer this page closed these files, then remove the tabs. */
+  // files being closed here, until the viewer knows and their tabs are gone
+  const closing = useRef(new Map<string, Promise<void>>());
   const closeTabs = useCallback(
     async (paths: string[]) => {
       const moving = paths.filter((p) => locksRef.current.get(p)?.transfer);
       if (moving.length) toast(`${plural(moving.length, "file")} being moved to another page can't be closed right now.`, "error");
       const page = pageInfo.current;
       const closable = paths.filter((p) => !moving.includes(p));
-      for (const p of closable) if (page && !heldHere(p, "figure")) await api.release(page.id, p).catch(() => undefined);
-      dropTabs(closable);
+      let closed = () => {};
+      const done = new Promise<void>((resolve) => (closed = resolve));
+      for (const p of closable) closing.current.set(p, done);
+      try {
+        for (const p of closable) if (page && !heldHere(p, "figure")) await api.release(page.id, p).catch(() => undefined);
+        dropTabs(closable);
+      } finally {
+        for (const p of closable) if (closing.current.get(p) === done) closing.current.delete(p);
+        closed();
+      }
     },
     [dropTabs, heldHere, toast],
   );
@@ -530,8 +540,9 @@ function Shell() {
   const openTab = useCallback(
     async (path: string, pinned: boolean) => {
       if (!keepInExplore([path], pinned, false).length) return; // shown in Explore, never asked for as a Figure file
-      const existing = tabsRef.current.find((t) => t.path === path);
-      if (existing) return addTabs([path], pinned);
+      const goes = closing.current.get(path);
+      if (goes) await goes; // its tab is on the way out: closed first, then opened afresh
+      else if (tabsRef.current.some((t) => t.path === path)) return addTabs([path], pinned);
       await pageReady.promise;
       const page = pageInfo.current!; // the latest registration (it changes after sleep)
       const opening = ++openings.current;
@@ -757,6 +768,7 @@ function Shell() {
     setLibraryPath((a) => (a === oldPath ? newPath : a));
     setTabs((prev) => prev.map((t) => (t.path === oldPath ? { ...t, path: newPath } : t)));
     setActive((a) => (a === oldPath ? newPath : a));
+    setRecent((r) => [...new Set(r.map((p) => (p === oldPath ? newPath : p)))]);
     const renamedIn = <T,>(all: Record<string, T>, f: (v: T) => T) => Object.fromEntries(Object.entries(all).map(([k, v]) => [k, f(v)]));
     setPageTabs((all) => renamedIn(all, (ts) => ts.map((t) => (t.path === oldPath ? { ...t, path: newPath } : t))));
     setPageActive((all) => renamedIn(all, (a) => (a === oldPath ? newPath : a)));

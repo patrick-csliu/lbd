@@ -795,6 +795,39 @@ export default function FileView(props: Props) {
 
   // Removing the saved view deletes the file's saved plot settings and style: it asks first
   // (F-1200), with Cancel the default button.
+  const removeSaved = async (overwrite: boolean) => {
+    if (saving.current) return;
+    saving.current = true;
+    try {
+      setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null, if_version: overwrite ? null : info?.version }));
+      restart();
+      toast("Removed the saved view from the file.");
+    } catch (e) {
+      if (!(e instanceof ApiError && e.status === 409 && e.message.includes("changed since you opened it"))) throw e;
+      // asked once the first question has closed
+      window.setTimeout(() =>
+        setConfirm({
+          title: "The file was changed",
+          text:
+            `${baseName(path)} was changed since this tab opened it, in another page or another program. ` +
+            "Remove deletes the saved view it has now. Reload shows the file as it is now (your unsaved " +
+            "changes here are dropped). Cancel changes nothing.",
+          action: "Remove",
+          danger: true,
+          onConfirm: () => removeSaved(true),
+          secondary: {
+            label: "Reload",
+            onClick: async () => {
+              restart();
+              await loadInfo();
+            },
+          },
+        }),
+      );
+    } finally {
+      saving.current = false;
+    }
+  };
   const clearSaved = () =>
     setConfirm({
       title: "Remove the saved view?",
@@ -803,17 +836,7 @@ export default function FileView(props: Props) {
         "(title, labels, annotations …) and its style are deleted from the file. The data stays.",
       action: "Remove",
       danger: true,
-      onConfirm: async () => {
-        if (saving.current) return;
-        saving.current = true;
-        try {
-          setInfo(await api.saveFilePlot(path, { spec: null, style: null, style_name: null }));
-          restart();
-          toast("Removed the saved view from the file.");
-        } finally {
-          saving.current = false;
-        }
-      },
+      onConfirm: () => removeSaved(false),
     });
 
   if (loadError) {

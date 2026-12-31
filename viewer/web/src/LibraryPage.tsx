@@ -172,6 +172,24 @@ function madeFromSearched(r: LibraryRow, q: string): boolean {
   return !!id && idIs(r.parent_id, id) && !idIs(r.id, id);
 }
 
+const MOST_ROWS = 1000; // the server's most in one answer
+const MOST_PATHS = 16000; // characters of paths in one request's address
+
+/** The rows of these files, among those `query` finds: asked for in parts, so that thousands of
+ *  paths don't make an address too long to send. */
+async function rowsOf(query: LibraryQuery, paths: string[]): Promise<LibraryRow[]> {
+  const out: LibraryRow[] = [];
+  for (let from = 0, to = 0; from < paths.length; from = to) {
+    for (let size = 0; to < paths.length && to - from < MOST_ROWS; to++) {
+      size += encodeURIComponent(paths[to]).length;
+      if (size > MOST_PATHS && to > from) break;
+    }
+    const part = paths.slice(from, to);
+    out.push(...(await api.libraryList(query, 0, part.length, part)).rows);
+  }
+  return out;
+}
+
 export default function LibraryPage(props: Props) {
   const { state, query: asked, onQuery, selected, onSelect, onRootsChanged, onLibrarySettings, onOpenIn, onOpenInNewBrowserTab, onRenamed, onDeleted } = props;
   const toast = useToast();
@@ -477,13 +495,13 @@ export default function LibraryPage(props: Props) {
     if (!notListed.length) return void setOutside((o) => (o.rows.size || o.leftOut.size ? { rows: new Map(), leftOut: new Set() } : o));
     let live = true;
     Promise.all([
-      api.libraryList(query, 0, notListed.length, notListed), // those the search finds (on a page not read yet)
-      api.libraryList({ ...NO_FILTERS, sort, order }, 0, notListed.length, notListed),
+      rowsOf(query, notListed), // those the search finds (on a page not read yet)
+      rowsOf({ ...NO_FILTERS, sort, order }, notListed),
     ])
       .then(([found, every]) => {
         if (!live) return;
-        const inSearch = new Set(found.rows.map((x) => x.path));
-        setOutside({ rows: new Map(every.rows.map((x) => [x.path, x])), leftOut: new Set(notListed.filter((p) => !inSearch.has(p))) });
+        const inSearch = new Set(found.map((x) => x.path));
+        setOutside({ rows: new Map(every.map((x) => [x.path, x])), leftOut: new Set(notListed.filter((p) => !inSearch.has(p))) });
       })
       .catch(() => undefined); // the list itself says when the index can't be read
     return () => {
@@ -502,21 +520,47 @@ export default function LibraryPage(props: Props) {
   const chosenRows = (): LibraryRow[] => chosen.map(rowOf).filter((r): r is LibraryRow => r !== null);
   // the selected files, for a plugin's action on them started from ☰ → Tools (plan 30d)
   useEffect(() => setLibrarySelection(chosen.length > 1 ? chosen : selected ? [selected] : []), [chosen, selected]);
+  // the newest click: a range still being read when another one comes is dropped
+  const clicks = useRef(0);
+  useEffect(() => void ++clicks.current, [queryKey]);
+  /** The files from row `lo` to row `hi`: the pages between them that were never scrolled to are read. */
+  const chooseRange = async (lo: number, hi: number) => {
+    const click = clicks.current;
+    const here = Array.from({ length: hi - lo + 1 }, (_, k) => rowAt(lo + k));
+    if (here.every((x) => x !== undefined)) return setChosen(here.map((x) => x!.path));
+    try {
+      const range: LibraryRow[] = [];
+      while (range.length < hi - lo + 1) {
+        const { rows: more } = await api.libraryList(query, lo + range.length, Math.min(MOST_ROWS, hi - lo + 1 - range.length));
+        if (click !== clicks.current) return;
+        if (!more.length) break; // fewer files than a moment ago
+        range.push(...more);
+      }
+      setOutside((o) => ({ ...o, rows: new Map([...o.rows, ...range.map((x) => [x.path, x] as const)]) }));
+      setChosen(range.map((x) => x.path));
+    } catch (err) {
+      if (click === clicks.current) toast(`The files between the two clicked couldn't be selected: ${(err as Error).message}`, "error");
+    }
+  };
   const clickRow = (e: MouseEvent, r: LibraryRow) => {
+    clicks.current++;
     setShowMissing(false); // a file clicked is shown, as always, even over the missing files (plan 28, item 4)
     if (e.ctrlKey || e.metaKey) {
-      setChosen((c) => (c.includes(r.path) ? c.filter((x) => x !== r.path) : [...c, r.path]));
-      onSelect(r.path);
+      if (!chosen.includes(r.path)) {
+        setChosen([...chosen, r.path]);
+        onSelect(r.path);
+        return;
+      }
+      const left = chosen.filter((x) => x !== r.path);
+      setChosen(left);
+      if (selected === r.path) onSelect(left.at(-1) ?? null); // the panel shows one that is still selected
     } else if (e.shiftKey && selected) {
       const a = indexOf(selected), b = indexOf(r.path);
       if (a >= 0 && b >= 0) {
-        const [lo, hi] = a < b ? [a, b] : [b, a];
-        const range: string[] = [];
-        for (let i = lo; i <= hi; i++) {
-          const x = rowAt(i);
-          if (x) range.push(x.path);
-        }
-        setChosen(range);
+        void chooseRange(Math.min(a, b), Math.max(a, b));
+      } else {
+        setChosen([r.path]); // the one clicked before isn't listed any more: from here on
+        onSelect(r.path);
       }
     } else {
       setChosen([r.path]);
@@ -532,6 +576,7 @@ export default function LibraryPage(props: Props) {
   /** No file selected (plan 35 §15): a click on the list's empty space, or Esc in the list. */
   const clearSelection = () => {
     window.clearTimeout(openTimer.current);
+    clicks.current++;
     setChosen([]);
     onSelect(null);
     setDetailOpen(false);

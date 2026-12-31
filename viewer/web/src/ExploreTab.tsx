@@ -239,6 +239,8 @@ function filledPanel(st: Partial<PanelState>): PanelState {
     ...(st.listOpen !== undefined ? { listOpen: st.listOpen } : {}),
     ...(st.back ? { back: st.back } : {}),
     ...(st.follow !== undefined ? { follow: st.follow } : {}),
+    ...(st.analysis ? { analysis: st.analysis } : {}),
+    ...(st.analyses?.length ? { analyses: st.analyses } : {}),
   };
 }
 

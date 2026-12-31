@@ -59,6 +59,17 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
 - **Save as CSV or picture**: a yes to "replace?" counts once; the next save to the same place asks again.
 - **`lbd-view --port` or `--idle-exit`** while LBD Viewer is running already says that they change nothing.
 
+**Pages**
+
+- **Library: Ctrl+click** takes one file out of the selection; before, it left only that file selected.
+- **Library: Shift+click** selects every file in between, also those the list hasn't shown yet.
+- **Styles: clicking quickly from one style to another** can't show the first one's settings under the
+  second one's name any more.
+- **Explore: a file opened again** keeps the analyses added to its panels.
+- **Remove saved view** asks again when the file was changed since you opened it, as Save view does.
+- **A file opened again while its tab is closing** opens.
+- **The Recent list** follows a file you rename.
+
 ## 3.3.1 (2026-12-24)
 
 **Explore**

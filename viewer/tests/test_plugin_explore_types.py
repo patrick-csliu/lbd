@@ -127,3 +127,25 @@ def test_a_type_with_plain_axes_has_cursors_and_max(viewer, sweep):
     assert r.status_code == 200, r.text
     assert json.dumps(r.json()).count("5000000000") >= 1          # snapped to the stored point at 5 GHz
     assert no_demo_code() and lbd.info(sweep).plot is None
+
+
+def test_nothing_to_shrink_reads_the_data_as_the_types_base_does(viewer, sweep, monkeypatch):
+    """Too big for memory with nothing to shrink, the data read whole is seen as curves see it,
+    not as a kind without data axes of its own (a matrix per point: one curve per entry)."""
+    from lbd_viewer import explore
+
+    client, _ = viewer
+    seen, for_kind = [], explore.rnd.for_kind
+
+    def noting(d, kind):
+        seen.append(kind)
+        return for_kind(d, kind)
+    monkeypatch.setattr(explore.rnd, "for_kind", noting)
+    shrunk = []
+
+    def nothing(*a, **k):
+        shrunk.append(1)
+        raise explore.summaries.NothingToShrink()
+    monkeypatch.setattr(explore.ExploreSession, "_big_curves", nothing)
+    open_view(client, sweep, {"kind": "lbd-demo:steps", "values": ["z"], "x": "f", "series": "p"})
+    assert shrunk and set(seen) == {"curve"}, seen
