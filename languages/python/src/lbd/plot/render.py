@@ -2411,16 +2411,18 @@ def prepare_curves(d, spec, style: Style, big: Optional[Any] = None, whole_span:
                 series_colors = [cycle[j % len(cycle)] for j in drawn]
                 series_dashes = [NAMED_DASHES[(j // len(cycle)) % len(NAMED_DASHES)] for j in drawn]
             elif n > len(style.colors) and not v_named:
-                # a colour per position along the colour map, the same whichever curves are chosen;
+                # each curve in the colour the colour bar gives its number, whichever curves are chosen;
                 # several values: each value's curves in a line style of their own (plan 43)
                 cmap = matplotlib.colormaps[style.rc("image.cmap")]
-                own = list(cmap(np.linspace(0, 1, n))[list(drawn)])
+                numbers = np.asarray(sa.data, dtype=float)
+                ends = numbers[np.isfinite(numbers)] if np.isfinite(numbers).any() else np.zeros(1)
+                norm = mcolors.Normalize(float(ends.min()), float(ends.max()))
+                own = list(cmap(norm(numbers))[list(drawn)])
                 series_colors = own if not several else [*(series_colors or []), *own]
                 if several:
                     k = spec["values"].index(name)
                     series_dashes = [*(series_dashes or []), *[NAMED_DASHES[k % len(NAMED_DASHES)]] * len(own)]
                 if series_mappable is None:
-                    norm = mcolors.Normalize(float(np.min(sa.data)), float(np.max(sa.data)))
                     series_mappable = (ScalarMappable(norm=norm, cmap=cmap), sa)
                 many_numbered = True
             for j in drawn:

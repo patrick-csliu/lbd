@@ -198,3 +198,20 @@ def test_a_csv_names_the_numbers_of_axes_with_elements(tmp_path):
     assert np.isfinite(np.loadtxt(out, delimiter=",")).all()               # the comments are skipped
     plain = lp.table(d, "curve", "p", x="t", series="none", index={"state": 0, "basis": 0}).to_csv(tmp_path / "b.csv")
     assert ": 0 = " not in plain.read_text(encoding="utf-8")            # t has no elements: no such line
+
+
+def test_only_the_chosen_curves_are_in_the_table(d):
+    t = lp.table(d, "curve", ["V"], x="freq", series="power", select={"power": [0, 2]})
+    assert list(np.unique(np.asarray(t.traces))) == [0, 2]
+
+
+def test_values_along_different_axes_are_refused_in_words(tmp_path):
+    d = lbd.Dataset(title="two widths")
+    d.add_axis("model", [0, 1], elements=["one", "two"])
+    d.add_axis("case", [0, 1], elements=["a", "b"])
+    d.add_axis("W", [1.0, 2.0, 3.0], unit="m")
+    d.add_axis("W_h", [1.0, 3.0], unit="m")
+    d.add_value("Z", np.ones((2, 3)), axes=["model", "W"], unit="ohm")
+    d.add_value("Zh", np.ones((2, 2)), axes=["case", "W_h"], unit="ohm")
+    with pytest.raises(lp.render.RenderError, match="can't be in one table.*W_h"):
+        lp.table(d, "curve", ["Z", "Zh"], x="W", series_of={"Z": "model", "Zh": "case"})

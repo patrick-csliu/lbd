@@ -217,3 +217,21 @@ def test_an_operation_on_several_values_names_the_axis_for_every_curve():
                    steps=[{"op": "derivative"}]).axes[0].get_ylabel() == "dLevel/dTime"
     assert lp.plot(two_units(), kind="curve", values=["a", "b"],
                    steps=[{"op": "normalize"}]).axes[0].get_ylabel() == "(Value − mean)/σ"
+
+
+def test_normalize_leaves_out_a_constant_trace_whose_spread_is_rounding_error():
+    d = lbd.Dataset(title="t")
+    d.add_axis("p", [0.0, 1.0])
+    d.add_axis("x", np.arange(7.0))
+    constant = np.full(7, 0.1)
+    assert np.std(constant) > 0                                      # rounding error, not a spread
+    d.add_value("y", np.stack([constant, np.arange(7.0)]), axes=["p", "x"])
+    drawn = lines_of(lp.plot(d, kind="curve", x="x", series="p", steps=[{"op": "normalize"}]))
+    assert np.isnan(drawn[0]).all() and np.isfinite(drawn[1]).all()
+
+
+def test_an_iq_histogram_that_cant_be_made_names_the_steps_not_applied():
+    with pytest.warns(RenderWarning) as said:
+        lp.plot(sweep(), kind="curve", x="t", series="power",
+                steps=[{"op": "iq_histogram", "bins": 10}, {"op": "subtract_mean"}])
+    assert any("operation 2" in str(w.message) and "not applied" in str(w.message) for w in said)

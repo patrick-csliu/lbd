@@ -1264,3 +1264,32 @@ def test_a_legend_of_many_long_names_fits_the_figure_or_is_left_out_with_a_note(
     with pytest.warns(rnd.RenderWarning, match="18 names of the curves don't fit"):
         _, ax = styled(many, resolve_spec(many, {"kind": "curve", "series": "model"}))
     assert ax.get_legend() is None
+
+
+def test_each_curve_has_the_colour_the_colour_bar_gives_its_number():
+    from matplotlib import colormaps
+    from matplotlib.colors import to_rgba
+
+    numbers = np.array([1.0, 2, 3, 4, 5, 6, 7, 8, 100])              # far from evenly spaced
+    d = lbd.Dataset(title="t")
+    d.add_axis("p", numbers)
+    d.add_axis("x", np.arange(3.0))
+    d.add_value("y", np.ones((9, 3)), axes=["p", "x"])
+    fig = lp.plot(d, kind="curve", x="x", series="p")
+    cmap = colormaps[lp.Style().rc("image.cmap")]
+    for line, number in zip(fig.axes[0].get_lines(), numbers):
+        assert to_rgba(line.get_color()) == pytest.approx(cmap((number - 1) / 99))
+
+
+@pytest.mark.parametrize("call", [
+    {"method": "text", "args": [0, 0, "a"], "kwargs": {"usetex": True}},
+    {"method": "annotate", "args": ["a", [0, 0]], "kwargs": {"usetex": True}},
+    {"method": "text", "args": [0, 0, "a", {"usetex": True}]},
+    {"method": "text", "args": [0, 0, "a"], "kwargs": {"fontdict": {"usetex": True}}},
+])
+def test_a_view_cant_start_latex(call):
+    d = lbd.Dataset(title="t")
+    d.add_axis("x", np.arange(3.0))
+    d.add_value("y", np.ones(3), axes="x")
+    with pytest.raises(rnd.RenderError, match="LaTeX"):
+        lp.plot(d, kind="curve", calls=[call])

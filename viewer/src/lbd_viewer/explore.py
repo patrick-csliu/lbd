@@ -1511,7 +1511,7 @@ class ExploreSession:
                 try:
                     start = ops_mod.iq_grid(self.complex_data, self.spec, self.base_kind, chosen, iq["bins"])
                 except ops_mod.OpError as e:
-                    result = ops_mod.Result(base, [str(e) if o is iq else None for o in ops], 0)
+                    result = ops_mod.without_iq(base, ops, iq, str(e))
             if result is None:
                 steps = self._plugin_steps()             # plan 30, 3a: a plugin's steps, in its process
                 result = ops_mod.run(start, ops, iq_done=start is not base, plugin=steps)

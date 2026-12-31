@@ -131,6 +131,8 @@ def normalize(g: Grid, along: str = "x") -> Grid:
     def f(r, _):
         if not np.isfinite(r).any():
             return r
+        if np.nanmin(r) == np.nanmax(r):                 # constant: its σ is only rounding error, or 0
+            return r * np.nan
         sd = np.nanstd(r)
         return (r - np.nanmean(r)) / sd if sd > 0 else r * np.nan
     with np.errstate(invalid="ignore"):
@@ -666,6 +668,20 @@ def run(g: Grid, ops: Sequence[Dict[str, Any]], iq_done: bool = False,
     return Result(g, notes, applied)
 
 
+def without_iq(base: Grid, ops: Sequence[Dict[str, Any]], iq: Dict[str, Any], why: str) -> Result:
+    """The result when the I/Q histogram `iq` can't be made: nothing is applied to the grid, `why` at
+    its row, and each other operation that is on says it wasn't applied (those on the complex values
+    were, before the grid was made)."""
+    def note(step: Dict[str, Any]) -> Optional[str]:
+        if step is iq:
+            return why
+        if not step.get("on", True):
+            return "off"
+        before = is_complex_plugin_step(step) if is_plugin_step(step) else OPERATIONS[step["op"]].on_complex
+        return None if before else "not applied (the I/Q histogram can't apply)"
+    return Result(base, [note(s) for s in ops], 0)
+
+
 # -- units --------------------------------------------------------------------------------------------
 
 def shown(values: np.ndarray, q: Quantity, fmt: str) -> Tuple[float, str, str]:
@@ -1020,7 +1036,7 @@ def prepared(kind, d, spec: Dict[str, Any], style) -> Tuple[Any, Any, Any]:
         try:
             start = iq_grid(data, spec, kind.name, None, iq["bins"])
         except OpError as e:
-            result = Result(base, [str(e) if s is iq else None for s in steps], 0)
+            result = without_iq(base, steps, iq, str(e))
     if result is None:
         result = run(start, steps, iq_done=start is not base)
     real = not any(np.dtype(d.values[n].dtype).kind == "c" for n in spec["values"])

@@ -143,3 +143,11 @@ def test_a_mask_of_the_wrong_shape_warns(d, tmp_path):
     with pytest.warns(lbd.LBDWarning, match="measured mask"):
         r = lbd.load(tmp_path / "a.lbd")
     assert r.values["n"].measured is None
+
+
+@pytest.mark.parametrize("dtype, number", [("int64", 2.0**63), ("uint64", 2.0**64)])
+def test_a_number_just_past_the_largest_whole_number_is_refused(dtype, number):
+    d = lbd.Dataset(title="t")
+    d.add_axis("x", [0.0, 1.0])
+    with pytest.raises(lbd.LBDError):
+        d.add_value("n", np.array([0.0, number]), axes="x", dtype=dtype)

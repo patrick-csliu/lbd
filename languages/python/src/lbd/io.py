@@ -3834,7 +3834,8 @@ def _coerce_value(data: Any, dtype: str, name: str) -> np.ndarray:
         if src in "iuf" and arr.size:
             lo, hi = np.iinfo(target).min, np.iinfo(target).max
             if src == "f":
-                out_of_range = arr.min() < lo or arr.max() > hi
+                # hi + 1 is a power of two, exact as a float; hi itself may round up to it (2**63 - 1)
+                out_of_range = arr.min() < float(lo) or arr.max() >= float(hi + 1)
             else:
                 out_of_range = int(arr.min()) < lo or int(arr.max()) > hi
             if out_of_range:

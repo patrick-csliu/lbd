@@ -484,6 +484,13 @@ def call_words() -> Dict[str, Any]:
             "patches": list(_patch_classes())}
 
 
+def _has_key(v: Any, key: str) -> bool:
+    """Whether an object anywhere in `v` has `key` (also inside a fontdict)."""
+    if isinstance(v, dict):
+        return key in v or any(_has_key(x, key) for x in v.values())
+    return isinstance(v, (list, tuple)) and any(_has_key(x, key) for x in v)
+
+
 def _check_call(item: Any, where: str, three_d: bool = False) -> Dict[str, Any]:
     if not isinstance(item, dict):
         raise RenderError(f"{where} must be an object like {{\"method\": \"axvline\", \"args\": [7e9]}}, "
@@ -504,6 +511,9 @@ def _check_call(item: Any, where: str, three_d: bool = False) -> Dict[str, Any]:
     if not _json_like(item.get("args", [])) or not _json_like(item.get("kwargs", {})):
         raise RenderError(f"{where}: its arguments must be values a view can hold (text, numbers, true/false, lists, "
                           "objects)")
+    if _has_key([item.get("args", []), item.get("kwargs", {})], "usetex"):
+        raise RenderError(f"{where}: usetex runs the program LaTeX, so a view can't hold it; write formulas as "
+                          "$x^2$ (matplotlib draws them itself)")
     from .style import OBJECT_ARGUMENTS, OBJECT_WHY_VIEW
 
     objects = sorted(k for k in item.get("kwargs", {}) if k in OBJECT_ARGUMENTS)

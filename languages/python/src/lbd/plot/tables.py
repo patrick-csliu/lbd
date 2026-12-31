@@ -425,7 +425,8 @@ def table(data, kind: Optional[str] = None, values: Any = None, *, numbers: str 
 
     with matplotlib.rc_context(s.to_rcparams()):
         model = prepare(d, resolved, s)
-    return from_model(d, resolved, model, numbers=numbers, xlim=xlim, ylim=ylim)
+    chosen = (resolved.get("select") or {}).get(resolved.get("series")) if resolved["kind"] == "curve" else None
+    return from_model(d, resolved, model, numbers=numbers, xlim=xlim, ylim=ylim, traces=chosen)
 
 
 def from_model(d, spec: Dict[str, Any], model: Any, *, numbers: str = "shown",
@@ -457,6 +458,11 @@ def from_model(d, spec: Dict[str, Any], model: Any, *, numbers: str = "shown",
             out.traces = np.intersect1d(np.arange(t_raw.size) if out.traces is None else out.traces,
                                         np.asarray(list(traces), dtype=int))
     else:
+        axes = {name: _r.curve_axes(spec, name) for name in spec["values"]}
+        if len(set(axes.values())) > 1:                  # curves of different lengths, or by other axes: no one table
+            each = "; ".join(f"{name} along {' and '.join(a for a in of if a)}" for name, of in axes.items())
+            raise _r.RenderError(f"these values can't be in one table: they are along different axes ({each}). Choose "
+                                 "values with the same axes, or save them one at a time")
         series, along = spec.get("series"), spec.get("along", spec["x"])
         x_is_value = spec["x"] in d.values
         xa = d.values[spec["x"]] if x_is_value else d.axes[spec["x"]]

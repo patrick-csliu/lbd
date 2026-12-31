@@ -234,7 +234,7 @@ class QuantityStyle(_Model):
 OBJECT_ARGUMENTS = frozenset({"transform", "path_effects", "picker", "url", "gid", "prop", "handler_map",
                               "bbox_transform", "draggable", "agg_filter", "clip_path", "clip_box", "figure", "axes",
                               "animated", "mouseover", "in_layout", "title_fontproperties", "fontproperties",
-                              "font_properties", "colorizer", "data", "sketch_params", "hatch_linewidth", "urls"})
+                              "font_properties", "usetex", "colorizer", "data", "sketch_params", "hatch_linewidth", "urls"})
 OBJECT_REASON = "needs a Python object or reaches outside the figure"
 OBJECT_WHY = OBJECT_REASON + ", so a style can't hold it"
 OBJECT_WHY_VIEW = OBJECT_REASON + ", so a view can't hold it"    # a view's calls and kwargs (28a recheck R-10)
