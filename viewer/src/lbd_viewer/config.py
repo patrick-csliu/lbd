@@ -349,7 +349,8 @@ class Config:
 
     def settings(self) -> Dict[str, Any]:
         """{"roots": [...], "default_style": name, "open_files_in": ..., "open_data_in": ...,
-        "theme": ...}; a default style that no longer exists is 'default'."""
+        "theme": ...}; a default style that doesn't exist (now) is 'default'. For showing and using
+        them: a setter changes `_stored()`, so what is only missing for now is never written away."""
         stored = self._stored()
         default = stored["default_style"] or "default"
         if default not in self.style_names():
@@ -517,7 +518,7 @@ class Config:
         """Record `version` as the viewer that used these settings last (at each real start);
         returns the version recorded before (None the first time)."""
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             before = s["last_version"]
             if before != version:
                 s["last_version"] = version
@@ -540,7 +541,7 @@ class Config:
         """Open a folder; `kind`: where it is kept (folders.KINDS), None: not said."""
         resolved = self.folder_of(path)
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             new = not any(_same_path(resolved, r) for r in s["roots"])
             if new:
                 s["roots"].append(resolved)
@@ -554,7 +555,7 @@ class Config:
         if kind is not None and kind not in FOLDER_KINDS:
             raise ConfigError(f"a folder is kept {', '.join(FOLDER_KINDS[:-1])} or {FOLDER_KINDS[-1]}, not {kind!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             root = next((r for r in s["roots"] if _same_path(r, path)), None)
             if root is None:
                 raise KeyError(f"{path} is not one of your folders")
@@ -571,10 +572,23 @@ class Config:
         """The open folders whose files are in the cloud: LBD doesn't open files there by itself."""
         return [r for r, kind in self.folder_kinds().items() if kind == "online"]
 
+    def move_root(self, old: str, new: str) -> List[str]:
+        """An open folder is at `new` now: in its place in the list, kept where it was said to be.
+        One save: the settings never lack both. KeyError if `old` isn't listed."""
+        resolved = self.folder_of(new)
+        with self._lock:
+            s = self._stored()
+            if not any(_same_path(r, old) for r in s["roots"]):
+                raise KeyError(f"{old} is not one of your folders")
+            s["roots"] = [resolved if _same_path(r, old) else r for r in s["roots"]]
+            s["folder_kinds"] = [{**k, "folder": resolved} if _same_path(k["folder"], old) else k for k in s["folder_kinds"]]
+            self._save_settings(s)
+            return s["roots"]
+
     def remove_root(self, path: str) -> List[str]:
         """Remove a folder from the list (no files are touched). KeyError if it isn't listed."""
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             kept = [r for r in s["roots"] if not _same_path(r, path)]
             if len(kept) == len(s["roots"]):
                 raise KeyError(f"{path} is not one of your folders")
@@ -587,7 +601,7 @@ class Config:
         if name not in self.style_names():
             raise ConfigError(f"no style named {name!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["default_style"] = name
             self._save_settings(s)
 
@@ -597,7 +611,7 @@ class Config:
         checks = {"library": _check_library, "memory": _check_memory, "measurements": _check_measurements, "explore": _check_explore,
                   "display": _check_display}
         with self._lock:
-            s = json.loads(json.dumps(self.settings()))
+            s = self._stored()
             for key, value in values.items():
                 group, _, name = key.rpartition(".")
                 allowed = {"theme": THEMES, "open_files_in": OPEN_FILES_IN, "open_data_in": OPEN_DATA_IN}.get(key)
@@ -614,7 +628,7 @@ class Config:
         if where not in OPEN_DATA_IN:
             raise ConfigError(f"open_data_in must be one of {', '.join(OPEN_DATA_IN)}, not {where!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["open_data_in"] = where
             self._save_settings(s)
 
@@ -623,7 +637,7 @@ class Config:
         if where not in OPEN_FILES_IN:
             raise ConfigError(f"open_files_in must be one of {', '.join(OPEN_FILES_IN)}, not {where!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["open_files_in"] = where
             self._save_settings(s)
 
@@ -669,7 +683,7 @@ class Config:
         if unknown:
             raise ConfigError(f"unknown Library setting(s) {unknown}; known: {sorted(LIBRARY_DEFAULTS)}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             new = _check_library({**s["library"], **changes})
             if changes.get("previews") == "all" and not new["read_headers"]:
                 raise ConfigError(EVERY_FILE_NEEDS_HEADERS)
@@ -683,7 +697,7 @@ class Config:
         if unknown:
             raise ConfigError(f"unknown memory setting(s) {unknown}; known: {sorted(MEMORY_DEFAULTS)}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["memory"] = _check_memory({**s["memory"], **changes})
             self._save_settings(s)
             return s["memory"]
@@ -694,7 +708,7 @@ class Config:
         if unknown:
             raise ConfigError(f"unknown Explore setting(s) {unknown}; known: {sorted(EXPLORE_DEFAULTS)}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["explore"] = _check_explore({**s["explore"], **changes})
             self._save_settings(s)
             return s["explore"]
@@ -706,7 +720,7 @@ class Config:
         if unknown:
             raise ConfigError(f"unknown measurement setting(s) {unknown}; known: {sorted(MEASUREMENTS_DEFAULTS)}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["measurements"] = _check_measurements({**s["measurements"], **changes})
             self._save_settings(s)
             return s["measurements"]
@@ -722,7 +736,7 @@ class Config:
         if not isinstance(screens_changed, dict):
             raise ConfigError(f"display setting 'screens' must be {{screen: pixels per mm}}, not {screens_changed!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             screens = dict(s["display"]["screens"])
             for key, value in screens_changed.items():
                 if value is None:
@@ -739,7 +753,7 @@ class Config:
         if unknown:
             raise ConfigError(f"unknown update setting(s) {unknown}; known: {sorted(UPDATES_DEFAULTS)}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["updates"] = _check_updates({**s["updates"], **changes})
             self._save_settings(s)
             return s["updates"]
@@ -764,7 +778,7 @@ class Config:
             self.set_explore(groups["explore"])
         if "display" in groups:                       # every screen's calibration is forgotten
             with self._lock:
-                s = self.settings()
+                s = self._stored()
                 s["display"] = _check_display(groups["display"])
                 self._save_settings(s)
         if section == "general":                      # the theme's colours: LBD's own again (plan 30, 3c)
@@ -775,7 +789,7 @@ class Config:
         if not isinstance(done, bool):
             raise ConfigError(f"first_start_done must be true or false, not {done!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["first_start_done"] = done
             self._save_settings(s)
 
@@ -785,7 +799,7 @@ class Config:
         if not isinstance(on, bool):
             raise ConfigError(f"check_updates must be true or false, not {on!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["check_updates"] = on
             self._save_settings(s)
 
@@ -813,7 +827,7 @@ class Config:
         if theme not in THEMES:
             raise ConfigError(f"theme must be one of {', '.join(THEMES)}, not {theme!r}")
         with self._lock:
-            s = self.settings()
+            s = self._stored()
             s["theme"] = theme
             self._save_settings(s)
 

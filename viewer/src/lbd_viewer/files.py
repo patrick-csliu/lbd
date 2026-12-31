@@ -375,6 +375,7 @@ def _change_a_copy_and_swap(path: Path, change: Callable[["h5py.File"], None], s
     tmp = _durable.temporary_name(path, secrets.token_hex(3))   # unique: never another's
     try:
         with open(path, "rb") as src, open(tmp, "xb") as out:
+            _durable.keep_mode(path, tmp)      # before anything is in it: a private file's copy is private too
             done = 0
             while block := src.read(8 * 2**20):
                 out.write(block)

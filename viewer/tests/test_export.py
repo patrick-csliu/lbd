@@ -210,6 +210,7 @@ def test_the_save_dialog_chooses_where(client, sweep, tmp_path, monkeypatch):
     save(client, [sid], target)
     assert target.read_text(encoding="utf-8").startswith("# power")
     target.write_text("old")
+    pick(client, path, "x.csv").raise_for_status()
     save(client, [sid], target)                                        # replaced, as agreed in the dialog
     assert target.read_text(encoding="utf-8").startswith("# power")
     assert sorted(p.name for p in elsewhere.iterdir()) == ["mine.csv"]  # no part left behind
@@ -374,3 +375,16 @@ def test_axes_given_per_trace_are_compared_item_by_item():
     assert _same(a, [np.array([1.0, 2.0]), np.array([3.0, 4.0])])
     assert not _same(a, [np.array([1.0, 2.0])])
     assert not _same(a, np.array([1.0, 2.0]))
+
+
+def test_a_yes_in_the_save_dialog_replaces_once(client, sweep, tmp_path, monkeypatch):
+    path, _ = sweep
+    sid = open_view(client, path, CURVES)
+    target = tmp_path / "mine.csv"
+    target.write_text("old")
+    monkeypatch.setattr(server, "native_save_dialog", lambda *a: str(target))
+    pick(client, path, "x.csv").raise_for_status()
+    save(client, [sid], target)
+    target.write_text("someone's later file")
+    r = client.post("/api/explore/export-csv", json={"sessions": [sid], "path": str(target)})
+    assert r.status_code >= 400 and target.read_text() == "someone's later file"

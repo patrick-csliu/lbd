@@ -1620,6 +1620,7 @@ class LibraryIndex:
             if rows and same * 2 < len(rows):
                 raise ValueError(f"{new} doesn't look like {Path(old).name} moved: only {same} of its {len(rows)} files are "
                                  "there as they were. Add it as a folder of its own instead (+ Add folder)")
+            change_roots(old_r, new_r)                   # first: refused (a full disk), nothing has changed
             with self._lock:
                 db = self._connect()
                 db.execute("BEGIN")
@@ -1638,7 +1639,6 @@ class LibraryIndex:
             self.unreachable = [f for f in self.unreachable if not is_inside(f, old_r)]
             self._sidecar_state = None                     # the next scan looks at every label file
             self.generation += 1
-            change_roots(old_r, new_r)
         self.wake()
         return moved
 

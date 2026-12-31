@@ -836,3 +836,42 @@ def test_mac_app_brings_its_window_forward_on_a_dock_click(mac_app):
     app.forward = lambda: False                # its last window was closed: a new one
     app.reopen()
     assert len(opened) == 1 and "token=tok" in opened[0]
+
+
+def test_a_port_given_to_a_running_viewer_is_said_to_change_nothing(running_viewer, capsys):
+    assert cli.main(["--port", "9999"]) == 0
+    said = capsys.readouterr().err
+    assert "--port changed nothing" in said and "--new" in said
+    assert cli.main([]) == 0
+    assert "changed nothing" not in capsys.readouterr().err
+
+
+def test_a_default_style_that_is_missing_for_now_stays_the_default(cfg):
+    cfg.save_preset("mine", {"rcparams": {"lines.linewidth": 3}})
+    cfg.set_default_style("mine")
+    path = next(p for p in cfg.dir.rglob("mine*") if p.is_file())
+    kept = path.read_bytes()
+    path.unlink()                                                    # a sync tool brings it later
+    cfg = type(cfg)(cfg.dir)
+    assert cfg.settings()["default_style"] == "default"
+    cfg.set_theme("dark")                                            # any other setting
+    path.write_bytes(kept)
+    assert type(cfg)(cfg.dir).settings()["default_style"] == "mine"
+
+
+def test_a_moved_folder_is_never_out_of_the_settings(cfg, tmp_path, monkeypatch):
+    a, b, c = (tmp_path / n for n in "abc")
+    for f in (a, b, c):
+        f.mkdir()
+    cfg.add_root(str(a), "synced")
+    cfg.add_root(str(b))
+
+    def full(settings):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(cfg, "_save_settings", full)
+        with pytest.raises(OSError):
+            cfg.move_root(str(a), str(c))
+    assert cfg.settings()["roots"] == [str(a), str(b)]
+    assert cfg.move_root(str(a), str(c)) == [str(c), str(b)]
+    assert cfg.folder_kinds() == {str(c): "synced"}

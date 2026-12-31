@@ -126,3 +126,20 @@ def test_a_values_categories_in_the_summary_and_the_read_out(tmp_path):
         assert "text" not in reading._value_item(s, "y", "state", 0.5)          # not a category: the number
     finally:
         s.close()
+
+
+def test_a_missing_point_of_an_axis_the_plot_makes_is_null(client, files, monkeypatch):
+    import dataclasses
+
+    from lbd_viewer import server
+
+    real = server.rnd.for_kind
+
+    def with_a_gap(d, kind):
+        made = real(d, kind)
+        a = made.axes["cov[1·2]"]
+        made.axes["cov[1·2]"] = dataclasses.replace(a, data=np.array([np.nan, *np.arange(1.0, len(a.data))]))
+        return made
+    monkeypatch.setattr(server.rnd, "for_kind", with_a_gap)
+    r = client.get("/api/axis", params={"path": str(files["12 tomography.lbd"]), "name": "cov[1·2]"})
+    assert r.status_code == 200 and r.json()["values"][:2] == [None, 1.0]

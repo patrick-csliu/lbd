@@ -659,3 +659,78 @@ def test_long_names_on_an_explore_axis_have_room(data_dir):
         limits = s.ax.get_xlim(), s.ax.get_ylim()
         s.resize(500, 400, 1.0)
         assert (s.ax.get_xlim(), s.ax.get_ylim()) == limits
+
+
+# ---- code review 2026-12: what a cut keeps, gaps, and settings that can't be shown -------------------
+
+
+@pytest.fixture()
+def states(data_dir):
+    d = lbd.Dataset(title="states")
+    d.add_axis("model", [0, 1], elements=['one?', 'two "b"'], label="Model")
+    d.add_axis("t", np.arange(200.0), unit="s", label="Time")
+    v = np.tile(np.arange(200.0), (2, 1))
+    v[:, 50:150] = np.nan
+    d.add_value("v", v, axes=["model", "t"])
+    d.add_value("state", (np.arange(400) % 2).reshape(2, 200), axes=["model", "t"], categories=["ground", "excited"])
+    path = data_dir / "states.lbd"
+    d.save(path)
+    return path
+
+
+def test_a_cut_keeps_names_and_categories(states, tmp_path):
+    s = ExploreSession(states, "s", {"kind": "heatmap", "values": ["state"], "x": "t", "y": "model"}, lp.Style(), 700, 500, 1.0)
+    index = {"model": 1, "t": 3}
+    suggested = reading.suggest_cut_path(s, "row", index)
+    assert "two" in suggested.name and not set('?*|<>"') & set(suggested.name)
+    row = lbd.load(reading.save_cut(s, "row", index, states.with_name("row.lbd")))
+    assert row.values["state"].categories == ["ground", "excited"] and 'two "b"' in row.title
+    column = lbd.load(reading.save_cut(s, "column", index, states.with_name("column.lbd")))
+    assert list(column.axes["model"].elements) == ['one?', 'two "b"']
+
+
+def test_a_click_in_a_gap_takes_the_nearest_point(states):
+    s = ExploreSession(states, "s", {"kind": "curve", "values": ["v"], "x": "t", "series": "model"}, lp.Style(), 700, 500, 1.0)
+    s.apply({})
+    geo = ((0.0, 199.0), (0.0, 199.0), 600, 400, ("linear", "linear"))
+    k, i = reading._nearest_point(s, 60.0, 49.0, [0, 1], geo)
+    assert k is not None and i == 49
+
+
+def test_settings_that_cant_be_shown_leave_the_plot_as_it_was(states, monkeypatch):
+    from lbd_viewer import explore
+
+    s = ExploreSession(states, "s", {"kind": "curve", "values": ["v"], "x": "t", "series": "model"}, lp.Style(), 700, 500, 1.0)
+    spec, model = s.spec, s.model
+
+    def fails(*args, **kw):
+        raise explore.ExploreError("too large")
+    monkeypatch.setattr(explore.rnd, "prepare_map", fails)
+    with pytest.raises(explore.ExploreError):
+        s.set_spec({"kind": "heatmap", "values": ["state"], "x": "t", "y": "model"})
+    assert s.spec is spec and s.model is model and s.base_kind == "curve" and s.asked["kind"] == "curve"
+
+
+def test_rows_already_complete_end_the_look_for_gaps(states):
+    from types import SimpleNamespace
+
+    s = ExploreSession(states, "s", {"kind": "curve", "values": ["v"], "x": "t", "series": "model"}, lp.Style(), 700, 500, 1.0)
+    s._filled_to = 2
+    gap = np.array([[1.0], [1.0], [np.nan], [1.0]])
+    values = {n: SimpleNamespace(data=gap) for n in ("a", "b", "c")}
+    assert s._first_unfilled(values, 4) == 2
+
+
+def test_a_summary_of_curves_keeps_every_digit(tmp_path):
+    import h5py
+
+    from lbd_viewer import summaries
+
+    n = 40_000
+    y = 6e9 + np.sin(np.arange(n) / 500.0)[None, :]                       # 1 Hz on 6 GHz: nothing in float32
+    curves = summaries.BigCurves.__new__(summaries.BigCurves)
+    curves.traces, curves.points = 1, n
+    curves.read = lambda rows, points, building=False: y[rows, points]
+    with h5py.File(tmp_path / "s.h5", "w") as f:
+        curves.build(f, 10_000_000, lambda done: None)
+        assert f["C0/hi"][0, :5] == pytest.approx(np.maximum(y[0, 0:10:2], y[0, 1:10:2]), abs=1e-6)

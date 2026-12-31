@@ -206,10 +206,11 @@ class BigMap:
         ny, nx = self.shape
 
         def store(k, r0, *arrays, axis=0):
-            # kept smaller than made: sums as float32 (a mean to 7 digits), counts as 16 bits
-            # while a block can't have more cells than that; `axis` 1: columns from r0
+            # counts kept smaller than made, as 16 bits while a block can't have more cells than
+            # that; the numbers as they are (float32 would lose a small change on a large number,
+            # e.g. Hz around 6 GHz); `axis` 1: columns from r0
             vmax, vmin, vsum, count = arrays
-            arrays = (vmax, vmin, vsum.astype(np.float32), count.astype(np.uint16 if 4 ** k < 1 << 16 else np.int32))
+            arrays = (vmax, vmin, vsum, count.astype(np.uint16 if 4 ** k < 1 << 16 else np.int32))
             g = f.require_group(f"L{k}")
             for name, a in zip(("max", "min", "sum", "count"), arrays):
                 if name not in g:
@@ -353,17 +354,17 @@ class BigCurves:
 
     def build(self, f: h5py.File, budget: int, progress: Callable[[float], None]) -> None:
         """Make the summary into the open file `f` (reading stretches of points of every trace)."""
-        def store(k, b0, lo, hi):
+        def store(k, b0, lo, hi):                        # as they are: float32 would draw steps on 6 GHz ± 100 Hz
             g = f.require_group(f"C{k}")
             for name, a in (("lo", lo), ("hi", hi)):
                 if name not in g:
                     n = (self.traces, -(-self.points // 2 ** (k + 1)))
-                    g.create_dataset(name, shape=n, dtype=np.float32, chunks=(min(n[0], 16), min(n[1], 4096)))
+                    g.create_dataset(name, shape=n, dtype=np.float64, chunks=(min(n[0], 16), min(n[1], 4096)))
                 g[name][:, b0:b0 + a.shape[1]] = a
 
         def load(k, b0, b1):
             g = f[f"C{k}"]
-            return g["lo"][:, b0:b1].astype(float), g["hi"][:, b0:b1].astype(float)
+            return g["lo"][:, b0:b1], g["hi"][:, b0:b1]
 
         try:
             top = curve_levels(lambda i0, i1: self.read(slice(None), slice(i0, i1), building=True), self.points,
@@ -457,7 +458,7 @@ class _AllTraces:
 
 
 class _AsFloat:
-    """An array-like read through `[...]` as floats (a summary keeps sums as float32 and counts
+    """An array-like read through `[...]` as floats (a summary keeps counts
     as 16 bits: a pixel adds up many blocks, more than 16 bits hold)."""
 
     def __init__(self, a: Any):

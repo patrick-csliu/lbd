@@ -3066,14 +3066,14 @@ def create_app(state: AppState) -> FastAPI:
             raise HTTPException(404, f"{body.old} is not one of your folders")
 
         def change_roots(old: str, new: str) -> None:
-            kind = next((k for r, k in cfg.folder_kinds().items() if _same_path(r, body.old)), None)
-            cfg.remove_root(body.old)
-            cfg.add_root(new, kind)
+            cfg.move_root(body.old, new)
 
         try:
             moved = state.library.move_root(body.old, body.new, change_roots)
         except (ValueError, ConfigError) as e:
             raise HTTPException(409, str(e))
+        except OSError as e:
+            raise HTTPException(409, f"LBD's settings couldn't be saved ({e}); the folder stays where it was") from None
         for old, new in moved:
             state.catalog.renamed(old, new)
             versions.renamed(old, new)
@@ -3590,7 +3590,7 @@ def create_app(state: AppState) -> FastAPI:
             if name not in made:
                 raise HTTPException(404, f"{p.name} has no axis {name!r}; its axes: {list(d.axes)}")
             a = made[name]
-            values = [float(v) for v in np.asarray(a.data, dtype=float).ravel()]
+            values = [float(v) if math.isfinite(v) else None for v in np.asarray(a.data, dtype=float).ravel()]
             return {"name": a.name, "label": a.label, "unit": a.unit, "values": values,
                     "elements": list(a.elements or []), "made": True}      # its positions mean nothing to a reader
         a = d.axes[name]
@@ -4235,6 +4235,7 @@ def create_app(state: AppState) -> FastAPI:
         if body.layout == "matrix":
             table.check_matrix()
         job = state.exports.start([(table, target)], body.layout, body.rows_are)
+        state.chosen.discard(_key(target))                # that yes was for this once: the dialog asks again
         return {"job": job, "paths": [str(target)]}
 
     @app.post("/api/file-csv")
@@ -4271,6 +4272,7 @@ def create_app(state: AppState) -> FastAPI:
                 table.close()
                 raise
         job = state.exports.start([(table, target)], body.layout, body.rows_are)
+        state.chosen.discard(_key(target))                # that yes was for this once: the dialog asks again
         return {"job": job, "paths": [str(target)]}
 
     @app.get("/api/exports")
@@ -4341,6 +4343,7 @@ def create_app(state: AppState) -> FastAPI:
             files.write_whole(target, data)
         except OSError as e:
             raise HTTPException(400, f"{target.name} couldn't be written ({e}); nothing was saved") from None
+        state.chosen.discard(_key(target))
         return {"path": str(target)}
 
     def _export(body: RenderBody) -> Tuple[Path, str, bytes, str, List[str]]:

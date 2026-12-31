@@ -523,6 +523,11 @@ def main(argv: Optional[List[str]] = None) -> int:
         if running:
             start_lock.release()
             port, token = running["port"], running["token"]
+            given = [f"--{name}" for name, default in (("port", 0), ("idle-exit", 90.0))
+                     if getattr(args, name.replace("-", "_")) != default]
+            if given:
+                print(f"lbd-view: LBD Viewer is running already (port {port}), so {' and '.join(given)} changed nothing; "
+                      "add --new to start another one with it", file=sys.stderr)
             if files and not args.no_browser and _open_files_in(port, token) == "viewer":
                 result = _deliver(port, token, files, dirs)
                 if result is not None:

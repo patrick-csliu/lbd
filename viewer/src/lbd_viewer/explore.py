@@ -318,7 +318,23 @@ class ExploreSession:
     @_locked
     def set_spec(self, spec: Dict[str, Any]) -> None:
         """Show other plot settings (values, kind, axes, slices, complex mode). The data already
-        read is kept; values not read yet are read now."""
+        read is kept; values not read yet are read now. Settings that can't be shown leave the plot
+        as it was: what is drawn and what the read-outs take always belong together."""
+        before = {k: self.__dict__[k] for k in self._PLOT_STATE if k in self.__dict__}
+        try:
+            self._set_spec(spec)
+        except BaseException:
+            for k in self._PLOT_STATE:
+                self.__dict__.pop(k, None)
+            self.__dict__.update(before)
+            raise
+
+    # what set_spec changes before the new plot is ready
+    _PLOT_STATE = ("asked", "spec", "base_kind", "data", "flat_data", "zspan", "base_model", "error_bars",
+                   "style", "looks_now", "points", "raw_model", "complex_key", "model", "ops_key", "ops_result",
+                   "ops_shown", "ops_list", "eq_legend", "eq_state", "settings")
+
+    def _set_spec(self, spec: Dict[str, Any]) -> None:
         spec = _checked_index(self.header, spec)
         self.asked = dict(spec)                      # as asked (a resolved spec leaves out e.g. series "none")
         held = self._summaries()                      # let go once the new plot is set up (20.19)
@@ -371,7 +387,7 @@ class ExploreSession:
                     names = sorted(set(needed) | set(loaded))
                     self.flat_data = self._read(plugin_values.with_values(
                         lbd.load(self.path, values=plugin_values.own(names)), self.path, names))
-            self.data = rnd.for_kind(self.flat_data, new["kind"])
+            self.data = rnd.for_kind(self.flat_data, base)
         if big is not None:
             self._note_memory(big)
         # The plot as prepared from the data; operations (view setting "ops") draw a model made
@@ -503,6 +519,8 @@ class ExploreSession:
         since = min(getattr(self, "_filled_to", 0), n)
         for v in values.values():
             a = v.data
+            if first <= since:                           # (no row before it is left to look at)
+                break
             if not isinstance(a, np.ndarray) or a.dtype.kind not in "fc" or a.shape[0] <= since:
                 continue
             bad = ~np.isfinite(a[since:first].reshape(min(first, a.shape[0]) - since, -1)).all(axis=1)

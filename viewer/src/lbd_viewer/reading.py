@@ -13,6 +13,7 @@ its numbers and the cuts never disagree (docs/viewer/explore.md, "Reading values
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Tuple
 
@@ -563,16 +564,24 @@ def _curve_x_item(s: "ExploreSession", k: int, i: int) -> Dict[str, Any]:
 
 
 def _nearest_point(s: "ExploreSession", x: float, y: float, shown: List[int], geo) -> Tuple[Optional[int], int]:
-    """The visible trace and point nearest to (x, y) on screen (pixels, not data units)."""
+    """The visible trace and point nearest to (x, y) on screen (pixels, not data units): among the
+    points near x, or, where those are all missing (a gap in the data), among every point."""
+    k, i = _nearest_of(s, x, y, geo, near=True)
+    return (k, i) if k is not None else _nearest_of(s, x, y, geo, near=False)
+
+
+def _nearest_of(s: "ExploreSession", x: float, y: float, geo, near: bool) -> Tuple[Optional[int], int]:
+    """`_nearest_point` among the points `near` x, or among all of them (not those of a curve too
+    large to read whole)."""
     xlim, ylim, w, h, (xscale, yscale) = geo
     m = s.model
     cx, cy = _pixels(x, xlim, xscale, w), _pixels(y, ylim, yscale, h)
     best = (np.inf, None, 0)
     for xg, ks, is_sorted in s.x_groups:
-        ks = [k for k in ks if s.visible[k]]
+        ks = [k for k in ks if s.visible[k] and (near or not isinstance(m.lines[k][0], summaries.BigTrace))]
         if not ks:
             continue
-        if is_sorted and xg.size > 64:
+        if near and is_sorted and xg.size > 64:
             # the points near x on screen: a window of pixels each side, at least two points
             inc = xg[0] <= xg[-1]
             xs = xg if inc else xg[::-1]
@@ -880,6 +889,9 @@ def _fixed_text(s: "ExploreSession", fixed: Dict[str, int]) -> str:
     parts = []
     for a, i in fixed.items():
         ax = s.data.axes[a]
+        if getattr(ax, "elements", None):                     # a named point: its name, not its number
+            parts.append(f"{ax.label or a} = {ax.elements[i]}")
+            continue
         parts.append(f"{ax.label or a} = {si_text(float(np.asarray(ax.data, dtype=float)[i]), ax.unit)}")
     return ", ".join(parts)
 
@@ -899,7 +911,7 @@ def _save_group_cut(s: "ExploreSession", group, path: Path) -> Path:
     d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_at_text(at)}",
                     description=f"Cut from '{s.path.name}' by LBD Viewer's Explore view.")
     d.add_axis(a.name, x[order], unit=a.unit, label=a.label)
-    d.add_value(v.name, data[order], axes=a.name, unit=v.unit, label=v.label)
+    d.add_value(v.name, data[order], axes=a.name, unit=v.unit, label=v.label, categories=v.categories)
     d.meta = {"cut_from": s.path.name, "cut_index": {k: int(i) for k, i in where.items()},
               "cut_at": _at_text(at)}
     if src.meta:
@@ -952,7 +964,8 @@ def suggest_cut_path(s: "ExploreSession", which: str, index: Dict[str, int], tra
         # nothing fixed (one curve, no slider: F-1306): named after the trace's value
         text = _fixed_text(s, new or fixed) or _cut_name(s, fixed, names)
     # a file name can't hold / : \ ; "V/cm" reads "V per cm", not "V-cm" (a minus sign, lane D)
-    text = text.replace("/", " per ").replace(":", "-").replace("\\", "-")
+    # (nor, on Windows, ? * | < > " or a control character, which an element's name may have)
+    text = re.sub(r'[:\\?*|<>"\x00-\x1f]', "-", text.replace("/", " per "))
     base = f"{s.path.stem} – {text}"
     path = s.path.with_name(base + ".lbd")
     n = 2
@@ -983,7 +996,7 @@ def save_cut(s: "ExploreSession", which: str, index: Dict[str, int], path: Path,
     d = lbd.Dataset(title=f"{src.title or s.path.stem} – {_cut_name(s, fixed, names)}",
                     description=f"Cut from '{s.path.name}' by LBD Viewer's Explore view.")
     a = src.axes[keep]
-    d.add_axis(keep, a.data, unit=a.unit, label=a.label)
+    d.add_axis(keep, a.data, unit=a.unit, label=a.label, elements=getattr(a, "elements", None))
     for name in names:
         v = src.values[name]
         if keep not in v.axes:
@@ -992,7 +1005,7 @@ def save_cut(s: "ExploreSession", which: str, index: Dict[str, int], path: Path,
         if missing:
             raise ExploreError(f"'{name}' has axes {missing} that the cut doesn't fix")
         data = np.asarray(v._read(tuple(slice(None) if ax == keep else fixed[ax] for ax in v.axes)))
-        d.add_value(name, data, axes=keep, unit=v.unit, label=v.label)
+        d.add_value(name, data, axes=keep, unit=v.unit, label=v.label, categories=v.categories)
     d.meta = {"cut_from": s.path.name,
               "cut_index": {ax: int(i) for ax, i in fixed.items()},
               "cut_at": {ax: float(np.asarray(src.axes[ax].data, dtype=float)[i]) for ax, i in fixed.items()}}
