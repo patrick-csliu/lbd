@@ -186,7 +186,9 @@ end
                 isfile(ready) || @error "B5: the child Julia ended before it was ready" said = read(said, String)
                 @test isfile(ready)
             finally
-                kill(child)
+                # SIGKILL, as a crash ends it: a Julia asked to end (SIGTERM) can hang while it ends, and
+                # this wait has no limit (the likely cause of two CI jobs held until their 45 min limit)
+                kill(child, Base.SIGKILL)
                 wait(child)
             end
             @test isfile(p * ".writing")
