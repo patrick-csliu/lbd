@@ -32,6 +32,32 @@ lowest version its content needs: 1.2 for most files, 1.3 with labels, 1.4 with 
   it drew rounding errors.
 - **An I/Q histogram that can't be made** says which other operations weren't applied because of it.
 - **A saved view can't start LaTeX** (`usetex` in its calls): opening a file never runs a program.
+- **MATLAB and Julia: numbers that don't fit the type you ask for** (1.5 or 300 as `int8`, 1e300 as
+  `float32`) are refused with the value's name, as in Python; before, MATLAB rounded or cut them.
+- **Julia: finishing a measurement** waits while another program has the file open for a moment;
+  before, it could leave a second copy of the file.
+- **macOS and Linux: a file keeps its permissions** when LBD replaces it by a new version, so a
+  private file stays private.
+
+**Explore**
+
+- **Very long curves shown from a summary** are drawn with every digit; before, small changes on a
+  large number (100 Hz on 6 GHz) became steps.
+- **A saved cut** keeps the names of the points along its axis and the categories of its values, and is
+  named after the point it was cut at. Its suggested name leaves out every character Windows forbids.
+- **A click where the data has a gap** puts the cursor on the nearest point there is.
+- **Settings that can't be shown** leave the plot as it was, with its cursors and numbers.
+- **A file being measured** is shown again at once when several of its values have gaps; before, that
+  could stop with an error.
+
+**Settings and starting**
+
+- **Your default style stays chosen** while its file is missing for a moment, e.g. not synced yet;
+  before, changing any other setting made LBD's own style the default.
+- **"Choose its new place…"** for a moved folder keeps its place in the list, and a full disk can't take
+  the folder out of the Library any more.
+- **Save as CSV or picture**: a yes to "replace?" counts once; the next save to the same place asks again.
+- **`lbd-view --port` or `--idle-exit`** while LBD Viewer is running already says that they change nothing.
 
 ## 3.3.1 (2026-12-24)
 

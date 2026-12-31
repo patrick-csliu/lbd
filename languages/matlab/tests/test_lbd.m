@@ -470,6 +470,27 @@ tc.verifyError(@() setMetaBad(d, []), 'lbd:invalid');   % when it is set, before
 tc.verifyFalse(isfield(d.Meta, 'bad'));
 end
 
+function testNumbersThatDontFitTheirDtypeAreRefused(tc)
+d = lbd.Dataset();
+d.addAxis("x", [1 2]);
+tc.verifyError(@() d.addValue("v", [1.5 2], "x", Dtype="int32"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [NaN 2], "x", Dtype="int32"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [300 2], "x", Dtype="int8"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [-1 2], "x", Dtype="uint16"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [2^63 0], "x", Dtype="int64"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", uint64([2^63 0]), "x", Dtype="int64"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [2 0], "x", Dtype="bool"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [NaN 0], "x", Dtype="bool"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [1e300 0], "x", Dtype="float32"), 'lbd:invalid');
+tc.verifyError(@() d.addValue("v", [1e300i 0], "x", Dtype="complex64"), 'lbd:invalid');
+d.addValue("big", intmax("int64") - int64([0 1]), "x", Dtype="int64");
+tc.verifyEqual(d.Values.big.Data(:), intmax("int64") - int64([0; 1]));
+d.addValue("edge", [127 -128], "x", Dtype="int8");
+tc.verifyEqual(d.Values.edge.Data(:), int8([127; -128]));
+d.addValue("inf", [Inf NaN], "x", Dtype="float32");
+tc.verifyEqual(d.Values.inf.Data(:), single([Inf; NaN]));
+end
+
 function testIdMadeKeptAndNew(tc)
 % The identity: a UUID version 7, made at the first save, kept when saved again to the same
 % file, new (the old one as ParentId) when saved to another file or by newId.

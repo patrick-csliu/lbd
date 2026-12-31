@@ -118,6 +118,17 @@ def temporary_name(path: PathLike, unique: str = "") -> Path:
     return path.with_name(f"~{path.name}.{os.getpid()}{'-' + unique if unique else ''}.tmp")
 
 
+def keep_mode(path: PathLike, tmp: PathLike) -> None:
+    """Give `tmp`, which will replace `path`, the permissions `path` has, if it exists (not on Windows,
+    where a file has its folder's). A file system without permissions is left as it is."""
+    if sys.platform == "win32":
+        return
+    try:
+        shutil.copymode(path, tmp)
+    except OSError:
+        pass
+
+
 def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None, changed: Callable[[], bool] = lambda: False) -> bool:
     """Put the finished temporary file `tmp` in place of `path`, durably: `tmp` forced to the
     disk, renamed over `path`, then the folder forced. On Windows a rename fails while another
@@ -127,6 +138,9 @@ def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None, changed
 
     `changed()` is asked just before every try, since the program that had `path` open may have changed it: when it
     says True nothing is replaced, `tmp` stays, and the answer is False.
+
+    On macOS and Linux the new file gets the permissions of the one it replaces: a file only its
+    owner can read stays so.
 
     Raises
     ------
@@ -138,6 +152,7 @@ def replace(tmp: PathLike, path: PathLike, wait: Optional[float] = None, changed
         read-only. Nothing was replaced."
     """
     tmp, path = Path(tmp), Path(path)
+    keep_mode(path, tmp)
     force(tmp)
     deadline = time.monotonic() + (REPLACE_WAIT if wait is None else wait)
     while True:

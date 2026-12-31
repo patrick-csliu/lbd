@@ -182,3 +182,14 @@ def test_replace_says_a_read_only_file_is_read_only(tmp_path):
         assert time.monotonic() - t0 < 1 and not isinstance(e.value, PermissionError)
     finally:
         p.chmod(0o644)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="a file has its folder's permissions on Windows")
+def test_a_file_replaced_keeps_its_permissions(tmp_path):
+    d = lbd.Dataset(title="private")
+    d.add_axis("x", [1.0])
+    path = d.save(tmp_path / "private.lbd")
+    os.chmod(path, 0o600)
+    d.description = "changed"
+    d.save(path)
+    assert os.stat(path).st_mode & 0o777 == 0o600

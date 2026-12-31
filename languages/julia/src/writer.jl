@@ -728,8 +728,12 @@ function Base.close(w::Writer; stopped::Bool=false)
     deadline = time() + FINISH_WAIT
     while true
         try
-            # in one step: mv(...; force=true) would remove the old file first
-            w.mode == "w" ? Base.Filesystem.rename(finished, target) : mv(finished, target)
+            # in one step: mv(...; force=true) would remove the old file first, and mv makes a copy
+            # when another program holds the file for a moment, instead of the error waited for here
+            if w.mode != "w" && ispath(target)      # made since the name was chosen: never replaced
+                target = free_name(w.path)
+            end
+            Base.Filesystem.rename(finished, target)
             break
         catch e
             e isa Base.IOError || rethrow()

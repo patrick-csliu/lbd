@@ -1149,7 +1149,22 @@ function coerce_value(data, dtype, name)
     if T <: Complex && !(dtype <: Complex)
         throw(LBDError("value \"$name\" is complex; refusing to drop the imaginary part (dtype=$dtype)"))
     end
-    return arr isa Number ? convert(dtype, arr) : convert(Array{dtype}, arr)
+    numbers = arr isa Number ? (arr,) : arr
+    if dtype === Bool
+        T === Bool || all(x -> x == 0 || x == 1, numbers) ||
+            throw(LBDError("value \"$name\": dtype=Bool needs data that is only 0 and 1"))
+    elseif dtype <: Integer
+        all(isinteger, numbers) || throw(LBDError("value \"$name\": dtype=$dtype needs whole, finite numbers; " *
+                                                  "round the data yourself if that is intended"))
+        all(x -> typemin(dtype) <= x <= typemax(dtype), numbers) || throw(LBDError(
+            "value \"$name\": the data doesn't fit in $dtype (range $(typemin(dtype))…$(typemax(dtype)))"))
+    end
+    made = arr isa Number ? convert(dtype, arr) : convert(Array{dtype}, arr)
+    if !(dtype <: Integer)
+        any(((x, y),) -> isfinite(x) && !isfinite(y), zip(numbers, made isa Number ? (made,) : made)) && throw(LBDError(
+            "value \"$name\": some numbers are too large for $dtype and would become Inf"))
+    end
+    return made
 end
 
 # ---- dimension order (spec §2) -----------------------------------------------

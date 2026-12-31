@@ -331,6 +331,19 @@ end
         @test !haskey(LBD.load(joinpath(dir, "bad.lbd")).meta, "bad")
     end
 
+    @testset "numbers that don't fit their dtype are refused" begin
+        d = LBD.Dataset()
+        add_axis!(d, "x", [1.0, 2.0])
+        for (numbers, dtype) in ([1.5, 2] => Int32, [NaN, 2] => Int32, [300, 2] => Int8, [-1, 2] => UInt16,
+                                 [2.0^63, 0] => Int64, [2, 0] => Bool, [1e300, 0] => Float32, [1e300im, 0] => ComplexF32)
+            @test_throws LBDError add_value!(d, "v", numbers, "x"; dtype=dtype)
+        end
+        add_value!(d, "edge", [127.0, -128.0], "x"; dtype=Int8)
+        @test d["edge"].data == Int8[127, -128]
+        add_value!(d, "inf", [Inf, NaN], "x"; dtype=Float32)
+        @test isequal(d["inf"].data, Float32[Inf, NaN])
+    end
+
     @testset "created: filled at the first save, kept after, can be set" begin
         d = Dataset("t")
         add_axis!(d, "x", [1.0, 2.0])
@@ -731,6 +744,25 @@ end
         add_axis!(d, "x", [1])
         add_value!(d, "y", [1.0], "x")
         @test_throws LBDError LBD.save(joinpath(dir, "a.lbd.writing"), d)
+    end
+
+    Sys.iswindows() && @testset "a measurement held for a moment when it is finished" begin
+        path = joinpath(dir, "briefly.lbd")
+        w = LBD.Writer(path; title="t")
+        add_axis!(w, "x", [1.0, 2.0])
+        add_value!(w, "v"; axes="x", dtype=Float64)
+        LBD.write!(w; x=1, v=1.0)
+        LBD.write!(w; x=2, v=2.0)
+        flush(w)
+        flag = joinpath(dir, "holding")
+        holder = run(`$(Base.julia_cmd()) --startup-file=no -e "f = open(ARGS[1]); touch(ARGS[2]); sleep(3)" $(w.writing_path) $flag`;
+                     wait=false)
+        while !isfile(flag) && process_running(holder)
+            sleep(0.05)
+        end
+        @test close(w) == path                       # waited for, not left as a copy and a .writing file
+        @test LBD.load(path)["v"].data == [1.0, 2.0] && !ispath(path * ".writing")
+        wait(holder)
     end
 
     @testset "the program holding a file is named; network shares are noticed" begin

@@ -1466,15 +1466,53 @@ classdef Dataset < handle
                 case "auto"
                     return
                 case "float64", data = lbd.Dataset.realOnly(data, dtype, name); data = double(data);
-                case "float32", data = lbd.Dataset.realOnly(data, dtype, name); data = single(data);
+                case "float32"
+                    data = lbd.Dataset.singleOnly(lbd.Dataset.realOnly(data, dtype, name), dtype, name);
                 case "complex128", data = complex(double(data));
-                case "complex64", data = complex(single(data));
-                case "bool", data = lbd.Dataset.realOnly(data, dtype, name); data = logical(data);
+                case "complex64", data = complex(lbd.Dataset.singleOnly(data, dtype, name));
+                case "bool"
+                    data = lbd.Dataset.realOnly(data, dtype, name);
+                    if ~islogical(data) && ~all(data(:) == 0 | data(:) == 1)
+                        error('lbd:invalid', 'value "%s": Dtype="bool" needs data that is only 0 and 1', name);
+                    end
+                    data = logical(data);
                 case {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
                     data = lbd.Dataset.realOnly(data, dtype, name);
+                    if ~lbd.Dataset.areWhole(data)
+                        error('lbd:invalid', ['value "%s": Dtype="%s" needs whole, finite numbers; ' ...
+                            'round the data yourself if that is intended'], name, dtype);
+                    end
+                    if ~lbd.Dataset.areInRange(data, dtype)
+                        error('lbd:invalid', 'value "%s": the data doesn''t fit in %s (range %s ... %s)', name, dtype, ...
+                            string(intmin(dtype)), string(intmax(dtype)));
+                    end
                     data = cast(data, char(dtype));
                 otherwise
                     error('lbd:invalid', 'value "%s": unsupported Dtype "%s"', name, dtype);
+            end
+        end
+
+        function x = singleOnly(x, dtype, name)
+            %SINGLEONLY  X in single precision; a number too large for it is refused, never made Inf.
+            y = single(x);
+            if any(isfinite(x(:)) & ~isfinite(y(:)))
+                error('lbd:invalid', 'value "%s": some numbers are too large for %s and would become Inf', name, dtype);
+            end
+            x = y;
+        end
+
+        function ok = areWhole(x)
+            %AREWHOLE  Whether X holds only whole, finite numbers.
+            ok = isinteger(x) || islogical(x) || all(isfinite(x(:)) & x(:) == round(x(:)));
+        end
+
+        function ok = areInRange(x, dtype)
+            %AREINRANGE  Whether the whole numbers X fit in the integer type DTYPE.
+            if isinteger(x)                        % compared as integers: double rounds the largest int64
+                ok = isequal(cast(cast(x, char(dtype)), class(x)), x);
+            else                                   % intmax + 1 is a power of two, exact as a double
+                x = double(x(:));
+                ok = all(x >= double(intmin(dtype)) & x < 2 ^ round(log2(double(intmax(dtype)))));
             end
         end
 
@@ -2368,10 +2406,10 @@ classdef Dataset < handle
                     end
                     x = logical(x);
                 case {"int8", "int16", "int32", "int64", "uint8", "uint16", "uint32", "uint64"}
-                    if ~isinteger(x) && ~islogical(x) && any(~isfinite(x(:)) | x(:) ~= round(x(:)))
+                    if ~lbd.Dataset.areWhole(x)
                         error('lbd:invalid', 'write: "%s" holds whole numbers (%s)', name, dtype);
                     end
-                    if ~isempty(x) && (double(min(x(:))) < double(intmin(dtype)) || double(max(x(:))) > double(intmax(dtype)))
+                    if ~lbd.Dataset.areInRange(x, dtype)
                         error('lbd:invalid', 'write: "%s" (%s) can''t hold %g ... %g', name, dtype, double(min(x(:))), double(max(x(:))));
                     end
                     x = cast(x, char(dtype));
